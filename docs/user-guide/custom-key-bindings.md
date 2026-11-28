@@ -1434,7 +1434,6 @@ Regenerate this block with `cargo run --example action_reference`.
 <a id="clipboard-register-and-macro-actions"></a>
 <!-- action-reference:start -->
 
-
 Use these names in `keys.bind`. Modes are independent. Sequence position says whether
 an action may be followed by another action. Counts go to the first accepting step in every binding. If none accepts a count,
 the count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.
@@ -2586,7 +2585,6 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `tree-entry-expanded` | The selected tree entry is expanded | directory-tree |
 | `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree |
 | `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree |
-
 <!-- action-reference:end -->
 
 <!-- navigation -->
