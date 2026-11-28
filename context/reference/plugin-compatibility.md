@@ -73,3 +73,41 @@ accepting the property; plugins omit it for older hosts. This changes neither
 the `runyte-1` epoch nor the frozen base schema/client fixtures. Native path
 selection edits the field only; submission and validation retain their existing
 authority and revision checks.
+
+## 0.5 keymap boundary
+
+The 0.5 configuration break retains `runyte-1`: action names, programs and mode
+properties are editor configuration, not new plugin wire fields. No wire/schema
+break was identified in the 0.4.5-to-stage-7d audit. Selection semantics still
+expose native operative spans. A mode with linewise extent projects whole-row
+content spans even if its reversible anchor/caret are inside the row; consumers
+must use the reported spans rather than reconstructing them from endpoints.
+The existing inclusive/half-open characterwise and explicit-line rules remain.
+`linewise_raw_caret_projects_plugin_search_filter_and_preview_content` in
+`src/app/tests/editing.rs` covers that projection alongside the native consumers.
+
+Evidence at stage 7d head `c7949608` (2026-11-28):
+
+- [CI run 46178417514](https://github.com/runyte/runyte/actions/runs/46178417514)
+  passed plugin conformance and both frozen plugin profiles on Linux and macOS.
+- `ru-time-v1` at `4e586d9316a9a3d675818e0cc75ede0c19001e0d` verifies refusal
+  outside its acknowledged `<0.4.0` range; that is an admission check, not a
+  successful plugin workload on the new host.
+- `ru-time-v1-04` at `3e33230c42af57c0749b5f0d7c13dd31cf5ea254` runs its native
+  workload under `>=0.4.0, <0.5.0`. Both retain the frozen base client/schema.
+
+These cells used the checkout's **0.4.5** package version: CI's candidate floor
+was still `0.4.0`, so candidate preparation selected exact mode. They establish
+regression evidence for the new implementation, not admission or publication
+approval for 0.5.0. Bundled examples and the MCP adapter also still acknowledge
+`>=0.3.0, <0.5.0` at this audit point.
+
+Before the 0.5 release, a separate stage 8a2 PR will update the candidate target
+and applicable acknowledged ranges, and check `plugins[].bindings` admission
+against the named-mode model. It will retain the old immutable plugin pins and
+verify refusal of the 0.4 plugin outside its range. A new external ru-time
+revision admitting 0.5 requires separate maintainer authorization. Stage 8b
+must run the required native cells against the exact versioned release commit. A `<0.5.0` declaration must continue to reject
+0.5; protocol compatibility does not override a plugin's acknowledged range.
+The [release runbook](releasing.md) remains the publication gate. This statement
+records the assessed contract and its evidence limits, not a completed release.

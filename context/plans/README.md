@@ -24,14 +24,6 @@ belongs in `README.md`, `docs/user-guide/README.md`, the source, and the relevan
 under `context/reference/`. When those disagree with a historical plan, the
 current sources take precedence.
 
-Active work:
-
-- [Composable key bindings](active/PLAN_COMPOSABLE_KEY_BINDINGS.md): atomic
-  actions with one descriptor each, bindings as programs in one table keyed by
-  mode, conditional steps, configurable macros, modes defined by presets with
-  inheritance and hooks, the built-in keymap as an embedded YAML preset, and a
-  Vim-style acceptance preset. Breaking change for 0.5.
-
 Current desktop ownership, supported behavior and measurements are recorded in
 [the desktop edition reference](../reference/desktop-edition.md), with the
 [document preview reference](../reference/native-document-preview.md) retaining
@@ -44,6 +36,12 @@ Proposed work:
   portability and browser lifecycle ownership before implementation.
 
 The retained completed records cover:
+
+- [Composable key bindings](completed/PLAN_COMPOSABLE_KEY_BINDINGS.md): atomic
+  actions with one descriptor each, bindings as programs in one table keyed by
+  mode, conditional steps, configurable macros, modes defined by presets with
+  inheritance and hooks, the built-in keymap as an embedded YAML preset, and a
+  Vim-style acceptance preset. Implemented for 0.5; archived 2026-11-28. Release gates remain separate.
 
 - [MCP read and write permissions](completed/PLAN_MCP_READ_WRITE_PERMISSIONS.md):
   implemented per-workspace Read/Write grants and guarded terminal input;

@@ -32,7 +32,7 @@ it:
 | Surface | Used for |
 | --- | --- |
 | **Buffer** (or a pane-backed filterable list) | A navigable result. Keeps movement, selection, search, splits, help, and buffer management. |
-| **Special buffer** | Contents Runyte assembles rather than reads as file text: the explorer, config, Git views, notifications, help, the about page. |
+| **Special buffer** | Contents Runyte assembles rather than reads as file text: the explorer, config, Git buffers, notifications, help, the about page. |
 | **Picker overlay** | A transient choose-one request. |
 | **Context overlay** | Assistance tied to a source position. |
 | **Confirmation overlay** | A pending prepared operation. |
@@ -378,7 +378,7 @@ scratch buffer.
 In Normal and Select modes, `Tab` asks what can be done with the thing under
 the cursor.
 
-- **Git views** open an action menu. Each row has four aligned columns: the
+- **Git buffers** open an action menu. Each row has four aligned columns: the
   mnemonic, one word naming the action, whether it acts on the row or the whole
   buffer, and a sentence explaining it.
 - **Language-server buffers** request code actions and open the code-action

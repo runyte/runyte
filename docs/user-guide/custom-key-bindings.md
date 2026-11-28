@@ -1,5 +1,7 @@
 ## Custom key bindings
 
+Upgrading an existing configuration? See [Migrating to 0.5](migrating-to-0.5.md).
+
 The `keys` section configures keyboard actions and pane gestures:
 
 | Key | What it does |
@@ -179,7 +181,7 @@ keeps the characterwise default and its existing explicit line-selection keys.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized
-Normal text views such as Help and Git pages. True means `select`, false means
+Normal text buffer types such as Help and Git pages. True means `select`, false means
 `move`; terminal input and review are unaffected. User-defined modes and explicit
 `motions` properties are never overwritten. Children inherit their parent’s
 resulting value unless they declare their own.
@@ -350,8 +352,7 @@ keys:
 
 Ordinary terminal keys still reach the child. An assigned action claims its
 first key and following sequence. A null removes the exact binding; surviving
-longer bindings retain their prefix. Built-in terminal input routing remains
-until the terminal command split. Terminal review and specialized buffer types still
+longer bindings retain their prefix. Terminal input uses its own mode bindings. Terminal review and specialized buffer types still
 apply their runtime action availability checks.
 
 Result lists use `keys.bind.list`; session-manager overrides use
@@ -393,8 +394,8 @@ Other colon spellings, such as `:terminal` and `:terminal-file-directory`,
 remain available. Default keys and action behavior do not change.
 
 Core text and selection operations, including syntax text objects and
-motions, keep their names. The four `enter-*-mode` actions also retain their
-current names pending the mode-argument migration.
+motions, keep their names. The four `enter-*-mode` actions are removed; use the
+[replacement programs](#removed-bundled-mode-actions).
 
 | Old action | Replacement |
 | --- | --- |
@@ -525,11 +526,11 @@ applies.
 The `plugin-manager-actions` owner provides a transparent `cancel` action that
 returns from the plugin action list to the manager, preserving its filter and
 selection. Escape, Ctrl-c, and the empty-filter leader are its defaults. Other
-input continues through `global.list`. This return action takes precedence over
+input continues through `keys.bind.list`. This return action takes precedence over
 scoped bindings in that list. Hints and acceptance authority use the same
 order. Replacing or removing return bindings exposes any scoped action
 underneath. For example, removing this owner's cancel makes Escape run
-`list-close`, unless you also change Escape in `global.list`. Removing its
+`list-close`, unless you also change Escape in `keys.bind.list`. Removing its
 inherited leader restores literal filter input without an implicit Escape
 translation.
 
@@ -631,7 +632,7 @@ acceptance still requires fresh physical input and a fully presented review.
 
 
 The `session-directory` and `session-inventory` owners handle direct session
-navigation independently of `global.list`. They support `next`, `previous`,
+navigation independently of `keys.bind.list`. They support `next`, `previous`,
 `page-up`, `page-down`, `first`, `last`, `accept`, `cancel`, and `backspace`.
 Directory navigation also supports `enter-directory`: Tab browses into the
 selected directory, while Enter opens it as a workspace. Inventory Tab has no
@@ -837,8 +838,8 @@ the effective pointer bindings, including removed actions as `unbound`.
 `Ctrl-Alt-LeftDrag` avoids terminals that reserve Shift for native selection.
 The terminal or window manager still needs to deliver the configured gesture.
 
-`keys.bind` has one map per mode: `normal`, `select`, `insert`, and
-`replace`. Each maps a key sequence to one of four values:
+`keys.bind` has a map for each named mode, including user-defined modes.
+The basic assignment forms are:
 
 | Value | Meaning | Example |
 | --- | --- | --- |
@@ -1113,12 +1114,10 @@ keys:
   keys. Printable characters still type, but `Enter`, `Backspace`, `Delete`,
   `Tab`, the arrows, `Home`, `End`, and the page keys do nothing until `bind`
   assigns them.
-- **What stays:** keys that are not yours to assign. Special buffers such as
-  the explorer, Git buffer types, and help keep their own keys. So do lists, prompts,
-  and terminals. Terminals keep answering to the built-in Insert keys, such as
-  `Ctrl-C` to copy and the window menu, as they do whenever `bind` replaces
-  one. `Tab`, which runs a code action, and the count digits stay too, because
-  `bind` cannot use them.
+- **What stays:** specialized buffer, list and terminal defaults are retained;
+  replace them through their named `keys.bind` maps. Separate prompt/UI-owner
+  controls stay too. Structural context-menu and count input remain reserved.
+  Unclaimed terminal input continues to reach the child.
 - **Two exits stay too, unless `bind` reassigns them.** `Ctrl-\` (`Ctrl-4` on
   legacy terminals) still returns to Normal mode. Inside a terminal, `Esc`
   belongs to the program, and `Ctrl-\` is the only way out of its input. With
@@ -1128,12 +1127,12 @@ keys:
   built-in binding left to move. `leader` and `window` still set what `Leader`
   and `Window` mean in `bind`, and may be keys that only a built-in binding
   used.
-- **A way out is required.** The keyboard must reach `open-command-palette` in
-  Normal mode and `mode-enter` with `arg: normal` in Select, Insert, and Replace modes,
-  directly or as one of a sequence of actions. `Ctrl-\` covers the second
-  unless you reassign both of its spellings. Without them you couldn't leave a
-  mode or reach the configuration to fix it. In that case Runyte reports what
-  is missing and keeps the built-in keys underneath your `bind`.
+- **A way out is required.** The text buffer type's declared Normal-role mode
+  must reach `open-command-palette`. Each other declared editing role needs
+  an exit program whose every reachable branch ends by entering that Normal
+  role, using its role alias or named mode. Omitted roles need no exit.
+  `Ctrl-\` supplies an exit unless reassigned. If an exit is missing, Runyte
+  reports it and keeps the built-in keys underneath your `bind`.
 
 `:write-config` keeps `defaults: false` and writes only your own keys, without
 the commented built-in examples, since none are underneath.
@@ -1143,8 +1142,9 @@ the commented built-in examples, since none are underneath.
 - **After remapping.** `keys.bind` sees the keyboard as `keys.rebind` and the
   prefixes left it. Left sides are final key sequences, and `Leader` and
   `Window` expand to the configured prefixes.
-- **Exact replacement.** Assigning a key replaces whatever global action it
-  had in that mode.
+- **Exact replacement.** Assigning a key replaces its effective binding in
+  that named mode. Lookup follows one inheritance chain; buffer types choose
+  modes through their role maps.
 - **No actions on prefixes.** Assigning an action to a prefix that still has
   keys under it is an error.
 - **Reserved keys.** In Normal and Select, a leading `1`–`9` is still a count
@@ -1152,8 +1152,9 @@ the commented built-in examples, since none are underneath.
   inside a sequence. Named prefixes and `keys.rebind` must respect these
   reservations too. Unreachable remappings are rejected and keep their
   working defaults.
-- **Scoped input wins.** Buffer-specific keys, prompts, lists, native
-  confirmations, and terminal input keep handling their own keys.
+- **Input ownership.** Prompts, lists and native confirmations retain their
+  separate input owners. Terminal input uses its named mode before passing
+  unclaimed keys to the child.
 
 ### Action sequences
 
@@ -1221,7 +1222,7 @@ keys:
 ```
 
 **Order.** Continuation follows each action's effects, including effects in
-specialized buffer types. Selection, text, mode, view, pane and other synchronous
+specialized buffer types. Selection, text, mode, presentation, pane and other synchronous
 effects can continue. A character operand pauses the list; after it arrives,
 the next step runs. Escape cancels the remaining steps.
 
@@ -1305,8 +1306,8 @@ steps do not invalidate that history. In Normal, `2 Space x e` records Normal
 for both repetitions before the explicit Select step; the first shrink therefore
 returns to Normal. The old bundled repeat recorded Select in its later frames.
 Two separate `Space x e` presses still shrink through Select back to Normal.
-Paragraph objects retain whole-row
-selection and mode behavior until the shared line-selection split.
+Paragraph objects preserve mode and set whole-row selection extent. Their
+default programs enter temporary Select explicitly.
 
 **Undo.**
 
@@ -1339,7 +1340,8 @@ before this check; both conditional branches are checked.
 | Assignments in `keys.bind`, across all files | 65,536 |
 | Keys per sequence | 8 |
 | Actions per binding | 16 |
-| Argument length | 4,096 bytes, no control characters |
+| Argument length | 4,096 bytes; `insert-text` permits LF, CR and tab, other arguments forbid controls |
+| Conditional nesting | 4 levels |
 
 - An empty list is rejected. Use `null` to remove a binding.
 - Problems in `keys` never stop Runyte from starting. Malformed sections,
@@ -1359,7 +1361,7 @@ binding for the action, or says it is unbound.
 ### Discovering actions and bindings
 
 `Space h` is the Help prefix: `Space h k` runs `:describe-key`, and `Space h a`
-runs `:browse-actions`. `Space ?` still opens contextual help. The companion
+runs `:browse-actions`; `Space h m` runs `:describe-mode`. `Space ?` still opens contextual help. The companion
 `:copy-key-binding` command has no default key.
 Describe key captures a sequence in the current buffer type and mode without running
 it. Escape cancels. The result reports the accepted configuration source and
@@ -2644,7 +2646,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 <!-- action-reference:end -->
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Themes](themes.md)
+[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)
 
 `ui.macro-replay.cancel` stops cooperative macro replay. It defaults to Escape
 with any modifiers and exact Ctrl-c. While replay is running, other physical

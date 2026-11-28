@@ -2,8 +2,9 @@
 # Composable key bindings: actions, programs, macros and presets
 
 Tracking issue: [#132](https://github.com/runyte/runyte/issues/132).
-Status: active, design approved 2026-11-26 and revised 2026-11-27 after review
-feedback on #132. Breaking change, released as 0.5.0.
+Status: implementation completed 2026-11-28; design approved 2026-11-26 and
+revised after review on #132. Breaking configuration change intended for 0.5.0.
+Release publication remains a separate, uncompleted stage 8b gate.
 Related: [#123](https://github.com/runyte/runyte/issues/123) (modes per
 buffer type, delivered by stage 7), [#124](https://github.com/runyte/runyte/issues/124) and
 [#127](https://github.com/runyte/runyte/issues/127) (atomic splits),
@@ -1522,3 +1523,33 @@ through history, transactions, inactive panes and plugin captures and resets
 with characterwise transforms. Shared projection uses row-content semantics for
 mode-imposed ranges and preserves dev's explicit x semantics, including empty
 rows and point-range paste policy. Characterwise behavior remains unchanged.
+
+
+### Decision 66 — Documentation closure and release handoff
+
+Stage 8a closes the implementation record with the migration chapter, current
+user-guide and Helix-register audits, and the plugin compatibility evidence in
+`context/reference/plugin-compatibility.md`. Stages 0–7 delivered actions,
+programs, named modes, configured macros and the Vim-style/no-Select acceptance
+fixtures. Stage 8b belongs to the release process: dev-to-main integration,
+version-only release PR, exact-release checks, publication, tag and release notes.
+A separate stage 8a2 prepares the 0.5 candidate/range and frozen-plugin
+admission gates in dev; the external ru-time update needs its own authorization.
+Stage 8b requires the maintainer's explicit go-ahead; archiving this record does not
+claim those steps have occurred. No version change is part of stage 8a.
+
+Post-0.5 follow-ups to file separately as GitHub issues after review:
+
+- Design the general list/UI-owner program executor together with the `keys.ui`
+  revisit (decisions 10 and 54); retain single-action admission until then.
+- Complete full list-owner export when that executor can represent those rows
+  and descriptions (decision 56); unchanged rows currently come from the preset.
+- Revisit the native media decision actions `media-back`, `media-move-up` and
+  `media-move-down` when authoritative frontend state can support their split
+  (decision 31). They remain explicit documented decisions through 0.5.
+- Consider continuation after interactive prompts as a separately designed
+  feature (decision 30); 0.5 deliberately requires such prompts to be last.
+
+This list is a release handoff, not new issue tracking or authorization to
+implement deferred work. Current source, guide and references supersede this
+historical plan when behavior is refined later.

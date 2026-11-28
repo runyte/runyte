@@ -509,7 +509,7 @@ the terminal repeats while the key is held, such as the arrow keys and
 
 #### Automatic Git refresh
 
-Git views and tracked-file gutters refresh from filesystem events while they
+Git buffers and tracked-file gutters refresh from filesystem events while they
 are visible. `git.refresh_interval_seconds` bounds this work in both
 directions:
 
