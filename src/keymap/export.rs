@@ -273,27 +273,38 @@ mod tests {
     fn implicit_preset_rows_are_an_explicit_inventory() {
         let map = super::super::default_keymap();
         let preset = super::super::configured::export_base(map);
-        let mut rows = map
-            .bindings
-            .iter()
-            .filter_map(|binding| {
-                implicit_reason(binding, &preset, map).map(|reason| {
-                    format!(
-                        "{} | {} | {reason}",
-                        binding.binding_mode.as_deref().unwrap(),
-                        binding.sequence
-                    )
+        // Inventory identities are platform-neutral even though exports and
+        // help deliberately display Super as Cmd on macOS. Exercise both
+        // spellings on every host so Linux CI catches this fixture mismatch.
+        for macos_spelling in [false, true] {
+            let mut rows = map
+                .bindings
+                .iter()
+                .filter_map(|binding| {
+                    implicit_reason(binding, &preset, map).map(|reason| {
+                        let displayed = binding.sequence.to_string();
+                        let displayed = if macos_spelling {
+                            displayed.replace("Super-", "Cmd-")
+                        } else {
+                            displayed
+                        };
+                        format!(
+                            "{} | {} | {reason}",
+                            binding.binding_mode.as_deref().unwrap(),
+                            displayed.replace("Cmd-", "Super-")
+                        )
+                    })
                 })
-            })
-            .collect::<Vec<_>>();
-        rows.sort();
-        assert_eq!(
-            rows,
-            include_str!("../../tests/fixtures/keymap/export-implicit.txt")
-                .lines()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        );
+                .collect::<Vec<_>>();
+            rows.sort();
+            assert_eq!(
+                rows,
+                include_str!("../../tests/fixtures/keymap/export-implicit.txt")
+                    .lines()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]
