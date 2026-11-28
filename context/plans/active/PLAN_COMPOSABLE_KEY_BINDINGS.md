@@ -1321,7 +1321,6 @@ nesting and cancellation limits.
 `:copy-macro <name>` selects a configured macro; unknown names are errors.
 `:copy-macro @<register> [name]` selects a recording, with no fallback from
 a configured name. Without arguments, it selects the last completed recording.
-Recorded entries use `macro-<register>` unless an explicit name is supplied.
 `:macro-save <name> [@<register>]` uses the same explicit register spelling
 and otherwise selects the last completed recording. Saving requires an explicit
 configuration reload, matching `:write-config`.
