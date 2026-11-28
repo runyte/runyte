@@ -18,6 +18,38 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-11-28 — Repeat last change (stage 7c)
+
+Stage 7c of [#132](https://github.com/runyte/runyte/issues/132) adds recording and bounded replay of complete text change units,
+including submode and Insert/Replace gestures with count/register overrides.
+Ten alternating fresh-process pairs after warm-up compare stage 7b with
+implementation `0cb36c42`. The x86 baseline uses saved stage 7b probes from
+the prior measurement record; ARM checks out `322b842f`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/repeat-last-change-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46161818648)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 7b changed ms | 7c changed ms | 7b unchanged ms | 7c unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1007.350 | 1018.581 | 266.496 | 268.600 |
+| x86_64 release | 93.513 | 92.708 | 25.467 | 25.216 |
+| aarch64 debug | 2944.785 | 2938.710 | 782.788 | 780.886 |
+| aarch64 release | 156.210 | 155.929 | 41.327 | 41.419 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 94.611 ms changed and 25.714 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 7b ms | 7c ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 42.379 | 42.296 | -0.19% |
+| short.lua | 43.315 | 43.244 | -0.16% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 125.097 → 125.418 ms median.
+ARM release preset initialization: 9.101 → 9.018 ms median.
+
 ## 2026-11-28 — Submode programs (stage 7b)
 
 Stage 7b of [#132](https://github.com/runyte/runyte/issues/132) adds hooks that
