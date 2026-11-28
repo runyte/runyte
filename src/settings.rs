@@ -848,6 +848,7 @@ impl SettingId {
             }
             (Self::EditorSelectingMotions, SettingValue::Boolean(value)) => {
                 config.editor.selecting_motions = *value;
+                config.editor.selecting_motions_authored = true;
             }
             (Self::EditorCommandModeDim, SettingValue::Boolean(value)) => {
                 config.editor.command_mode_dim = *value;

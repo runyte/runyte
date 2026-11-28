@@ -1279,11 +1279,13 @@ impl App {
         let previous_semantics = self.active().selection_semantics();
         let previous_selection_revision = self.active().selection_revision;
         let previous_mode = self.mode;
+        let previous_text_input = self.accepts_text_input();
         let normal_selection = self.normal_mode_selection(
             previous_buffer,
             previous_selection.clone(),
             previous_semantics,
             previous_mode,
+            self.binding_mode_name().as_deref(),
         );
         let normal_semantics = match self.grammar.kind() {
             crate::command::GrammarKind::Runyte => SelectionSemantics::Runyte,
@@ -1325,7 +1327,7 @@ impl App {
                 }
             };
         if activate {
-            if matches!(previous_mode, Mode::Insert | Mode::Replace) {
+            if previous_text_input {
                 self.commit_edit_checkpoint(previous_buffer);
             }
             // The inherited mode belonged to the source. The activated wait
@@ -2417,7 +2419,8 @@ impl App {
     /// review snapshot.
     pub(super) fn split_window(&mut self, axis: Axis) -> Result<()> {
         let cancelled_program = self.grammar.awaiting_character().is_some();
-        let insert_mode = self.mode == Mode::Insert;
+        let insert_mode =
+            self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         // What the source pane is showing right now is the question, not
         // which buffer the pane kept behind a terminal.
         let from_terminal = self.active_terminal().is_some();
@@ -2964,7 +2967,9 @@ impl App {
             }
         }
 
-        let terminal_input = self.mode == Mode::Insert && self.terminal_of_pane(previous).is_some();
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.terminal_of_pane(previous).is_some();
         self.activate_pane(previous);
         self.finish_pane_focus(active, terminal_input);
         self.status("swapped pane contents");
@@ -3123,7 +3128,7 @@ impl App {
     /// path remains free to enter Select mode.
     pub(super) fn activate_pane_from_pointer(&mut self, pane: usize) {
         self.leave_directory_tree();
-        if pane != self.active_pane && matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if pane != self.active_pane && self.accepts_text_input() {
             self.enter_normal_mode();
         }
         self.activate_pane(pane);
@@ -3185,7 +3190,9 @@ impl App {
         self.activate_pane(self.active_pane);
         if let Some(id) = self.pane_neighbor(dx, dy) {
             self.activate_pane(id);
-            if self.mode == Mode::Insert && self.active_buffer().is_read_only() {
+            if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+                && self.active_buffer().is_read_only()
+            {
                 self.set_editing_role(Mode::Normal);
             }
         }
@@ -3209,7 +3216,10 @@ impl App {
                         })
                         .map(|(id, _)| *id)
                 });
-                let terminal_input = self.directory_tree_previous_mode == Mode::Insert
+                let terminal_input = self.source_unbound_key_policy(
+                    self.directory_tree_previous_mode,
+                    self.directory_tree_previous_binding_mode.as_deref(),
+                ) == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
                     && self.terminal_of_pane(previous).is_some();
                 self.leave_directory_tree();
                 if let Some(next) = next {
@@ -3217,7 +3227,7 @@ impl App {
                     self.finish_pane_focus(previous, terminal_input);
                     if self.active_terminal().is_none()
                         && self.active_buffer().is_read_only()
-                        && matches!(self.mode, Mode::Insert | Mode::Replace)
+                        && self.accepts_text_input()
                     {
                         self.enter_normal_mode();
                     }
@@ -3238,8 +3248,12 @@ impl App {
             self.enter_directory_tree();
             return;
         }
-        let terminal_input = self.mode == Mode::Insert && self.active_terminal().is_some();
-        let replacing = self.mode == Mode::Replace;
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.active_terminal().is_some();
+        let replacing = self.overwrites_text_input();
+        let source_mode = self.mode;
+        let source_name = self.binding_mode_name();
         let previous_pane = self.active_pane;
         let replace_focus_moves = replacing
             && self.maximized.is_none()
@@ -3255,7 +3269,7 @@ impl App {
             if self.active_buffer().is_read_only() {
                 self.set_editing_role(Mode::Normal);
             } else {
-                self.enter_replace_mode();
+                self.reenter_carried_mode(source_mode, source_name.as_deref());
             }
         }
     }
@@ -3265,8 +3279,12 @@ impl App {
             self.leave_directory_tree();
             return;
         }
-        let terminal_input = self.mode == Mode::Insert && self.active_terminal().is_some();
-        let replacing = self.mode == Mode::Replace;
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.active_terminal().is_some();
+        let replacing = self.overwrites_text_input();
+        let source_mode = self.mode;
+        let source_name = self.binding_mode_name();
         let previous_pane = self.active_pane;
         let mut panes = Vec::new();
         self.layout.panes(&mut panes);
@@ -3285,7 +3303,7 @@ impl App {
             if self.active_buffer().is_read_only() {
                 self.set_editing_role(Mode::Normal);
             } else {
-                self.enter_replace_mode();
+                self.reenter_carried_mode(source_mode, source_name.as_deref());
             }
         }
     }
@@ -3409,7 +3427,7 @@ impl App {
                     self.set_editing_role(Mode::Normal);
                 }
                 C::MediaBack => {
-                    if self.mode == Mode::Select {
+                    if self.motion_extends() {
                         self.set_editing_role(Mode::Normal);
                         let head = self.active().selection.primary().head;
                         self.active_mut().replace_selection(Selection::point(head));

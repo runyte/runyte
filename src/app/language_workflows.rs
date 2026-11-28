@@ -1908,7 +1908,7 @@ impl App {
             None if self.explicit_completion_session().is_some() => return,
             _ => {}
         }
-        if !matches!(self.mode, Mode::Insert | Mode::Replace) || self.active().buffer != buffer {
+        if !self.accepts_text_input() || self.active().buffer != buffer {
             self.completion = None;
             return;
         }

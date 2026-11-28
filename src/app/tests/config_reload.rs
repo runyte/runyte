@@ -844,3 +844,22 @@ fn cached_rejected_entries_keep_reload_diagnostics() {
     }
     fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn mode_property_sources_follow_unchanged_declarations_on_reload() {
+    let source = "editor: {scratch_markdown: false}\nmodes:\n  normal: {display-name: Custom}\n";
+    let (mut app, path) = editor("mode-sources.yaml", source);
+    let location = |app: &App| {
+        app.keymap
+            .mode_graph()
+            .unwrap()
+            .property_source("normal", "display-name")
+            .unwrap()
+            .line
+    };
+    assert_eq!(location(&app), Some(3));
+    fs::write(&path, format!("# moved\n# down\n{source}")).unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert_eq!(location(&app), Some(5));
+    fs::remove_file(path).unwrap();
+}

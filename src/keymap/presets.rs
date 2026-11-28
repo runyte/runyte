@@ -510,13 +510,19 @@ fn compile_for_platform(
         .iter()
         .map(|(name, _)| name.as_str())
         .collect::<Vec<_>>();
-    let graph = mode_graph::ModeGraph::compile(
+    let mut graph = mode_graph::ModeGraph::compile(
         &document.modes,
         &binding_modes,
         &[],
         &document.buffer_types,
         &named::required_buffer_types(),
     )?;
+    graph.motion_shorthand_modes = document
+        .modes
+        .iter()
+        .filter(|(_, properties)| properties.motions == Some(mode_graph::Motions::Select))
+        .map(|(name, _)| name.clone())
+        .collect();
     let tables = named::Tables {
         graph,
         definitions: document.modes.clone(),

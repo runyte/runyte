@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{App, InputGrammar, Mode};
+use super::{App, InputGrammar};
 
 /// Undo ownership is per binding, not per event or root macro replay. Keep the
 /// common single-buffer case inline; additional buffers are enrolled on edit.
@@ -25,9 +25,8 @@ impl App {
     pub(super) fn begin_program_undo(&mut self) {
         self.program_undo = Some(ProgramUndo {
             first: None,
-            inherited_insert: (matches!(self.mode, Mode::Insert | Mode::Replace)
-                && self.active_terminal().is_none())
-            .then(|| self.active().buffer),
+            inherited_insert: (self.accepts_text_input() && self.active_terminal().is_none())
+                .then(|| self.active().buffer),
             others: Vec::new(),
         });
     }
@@ -40,7 +39,7 @@ impl App {
 
     fn close_program_undo(&mut self, owner: ProgramUndo, continue_insert: bool) {
         let insert_buffer = (continue_insert
-            && matches!(self.mode, Mode::Insert | Mode::Replace)
+            && self.accepts_text_input()
             && self.active_terminal().is_none()
             && !self.active_buffer().is_read_only())
         .then(|| self.active().buffer);

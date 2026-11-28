@@ -4,8 +4,8 @@
 
 // Application-module dependencies:
 use super::{
-    App, HashSet, LanguageId, Mode, Offset, Range, ResolvedFold, Scope, Span, StaleSyntax,
-    SyntaxEvent, SyntaxHandle, Transaction, buffer_language, parse_buffer,
+    App, HashSet, LanguageId, Offset, Range, ResolvedFold, Scope, Span, StaleSyntax, SyntaxEvent,
+    SyntaxHandle, Transaction, buffer_language, parse_buffer,
 };
 
 impl App {
@@ -345,10 +345,7 @@ impl App {
     }
 
     pub(crate) fn normalize_buffer(&mut self, buffer_id: usize) {
-        self.normalize_buffer_for_insert(
-            buffer_id,
-            matches!(self.mode, Mode::Insert | Mode::Replace),
-        );
+        self.normalize_buffer_for_insert(buffer_id, self.accepts_text_input());
     }
 
     pub(crate) fn normalize_buffer_for_insert(&mut self, buffer_id: usize, insert: bool) {

@@ -150,7 +150,7 @@ impl App {
         // typing it would. The modal modes go through the register paste so
         // that a bare caret pastes after itself and a selection is replaced,
         // which is what every other paste in this editor does.
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if self.accepts_text_input() {
             self.insert_text(&reference);
         } else {
             self.paste_register(
@@ -1218,7 +1218,7 @@ impl App {
             },
         );
         if outside {
-            let anchor = if self.mode == Mode::Select {
+            let anchor = if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend {
                 primary.anchor
             } else {
                 target

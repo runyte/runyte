@@ -22,6 +22,7 @@ pub mod export;
 mod flow;
 pub mod macros;
 pub mod mode_graph;
+pub mod mode_schema;
 mod named;
 pub mod native_preview;
 pub mod native_window;
@@ -1320,6 +1321,38 @@ impl Keymap {
         }
     }
 
+    pub(crate) fn with_motion_shorthand(mut self, enabled: bool) -> Self {
+        self.apply_motion_shorthand(enabled);
+        self
+    }
+
+    pub(crate) fn apply_motion_shorthand(&mut self, enabled: bool) {
+        let motions = if enabled {
+            mode_graph::Motions::Select
+        } else {
+            mode_graph::Motions::Move
+        };
+        if self.overrides.1.as_ref().is_some_and(|tables| {
+            tables.graph.motion_shorthand_modes.iter().any(|name| {
+                tables.graph.motion_shorthand_applies(name)
+                    && tables
+                        .definitions
+                        .get(name)
+                        .is_some_and(|properties| properties.motions != Some(motions))
+            })
+        }) {
+            let tables = std::sync::Arc::make_mut(self.overrides.1.as_mut().unwrap());
+            tables.graph.set_motion_shorthand(motions);
+            for name in &tables.graph.motion_shorthand_modes {
+                if tables.graph.motion_shorthand_applies(name)
+                    && let Some(properties) = tables.definitions.get_mut(name)
+                {
+                    properties.motions = Some(motions);
+                }
+            }
+        }
+    }
+
     pub fn mode_graph(&self) -> Option<&mode_graph::ModeGraph> {
         self.overrides.1.as_ref().map(|tables| &tables.graph)
     }
@@ -1556,6 +1589,13 @@ mod tests {
                 plugin("F12", 2, scoped),
             ])
             .unwrap();
+        for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
+            let id = first.named_mode_for(mode, scoped).unwrap();
+            assert_eq!(
+                first.mode_graph().unwrap().get(id).unwrap().display_name(),
+                mode.label()
+            );
+        }
         assert_index_matches_effective_bindings(&first, &[scoped, BindingScope::Plugin(8)]);
         let refreshed = first
             .with_plugin_bindings(vec![plugin("F11", 4, scoped)])

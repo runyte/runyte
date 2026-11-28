@@ -18,6 +18,7 @@ persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persis
 | `Space ?` | Open contextual help |
 | `Space h k` | Describe a key sequence without executing it (`:describe-key`) |
 | `Space h a` | Browse action descriptions and contracts (`:browse-actions`) |
+| `Space h m` | Inspect the active mode’s properties and their sources (`:describe-mode`) |
 
 `Space h` is the Help prefix. Use `:copy-key-binding` after inspecting a binding
 to copy its YAML configuration.
@@ -162,6 +163,8 @@ text they cross, as in Helix:
   `one two`, as in Helix, whether or not `editor.selecting_motions` is on.
 
 Set `editor.selecting_motions: false` to make these motions move a caret too.
+An explicit `modes.normal.motions` takes priority over this shorthand; see
+[Mode properties](custom-key-bindings.md#mode-properties).
 A word is then selected with `v` first: `v e d` deletes to the end of the word.
 
 #### Yank and paste

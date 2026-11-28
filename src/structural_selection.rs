@@ -364,7 +364,7 @@ pub(crate) fn navigate_text_object(
     selection: &Selection,
     object: SyntaxObject,
     forward: bool,
-    mode: Mode,
+    extend: bool,
 ) -> Result<Option<Selection>, SyntaxError> {
     let captures = syntax.text_object_captures(
         text,
@@ -394,7 +394,7 @@ pub(crate) fn navigate_text_object(
             return range;
         };
         moved = true;
-        if mode == Mode::Select {
+        if extend {
             range.extend_to(target)
         } else {
             Range::point(target)
@@ -963,7 +963,7 @@ mod tests {
                 &Selection::point(inside_first),
                 SyntaxObject::Function,
                 false,
-                Mode::Normal,
+                false,
             )
             .unwrap(),
             Some(Selection::point(first))
@@ -976,7 +976,7 @@ mod tests {
                 &Selection::point(first),
                 SyntaxObject::Function,
                 true,
-                Mode::Normal,
+                false,
             )
             .unwrap(),
             Some(Selection::point(second))
@@ -989,7 +989,7 @@ mod tests {
                 &Selection::single(Range::new(inside_first, inside_first + 1)),
                 SyntaxObject::Function,
                 true,
-                Mode::Select,
+                true,
             )
             .unwrap(),
             Some(Selection::single(Range::new(inside_first, second)))

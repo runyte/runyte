@@ -284,6 +284,7 @@ pub enum ColonCommand {
     Open,
     Path,
     DescribeKey,
+    DescribeMode,
     ActionBrowser,
     CopyBinding,
     CopyMacro,
@@ -482,6 +483,7 @@ impl ColonCommand {
         Self::Open,
         Self::Path,
         Self::DescribeKey,
+        Self::DescribeMode,
         Self::ActionBrowser,
         Self::CopyBinding,
         Self::CopyMacro,
@@ -529,6 +531,7 @@ impl ColonCommand {
             | Self::Notifications
             | Self::Path
             | Self::DescribeKey
+            | Self::DescribeMode
             | Self::ActionBrowser
             | Self::CopyBinding
             | Self::CopyMacro => CommandCategory::View,
@@ -1939,6 +1942,14 @@ use CommandId::{Colon as ColonId, Editor as EditorId};
 use EditorCommand as Editor;
 
 pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        id: ColonId(Colon::DescribeMode),
+        name: "describe-mode",
+        aliases: &[],
+        usage: "describe-mode",
+        description: "Inspect the current mode and its effective properties",
+        arguments: NoArguments,
+    },
     CommandSpec {
         id: ColonId(Colon::DescribeKey),
         name: discovery::DESCRIBE_KEY,
@@ -3496,6 +3507,7 @@ fn valid_colon_parameters(command: ColonCommand, parameters: &InvocationParamete
             | Colon::Notifications
             | Colon::Path
             | Colon::DescribeKey
+            | Colon::DescribeMode
             | Colon::ActionBrowser
             | Colon::CopyBinding
             | Colon::ServiceHealth
@@ -4078,6 +4090,7 @@ fn invocation_from_parts(
                     | ColonCommand::Notifications
                     | ColonCommand::Path
                     | ColonCommand::DescribeKey
+                    | ColonCommand::DescribeMode
                     | ColonCommand::ActionBrowser
                     | ColonCommand::CopyBinding
                     | ColonCommand::ServiceHealth

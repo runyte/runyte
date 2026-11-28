@@ -3,7 +3,7 @@
 use super::{App, Mode};
 use crate::keymap::{
     BindingScope,
-    mode_graph::{ModeId, UnboundKeys},
+    mode_graph::{ModeId, Motions, UnboundKeys},
 };
 
 #[derive(Clone, Debug)]
@@ -140,11 +140,14 @@ impl App {
     pub(super) fn settle_carried_binding_mode(&mut self) {
         self.discard_departed_temporary_mode();
         if !self.role_available(self.mode) {
-            if let Some(source) = self.binding_mode.as_ref().map(|active| active.buffer)
-                && source != self.active().buffer
-                && matches!(self.mode, Mode::Insert | Mode::Replace)
+            if let Some(source) = self.binding_mode.as_ref()
+                && source.buffer != self.active().buffer
+                && matches!(
+                    self.source_unbound_key_policy(source.editing, Some(&source.name)),
+                    UnboundKeys::PassToBuffer | UnboundKeys::Overwrite
+                )
             {
-                self.commit_edit_checkpoint(source);
+                self.commit_edit_checkpoint(source.buffer);
             }
             self.enter_normal_mode();
         }
@@ -187,6 +190,38 @@ impl App {
         }
     }
 
+    pub(super) fn reenter_carried_mode(&mut self, mode: Mode, name: Option<&str>) {
+        let target = name
+            .and_then(|name| self.retained_mode(name, mode))
+            .or_else(|| self.keymap.named_mode_for(mode, self.key_binding_scope()));
+        if self.require_editing_role(mode)
+            && self.enter_mode_with_properties(mode, target)
+            && let Some(id) = target
+        {
+            self.remember_binding_mode(id);
+        }
+    }
+
+    pub(super) fn input_session_policy(&self) -> UnboundKeys {
+        if self.mode == Mode::Command {
+            self.source_unbound_key_policy(
+                self.prompt_origin_mode,
+                self.prompt_origin_binding_mode.as_deref(),
+            )
+        } else {
+            self.unbound_key_policy()
+        }
+    }
+
+    pub(super) fn finish_input_policy_change(&mut self, previous: UnboundKeys, buffer: usize) {
+        if previous != self.input_session_policy() {
+            self.commit_edit_checkpoint(buffer);
+            self.replace_session = None;
+            self.append_insert = None;
+            self.dismiss_popups();
+        }
+    }
+
     pub(super) fn enter_named_binding_mode(&mut self, argument: &str) {
         if matches!(argument, "list" | "session-manager") {
             self.action_failed("UI list modes cannot be entered as editor modes");
@@ -219,27 +254,88 @@ impl App {
             self.action_failed("binding mode is unavailable");
             return;
         };
-        if self.enter_mode_preserving_selection(role.editing_mode()) {
+        if self.enter_mode_with_properties(role.editing_mode(), Some(id)) {
             self.remember_binding_mode(id);
             self.grammar.reset_prefix();
         }
     }
 
-    pub fn unbound_key_policy(&self) -> UnboundKeys {
+    pub fn motion_policy(&self) -> Motions {
+        let Some((graph, id)) = self.keymap.mode_graph().zip(self.current_binding_mode()) else {
+            // Legacy maps used by fixtures have no named property graph.
+            return match self.mode {
+                Mode::Select => Motions::Extend,
+                Mode::Normal if self.config.editor.selecting_motions => Motions::Select,
+                _ => Motions::Move,
+            };
+        };
+        for id in graph.chain(id) {
+            let mode = graph.get(id).expect("same graph");
+            if graph.motion_shorthand_applies(mode.name()) {
+                return if self.config.editor.selecting_motions {
+                    Motions::Select
+                } else {
+                    Motions::Move
+                };
+            }
+            if let Some(motions) = mode.authored().motions {
+                return motions;
+            }
+        }
+        Motions::Move
+    }
+
+    pub(crate) fn accepts_text_input(&self) -> bool {
+        matches!(
+            self.unbound_key_policy(),
+            UnboundKeys::PassToBuffer | UnboundKeys::Overwrite
+        )
+    }
+
+    pub(super) fn overwrites_text_input(&self) -> bool {
+        self.unbound_key_policy() == UnboundKeys::Overwrite
+    }
+
+    pub fn mode_display_name(&self) -> &str {
+        if matches!(self.mode, Mode::Command | Mode::List) {
+            return self.mode.label();
+        }
         self.current_binding_mode()
+            .and_then(|id| self.keymap.mode_graph()?.get(id))
+            .map(|mode| mode.display_name())
+            .unwrap_or_else(|| self.mode.label())
+    }
+
+    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+        name.and_then(|name| self.keymap.mode_graph()?.id(name))
+            .or_else(|| {
+                if mode == self.mode {
+                    self.current_binding_mode()
+                } else {
+                    self.keymap.named_mode_for(mode, self.key_binding_scope())
+                }
+            })
             .and_then(|id| self.keymap.mode_graph()?.get(id))
             .map(|mode| mode.unbound_keys())
             .unwrap_or_else(|| {
                 if self.keymap.mode_graph().is_some() {
                     UnboundKeys::Report
                 } else {
-                    match self.mode {
+                    match mode {
                         Mode::Insert => UnboundKeys::PassToBuffer,
                         Mode::Replace => UnboundKeys::Overwrite,
                         _ => UnboundKeys::Report,
                     }
                 }
             })
+    }
+
+    pub fn unbound_key_policy(&self) -> UnboundKeys {
+        self.source_unbound_key_policy(self.mode, None)
+    }
+
+    pub(super) fn uses_modal_input(&self) -> bool {
+        !matches!(self.mode, Mode::Command | Mode::List) && !self.accepts_text_input()
     }
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.

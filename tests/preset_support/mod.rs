@@ -17,7 +17,21 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
     let mut rows =
         vec!["# Frozen from #151 (0975b492); semantic preset migration baseline.".to_owned()];
     rows.push("[bindings]".into());
-    rows.extend(map.bindings().iter().map(|item| format!("{item:?}")));
+    // Stage 7a adds discovery on a previously unbound key. Keep the frozen
+    // editing parity fixture unchanged and verify the addition separately.
+    let added = map
+        .bindings()
+        .iter()
+        .filter(|item| item.target.name() == "describe-mode")
+        .collect::<Vec<_>>();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].sequence.to_string(), "Space h m");
+    rows.extend(
+        map.bindings()
+            .iter()
+            .filter(|item| item.target.name() != "describe-mode")
+            .map(|item| format!("{item:?}")),
+    );
     rows.push("[namespaces]".into());
     rows.extend(map.namespaces().iter().map(|item| format!("{item:?}")));
     rows.push("[context_actions]".into());
@@ -76,7 +90,11 @@ pub fn preferred_rows(map: &Keymap, fast: bool) -> Vec<String> {
         Mode::List,
     ] {
         let mut seen = std::collections::HashSet::new();
-        for binding in map.bindings() {
+        for binding in map
+            .bindings()
+            .iter()
+            .filter(|binding| binding.target.name() != "describe-mode")
+        {
             if seen.insert(binding.target)
                 && let Some(sequence) = map.global_sequence_for(mode, binding.target)
             {

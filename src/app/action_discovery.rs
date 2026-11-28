@@ -36,6 +36,98 @@ impl Capture {
 }
 
 impl App {
+    pub(super) fn describe_mode(&mut self) {
+        let Some((graph, id)) = self.keymap.mode_graph().zip(self.current_binding_mode()) else {
+            self.open_discovery_page(&format!("UI input state: {}\n", self.mode.label()));
+            return;
+        };
+        let mode = graph.get(id).expect("current graph identity");
+        let chain = graph
+            .chain(id)
+            .map(|id| graph.get(id).unwrap().name())
+            .collect::<Vec<_>>()
+            .join(" → ");
+        let mut text = format!("Describe mode: {}\n\nInheritance: {chain}\n\n", mode.name());
+        let authored = mode.authored();
+        let values = [
+            (
+                "inherits",
+                authored.inherits.clone().unwrap_or_else(|| "none".into()),
+                authored.inherits.is_some(),
+            ),
+            (
+                "unbound-keys",
+                match mode.unbound_keys() {
+                    crate::keymap::mode_graph::UnboundKeys::PassToBuffer => "pass-to-buffer",
+                    crate::keymap::mode_graph::UnboundKeys::Overwrite => "overwrite",
+                    crate::keymap::mode_graph::UnboundKeys::Report => "report",
+                }
+                .into(),
+                authored.unbound_keys.is_some(),
+            ),
+            (
+                "display-name",
+                mode.display_name().into(),
+                authored.display_name.is_some(),
+            ),
+        ];
+        for (property, value, declared) in values {
+            let source = if graph.property_is_configured(mode.name(), property) {
+                if let Some(location) = graph.property_source(mode.name(), property) {
+                    match location.line {
+                        Some(line) => format!("{}:{line}", location.file.display()),
+                        None => location.file.display().to_string(),
+                    }
+                } else {
+                    format!("configuration modes.{}.{}", mode.name(), property)
+                }
+            } else if declared {
+                format!("preset modes.{}.{}", mode.name(), property)
+            } else {
+                "schema default".into()
+            };
+            text.push_str(&format!("{property}: {value}\n  Source: {source}\n"));
+        }
+        let motion_source = graph.chain(id).find(|&candidate| {
+            let mode = graph.get(candidate).unwrap();
+            mode.authored().motions.is_some() || graph.motion_shorthand_applies(mode.name())
+        });
+        let source = motion_source
+            .map(|source| {
+                let owner = graph.get(source).unwrap();
+                if graph.motion_shorthand_applies(owner.name()) {
+                    format!(
+                        "editor.selecting_motions shorthand for modes.{}.motions",
+                        owner.name()
+                    )
+                } else if graph.property_is_configured(owner.name(), "motions") {
+                    match graph.property_source(owner.name(), "motions") {
+                        Some(location) => match location.line {
+                            Some(line) => format!(
+                                "{}:{line} (modes.{}.motions)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                            None => format!(
+                                "{} (modes.{}.motions)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                        },
+                        None => format!("configuration modes.{}.motions", owner.name()),
+                    }
+                } else {
+                    format!("preset modes.{}.motions", owner.name())
+                }
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "motions: {}\n  Source: {source}\n",
+            self.motion_policy().name()
+        ));
+        self.open_discovery_page(&text);
+    }
+
     pub(super) fn start_describe_key(&mut self) {
         if self.has_input_overlay() || self.macro_replay.is_some() {
             self.action_failed("Close the active overlay before describing a key");
@@ -86,7 +178,6 @@ impl App {
         }
         let child = capture.sequence.is_empty()
             && capture.scope == BindingScope::Terminal
-            && capture.mode == Mode::Insert
             && capture.map.terminal_input_route_named(
                 capture.named_mode,
                 key,
@@ -179,9 +270,16 @@ impl App {
                     if let Lookup::ExactAndPrefix { exact, .. } = capture.lookup(&prefix) {
                         text.push_str(&format!("Prefix {prefix} also binds {}. In Insert/Replace, an unmatched suffix resolves that exact binding and reprocesses the suffix; modal input reports no binding. Neither was executed here.\n", exact.description));
                     }
-                    text.push_str(match capture.mode {
-                        Mode::Insert | Mode::Replace => "No keymap binding. Literal text and editing fallback remain owned by the input grammar.\n",
-                        _ => "No keymap binding. Counts, registers and UI-owned keys retain their input-layer meaning.\n",
+                    let literal = capture
+                        .named_mode
+                        .and_then(|id| capture.map.mode_graph()?.get(id))
+                        .is_some_and(|mode| {
+                            mode.unbound_keys() != crate::keymap::mode_graph::UnboundKeys::Report
+                        });
+                    text.push_str(if literal {
+                        "No keymap binding. Literal text and editing fallback remain owned by the input grammar.\n"
+                    } else {
+                        "No keymap binding. Counts, registers and UI-owned keys retain their input-layer meaning.\n"
                     });
                 }
             }

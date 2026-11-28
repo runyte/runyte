@@ -3665,7 +3665,7 @@ fn draw_normal_status(
     session: SessionMode,
     status_area: TuiRect,
 ) {
-    let mode_label = format!(" {} ", status.mode.label());
+    let mode_label = format!(" {} ", status.mode_display_name);
     let left_prefix = format!("│ {} │ {}: ", session.label(), session.directory_label());
     let left_suffix = format!(
         "{}{}{} ",
@@ -6283,6 +6283,7 @@ mod tests {
 
     fn status_with_notifications(counts: NotificationCounts) -> StatusSnapshot {
         StatusSnapshot {
+            mode_display_name: "NOR".into(),
             workspace_number: None,
             mode: Mode::Normal,
             workspace_directory: "/a/very/long/workspace/directory".to_owned(),
@@ -6406,6 +6407,7 @@ mod tests {
         ] {
             let mut status = status_with_notifications(NotificationCounts::default());
             status.mode = mode;
+            status.mode_display_name = mode.label().into();
             let mut terminal = Terminal::new(TestBackend::new(120, 1)).unwrap();
             terminal
                 .draw(|frame| {

@@ -214,7 +214,7 @@ pub trait InputGrammar {
 
     /// Applies state whose meaning depends on the mode reached after the
     /// translated intents ran (currently Runyte's sticky `Z` prefix).
-    fn complete(&mut self, action: GrammarPostAction, resulting_mode: Mode);
+    fn complete(&mut self, action: GrammarPostAction, modal_input: bool);
 
     fn pending_sequence(&self) -> &KeySequence;
 
@@ -1021,26 +1021,21 @@ impl InputGrammar for RunyteGrammar {
         {
             return self.translate_modal(key, context);
         }
-        match context.mode() {
-            Mode::Insert | Mode::Replace => self.translate_insert(input, context),
-            Mode::Normal | Mode::Select => match input {
-                InputEvent::Key(key) => self.translate_modal(key, context),
-                InputEvent::Text(text)
-                    if context.unbound() != crate::keymap::mode_graph::UnboundKeys::Report =>
-                {
-                    Ok(GrammarOutput::one(EditorIntent::InsertText(text)))
-                }
-                InputEvent::Text(_) | InputEvent::ClipboardPaste | InputEvent::Pointer(_) => {
-                    Ok(GrammarOutput::default())
-                }
-            },
-            Mode::Command | Mode::List => Ok(GrammarOutput::default()),
+        if matches!(context.mode(), Mode::Command | Mode::List) {
+            return Ok(GrammarOutput::default());
+        }
+        if context.unbound() != crate::keymap::mode_graph::UnboundKeys::Report {
+            return self.translate_insert(input, context);
+        }
+        match input {
+            InputEvent::Key(key) => self.translate_modal(key, context),
+            _ => Ok(GrammarOutput::default()),
         }
     }
 
-    fn complete(&mut self, action: GrammarPostAction, resulting_mode: Mode) {
+    fn complete(&mut self, action: GrammarPostAction, modal_input: bool) {
         if let GrammarPostAction::RetainPrefixIfModal(key) = action
-            && matches!(resulting_mode, Mode::Normal | Mode::Select)
+            && modal_input
         {
             self.pending.push(key);
         }
@@ -1082,9 +1077,9 @@ impl InputGrammar for ActiveGrammar {
         }
     }
 
-    fn complete(&mut self, action: GrammarPostAction, resulting_mode: Mode) {
+    fn complete(&mut self, action: GrammarPostAction, modal_input: bool) {
         match self {
-            Self::Runyte(grammar) => grammar.complete(action, resulting_mode),
+            Self::Runyte(grammar) => grammar.complete(action, modal_input),
         }
     }
 
@@ -1636,17 +1631,17 @@ mod tests {
             output.post_action,
             GrammarPostAction::RetainPrefixIfModal(Key::char('Z'))
         );
-        grammar.complete(output.post_action, Mode::Normal);
+        grammar.complete(output.post_action, true);
         assert_eq!(grammar.pending_sequence().to_string(), "Z");
         grammar.reset();
         grammar.complete(
             GrammarPostAction::RetainPrefixIfModal(Key::char('Z')),
-            Mode::Insert,
+            false,
         );
         assert!(grammar.pending_sequence().is_empty());
         grammar.complete(
             GrammarPostAction::RetainPrefixIfModal(Key::char('Z')),
-            Mode::Command,
+            false,
         );
         assert!(grammar.pending_sequence().is_empty());
     }

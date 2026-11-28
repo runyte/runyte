@@ -2,6 +2,7 @@
 
 //! Selection-first movement, transactional edits, registers, and syntax actions.
 
+use crate::command::EditorCommand;
 use crate::selection::SelectionExtent;
 
 // Application-module dependencies:
@@ -625,7 +626,8 @@ impl App {
     }
 
     pub(super) fn motion_extends(&self) -> bool {
-        self.step_extend.unwrap_or(self.mode == Mode::Select)
+        self.step_extend
+            .unwrap_or(self.motion_policy() == crate::keymap::mode_graph::Motions::Extend)
     }
 
     pub(super) fn motion(&mut self, motion: Motion) {
@@ -635,10 +637,12 @@ impl App {
     /// Whether a word or find motion should select what it crosses rather
     /// than move a caret. Only Normal mode changes: Select mode already
     /// extends, and a terminal's review selection has motions of its own.
-    pub(super) fn selecting_motions_apply(&self) -> bool {
-        self.step_extend.is_none()
-            && self.config.editor.selecting_motions
-            && self.mode == Mode::Normal
+    pub(super) fn selecting_motions_apply(&self, command: EditorCommand) -> bool {
+        command
+            .descriptor()
+            .supports_crossed_selection_in(self.key_binding_scope())
+            && self.step_extend.is_none()
+            && self.motion_policy() == crate::keymap::mode_graph::Motions::Select
             && self.active_terminal().is_none()
     }
 
@@ -651,7 +655,7 @@ impl App {
     /// character, and an inclusive range extended there would take it too.
     /// The walk reads inclusive ranges, so a half-open one, such as a syntax
     /// expansion leaves, is converted first and the result is inclusive.
-    pub(super) fn word_motion(&mut self, motion: Motion) {
+    pub(super) fn word_motion(&mut self, motion: Motion, command: EditorCommand) {
         let (target, long) = match motion {
             Motion::WordForward => (WordTarget::NextStart, false),
             Motion::WordEnd => (WordTarget::NextEnd, false),
@@ -662,7 +666,7 @@ impl App {
             _ => unreachable!("only word motions select words"),
         };
         let extend = self.motion_extends() && self.active_terminal().is_none();
-        if !extend && !self.selecting_motions_apply() {
+        if !extend && !self.selecting_motions_apply(command) {
             self.motion(motion);
             return;
         }
@@ -1011,11 +1015,9 @@ impl App {
                 } else if let Some(id) = self.active_terminal() {
                     let (_, rows) = self.pane_cells(self.active_pane);
                     let scroll_offset = self.config.editor.scroll_offset;
+                    let extend = self.motion_extends();
                     if let Some(session) = self.terminals.get_mut(id) {
-                        session.goto_review_offset(
-                            offset,
-                            self.step_extend.unwrap_or(self.mode == Mode::Select),
-                        );
+                        session.goto_review_offset(offset, extend);
                         session.focus_review_selection(rows.max(1), scroll_offset);
                     }
                 } else {
@@ -1049,7 +1051,7 @@ impl App {
     pub(crate) fn edit(&mut self, transaction: Transaction) -> bool {
         let buffer_id = self.active().buffer;
         self.interrupt_program_edit(buffer_id);
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if self.accepts_text_input() {
             self.buffers[buffer_id].begin_undo_group();
         }
         let buffer = &self.buffers[buffer_id];
@@ -1100,7 +1102,7 @@ impl App {
                 session.note_transaction(buffer_id, before, after, transaction);
             }
         }
-        if self.mode == Mode::Replace && self.active().buffer == buffer_id {
+        if self.overwrites_text_input() && self.active().buffer == buffer_id {
             // Replace's own overwrites and restorations take the session out
             // around this call. Every other mutation of the active Replace
             // buffer invalidates inverse ranges recorded against older text.
@@ -1178,7 +1180,9 @@ impl App {
     }
 
     pub(super) fn insert_typed_character(&mut self, ch: char) {
-        if !self.config.editor.auto_close || self.mode != Mode::Insert {
+        if !self.config.editor.auto_close
+            || self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+        {
             self.insert_char(ch);
             return;
         }
@@ -1267,24 +1271,6 @@ impl App {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(text.to_owned()));
         self.edit(transaction);
-    }
-
-    pub(super) fn enter_replace_mode(&mut self) {
-        if !self.require_editing_role(Mode::Replace) {
-            return;
-        }
-        let buffer_id = self.active().buffer;
-        let selection = self
-            .active()
-            .selection
-            .transform(|range| Range::point(range.head));
-        self.active_mut().replace_selection(selection);
-        self.buffers[buffer_id].begin_undo_group();
-        self.replace_session = Some(super::ReplaceSession {
-            buffer: buffer_id,
-            steps: Vec::new(),
-        });
-        self.set_editing_role(Mode::Replace);
     }
 
     /// Overwrites one character at every Replace caret, appending at line end.
@@ -1637,7 +1623,7 @@ impl App {
                 continue;
             }
             if self.config.editor.auto_close
-                && self.mode == Mode::Insert
+                && self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
                 && buffer.char_at(head - 1).and_then(pair_closer) == buffer.char_at(head)
                 && buffer.char_at(head).is_some()
                 && !(matches!(buffer.char_at(head - 1), Some('\'' | '"'))
@@ -1718,7 +1704,7 @@ impl App {
                     }
                 }
             }
-            if self.mode == Mode::Insert {
+            if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer {
                 let row = buffer.offset_to_row(head);
                 let start = buffer.line_to_offset(row);
                 if let Some(keep) = crate::indentation::backspace_start(
@@ -2395,7 +2381,7 @@ impl App {
             &self.active().selection,
             object,
             forward,
-            self.mode,
+            self.motion_extends(),
         );
         let selection = match result {
             Ok(Some(selection)) => selection,
@@ -3857,7 +3843,8 @@ impl App {
         // In Runyte's inclusive grammar a selected single character and a
         // Normal-mode caret both have equal endpoints. Select mode is what
         // distinguishes the former, including one-character search matches.
-        let replace_point_ranges = self.mode == Mode::Select;
+        let replace_point_ranges =
+            self.motion_policy() == crate::keymap::mode_graph::Motions::Extend;
 
         // Spans first, changes after: the replaced ones have to be found again
         // once the text has moved under them, and that needs their widths.

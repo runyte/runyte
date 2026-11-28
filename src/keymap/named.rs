@@ -219,6 +219,7 @@ pub(super) fn configure_graph(
     modes: Option<&serde_yaml::Value>,
     buffer_types: Option<&serde_yaml::Value>,
     bind: Option<&serde_yaml::Value>,
+    sources: Option<&crate::config::KeySources>,
 ) -> Result<super::Keymap, String> {
     let Some(tables) = &base.overrides.1 else {
         return Ok(base.clone());
@@ -262,13 +263,41 @@ pub(super) fn configure_graph(
             }
         }
     }
-    if definitions == tables.definitions
+    if modes.is_none()
+        && definitions == tables.definitions
         && starts == tables.buffer_types
         && names.len() == tables.graph.modes().count()
     {
         return Ok(base.clone());
     }
-    let graph = ModeGraph::compile(&definitions, &names, &[], &starts, &required_buffer_types())?;
+    let mut graph =
+        ModeGraph::compile(&definitions, &names, &[], &starts, &required_buffer_types())?;
+    graph.configuration_properties = tables.graph.configuration_properties.clone();
+    graph.motion_shorthand_modes = tables.graph.motion_shorthand_modes.clone();
+    if let Some(modes) = modes.and_then(serde_yaml::Value::as_mapping) {
+        for (mode, properties) in modes {
+            if let (Some(mode), Some(properties)) = (mode.as_str(), properties.as_mapping()) {
+                for property in properties.keys().filter_map(serde_yaml::Value::as_str) {
+                    graph
+                        .configuration_properties
+                        .entry(mode.into())
+                        .or_default()
+                        .insert(
+                            property.into(),
+                            sources
+                                .and_then(|sources| {
+                                    sources.location(&[
+                                        "modes".into(),
+                                        mode.into(),
+                                        property.into(),
+                                    ])
+                                })
+                                .cloned(),
+                        );
+                }
+            }
+        }
+    }
     let mut candidate = base.clone();
     candidate.overrides.1 = Some(std::sync::Arc::new(Tables {
         graph,
@@ -626,7 +655,9 @@ pub(super) fn plugin_bindings(
                     name.clone(),
                     super::mode_graph::Properties {
                         inherits: Some(parent.name().to_owned()),
-                        unbound_keys: parent.unbound_keys(),
+                        unbound_keys: Some(parent.unbound_keys()),
+                        display_name: Some(parent.display_name().into()),
+                        motions: None,
                     },
                 );
                 owners.insert(name);
@@ -647,6 +678,8 @@ pub(super) fn plugin_bindings(
             result.push(copy);
         }
     }
+    let configuration_properties = tables.graph.configuration_properties.clone();
+    let motion_shorthand_modes = tables.graph.motion_shorthand_modes.clone();
     tables.graph = ModeGraph::compile(
         &definitions,
         &[],
@@ -655,6 +688,8 @@ pub(super) fn plugin_bindings(
         &required_buffer_types(),
     )
     .map_err(anyhow::Error::msg)?;
+    tables.graph.configuration_properties = configuration_properties;
+    tables.graph.motion_shorthand_modes = motion_shorthand_modes;
     tables.definitions = definitions;
     // Reject collisions before inheritance suppresses duplicates.
     for binding in &result {

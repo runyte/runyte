@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MPL-2.0
+//! The public mode property schema, shared by the guide and embedded help.
+
+pub struct Property {
+    pub name: &'static str,
+    pub values: &'static str,
+    pub default: &'static str,
+    pub meaning: &'static str,
+}
+
+pub const PROPERTIES: &[Property] = &[
+    Property {
+        name: "inherits",
+        values: "A declared mode name, or null",
+        default: "none",
+        meaning: "Parent binding table searched after this mode's own bindings.",
+    },
+    Property {
+        name: "unbound-keys",
+        values: "pass-to-buffer, overwrite, report; null resets to the default",
+        default: "report",
+        meaning: "Behavior after the whole binding chain has no match. This property is not inherited.",
+    },
+    Property {
+        name: "motions",
+        values: "move, select, extend; null inherits",
+        default: "inherited value, or move",
+        meaning: "Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property.",
+    },
+    Property {
+        name: "display-name",
+        values: "1–64 UTF-8 bytes without control characters; null resets to the mode name",
+        default: "the mode name",
+        meaning: "Label shown in the status line. This property is not inherited.",
+    },
+];
+
+pub fn reference() -> String {
+    let mut output =
+        String::from("| Property | Values | Default | Meaning |\n| --- | --- | --- | --- |\n");
+    for property in PROPERTIES {
+        output.push_str(&format!(
+            "| `{}` | {} | {} | {} |\n",
+            property.name, property.values, property.default, property.meaning
+        ));
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn guide_contains_the_generated_mode_schema() {
+        let guide =
+            include_str!("../../docs/user-guide/custom-key-bindings.md").replace("\r\n", "\n");
+        let table = guide
+            .split_once("<!-- mode-schema:start -->\n")
+            .unwrap()
+            .1
+            .split_once("<!-- mode-schema:end -->")
+            .unwrap()
+            .0;
+        assert_eq!(table, super::reference());
+    }
+}

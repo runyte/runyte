@@ -565,3 +565,17 @@ fn macro_file_provenance_survives_removal_after_load() {
         .unwrap();
     assert_eq!(location.file, root.0.join("macros.d/greeting.yaml"));
 }
+
+#[test]
+fn mode_property_provenance_is_captured_without_a_keys_section() {
+    let root = Root::new();
+    root.write("config.yaml", "modes:\n  normal:\n    display-name: Edit\n");
+    let config = root.load().unwrap();
+    fs::remove_file(root.0.join("config.yaml")).unwrap();
+    let location = config
+        .key_sources
+        .location(&["modes".into(), "normal".into(), "display-name".into()])
+        .unwrap();
+    assert_eq!(location.file, root.0.join("config.yaml"));
+    assert_eq!(location.line, Some(3));
+}

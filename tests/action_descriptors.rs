@@ -79,6 +79,11 @@ fn every_builtin_identity_has_a_complete_descriptor() {
         );
         assert!(!d.metadata.description.is_empty());
         assert!(!d.policy.effects.is_empty(), "{id:?}");
+        assert!(
+            !d.supports_crossed_selection || d.supports_extend,
+            "crossed selection must implement motion extension: {id:?}"
+        );
+        assert!(!d.supports_crossed_selection_in(BindingScope::Terminal));
         assert_eq!(d.metadata.capability, id.capability());
         assert_eq!(d.category, id.category());
         assert_eq!(d.palette_context, id.context());
@@ -492,4 +497,31 @@ fn generated_page_destinations_describe_owned_mode_transitions() {
             "{command:?}"
         );
     }
+}
+
+#[test]
+fn crossed_selection_metadata_matches_the_preset_word_and_find_motions() {
+    use runyte::command::{ColonCommand, CommandId};
+    use runyte::keymap::{BindingScope, KeySequence, Lookup, default_keymap};
+    let expected = ["w", "b", "e", "W", "B", "E", "f", "t", "F", "T"]
+        .map(|key| {
+            let Lookup::Exact(binding) = default_keymap().lookup_in(
+                runyte::command::Mode::Normal,
+                BindingScope::Global,
+                &KeySequence::parse(key).unwrap(),
+            ) else {
+                panic!("missing {key}");
+            };
+            binding.target.id()
+        })
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
+    let actual = EditorCommand::ALL
+        .iter()
+        .copied()
+        .map(CommandId::Editor)
+        .chain(ColonCommand::ALL.iter().copied().map(CommandId::Colon))
+        .filter(|id| id.descriptor().unwrap().supports_crossed_selection)
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(actual, expected);
 }

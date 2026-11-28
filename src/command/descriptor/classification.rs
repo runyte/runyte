@@ -568,6 +568,7 @@ pub(super) const fn colon_classification(command: ColonCommand) -> ActionClassif
         | C::GitWorktrees
         | C::Notifications
         | C::DescribeKey
+        | C::DescribeMode
         | C::ActionBrowser => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Opens or updates a workflow destination with the mode belonging to that destination.",

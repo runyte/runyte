@@ -163,6 +163,7 @@ pub struct ActionDescriptor {
     pub classification: ActionClassification,
     pub uses_register: bool,
     pub supports_extend: bool,
+    pub supports_crossed_selection: bool,
     /// The existing palette spelling, aliases, argument format and requirement.
     /// `usage` records formats more precise than Path/FreeText. Presence of
     /// interactive operands never grants a new palette argument form.
@@ -174,6 +175,12 @@ pub struct ActionDescriptor {
 }
 
 impl ActionDescriptor {
+    pub fn supports_crossed_selection_in(self, scope: BindingScope) -> bool {
+        self.supports_crossed_selection
+            && self.supports_extend_in(scope)
+            && scope != BindingScope::Terminal
+    }
+
     /// Extension must be implemented by the visible view, not its hidden buffer.
     pub fn supports_extend_in(self, scope: BindingScope) -> bool {
         self.supports_extend
@@ -291,6 +298,19 @@ impl EditorCommand {
                     | EditorCommand::DirectoryPaste
                     | EditorCommand::TerminalPaste
             ),
+            supports_crossed_selection: matches!(
+                self,
+                EditorCommand::MoveWordForward
+                    | EditorCommand::MoveWordBackward
+                    | EditorCommand::MoveWordEnd
+                    | EditorCommand::MoveLongWordForward
+                    | EditorCommand::MoveLongWordBackward
+                    | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::FindNextChar
+                    | EditorCommand::FindPreviousChar
+                    | EditorCommand::FindTillNextChar
+                    | EditorCommand::FindTillPreviousChar
+            ),
             supports_extend: matches!(
                 self,
                 EditorCommand::MediaMoveUp
@@ -354,6 +374,7 @@ impl ColonCommand {
             classification: classification::colon_classification(self),
             uses_register: false,
             supports_extend: false,
+            supports_crossed_selection: false,
             palette: Some(spec),
             palette_context: id.context(),
             view_overrides: &[],
@@ -368,7 +389,7 @@ impl ColonCommand {
             C::InitializeWorkspace => &[File, Configuration, Background, View, Application],
             C::CloseBuffer | C::ForceCloseBuffer => &[View],
             C::DescribeKey => &[Prompt, View, Mode],
-            C::ActionBrowser => &[View, Mode],
+            C::ActionBrowser | C::DescribeMode => &[View, Mode],
             C::CopyBinding | C::CopyMacro => &[Register],
             C::DiffDisk => &[File, View],
             C::DiffRemote => &[Background, View],

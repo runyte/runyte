@@ -54,8 +54,11 @@ impl App {
     /// Replaces the binding registry. Primarily useful to deterministic
     /// embedders and tests that need a keymap smaller than the default one.
     pub fn set_keymap(&mut self, keymap: std::sync::Arc<Keymap>) {
+        let previous_policy = self.input_session_policy();
+        let buffer = self.active().buffer;
         self.keymap = keymap;
         self.rebind_named_mode();
+        self.finish_input_policy_change(previous_policy, buffer);
         self.reset_program_input();
     }
 
@@ -66,6 +69,8 @@ impl App {
     /// state of its own, and a stale one would answer keys the reader has
     /// already turned off.
     pub(super) fn sync_keymap(&mut self) {
+        let previous_policy = self.input_session_policy();
+        let buffer = self.active().buffer;
         let keymap = self
             .configured_keymaps
             .as_ref()
@@ -76,12 +81,14 @@ impl App {
         self.keymap = std::sync::Arc::new(
             keymap
                 .with_indent_style(self.config.editor.indent)
+                .with_motion_shorthand(self.config.editor.selecting_motions)
                 .with_indent_overrides(
                     !self.config.indentation.languages.is_empty()
                         || !self.config.indentation.files.is_empty(),
                 ),
         );
         self.rebind_named_mode();
+        self.finish_input_policy_change(previous_policy, buffer);
         // Synchronous configuration steps may refresh presentation while a
         // binding is executing. The acknowledged cursor owns its continuation.
         if !self.executing_program {
@@ -132,11 +139,7 @@ impl App {
             return None;
         }
         match self.grammar.kind() {
-            crate::command::GrammarKind::Runyte
-                if matches!(self.mode, Mode::Normal | Mode::Select) =>
-            {
-                Some(self.mode)
-            }
+            crate::command::GrammarKind::Runyte if self.uses_modal_input() => Some(self.mode),
             crate::command::GrammarKind::Runyte => None,
         }
     }
@@ -144,7 +147,7 @@ impl App {
     /// Registry mode a frontend should use while observing this key.
     pub fn key_hint_mode_for_key(&self, key: KeyStroke) -> Option<Mode> {
         if self.jump.is_none()
-            && matches!(self.mode, Mode::Insert | Mode::Replace)
+            && self.accepts_text_input()
             && (key.canonical_for_binding() == self.keymap.window_prefix()
                 || !self.grammar.pending_sequence().is_empty())
         {
@@ -983,7 +986,7 @@ impl App {
                         self.reset_program_input();
                         // Native paste is a semantic input, independent of key
                         // remapping. Its explicit tail matches the preset roles.
-                        let normal_tail = matches!(self.mode, Mode::Normal | Mode::Select);
+                        let normal_tail = self.uses_modal_input();
                         if !normal_tail || self.require_editing_role(Mode::Normal) {
                             self.execute_editor_command(EditorCommand::ClipboardPaste)?;
                             if normal_tail && !self.status_error && !self.sequence_halted {
@@ -1501,7 +1504,7 @@ impl App {
                 // rather than placing an Insert caret, so its head addresses a
                 // character even when the pane was in Insert mode.
                 let extend = press(PointerAction::Extend);
-                let insert = matches!(self.mode, Mode::Insert | Mode::Replace) && !extend;
+                let insert = self.accepts_text_input() && !extend;
                 let Some(offset) =
                     self.pointer_offset(view, pane_id, event.column, event.row, insert)
                 else {
@@ -1510,6 +1513,9 @@ impl App {
                 };
                 self.selection_drag_origin = self.capture_selection_origin();
                 let previous_mode = self.mode;
+                let previous_binding_mode = self.binding_mode_name();
+                let previous_accepts_text = self.accepts_text_input();
+                let previous_overwrites = self.overwrites_text_input();
                 let anchor = if extend {
                     self.pointer_anchor(pane_id)
                 } else {
@@ -1530,9 +1536,9 @@ impl App {
                 );
                 if extend && anchor != offset {
                     self.set_editing_role(Mode::Select);
-                } else if matches!(previous_mode, Mode::Insert | Mode::Replace) {
-                    self.set_editing_role(previous_mode);
-                    if previous_mode == Mode::Replace {
+                } else if previous_accepts_text {
+                    self.restore_binding_mode(previous_mode, previous_binding_mode.as_deref());
+                    if previous_overwrites {
                         self.replace_session = Some(super::ReplaceSession {
                             buffer: self.active().buffer,
                             steps: Vec::new(),
@@ -1981,7 +1987,9 @@ impl App {
                 });
             }
             let result = self.open_navigation_target(target, Some(directory), true);
-            if self.active_terminal().is_none() && self.mode == Mode::Insert {
+            if self.active_terminal().is_none()
+                && self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            {
                 self.enter_normal_mode();
             }
             result.map(|()| true)
@@ -2298,7 +2306,7 @@ impl App {
         }
 
         // A pending sequence is already owned by the editor grammar.
-        if self.mode == Mode::Insert
+        if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             && let Some(id) = self.active_terminal()
             && self.grammar.pending_sequence().is_empty()
             && self.keymap.terminal_input_route_named(
@@ -2317,7 +2325,7 @@ impl App {
             .lookup(crate::keymap::ui::Owner::ContextLauncher, key)
             == Some(crate::keymap::ui::Action::OpenActions)
             && !self.directory_tree.focused
-            && matches!(self.mode, Mode::Normal | Mode::Select)
+            && self.uses_modal_input()
             && self.grammar.pending_sequence().is_empty()
             && self.grammar.awaiting_character().is_none()
         {
@@ -2402,7 +2410,7 @@ impl App {
             // Character operands remain structural, including modified characters.
             && !(matches!(key.code, KeyCode::Char(_))
                 && (self.grammar.awaiting_character().is_some()
-                    || (matches!(self.mode, Mode::Insert | Mode::Replace)
+                    || (self.accepts_text_input()
                         && !key.modifiers.intersects(
                             Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER,
                         ))))
@@ -2591,7 +2599,6 @@ impl App {
         // that, so a multi-line paste into a shell is data rather than a
         // sequence of commands it runs as they arrive.
         if let Some(id) = self.active_terminal()
-            && matches!(self.mode, Mode::Insert)
             && self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             && let Some(session) = self.terminals.get_mut(id)
         {
@@ -2601,22 +2608,13 @@ impl App {
             return Ok(());
         }
 
-        match self.mode {
-            Mode::Insert | Mode::Replace => {
-                return self.handle_editor_input(InputEvent::Text(text.to_owned()));
-            }
-            Mode::Command => {
-                let cursor = char_to_byte(&self.command, self.command_cursor);
-                self.command.insert_str(cursor, text);
-                self.command_cursor += text.chars().count();
-                self.command_selection = 0;
-            }
-            Mode::Normal | Mode::Select
-                if self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::Report =>
-            {
-                return self.handle_editor_input(InputEvent::Text(text.to_owned()));
-            }
-            Mode::Normal | Mode::Select | Mode::List => {}
+        if self.mode == Mode::Command {
+            let cursor = char_to_byte(&self.command, self.command_cursor);
+            self.command.insert_str(cursor, text);
+            self.command_cursor += text.chars().count();
+            self.command_selection = 0;
+        } else if self.mode != Mode::List && self.accepts_text_input() {
+            return self.handle_editor_input(InputEvent::Text(text.to_owned()));
         }
         Ok(())
     }
@@ -2635,24 +2633,8 @@ impl App {
 
     fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
         loop {
-            if matches!(self.mode, Mode::Insert | Mode::Replace)
-                // A terminal is pane content in front of its backing buffer.
-                // The terminal-specific gate in `handle_key_stroke` only lets
-                // Runyte-owned keys reach this grammar, so a read-only backing
-                // buffer must not reject those commands before they dispatch.
-                && self.active_terminal().is_none()
-                && let Some(reason) = self.active_buffer().read_only_reason()
-                && matches!(
-                    self.grammar.kind(),
-                    crate::command::GrammarKind::Runyte
-                )
-            {
-                self.set_editing_role(Mode::Normal);
-                self.action_failed(reason);
-                return Ok(());
-            }
             if let InputEvent::Key(key) = &input
-                && matches!(self.mode, Mode::Insert | Mode::Replace)
+                && self.accepts_text_input()
                 && self.grammar.pending_sequence().is_empty()
                 && self.grammar.awaiting_character().is_none()
                 && self.handle_completion_key(*key)
@@ -2801,7 +2783,8 @@ impl App {
             } else {
                 self.finish_program_undo(!self.status_error && !self.sequence_halted);
             }
-            self.grammar.complete(post_action, self.mode);
+            let modal_input = self.uses_modal_input();
+            self.grammar.complete(post_action, modal_input);
             if let Some((sequence, target)) = resolved_binding {
                 let outcome = command_outcome.unwrap_or_else(|| {
                     if self.status_error {
@@ -2827,7 +2810,7 @@ impl App {
                 );
             }
             if let Some(mode) = self.grammar.preferred_mode()
-                && matches!(self.mode, Mode::Normal | Mode::Select)
+                && self.uses_modal_input()
             {
                 self.set_editing_role(mode);
             }
@@ -2835,7 +2818,7 @@ impl App {
             let Some(next) = reprocess else {
                 return Ok(());
             };
-            if !matches!(self.mode, Mode::Insert | Mode::Replace) {
+            if !self.accepts_text_input() {
                 return Ok(());
             }
             input = next;
@@ -2867,7 +2850,7 @@ impl App {
             return;
         }
         self.search_selection = None;
-        if self.mode == Mode::Select {
+        if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend {
             let count = self.active().selection.len();
             self.status(format!(
                 "{count} selection{}",
@@ -4013,7 +3996,11 @@ impl App {
                 self.set_editing_role(
                     if matches!(
                         invocation.id(),
-                        CommandId::Colon(ColonCommand::DescribeKey | ColonCommand::ActionBrowser)
+                        CommandId::Colon(
+                            ColonCommand::DescribeKey
+                                | ColonCommand::DescribeMode
+                                | ColonCommand::ActionBrowser
+                        )
                     ) {
                         self.prompt_origin_mode
                     } else {
@@ -4022,7 +4009,11 @@ impl App {
                 );
                 if matches!(
                     invocation.id(),
-                    CommandId::Colon(ColonCommand::DescribeKey | ColonCommand::ActionBrowser)
+                    CommandId::Colon(
+                        ColonCommand::DescribeKey
+                            | ColonCommand::DescribeMode
+                            | ColonCommand::ActionBrowser
+                    )
                 ) {
                     let name = self.prompt_origin_binding_mode.clone();
                     self.restore_binding_mode(self.prompt_origin_mode, name.as_deref());
@@ -4030,7 +4021,8 @@ impl App {
                 let outcome = self.execute(invocation)?;
                 self.report_completed_action(&format!(":{name}"), &description, outcome);
                 if let Some(mode) = self.grammar.preferred_mode()
-                    && matches!(self.mode, Mode::Normal | Mode::Select)
+                    && (!matches!(self.mode, Mode::Command | Mode::List)
+                        && !self.accepts_text_input())
                 {
                     self.set_editing_role(mode);
                 }
@@ -4663,12 +4655,12 @@ impl App {
                 self.push_jump();
                 self.motion(Motion::FileEnd);
             }
-            Command::MoveWordForward => self.word_motion(Motion::WordForward),
-            Command::MoveWordBackward => self.word_motion(Motion::WordBack),
-            Command::MoveWordEnd => self.word_motion(Motion::WordEnd),
-            Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward),
-            Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack),
-            Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd),
+            Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
+            Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
+            Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
+            Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward, command),
+            Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
+            Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
             Command::GotoNextParagraph => self.motion(Motion::NextParagraph),
             Command::GotoPreviousParagraph => self.motion(Motion::PreviousParagraph),
             Command::FindNextChar
@@ -5032,16 +5024,18 @@ impl App {
             Command::CloseWindow => self.close_pane(),
             Command::OnlyWindow => self.only_window(),
             Command::EqualizeWindows => self.equalize_panes(),
-            Command::DeleteWordBackward if self.mode == Mode::Replace => {
+            Command::DeleteWordBackward if self.overwrites_text_input() => {
                 self.restore_replace_word()
             }
             Command::DeleteWordBackward => self.delete_word_backward(),
             Command::DeleteWordForward => self.delete_word_forward(),
-            Command::DeleteToLineStart if self.mode == Mode::Replace => self.restore_replace_line(),
+            Command::DeleteToLineStart if self.overwrites_text_input() => {
+                self.restore_replace_line()
+            }
             Command::DeleteToLineStart => self.delete_to_line_start(),
             Command::DeleteToLineEnd => self.delete_to_line_end(),
             Command::DeleteCharBackward => {
-                if self.mode != Mode::Replace {
+                if !self.overwrites_text_input() {
                     self.edit_backspace();
                 } else {
                     self.restore_replace_step();
@@ -5052,13 +5046,13 @@ impl App {
                 self.edit_delete();
                 self.refresh_explicit_completion_filter();
             }
-            Command::InsertNewline if self.mode == Mode::Replace => self.replace_mode_text("\n"),
+            Command::InsertNewline if self.overwrites_text_input() => self.replace_mode_text("\n"),
             Command::InsertNewline => self.edit_newline(),
-            Command::InsertTab if self.mode == Mode::Replace => {
+            Command::InsertTab if self.overwrites_text_input() => {
                 self.replace_mode_indentation(self.active_indentation().style)
             }
             Command::InsertTab => self.insert_indentation(self.active_indentation().style),
-            Command::InsertLiteralTab if self.mode == Mode::Replace => {
+            Command::InsertLiteralTab if self.overwrites_text_input() => {
                 self.replace_mode_indentation(self.active_indentation().style.other())
             }
             Command::InsertLiteralTab => {
@@ -5095,8 +5089,7 @@ impl App {
             Command::RenameSymbol => self.lsp_rename_prompt(),
             Command::CodeAction => self.lsp_code_actions(),
             Command::TriggerCompletion => {
-                if self.has_language_server() && !matches!(self.mode, Mode::Insert | Mode::Replace)
-                {
+                if self.has_language_server() && !self.accepts_text_input() {
                     if !self.require_editing_role(Mode::Insert) {
                         return Ok(());
                     }
@@ -5768,10 +5761,12 @@ impl App {
         selection: Selection,
         _semantics: SelectionSemantics,
         mode: Mode,
+        name: Option<&str>,
     ) -> Selection {
-        if matches!(mode, Mode::Insert | Mode::Replace) {
+        let policy = self.source_unbound_key_policy(mode, name);
+        if policy != crate::keymap::mode_graph::UnboundKeys::Report {
             let buffer = &self.buffers[buffer_id];
-            let append = mode == Mode::Insert
+            let append = policy == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
                 && self
                     .append_insert
                     .as_ref()
@@ -5795,28 +5790,48 @@ impl App {
 
     /// Mode transition housekeeping without Escape's selection conversion.
     pub(super) fn enter_mode_preserving_selection(&mut self, mode: Mode) -> bool {
+        let id = self.keymap.named_mode_for(mode, self.key_binding_scope());
+        self.enter_mode_with_properties(mode, id)
+    }
+
+    pub(super) fn enter_mode_with_properties(
+        &mut self,
+        mode: Mode,
+        target: Option<crate::keymap::mode_graph::ModeId>,
+    ) -> bool {
+        use crate::keymap::mode_graph::{Motions, UnboundKeys};
+        let policy = target
+            .and_then(|id| self.keymap.mode_graph()?.get(id))
+            .map(|mode| mode.unbound_keys())
+            .unwrap_or_else(|| self.source_unbound_key_policy(mode, None));
+        let accepts_text = matches!(policy, UnboundKeys::PassToBuffer | UnboundKeys::Overwrite);
+        let extends = target
+            .and_then(|id| {
+                self.keymap
+                    .mode_graph()
+                    .map(|graph| graph.motions(id) == Motions::Extend)
+            })
+            .unwrap_or(false);
         if let Some(id) = self.active_terminal() {
-            if mode == Mode::Replace {
+            if policy == UnboundKeys::Overwrite {
                 self.action_failed("replace mode needs an editable buffer");
                 return false;
             }
             let (_, rows) = self.pane_cells(self.active_pane);
             let scroll_offset = self.config.editor.scroll_offset;
             let session = self.terminals.get_mut(id).expect("active terminal");
-            match mode {
-                Mode::Insert => session.scroll_to_live(),
-                Mode::Select => {
-                    session.begin_review();
-                    session.focus_review_selection(rows.max(1), scroll_offset);
-                }
-                _ => {}
+            if policy == UnboundKeys::PassToBuffer {
+                session.scroll_to_live();
+            } else if extends {
+                session.begin_review();
+                session.focus_review_selection(rows.max(1), scroll_offset);
             }
             self.line_select = None;
             self.set_editing_role(mode);
             self.grammar.reset_prefix();
             return true;
         }
-        if matches!(mode, Mode::Insert | Mode::Replace) {
+        if accepts_text {
             if matches!(
                 self.key_binding_scope(),
                 crate::keymap::BindingScope::DirectoryTree | crate::keymap::BindingScope::Media
@@ -5830,22 +5845,29 @@ impl App {
             }
         }
         self.line_select = None;
-        if mode == Mode::Select {
+        if extends {
             self.begin_media_selection();
         }
-        if self.mode == mode {
+        if self.mode == mode
+            && self.current_binding_mode() == target
+            && (policy != UnboundKeys::Overwrite
+                || self
+                    .replace_session
+                    .as_ref()
+                    .is_some_and(|session| session.buffer == self.active().buffer))
+        {
             self.set_editing_role(mode);
             return true;
         }
         let buffer = self.active().buffer;
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if self.accepts_text_input() {
             self.commit_edit_checkpoint(buffer);
         }
         self.replace_session = None;
         self.append_insert = None;
-        if matches!(mode, Mode::Insert | Mode::Replace) {
+        if accepts_text {
             self.buffers[buffer].begin_undo_group();
-            if mode == Mode::Replace {
+            if policy == UnboundKeys::Overwrite {
                 self.replace_session = Some(super::ReplaceSession {
                     buffer,
                     steps: Vec::new(),
@@ -5864,6 +5886,7 @@ impl App {
             self.active().selection.clone(),
             self.active().selection_semantics(),
             self.mode,
+            self.binding_mode_name().as_deref(),
         );
         self.active_mut().replace_selection(selection);
         self.active_mut()
@@ -5873,7 +5896,7 @@ impl App {
 
     pub(super) fn enter_normal_mode(&mut self) {
         let buffer_id = self.active().buffer;
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if self.accepts_text_input() {
             self.commit_edit_checkpoint(buffer_id);
         }
         let selection = self.normal_mode_selection(
@@ -5881,6 +5904,7 @@ impl App {
             self.active().selection.clone(),
             self.active().selection_semantics(),
             self.mode,
+            self.binding_mode_name().as_deref(),
         );
         self.active_mut().replace_selection(selection);
         self.replace_session = None;
@@ -5928,7 +5952,7 @@ impl App {
         let Some(append) = &self.append_insert else {
             return;
         };
-        if self.mode != Mode::Insert
+        if self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             || append.pane != self.active_pane
             || append.buffer != self.active().buffer
             || append.carets != self.active().selection
@@ -5955,7 +5979,7 @@ impl App {
         let buffer = self.active().buffer;
         let carets = self.active().selection.clone();
         let revision = self.buffers[buffer].revision();
-        if self.mode == Mode::Insert
+        if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             && let Some(append) = &mut self.append_insert
             && append.pane == pane
             && append.buffer == buffer
@@ -6297,7 +6321,7 @@ impl App {
                     | EditorCommand::FindTillNextChar
                     | EditorCommand::FindTillPreviousChar
             );
-            let selecting = repeated_character_command && self.selecting_motions_apply();
+            let selecting = self.selecting_motions_apply(command);
             let repetitions = if self.macro_replay.is_some()
                 && !self.atomic_program_replay
                 && repeated_character_command
@@ -6434,11 +6458,9 @@ impl App {
             if let Some(id) = self.active_terminal() {
                 let (_, rows) = self.pane_cells(self.active_pane);
                 let scroll_offset = self.config.editor.scroll_offset;
+                let extend = self.motion_extends();
                 if let Some(session) = self.terminals.get_mut(id) {
-                    session.goto_review_line(
-                        line,
-                        self.step_extend.unwrap_or(self.mode == Mode::Select),
-                    );
+                    session.goto_review_line(line, extend);
                     session.focus_review_selection(rows.max(1), scroll_offset);
                 }
             } else {
@@ -6856,6 +6878,10 @@ impl App {
             }
             (Colon::Notifications, InvocationParameters::None) => {
                 self.open_notifications_buffer();
+                Ok(())
+            }
+            (Colon::DescribeMode, InvocationParameters::None) => {
+                self.describe_mode();
                 Ok(())
             }
             (Colon::DescribeKey, InvocationParameters::None) => {

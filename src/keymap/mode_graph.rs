@@ -5,7 +5,7 @@
 //! identity; neither names nor buffer types add a second lookup dimension.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Bounds apply to the effective graph, including the selected preset.
 pub const MAX_MODES: usize = 256;
@@ -29,14 +29,37 @@ pub enum UnboundKeys {
     Report,
 }
 
-/// Only the stage 4 properties. Editing properties belong to stage 7.
+/// Motion treatment inherited through the named mode chain.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Motions {
+    #[default]
+    Move,
+    Select,
+    Extend,
+}
+impl Motions {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Move => "move",
+            Self::Select => "select",
+            Self::Extend => "extend",
+        }
+    }
+}
+
+/// Authored mode properties; omitted display names use the mode identity.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Properties {
     #[serde(default)]
     pub inherits: Option<String>,
     #[serde(default)]
-    pub unbound_keys: UnboundKeys,
+    pub unbound_keys: Option<UnboundKeys>,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub motions: Option<Motions>,
 }
 
 pub type Definitions = BTreeMap<String, Properties>;
@@ -87,11 +110,19 @@ pub struct BindingMode {
     name: String,
     parent: Option<ModeId>,
     unbound_keys: UnboundKeys,
+    display_name: Option<String>,
+    authored: Properties,
 }
 
 impl BindingMode {
     pub fn name(&self) -> &str {
         &self.name
+    }
+    pub fn authored(&self) -> &Properties {
+        &self.authored
+    }
+    pub fn display_name(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.name)
     }
     pub fn parent(&self) -> Option<ModeId> {
         self.parent
@@ -103,6 +134,9 @@ impl BindingMode {
 
 #[derive(Clone, Debug, Default)]
 pub struct ModeGraph {
+    pub(crate) motion_shorthand_modes: BTreeSet<String>,
+    pub(crate) configuration_properties:
+        BTreeMap<String, BTreeMap<String, Option<crate::config::KeySourceLocation>>>,
     generation: u64,
     modes: Vec<BindingMode>,
     names: HashMap<String, ModeId>,
@@ -124,12 +158,41 @@ pub(crate) fn valid_name(name: &str) -> Result<(), String> {
 }
 
 impl ModeGraph {
+    pub fn motion_shorthand_applies(&self, name: &str) -> bool {
+        self.motion_shorthand_modes.contains(name) && !self.property_is_configured(name, "motions")
+    }
+
+    pub(crate) fn set_motion_shorthand(&mut self, motions: Motions) {
+        for name in &self.motion_shorthand_modes {
+            if self.motion_shorthand_applies(name)
+                && let Some(id) = self.id(name)
+            {
+                self.modes[id.index].authored.motions = Some(motions);
+            }
+        }
+    }
+
+    pub fn motions_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.motions.is_some())
+        })
+    }
+
+    pub fn motions(&self, id: ModeId) -> Motions {
+        self.motions_source(id)
+            .and_then(|id| self.get(id)?.authored.motions)
+            .unwrap_or_default()
+    }
+
     /// Identity generations differ between compilations; execution structure does not.
     pub(crate) fn same_structure(&self, other: &Self) -> bool {
         self.modes.len() == other.modes.len()
             && self.modes.iter().zip(&other.modes).all(|(a, b)| {
                 a.name == b.name
                     && a.unbound_keys == b.unbound_keys
+                    && a.display_name == b.display_name
+                    && a.authored.motions == b.authored.motions
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })
             && self.roles.len() == other.roles.len()
@@ -179,6 +242,13 @@ impl ModeGraph {
         };
         for (name, properties) in &definitions {
             valid_name(name)?;
+            if properties.display_name.as_ref().is_some_and(|name| {
+                name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control)
+            }) {
+                return Err(format!(
+                    "modes.{name}.display-name must be 1 through {MAX_NAME_BYTES} bytes without control characters"
+                ));
+            }
             let id = ModeId {
                 graph: graph.generation,
                 index: graph.modes.len(),
@@ -187,7 +257,9 @@ impl ModeGraph {
             graph.modes.push(BindingMode {
                 name: name.clone(),
                 parent: None,
-                unbound_keys: properties.unbound_keys,
+                unbound_keys: properties.unbound_keys.unwrap_or_default(),
+                authored: properties.clone(),
+                display_name: properties.display_name.clone(),
             });
         }
         for (name, properties) in &definitions {
@@ -300,6 +372,23 @@ impl ModeGraph {
         Ok(graph)
     }
 
+    pub fn property_is_configured(&self, mode: &str, property: &str) -> bool {
+        self.configuration_properties
+            .get(mode)
+            .is_some_and(|properties| properties.contains_key(property))
+    }
+
+    pub fn property_source(
+        &self,
+        mode: &str,
+        property: &str,
+    ) -> Option<&crate::config::KeySourceLocation> {
+        self.configuration_properties
+            .get(mode)?
+            .get(property)?
+            .as_ref()
+    }
+
     pub fn id(&self, name: &str) -> Option<ModeId> {
         self.names.get(name).copied()
     }
@@ -357,6 +446,36 @@ impl ModeGraph {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn display_names_are_bounded_and_default_to_the_mode_identity() {
+        let compile = |source: &str| {
+            let declarations = serde_yaml::from_str(source).unwrap();
+            super::ModeGraph::compile(&declarations, &[], &[], &Default::default(), &[])
+        };
+        let graph = compile("parent: {display-name: Parent}\nchild: {inherits: parent}").unwrap();
+        assert_eq!(
+            graph
+                .get(graph.id("parent").unwrap())
+                .unwrap()
+                .display_name(),
+            "Parent"
+        );
+        assert_eq!(
+            graph
+                .get(graph.id("child").unwrap())
+                .unwrap()
+                .display_name(),
+            "child"
+        );
+        for name in [String::new(), "x".repeat(65), "bad\nlabel".into()] {
+            let source = format!(
+                "mode: {{display-name: {}}}",
+                serde_json::to_string(&name).unwrap()
+            );
+            assert!(compile(&source).unwrap_err().contains("display-name"));
+        }
+    }
+
     use super::*;
     fn compile(
         modes: &str,

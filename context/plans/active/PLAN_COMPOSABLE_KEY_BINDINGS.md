@@ -192,7 +192,7 @@ decision revises an earlier one, the earlier entry says so.
     (decision 23) and keeps only the UI input states (the command prompt and
     lists) as code. Every editing mode, including Normal, Select, Insert and
     Replace, is defined by the bundled Runyte preset, which keeps all four by
-    default. Select is `{ inherits: normal, selecting-motions: true }`;
+    default. Select is `{ inherits: normal, motions: extend }`;
     Replace is `{ unbound-keys: overwrite }`. The engine requires every buffer
     type to have a starting mode. A preset may omit Select and extend
     selections with `{ action: <motion>, extend: true }` steps instead, as a
@@ -548,7 +548,7 @@ buffer-types:
   directory-tree: directory-tree
 modes:
   normal:          { inherits: common }
-  select:          { inherits: normal, selecting-motions: true }
+  select:          { inherits: normal, motions: extend }
   insert:          { unbound-keys: pass-to-buffer }
   terminal:        { inherits: common }
   directory-tree:  { inherits: common }
@@ -597,7 +597,7 @@ A mode is a binding table plus properties (decision 23):
 | --- | --- | --- | --- |
 | `inherits` | A mode name, or none | none | A mode whose bindings apply where this one has none |
 | `unbound-keys` | `pass-to-buffer`, `overwrite`, `report` | `report` | What a key with no binding in the chain does |
-| `selecting-motions` | `true`, `false` | `false`, or the inherited value | Whether motions extend the selection or move a caret; replaces the global `editor.selecting_motions` |
+| `motions` | `move`, `select`, `extend` | inherited value, or `move` | Move carets, select supported crossed spans, or extend all motions (decision 62) |
 | `after-each` | A program, or none | none | A program run after every action in this mode |
 | `display-name` | Text | The mode name | What the status line shows |
 
@@ -613,7 +613,7 @@ needs and what a Vim-style operator submode is built from:
 modes:
   delete-pending:
     inherits: normal
-    selecting-motions: true
+    motions: extend
     after-each: [delete-selection, { action: mode-enter, arg: normal }]
 keys:
   bind:
@@ -828,7 +828,7 @@ where input or help can reach the native frontend.
 7. **Modes from presets, and the Vim-style acceptance preset.** Define Normal,
    Select, Insert and Replace in the Runyte preset and replace the hard-coded
    mode checks with mode properties (decision 20). Add per-mode
-   `selecting-motions`, `after-each`, `display-name`, `keep-count`,
+   `motions`, `after-each`, `display-name`, `keep-count`,
    `macro-replay` and `repeat-last-change`. Render the mode schema into the
    guide and `:help modes`, and add `describe-mode` on `Space h m`
    (decision 23). User-defined modes and submodes become configuration,
@@ -1335,3 +1335,57 @@ otherwise `macro-u<lowercase hex codepoint>` (`macro-u0040` for `@`,
 `macro-u0020` for Space); an explicit name overrides this default. Register
 arguments use decision 27 compact key notation (`@a`, `@<Space>`, `@<lt>`),
 with no additional JSON-quoted spelling.
+
+### Decision 61 — Stage 7 slices (2026-11-28)
+
+Stage 7 is delivered in four slices:
+
+- **7a:** preset-defined editing modes and mode properties. Declare Normal,
+  Select, Insert and Replace in the preset; replace editing behavior checks
+  with property reads. Add the `motions` property and `display-name` for the
+  status line. Decision 62 retains `editor.selecting_motions` as a shorthand. Render
+  the property schema from code into the guide and `:help modes`.
+  `describe-mode` on `Space h m` shows effective properties, inheritance and
+  provenance; describe-key identifies the supplying mode. Existing key parity
+  fixtures remain unchanged.
+- **7b:** user-defined modes and submodes (#123), `after-each` programs and
+  `mode-enter`'s `keep-count`. Retained counts multiply counts typed in the new
+  mode. Escape cancels a submode; the status line identifies it. Test the
+  delete-pending example end to end.
+- **7c:** repeat-last-change. Record the precise change contract before
+  implementation: the last buffer-modifying binding invocation, including an
+  Insert session it entered, its count and its register.
+- **7d:** headless Vim-style acceptance preset covering `d c y > <`, motions,
+  text objects, `dd yy cc`, both count positions, `.`, Visual and Visual-line.
+  Also test a preset without Select that extends with `extend: true` steps.
+  Unexpressible acceptance behavior is a model gap, not a preset workaround.
+
+Every slice touching the load path retains the reload guard and paired
+performance measurements.
+
+
+### Decision 62 — mode motion semantics and 7a scope (2026-11-28)
+
+The inherited `motions` enum replaces decision 20’s proposed boolean: `move`
+moves carets, `select` selects crossed spans for descriptor-supported word and
+find motions and moves otherwise, and `extend` extends every motion. Per-step
+`extend` overrides the mode. The preset declares Normal `select`, Select
+`extend`, and Insert/Replace `move`.
+
+In 0.5, `editor.selecting_motions` remains the settings-buffer shorthand.
+The amendment of 2026-11-28 preserves existing behavior: it applies to every
+preset mode whose preset `motions` is `select`, including Normal and specialized
+Normal text views, excluding the terminal. The set is derived from preset
+values, not a name list; mode inheritance is unchanged. It never overwrites
+user-defined modes or an explicitly configured `motions` property. True selects
+and false moves. Only an explicitly authored shorthand (configuration or live
+settings change) can conflict with explicit motion properties. Disagreements
+produce one non-fatal diagnostic naming the shorthand and affected properties;
+the default never conflicts, so exported keymaps reload without diagnostics.
+
+Stage 7a replaces editing-role behavior checks in input, overwrite, motion,
+selection and status display with properties. Role-based admission and temporary
+mode restoration remain until 7b. An exhaustive source inventory records each
+remaining editing Mode reference and its role-adapter, temporary-restore or 7b
+reason. Crossed-selection support is descriptor metadata shared by execution,
+validation and discovery.

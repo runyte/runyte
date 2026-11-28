@@ -30,6 +30,7 @@ pub enum ManualTopic {
     LanguageServers,
     Configuration,
     KeyActions,
+    Modes,
     Diagnostics,
     Commands,
 }
@@ -49,6 +50,7 @@ impl ManualTopic {
         Self::LanguageServers,
         Self::Configuration,
         Self::KeyActions,
+        Self::Modes,
         Self::Diagnostics,
         Self::Commands,
     ];
@@ -68,6 +70,7 @@ impl ManualTopic {
             Self::LanguageServers => "language-servers",
             Self::Configuration => "configuration",
             Self::KeyActions => "key-actions",
+            Self::Modes => "modes",
             Self::Diagnostics => "diagnostics",
             Self::Commands => "commands",
         }
@@ -95,6 +98,7 @@ impl ManualTopic {
             Self::LanguageServers => &["lsp", "language-server", "language-servers"],
             Self::Configuration => &["config", "configuration", "settings"],
             Self::KeyActions => &["key-actions", "actions", "bindings"],
+            Self::Modes => &["modes"],
             Self::Diagnostics => &["diagnostics", "log", "logging", "troubleshooting"],
             Self::Commands => &["command", "commands", "palette"],
         }
@@ -115,6 +119,7 @@ impl ManualTopic {
             Self::LanguageServers => "Language servers",
             Self::Configuration => "Configuration",
             Self::KeyActions => "Bindable actions",
+            Self::Modes => "Editing modes",
             Self::Diagnostics => "Diagnostics and logging",
             Self::Commands => "Commands",
         }
@@ -128,6 +133,9 @@ impl ManualTopic {
         match self {
             Self::Guide => {
                 "The complete reference is assembled from docs/user-guide/ at build time."
+            }
+            Self::Modes => {
+                "Editing modes and their properties come from the preset. :describe-mode shows the active mode, its inheritance chain and property sources."
             }
             Self::KeyActions => {
                 "Action names and eligibility are generated from the command registry."
@@ -217,6 +225,12 @@ pub(crate) fn render_document_for(keymap: &Keymap) -> HelpDocument {
         }
         let body = if *topic == ManualTopic::KeyActions {
             crate::keymap::actions::reference()
+        } else if *topic == ManualTopic::Modes {
+            format!(
+                "{}\n\n{}",
+                topic.body(),
+                crate::keymap::mode_schema::reference()
+            )
         } else {
             topic.body().to_owned()
         };

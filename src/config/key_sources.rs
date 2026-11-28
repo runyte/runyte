@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Location {
     pub file: PathBuf,
     pub line: Option<usize>,
@@ -25,10 +25,35 @@ impl KeySources {
         } else {
             &document
         };
+        let positions = crate::syntax::yaml_mapping_locations(source);
+        if main && let Some(modes) = document.get("modes").and_then(Value::as_mapping) {
+            for (name, properties) in modes {
+                let (Some(name), Some(properties)) = (name.as_str(), properties.as_mapping())
+                else {
+                    continue;
+                };
+                for (property, _) in properties {
+                    let Some(property) = property.as_str() else {
+                        continue;
+                    };
+                    let path = vec!["modes".into(), name.into(), property.into()];
+                    let line = positions
+                        .get(&path)
+                        .copied()
+                        .or_else(|| positions.get(&path[..2]).copied());
+                    self.0.insert(
+                        path,
+                        Location {
+                            file: file.to_owned(),
+                            line,
+                        },
+                    );
+                }
+            }
+        }
         if value.is_null() {
             return;
         }
-        let positions = crate::syntax::yaml_mapping_locations(source);
         fn apply(
             out: &mut KeySources,
             value: &Value,
