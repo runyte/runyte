@@ -467,7 +467,7 @@ fn media_motion_hooks_observe_native_view_requests() {
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let root = crate::test_support::TestRuntimeRoot::new("submode-media").unwrap();
-    let mut app = App::new_in_project(config, None, &root).unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
     app.native_media = true;
     let buffer = app.active().buffer;
     app.buffers[buffer].media_path = Some(root.join("image.png"));
@@ -618,7 +618,7 @@ keys:
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let root = crate::test_support::TestRuntimeRoot::new("submode-tree").unwrap();
-    let mut app = App::new_in_project(config, None, &root).unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
     app.directory_tree.show(false);
     app.directory_tree.legend_visible = false;
     app.enter_directory_tree();
@@ -650,7 +650,7 @@ keys:
     )
     .unwrap();
     let root = crate::test_support::TestRuntimeRoot::new("submode-path").unwrap();
-    let mut app = App::new_in_project(config, None, &root).unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
     app.insert_text("abc");
     let buffer = app.active().buffer;
     app.buffers[buffer].path = Some(root.join("document.txt"));
