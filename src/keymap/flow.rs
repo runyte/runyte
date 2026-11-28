@@ -845,7 +845,9 @@ fn preset_reachability(map: &Keymap, preset: &Keymap) -> Option<Reachability> {
             .and_then(|indices| {
                 indices.iter().copied().find(|&index| {
                     let p = &preset.bindings[index];
-                    p.program == b.program && p.availability == b.availability
+                    p.program == b.program
+                        && p.macro_binding == b.macro_binding
+                        && p.availability == b.availability
                 })
             })
     };
@@ -1044,7 +1046,8 @@ fn analyze(
         }
         for &index in &indices[&state.mode] {
             let binding = &map.bindings[index];
-            if binding.availability != BindingAvailability::Implemented
+            if binding.macro_binding.is_some()
+                || binding.availability != BindingAvailability::Implemented
                 || (seed.is_some() && !binding.configured_actions)
             {
                 continue;

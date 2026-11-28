@@ -249,6 +249,7 @@ pub(super) struct Rule {
     pub sequence: KeySequence,
     pub source: String,
     pub program: super::program::Program,
+    pub macro_binding: Option<super::macros::Binding>,
     pub description: String,
 }
 
@@ -299,6 +300,7 @@ fn drop_stale_aliases(bindings: &mut [Binding]) -> Vec<Binding> {
                         other.sequence == *alias
                             && other.visible_in(*mode, binding.scope)
                             && other.target == binding.target
+                            && other.macro_binding == binding.macro_binding
                             && other.is_plain_action()
                             && (other.scope == binding.scope || other.scope == BindingScope::Global)
                     })
@@ -687,6 +689,47 @@ pub(super) fn parse_rule_in(
             "sequence uses a reserved count, context-action, or prefix-cancellation key".into(),
         );
     }
+    if value.get("macro").is_some() || value.get("macro-keys").is_some() {
+        let map = value
+            .as_mapping()
+            .ok_or("macro binding must be a mapping")?;
+        if map.len() != 1 {
+            return Err("macro binding takes exactly one of macro or macro-keys, and cannot be a program step".into());
+        }
+        let (macro_binding, description) = if let Some(name) = value.get("macro") {
+            let name = name.as_str().ok_or("macro name must be a string")?;
+            let definition = base
+                .macros
+                .get(name)
+                .ok_or_else(|| format!("unknown macro {name:?}"))?;
+            (
+                super::macros::Binding::Named(name.into()),
+                definition
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| format!("Replay macro {name}")),
+            )
+        } else {
+            let source = value
+                .get("macro-keys")
+                .and_then(Value::as_str)
+                .ok_or("macro-keys must be a string")?;
+            (
+                super::macros::Binding::Inline(super::macros::parse(source)?),
+                "Replay inline macro".into(),
+            )
+        };
+        return Ok(Rule {
+            mode,
+            sequence,
+            source: source.into(),
+            program: super::program::Program::single(BindingTarget::Editor(
+                EditorCommand::ReplayDefaultMacro,
+            )),
+            macro_binding: Some(macro_binding),
+            description,
+        });
+    }
     let authored_description = if value.get("steps").is_some() {
         let map = value.as_mapping().unwrap();
         if !value.get("steps").is_some_and(Value::is_sequence) {
@@ -775,6 +818,7 @@ pub(super) fn parse_rule_in(
         sequence,
         source: source.into(),
         program,
+        macro_binding: None,
         description,
     })
 }
@@ -903,6 +947,7 @@ pub(super) fn apply(
                     rule.source.clone(),
                 ]];
                 binding.program = rule.program.clone();
+                binding.macro_binding = rule.macro_binding.clone();
                 binding.configured_actions = true;
                 binding.description = rule.description.clone().into();
                 candidate.bindings.push(binding);

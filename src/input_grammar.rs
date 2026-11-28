@@ -141,6 +141,7 @@ pub enum GrammarNotice {
 /// Semantic work emitted by an input grammar.
 #[derive(Clone, Eq, PartialEq)]
 pub enum EditorIntent {
+    Macro(crate::keymap::macros::Binding, usize),
     Command(CommandInvocation),
     EvaluateCondition(crate::keymap::program::Condition),
     InsertText(String),
@@ -151,6 +152,11 @@ pub enum EditorIntent {
 impl fmt::Debug for EditorIntent {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Macro(binding, count) => formatter
+                .debug_tuple("Macro")
+                .field(binding)
+                .field(count)
+                .finish(),
             Self::EvaluateCondition(condition) => formatter
                 .debug_tuple("EvaluateCondition")
                 .field(condition)
@@ -589,6 +595,12 @@ impl RunyteGrammar {
         binding: &crate::keymap::Binding,
         selected_register: char,
     ) -> Result<Vec<EditorIntent>, CommandInvocationError> {
+        if let Some(mac) = &binding.macro_binding {
+            return Ok(vec![EditorIntent::Macro(
+                mac.clone(),
+                self.count.take().unwrap_or(1),
+            )]);
+        }
         self.program = Some(ProgramExecution {
             program: binding.program.clone(),
             next: 0,

@@ -818,6 +818,7 @@ fn unavailable_action_is_dimmed_and_labeled() {
             program: runyte::keymap::program::Program::single(BindingTarget::Editor(
                 EditorCommand::SelectLine,
             )),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             modes: NORMAL,

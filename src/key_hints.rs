@@ -857,12 +857,10 @@ impl KeyHintState {
             .filter(
                 |namespace| match self.lookup(keymap, mode, scope, &namespace.sequence) {
                     Lookup::NoMatch => false,
-                    Lookup::Exact(binding) => {
-                        crate::keymap::admission::admits(scope, binding.target)
+                    Lookup::Exact(binding) => binding.admitted_in(scope),
+                    Lookup::Prefix(bindings) => {
+                        bindings.iter().any(|binding| binding.admitted_in(scope))
                     }
-                    Lookup::Prefix(bindings) => bindings
-                        .iter()
-                        .any(|binding| crate::keymap::admission::admits(scope, binding.target)),
                     Lookup::ExactAndPrefix { .. } => true,
                 },
             )
@@ -876,10 +874,10 @@ impl KeyHintState {
                 continuations,
             } => (Some(exact), continuations),
         };
-        let exact = exact.filter(|binding| crate::keymap::admission::admits(scope, binding.target));
+        let exact = exact.filter(|binding| binding.admitted_in(scope));
         let continuations = continuations
             .into_iter()
-            .filter(|binding| crate::keymap::admission::admits(scope, binding.target))
+            .filter(|binding| binding.admitted_in(scope))
             .filter(|binding| {
                 binding.sequence.len() == self.pending.len() + 1
                     || !namespaces
@@ -1485,6 +1483,7 @@ mod tests {
             program: crate::keymap::program::Program::single(BindingTarget::Editor(
                 EditorCommand::SelectLine,
             )),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             modes: NORMAL,

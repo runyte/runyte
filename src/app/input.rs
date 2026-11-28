@@ -2700,6 +2700,9 @@ impl App {
                 post_action,
                 resolved_binding,
             } = self.grammar.translate(input, context)?;
+            let resolved_macro = intents
+                .iter()
+                .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
             if !resuming_program && self.grammar.program_description().is_some() {
                 // The program owns the captured prefix, including across operand
                 // waits. An unused prefix must not escape into the next binding.
@@ -2807,10 +2810,12 @@ impl App {
                         CommandOutcome::Completed
                     }
                 });
-                if !matches!(
-                    outcome,
-                    CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
-                ) {
+                if !resolved_macro
+                    && !matches!(
+                        outcome,
+                        CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
+                    )
+                {
                     self.note_tutorial_action(target.id(), &sequence.to_string());
                 }
                 self.report_completed_action(
@@ -2944,7 +2949,10 @@ impl App {
             return Ok(None);
         }
         if self.directory_tree.focused
-            && !matches!(intent, EditorIntent::Command(_) | EditorIntent::Notice(_))
+            && !matches!(
+                intent,
+                EditorIntent::Command(_) | EditorIntent::Notice(_) | EditorIntent::Macro(_, _)
+            )
         {
             return Ok(None);
         }
@@ -2960,6 +2968,10 @@ impl App {
             }
         }
         match intent {
+            EditorIntent::Macro(binding, count) => {
+                self.selected_register = '"';
+                self.replay_configured_macro(binding, count)?;
+            }
             EditorIntent::EvaluateCondition(_) => {
                 unreachable!("handled before input-owner filtering")
             }

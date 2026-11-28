@@ -211,8 +211,9 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
         let mut candidates = keymap
             .bindings_for_scope(mode, original.scope)
             .filter(|binding| {
-                (binding.program == original.program
-                    || (binding.is_plain_action() && original.is_plain_action()))
+                binding.macro_binding == original.macro_binding
+                    && (binding.program == original.program
+                        || (binding.is_plain_action() && original.is_plain_action()))
                     && binding.target == original.target
             })
             .map(|binding| &binding.sequence)

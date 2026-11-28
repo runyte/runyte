@@ -75,6 +75,22 @@ pub struct CompiledKeymap {
 
 /// Compile the root mode schema together with the keys section.
 pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
+    let mut result = compile_configuration_inner(config, built_in);
+    for error in &mut result.errors {
+        for (name, conflict) in &config.macro_conflicts {
+            if error.contains(&format!("unknown macro {name:?}")) {
+                error.push_str(&format!("; {conflict}"));
+            }
+        }
+    }
+    result.errors.extend(config.macro_errors.clone());
+    result
+}
+
+fn compile_configuration_inner(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+) -> CompiledKeymap {
     let empty = Value::Mapping(Mapping::new());
     let section = config.keys.as_ref().unwrap_or(&empty);
     // The embedded graph and its programs are validated as a fixture. An
@@ -336,6 +352,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         .with_context_actions(built_in.all_context_actions().to_vec())
         .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
         .with_spelling_metadata(resolution.leader, resolution.window, spelling);
+    keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
     keymap.overrides = base.overrides.clone();
     keymap.rebuild_lookup_index();
     keymap.ui = super::ui::compile(section.get("ui"), keymap.leader(), &mut errors);
@@ -432,6 +449,7 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
                 | "window"
                 | "rebind"
                 | "bind"
+                | "macros"
                 | "defaults"
                 | "pointer"
                 | "ui"

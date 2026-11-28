@@ -43,6 +43,9 @@ impl BindingIndex {
             None => map.bindings_for_scope(mode, scope).collect(),
         };
         for b in bindings {
+            if b.macro_binding.is_some() {
+                continue;
+            }
             if b.is_plain_action() {
                 let entry = index.0.entry(b.target.id()).or_default();
                 entry.key_count += 1;
@@ -196,6 +199,9 @@ fn joined(keys: Vec<String>) -> String {
 }
 
 pub fn binding_steps(binding: &Binding, scope: BindingScope) -> String {
+    if let Some(mac) = &binding.macro_binding {
+        return serde_yaml::to_string(&mac.yaml()).unwrap_or_default();
+    }
     render_program(&binding.program, scope, 0)
 }
 
@@ -328,7 +334,9 @@ pub fn binding_yaml(
     if matches!(binding.target, BindingTarget::Plugin(_)) {
         return Err("Plugin bindings use plugins[].bindings".into());
     }
-    let value = if binding.configured_actions {
+    let value = if let Some(mac) = &binding.macro_binding {
+        mac.yaml()
+    } else if binding.configured_actions {
         let path = binding
             .source_paths
             .iter()

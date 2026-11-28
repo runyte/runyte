@@ -67,6 +67,7 @@ Two directories beside the configuration file add to it:
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
+| `macros.d/` | One named macro per file, with `keys` and optional `description`; see [configured macros](custom-key-bindings.md#configured-macros). |
 
 ```yaml
 # keybinds.d/normal.yaml
@@ -278,7 +279,7 @@ was.
 - A file rewritten in place can be caught half-written. That fails as invalid
   YAML. Reload again once the write finishes.
 - A path that never had a file is not treated as deleted. The reload reads
-  `themes.d` and `keybinds.d` beside it, so editing a key file there takes
+  `themes.d`, `keybinds.d` and `macros.d` beside it, so editing a key file there takes
   effect without a configuration file. Create the file and reload to start
   using it mid-session.
 

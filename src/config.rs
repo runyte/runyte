@@ -26,7 +26,7 @@ mod paths;
 mod terminal_palette;
 mod zenbones;
 
-pub use fragments::{KEYBINDS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
+pub use fragments::{KEYBINDS_DIRECTORY, MACROS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
 pub use paths::default_config_root;
 
 /// What [`Config::reload`] read.
@@ -94,6 +94,10 @@ pub struct Config {
     pub buffer_types: Option<serde_yaml::Value>,
     #[serde(skip)]
     pub key_sources: KeySources,
+    #[serde(skip)]
+    pub macro_errors: Vec<String>,
+    #[serde(skip)]
+    pub macro_conflicts: std::collections::BTreeMap<String, String>,
     /// The theme to start in, or `None` to use [`DEFAULT_THEME`].
     ///
     /// Theme choices made inside the editor are persisted back to this field,
@@ -1248,6 +1252,8 @@ impl Default for Config {
             modes: None,
             buffer_types: None,
             key_sources: KeySources::default(),
+            macro_errors: Vec::new(),
+            macro_conflicts: Default::default(),
             theme: None,
             themes: built_in_themes(),
         }

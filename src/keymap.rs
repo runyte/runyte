@@ -20,6 +20,7 @@ pub mod configured;
 mod effective;
 pub mod export;
 mod flow;
+pub mod macros;
 pub mod mode_graph;
 mod named;
 pub mod native_preview;
@@ -368,6 +369,7 @@ pub struct Binding {
     pub target: BindingTarget,
     /// Nonempty semantic program shared by built-in and configured bindings.
     pub program: program::Program,
+    pub macro_binding: Option<macros::Binding>,
     /// Assigned through keys.bind (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
     /// Accepted configuration paths, relative to keys; empty for built-ins.
@@ -386,6 +388,10 @@ pub struct Binding {
 }
 
 impl Binding {
+    pub fn admitted_in(&self, scope: BindingScope) -> bool {
+        self.macro_binding.is_some() || admission::admits(scope, self.target)
+    }
+
     /// Preserve authored labels; unnamed programs expose their ordered steps.
     pub fn discovery_description(&self) -> std::borrow::Cow<'static, str> {
         if !self.description.is_empty() {
@@ -412,6 +418,9 @@ impl Binding {
 
     /// Whether this binding invokes exactly its target, without arguments.
     pub fn is_plain_action(&self) -> bool {
+        if self.macro_binding.is_some() {
+            return false;
+        }
         match self.program.steps() {
             [program::Step::Action(actions::Action::Target(target))] => self.target == *target,
             [program::Step::Action(actions::Action::Editor(command))] => {
@@ -439,6 +448,7 @@ impl Binding {
             sequence: sequence.into(),
             target,
             program: program::Program::single(target),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             description: target.description().into(),
@@ -463,6 +473,7 @@ impl Binding {
             sequence: sequence.into(),
             target,
             program: program::Program::single(target),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             description: target.description().into(),
@@ -522,6 +533,7 @@ impl Binding {
             sequence: sequence.into(),
             target,
             program: program::Program::single(target),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             description: target.description().into(),
@@ -546,6 +558,7 @@ impl Binding {
             sequence: sequence.into(),
             target,
             program: program::Program::single(target),
+            macro_binding: None,
             configured_actions: false,
             source_paths: Vec::new(),
             description: target.description().into(),
@@ -717,6 +730,7 @@ impl std::error::Error for DuplicateBinding {}
 
 #[derive(Clone, Debug)]
 pub struct Keymap {
+    pub macros: std::collections::BTreeMap<String, macros::Definition>,
     pointer: pointer_actions::Bindings,
     preview: native_preview::Cache,
     ui: ui::Bindings,
@@ -930,6 +944,7 @@ impl Keymap {
             }
         }
         let mut keymap = Self {
+            macros: Default::default(),
             pointer: pointer_actions::Bindings::default(),
             preview: native_preview::Cache::default(),
             ui: ui::Bindings::default(),
