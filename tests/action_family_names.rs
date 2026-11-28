@@ -29,7 +29,7 @@ fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
         "### Action name migration",
     );
     let plan = migration_table(
-        include_str!("../context/plans/active/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
+        include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
         "### Decision 47",
     );
     assert_eq!(guide, plan);
