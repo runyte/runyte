@@ -553,6 +553,36 @@ pub(super) fn trailing_whitespace_changes_iter(
     })
 }
 
+/// An operative span without changing the selection's reversible endpoints.
+/// The final row separator belongs to linewise delete/register policy, rather
+/// than this content projection. Half-open endpoints retain their exclusivity.
+pub(super) fn selection_span(
+    buffer: &Buffer,
+    range: &Range,
+    semantics: super::SelectionSemantics,
+    mode_linewise: bool,
+) -> (Offset, Offset) {
+    let half_open = semantics == super::SelectionSemantics::HalfOpen;
+    if mode_linewise {
+        let last = if half_open && !range.is_empty() {
+            range.to() - 1
+        } else {
+            range.to()
+        };
+        let first_row = buffer.offset_to_row(range.from());
+        let last_row = buffer.offset_to_row(last);
+        return (
+            buffer.line_to_offset(first_row),
+            buffer.row_end_offset(last_row, true),
+        );
+    }
+    if half_open {
+        (range.from(), range.to())
+    } else {
+        operative_span(buffer, range)
+    }
+}
+
 pub(super) fn operative_span(buffer: &Buffer, range: &Range) -> (Offset, Offset) {
     let from = range.from();
     let to = range.to();

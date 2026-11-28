@@ -2,8 +2,9 @@
 # Composable key bindings: actions, programs, macros and presets
 
 Tracking issue: [#132](https://github.com/runyte/runyte/issues/132).
-Status: active, design approved 2026-11-26 and revised 2026-11-27 after review
-feedback on #132. Breaking change, released as 0.5.0.
+Status: implementation completed 2026-11-28; design approved 2026-11-26 and
+revised after review on #132. Breaking configuration change intended for 0.5.0.
+Release publication remains a separate, uncompleted stage 8b gate.
 Related: [#123](https://github.com/runyte/runyte/issues/123) (modes per
 buffer type, delivered by stage 7), [#124](https://github.com/runyte/runyte/issues/124) and
 [#127](https://github.com/runyte/runyte/issues/127) (atomic splits),
@@ -688,6 +689,48 @@ the model, not in the preset. Known differences that remain: Runyte's cursor
 always covers one character, Vim-specific edge cases of motion rules, and Vim
 features outside bindings (marks, ex ranges, `:normal`).
 
+#### Stage 7d acceptance findings
+
+The test-only presets are `tests/fixtures/keymap/vim-acceptance.yaml` and
+`tests/fixtures/keymap/no-select-acceptance.yaml`; they are not shipped presets.
+The headless acceptance suite loads them through the ordinary configuration
+compiler and dispatches input through the existing editor input boundary.
+All 23 acceptance tests pass without ignored model gaps. The final Astra High
+review, core and desktop checks, and canonical coverage (92.88% lines) pass.
+Paired reload and ARM editing-readiness measurements are recorded in the
+[startup performance register](../../reference/startup-performance.md).
+
+1. **Custom Normal exit validation — fixed in 7d.** `keys.defaults: false`
+   rejected valid exits to a configured Normal root. Exit validation now
+   resolves the mode-entry destination through the text buffer's role map,
+   considering only declared roles. Every conditional exit path must still end
+   in Normal. Positive Vim/no-Select tests and a negative missing-exit test
+   cover the boundary; no built-in names are added to the test presets.
+2. **Successful unchanged text objects — fixed in 7d.** Selecting a
+   one-character word already covered by the cursor succeeded without changing
+   coordinates, so effect comparison suppressed the pending operator hook.
+   Successful object installation now marks semantic binding success. Failed
+   objects and boundary-motion no-ops still skip hooks. This corrects decision
+   63's success boundary without treating all unchanged actions as successes.
+3. **Visual-line extent — fixed under decision 65.** The inherited
+   `selection-extent: linewise` property keeps operative rows and visible
+   highlighting whole-line while motions retain reversible raw endpoints.
+   Characterwise is the default; Runyte's preset needs no new declarations.
+4. **Visual repeat — fixed under decision 65.** A change unit now starts in
+   Normal and ends at the next idle Normal root. Visual entry and motions are
+   replayed as inputs; no geometry is captured. Acceptance exercises `vld.`,
+   `Vjd.` and Visual change through Insert/Escape.
+5. **Standalone export layer — fixed under decision 56 clarification.** Export
+   retains `keys.defaults: false` when effective compilation used it. Normal
+   exports omit the flag. This preserves the source layer without weakening
+   load-time namespace validation; standalone export/load/export is identical.
+
+Yank is not a text change, so `yw`, `yy`, `yap` and Visual yank leave the last
+change intact; `.` repeats that earlier edit. This is intentional under
+decision 64 and agrees with Vim's exclusion of yanks from dot repeat. The
+accepted differences listed above (one-character cursor, motion edge cases,
+marks, ex ranges and `:normal`) remain documented limits, not model-gap tests.
+
 ### Discoverability
 
 - **Describe key.** After a key press, shows the buffer type, mode, the mode
@@ -1267,6 +1310,10 @@ programs, descriptions and mode graph. Coverage includes supplied arguments,
 step options, conditional and temporary programs, remaps, platform keys,
 unbinds, and changed, removed and untouched list-owner rows.
 
+The standalone layer is retained as `keys.defaults: false` when effective
+compilation used it; ordinary exports omit the flag. Namespace validation stays
+in its existing load phase (7d clarification, channel seq 488).
+
 ### Decision 57 — Export bounds and generated labels (2026-11-28)
 
 Export refuses a result above the loader's 65,536-assignment cap before
@@ -1434,9 +1481,9 @@ without writing a register (decision 37).
 
 ### Decision 64 — repeat-last-change units (2026-11-28)
 
-A change unit starts with a binding pressed in a modal Normal or Select role
-root of any text-editing buffer type. It ends when the editor is next idle in
-a modal role root, including after submodes, character operands, and any Insert
+As amended by decision 65, a change unit starts with a binding pressed in a
+modal Normal role root of any text-editing buffer type. It ends when the editor
+is next idle in that buffer type’s modal Normal role root, including after submodes, character operands, and any Insert
 or Replace session through Escape. Only units that changed buffer text replace
 the session-wide last change, shared across panes.
 
@@ -1454,3 +1501,71 @@ keep their direct hidden-files binding. This deliberately differs from Helix's
 last-insert repeat. Acceptance covers `dw.`, replacing counts, change/Insert,
 named registers, single-character deletion, empty repeat, a different ending
 buffer type, exclusions and one-undo replay.
+
+### Decision 65 — Visual-line extent and repeat boundary (2026-11-28)
+
+Stage 7d must pass all core Vim acceptance tests before completion. Modes gain
+inherited `selection-extent: characterwise | linewise`, default characterwise.
+This is orthogonal to motions and per-step extend. Linewise operative ranges
+use the existing selection extent, keeping raw anchors/heads reversible.
+Schema, help, describe-mode and export expose the property; Runyte remains
+unchanged. Coverage includes down/up reversal, empty rows, counts and operators.
+
+A change unit starts in Normal and ends at the next idle Normal root; Select
+no longer closes it. This amends decision 64 without changing pure-key replay,
+work bounds, exclusions or previous-change preservation. Visual delete and
+change repeat their entry, selection-building and editing keys together.
+
+Implementation note (channel seq 494): Selection retains a private mode-imposed
+linewise provenance flag. Both origins still expose `SelectionExtent::Linewise`;
+the flag never enters the wire, snapshots or headless API. It follows extent
+through history, transactions, inactive panes and plugin captures and resets
+with characterwise transforms. Shared projection uses row-content semantics for
+mode-imposed ranges and preserves dev's explicit x semantics, including empty
+rows and point-range paste policy. Characterwise behavior remains unchanged.
+
+
+### Decision 66 — Documentation closure and release handoff
+
+Stage 8a closes the implementation record with the migration chapter, current
+user-guide and Helix-register audits, and the plugin compatibility evidence in
+`context/reference/plugin-compatibility.md`. Stages 0–7 delivered actions,
+programs, named modes, configured macros and the Vim-style/no-Select acceptance
+fixtures. Stage 8b belongs to the release process: dev-to-main integration,
+version-only release PR, exact-release checks, publication, tag and release notes.
+A separate stage 8a2 prepares the 0.5 candidate/range and frozen-plugin
+admission gates in dev; the external ru-time update needs its own authorization.
+Stage 8b requires the maintainer's explicit go-ahead; archiving this record does not
+claim those steps have occurred. No version change is part of stage 8a.
+
+Post-0.5 follow-ups to file separately as GitHub issues after review:
+
+- Design the general list/UI-owner program executor together with the `keys.ui`
+  revisit (decisions 10 and 54); retain single-action admission until then.
+- Complete full list-owner export when that executor can represent those rows
+  and descriptions (decision 56); unchanged rows currently come from the preset.
+- Revisit the native media decision actions `media-back`, `media-move-up` and
+  `media-move-down` when authoritative frontend state can support their split
+  (decision 31). They remain explicit documented decisions through 0.5.
+- Consider continuation after interactive prompts as a separately designed
+  feature (decision 30); 0.5 deliberately requires such prompts to be last.
+
+This list is a release handoff, not new issue tracking or authorization to
+implement deferred work. Current source, guide and references supersede this
+historical plan when behavior is refined later.
+
+
+### Decision 67 — Preserve plugin admission and stage the accepting pin
+
+Stage 8a2 widens bundled examples, MCP and author recommendations to
+`>=0.3.0, <0.6.0`, retaining the frozen `STABLE_RANGE` and `runyte-1` contract.
+Plugin view bindings skip absent Select roles, like global bindings. Global/view
+plugin key and prefix collisions retain 0.4.5 rejection in either registration
+order; this does not restrict user/preset named-mode inheritance.
+
+Keep the CI candidate floor at 0.4.0 in 8a2 and retain the accepting-profile
+guard. Real retained plugin processes also test rejection of a synthetic 0.5
+hello. After separately authorized ru-time work, stage 8a3 adds an immutable
+0.5-accepting pin and switches the CI candidate to 0.5.0 together. Existing pins
+and frozen SDK/schema hashes remain unchanged. Stage 8b still requires explicit
+release authorization and exact-release native evidence.

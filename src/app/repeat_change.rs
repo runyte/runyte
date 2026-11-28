@@ -28,9 +28,9 @@ impl App {
             && !matches!(self.key_binding_scope(), crate::keymap::BindingScope::Media)
             && self.uses_modal_input()
             && self.current_binding_mode().is_some_and(|mode| {
-                [Mode::Normal, Mode::Select].into_iter().any(|role| {
-                    self.keymap.named_mode_for(role, self.key_binding_scope()) == Some(mode)
-                })
+                self.keymap
+                    .named_mode_for(Mode::Normal, self.key_binding_scope())
+                    == Some(mode)
             })
     }
 

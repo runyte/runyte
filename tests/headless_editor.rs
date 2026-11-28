@@ -292,15 +292,10 @@ fn invalid_transactions_are_rejected_atomically_without_history() {
 
 #[test]
 fn facade_source_does_not_import_frontends_runtimes_or_optional_services() {
+    // Platform-neutral input is intentional for preset acceptance tests;
+    // frontend adapters, runtimes and service backends remain forbidden.
     let source = include_str!("../src/headless.rs");
-    for forbidden in [
-        "ratatui",
-        "crossterm",
-        "tokio",
-        "crate::lsp",
-        "crate::input",
-        "KeyStroke",
-    ] {
+    for forbidden in ["ratatui", "crossterm", "tokio", "crate::lsp"] {
         assert!(
             !source.contains(forbidden),
             "headless facade contains forbidden dependency {forbidden}"

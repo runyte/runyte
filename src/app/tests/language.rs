@@ -5088,3 +5088,43 @@ fn completion_does_not_request_or_open_overlay_when_insert_role_is_absent() {
             .all(|command| !matches!(command, LspCommand::Request { .. }))
     );
 }
+
+#[test]
+fn code_action_ranges_preserve_dev_characterwise_and_select_line_contract() {
+    for (range, half_open, line, expected) in [
+        (Range::new(1, 3), false, false, (1, 4)),
+        (Range::new(3, 1), true, false, (1, 4)),
+        (Range::point(0), false, true, (0, 12)),
+    ] {
+        let (mut app, _path, mut queue) = rust_app("fn main() {}\n");
+        ready(&mut app, Encoding::Utf8);
+        drain(&mut queue);
+        app.active_mut().replace_selection(Selection::single(range));
+        if line {
+            press(&mut app, 'x');
+        }
+        if half_open {
+            app.active_mut()
+                .mark_selection_semantics(SelectionSemantics::HalfOpen);
+        }
+        app.lsp_code_actions();
+        let commands = drain(&mut queue);
+        let actual = commands
+            .iter()
+            .find_map(|command| match command {
+                LspCommand::Request { kind, .. } => match kind.as_ref() {
+                    RequestKind::CodeActions { range, .. } => Some(*range),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            actual,
+            LspRange::new(
+                LspPosition::new(0, expected.0),
+                LspPosition::new(0, expected.1)
+            )
+        );
+    }
+}

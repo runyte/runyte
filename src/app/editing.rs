@@ -15,10 +15,10 @@ use super::{
     TextObjectPart, Transaction, TransferMode, WordTarget, buffer_language,
     column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
     is_single_cell, is_word, merged_line_spans, move_offset, move_offset_projected,
-    navigate_text_object, operative_span, outline_item_detail, outline_status,
-    project_visible_rows, select_delimiter, select_text_object, select_word_motion,
-    syntax_object_label, syntax_object_part_label, text_object, trailing_whitespace_changes,
-    transform_selection, visual_column, without_trailing_line_terminator,
+    navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
+    select_delimiter, select_text_object, select_word_motion, syntax_object_label,
+    syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
+    visual_column, without_trailing_line_terminator,
 };
 
 /// Which edit a register paste makes at each range.
@@ -1161,25 +1161,41 @@ impl App {
     /// character under the caret, because Normal and Select modes draw a block
     /// caret sitting *on* a character rather than between two.
     pub(super) fn operative_spans(&self) -> Vec<(Offset, Offset)> {
-        if matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        ) {
-            return self
-                .active()
-                .selection
-                .ranges()
-                .iter()
-                .map(|range| (range.from(), range.to()))
-                .collect();
-        }
-        let buffer = self.active_buffer();
         self.active()
             .selection
             .ranges()
             .iter()
-            .map(|range| operative_span(buffer, range))
+            .map(|range| self.operative_range(range))
             .collect()
+    }
+
+    pub(super) fn operative_range(&self, range: &Range) -> (Offset, Offset) {
+        super::movement::selection_span(
+            self.active_buffer(),
+            range,
+            self.active().selection_semantics(),
+            self.active().selection.mode_imposed_linewise(),
+        )
+    }
+
+    /// These older consumers intentionally interpret characterwise ranges as
+    /// inclusive even when their source retained half-open pointer semantics.
+    pub(super) fn inclusive_operative_range(&self, range: &Range) -> (Offset, Offset) {
+        if self.active().selection.mode_imposed_linewise() {
+            self.operative_range(range)
+        } else {
+            super::operative_span(self.active_buffer(), range)
+        }
+    }
+
+    /// Projected linewise ranges may overlap even when their raw endpoints do
+    /// not. Edit each union once; retain operative_spans for range-zipped users.
+    pub(super) fn operative_edit_spans(&self) -> Vec<(Offset, Offset)> {
+        let spans = self.operative_spans();
+        if !self.active().selection.mode_imposed_linewise() {
+            return spans;
+        }
+        merge_operative_spans(spans)
     }
 
     pub(super) fn insert_char(&mut self, ch: char) {
@@ -2327,6 +2343,7 @@ impl App {
         let pane = self.active_mut();
         pane.replace_selection(selection.with_extent(SelectionExtent::Linewise));
         pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        self.grammar.note_binding_effect();
     }
 
     /// The active selection as the half-open spans a text object compares
@@ -2371,6 +2388,10 @@ impl App {
         };
         self.active_mut().replace_selection(selection);
         self.active_mut().mark_selection_semantics(semantics);
+        // Finding an object succeeds even when it is already selected (a
+        // one-character word is represented by the same inclusive point).
+        // Do not confuse that outcome with a boundary motion or failed lookup.
+        self.grammar.note_binding_effect();
     }
 
     pub(super) fn navigate_syntax_object(
@@ -2723,7 +2744,7 @@ impl App {
 
     /// Rotates the text held by the selections as one transaction.
     pub(super) fn rotate_selection_contents(&mut self, forward: bool) {
-        let spans = self.operative_spans();
+        let spans = self.operative_edit_spans();
         if spans.len() < 2 {
             self.action_failed("rotating contents needs at least two selections");
             return;
@@ -2756,7 +2777,7 @@ impl App {
     pub(super) fn split_selection_at_line_edges(&mut self, at_end: bool) {
         let buffer = self.active_buffer();
         let Some(selection) = self.active().selection.flat_transform(|range| {
-            let (from, to) = operative_span(buffer, &range);
+            let (from, to) = self.inclusive_operative_range(&range);
             if from == to {
                 return vec![range];
             }
@@ -2897,7 +2918,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let filtered = self.active().selection.retain(|range| {
-            let (from, to) = operative_span(buffer, range);
+            let (from, to) = self.inclusive_operative_range(range);
             pattern.is_match(&buffer.slice(from, to)) == keep
         });
         match filtered {
@@ -2914,7 +2935,7 @@ impl App {
     pub(super) fn trim_selections(&mut self) {
         let buffer = self.active_buffer();
         let selection = self.active().selection.transform(|range| {
-            let (from, to) = operative_span(buffer, &range);
+            let (from, to) = self.inclusive_operative_range(&range);
             let mut start = from;
             let mut end = to;
             while start < end && buffer.char_at(start).is_some_and(char::is_whitespace) {
@@ -2978,7 +2999,7 @@ impl App {
     pub(super) fn hard_wrap_selections(&mut self, width: usize) {
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
@@ -3010,7 +3031,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
@@ -3051,14 +3072,23 @@ impl App {
         );
         // `operative_spans` maps the ranges one for one and in order, so the two
         // stay aligned.
-        let changes = self
+        let spans = self
             .active()
             .selection
             .ranges()
             .iter()
             .zip(self.operative_spans())
             .filter(|(range, _)| !range.is_empty())
-            .filter_map(|(_, (from, to))| {
+            .map(|(_, span)| span)
+            .collect();
+        let spans = if self.active().selection.mode_imposed_linewise() {
+            merge_operative_spans(spans)
+        } else {
+            spans
+        };
+        let changes = spans
+            .into_iter()
+            .filter_map(|(from, to)| {
                 let to = if half_open {
                     without_trailing_line_terminator(buffer, from, to)
                 } else {
@@ -3177,7 +3207,7 @@ impl App {
         let tab_width = self.active_indentation().tab_width;
         let formatted = {
             let buffer = self.active_buffer();
-            merged_line_spans(buffer, self.operative_spans())
+            merged_line_spans(buffer, self.operative_edit_spans())
                 .into_iter()
                 .map(|(from, to)| {
                     let original = buffer.slice(from, to);
@@ -3246,7 +3276,7 @@ impl App {
     /// is more than one selection.
     pub(super) fn selection_text(&self) -> String {
         let buffer = self.active_buffer();
-        self.operative_spans()
+        self.operative_edit_spans()
             .into_iter()
             .map(|(from, to)| buffer.slice(from, to))
             .collect::<Vec<_>>()
@@ -3270,7 +3300,7 @@ impl App {
                 }
                 continue;
             }
-            let (from, to) = operative_span(buffer, range);
+            let (from, to) = self.inclusive_operative_range(range);
             let first = buffer.offset_to_row(from);
             let last = buffer.offset_to_row(to.saturating_sub(1));
             if from != buffer.line_to_offset(first)
@@ -3335,7 +3365,7 @@ impl App {
         let buffer = self.active_buffer();
         if !linewise_extent {
             let changes = self
-                .operative_spans()
+                .operative_edit_spans()
                 .into_iter()
                 .filter(|(from, to)| from < to)
                 .map(|(from, to)| Change::new(from, to, ""))
@@ -3413,7 +3443,7 @@ impl App {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter(|(from, to)| from < to)
             .map(|(from, to)| {
@@ -3440,7 +3470,7 @@ impl App {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter(|(from, to)| from < to)
             .map(|(from, to)| {
@@ -3472,7 +3502,7 @@ impl App {
         let buffer = &self.buffers[buffer_id];
 
         let mut rows: Vec<usize> = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .flat_map(|(from, to)| {
                 buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
@@ -3567,7 +3597,7 @@ impl App {
             && buffer.line_string(0).starts_with("#!");
 
         let mut rows: Vec<usize> = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .flat_map(|(from, to)| {
                 buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
@@ -3870,11 +3900,18 @@ impl App {
                         !range.is_empty()
                             || replace_point_ranges
                             || (line_selection && register.linewise)
+                            || self.active().selection.mode_imposed_linewise()
                     }
                 };
                 if replace {
-                    let (from, to, text) =
-                        replaced_span(buffer, range, register, half_open, line_selection);
+                    let (from, to, text) = replaced_span(
+                        buffer,
+                        range,
+                        register,
+                        half_open,
+                        line_selection,
+                        self.active().selection.mode_imposed_linewise(),
+                    );
                     return (from, to, text, true);
                 }
                 let mut text = clipboard.clone();
@@ -3908,6 +3945,17 @@ impl App {
                             buffer.len_chars()
                         }
                     }
+                } else if self.active().selection.mode_imposed_linewise() {
+                    let last = if half_open && !range.is_empty() {
+                        range.to() - 1
+                    } else {
+                        range.to()
+                    };
+                    if before {
+                        buffer.line_to_offset(buffer.offset_to_row(range.from()))
+                    } else {
+                        buffer.row_end_offset(buffer.offset_to_row(last), true)
+                    }
                 } else if before {
                     range.from()
                 } else if half_open && !range.is_empty() {
@@ -3931,8 +3979,28 @@ impl App {
             .map(|(from, _, _, replace)| replace.then_some(*from))
             .collect();
 
+        // Whole-row projection can overlap raw-disjoint selections. Replace
+        // the union once, while retaining each original start for caret mapping.
+        let mut projected: Vec<(Offset, Offset, String, bool)> = Vec::new();
+        for (from, to, text, replace) in spans {
+            match projected.last_mut() {
+                Some((previous_from, previous_to, previous_text, previous_replace))
+                    if self.active().selection.mode_imposed_linewise()
+                        && replace
+                        && *previous_replace
+                        && (from < *previous_to
+                            || (from, to) == (*previous_from, *previous_to)) =>
+                {
+                    if to > *previous_to {
+                        *previous_to = to;
+                        *previous_text = text;
+                    }
+                }
+                _ => projected.push((from, to, text, replace)),
+            }
+        }
         let transaction = Transaction::new(
-            spans
+            projected
                 .into_iter()
                 .map(|(from, to, text, _)| Change::new(from, to, text))
                 .collect(),
@@ -3960,20 +4028,14 @@ impl App {
                 range.map(&transaction)
             })
             .collect();
-        // Where the replacements land has to come from the transaction rather
-        // than from adding up what each span changed: two line selections
-        // sharing a row can both widen to that whole row, and
-        // `Transaction::new` drops the second as the overlap it is. A running
-        // total cannot know that happened; the transaction can be asked.
+        // Read replacement positions from the normalized transaction: multiple
+        // original selections can belong to one projected replacement union.
         let pasted: Vec<Option<(Offset, usize)>> = replaced
             .into_iter()
             .map(|replaced_from| {
                 replaced_from.and_then(|from| {
-                    // Line-selection widening can make disjoint selections overlap.
-                    // Transaction normalization retains the first replacement
-                    // and drops the later one; every original selection must
-                    // then point at that retained replacement, not at the
-                    // mapped end of it.
+                    // Every original selection in a projected union points at
+                    // that replacement, not at the mapped end of the union.
                     let changes = transaction.changes();
                     let index =
                         changes.partition_point(|change| change.to <= from && change.from < from);
@@ -4131,15 +4193,17 @@ impl App {
 /// place.
 ///
 /// Characterwise content substitutes exactly what `d` would have deleted.
-/// A line selection takes whole lines from a linewise register. Every other
-/// selection keeps its exact span and drops only the register's final line
-/// terminator, retaining any inner line breaks.
+/// Linewise selections project to rows even when their raw endpoints are
+/// carets. A linewise register replaces their final separator too; a
+/// characterwise register preserves it. Other selections keep their exact span
+/// and drop only a linewise register's final terminator.
 fn replaced_span(
     buffer: &Buffer,
     range: &Range,
     register: &Register,
     half_open: bool,
     line_selection: bool,
+    mode_linewise: bool,
 ) -> (Offset, Offset, String) {
     if register.linewise && line_selection {
         let first = buffer.offset_to_row(range.from());
@@ -4161,11 +4225,16 @@ fn replaced_span(
         trim_final_line_terminator(&mut text);
         return (start, buffer.len_chars(), text);
     }
-    let (from, to) = if half_open {
-        (range.from(), range.to())
-    } else {
-        operative_span(buffer, range)
-    };
+    let (from, to) = super::movement::selection_span(
+        buffer,
+        range,
+        if half_open {
+            SelectionSemantics::HalfOpen
+        } else {
+            SelectionSemantics::Runyte
+        },
+        mode_linewise,
+    );
     if !register.linewise {
         return (from, to, register.text.clone());
     }
@@ -4289,4 +4358,19 @@ fn pair_quote_escaped(buffer: &Buffer, offset: Offset) -> bool {
         slashes += 1;
     }
     slashes == 64 || slashes % 2 == 1
+}
+
+/// Merge overlapping projections without joining distinct adjacent selections.
+fn merge_operative_spans(mut spans: Vec<(Offset, Offset)>) -> Vec<(Offset, Offset)> {
+    spans.sort_unstable();
+    let mut merged: Vec<(Offset, Offset)> = Vec::with_capacity(spans.len());
+    for (from, to) in spans {
+        match merged.last_mut() {
+            Some(previous) if from < previous.1 || (from, to) == *previous => {
+                previous.1 = previous.1.max(to)
+            }
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
 }

@@ -1677,13 +1677,62 @@ impl App {
             pane.selection_semantics(),
         )
         .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move);
+        let linewise_primary = pane.selection.mode_imposed_linewise().then(|| {
+            let range = pane.selection.primary();
+            let last = if pane.selection_semantics()
+                == crate::jumplist::SelectionSemantics::HalfOpen
+                && !range.is_empty()
+            {
+                range.to() - 1
+            } else {
+                range.to()
+            };
+            (
+                buffer.offset_to_row(range.from()),
+                buffer.offset_to_row(last),
+            )
+        });
+        let linewise_row_selected = pane.selection.mode_imposed_linewise()
+            && pane.selection.ranges().iter().any(|range| {
+                let last = if pane.selection_semantics()
+                    == crate::jumplist::SelectionSemantics::HalfOpen
+                    && !range.is_empty()
+                {
+                    range.to() - 1
+                } else {
+                    range.to()
+                };
+                (buffer.offset_to_row(range.from())..=buffer.offset_to_row(last))
+                    .contains(&context.row)
+            });
         let mut role_at = |offset: Offset| {
             let role = if !active {
                 TextRole::Plain
             } else if let Some(preview) = preview {
                 preview.role_at(offset)
             } else {
-                selection_roles.role_at(offset)
+                let raw = selection_roles.role_at(offset);
+                if linewise_row_selected
+                    && offset < buffer.row_end_offset(context.row, true)
+                    && !matches!(
+                        raw,
+                        TextRole::Caret
+                            | TextRole::PrimaryCaret
+                            | TextRole::SecondaryCaret
+                            | TextRole::ReplaceCaret
+                    )
+                {
+                    if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+                        && linewise_primary
+                            .is_some_and(|(first, last)| (first..=last).contains(&context.row))
+                    {
+                        TextRole::PrimarySelected
+                    } else {
+                        TextRole::Selected
+                    }
+                } else {
+                    raw
+                }
             };
             if role == TextRole::Plain {
                 self.network_role_at(pane.buffer, offset).unwrap_or(role)
@@ -2642,6 +2691,28 @@ mod tests {
         let snapshot = prepared_snapshot(&mut app, 80, 24);
         assert_eq!(snapshot.status.interaction_line, "search: needle");
         assert_eq!(snapshot.status.prompt_cursor_column, Some(14));
+    }
+
+    #[test]
+    fn explicit_line_selection_preserves_plain_terminator_marker() {
+        let mut config = Config::default();
+        config.editor.render_whitespace = true;
+        config.editor.scratch_markdown = false;
+        let mut app = App::new(config, None).unwrap();
+        app.buffers[0].apply(&crate::text::Transaction::insert(0, "abc\nnext\n"));
+        app.handle_key(crate::input::KeyStroke::char('x')).unwrap();
+        let snapshot = prepared_snapshot(&mut app, 80, 24);
+        let SnapshotRow::Text(row) = &snapshot.panes[0].rows[0] else {
+            panic!("text row");
+        };
+        let marker = row.runs.iter().find(|run| run.text == "¬").unwrap();
+        assert!(matches!(
+            marker.kind,
+            TextRunKind::Text {
+                role: TextRole::Plain,
+                ..
+            }
+        ));
     }
 
     #[test]

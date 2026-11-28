@@ -3743,12 +3743,23 @@ impl App {
         ports: HostPorts,
         defer_syntax: bool,
     ) -> Result<Self> {
+        Self::new_configured_in_isolated_project(
+            project_root,
+            ports,
+            defer_syntax,
+            Config::default(),
+        )
+    }
+
+    pub(crate) fn new_configured_in_isolated_project(
+        project_root: impl AsRef<Path>,
+        ports: HostPorts,
+        defer_syntax: bool,
+        mut config: Config,
+    ) -> Result<Self> {
         let project_root = project_root.as_ref().canonicalize()?;
         let mut startup = StartupTrace::new();
-        let config = Config {
-            startup_safety: Some(crate::test_support::fixture_startup_safety(&project_root)),
-            ..Config::default()
-        };
+        config.startup_safety = Some(crate::test_support::fixture_startup_safety(&project_root));
         Self::new_with_boundaries(
             config,
             Vec::new(),
@@ -4214,6 +4225,7 @@ impl App {
             app.ask_for_external_program(path);
         }
         app.finish_workspace_startup();
+        app.apply_mode_selection_extent();
         startup.mark(StartupPhase::AppReady);
         Ok(app)
     }

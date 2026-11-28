@@ -17,7 +17,7 @@ import sys
 VERSION = 'runyte-1'
 FEATURE = 'runyte.context.v1'
 WRITE_FEATURE = 'runyte.context.terminal.write.v1'
-RUNYTE_RANGE = '>=0.3.0, <0.5.0'
+RUNYTE_RANGE = '>=0.3.0, <0.6.0'
 FRAME_BYTES = 2 * 1024 * 1024
 SCOPES = frozenset(('terminal_read', 'editor_context_read', 'buffer_edit', 'terminal_write'))
 ERROR_CODES = frozenset(('invalid_argument', 'unsupported', 'capability_denied', 'not_found', 'closed',
@@ -259,7 +259,7 @@ class ContextClient:
                 raise ContextError('unsupported', 'Host does not support the context profile')
             if not required <= _names(hello.get('capabilities')):
                 raise ContextError('capability_denied', 'Required context scopes are unavailable')
-            if not re.fullmatch(r'0\.3\.(0|[1-9][0-9]*)(?:\+[A-Za-z0-9.-]+)?', hello.get('host_version', '')):
+            if not re.fullmatch(r'0\.[345]\.(0|[1-9][0-9]*)(?:\+[A-Za-z0-9.-]+)?', hello.get('host_version', '')):
                 raise ContextError('unsupported', 'Host release is outside the supported stable range')
             self._set_limits(hello.get('limits'))
             self.workspace = hello.get('workspace')

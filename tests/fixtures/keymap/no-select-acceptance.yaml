@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MPL-2.0
+# The text buffer has no Select role or Select-mode transitions.
+editor: {scratch_markdown: false}
+buffer-types:
+  text: {normal: kak-normal, insert: kak-insert}
+modes:
+  kak-normal: {motions: select, display-name: NORMAL}
+  kak-insert: {unbound-keys: pass-to-buffer, display-name: INSERT}
+keys:
+  defaults: false
+  bind:
+    kak-normal:
+      ":": open-command-palette
+      h: move-left
+      l: move-right
+      w: move-word-forward
+      H: {action: move-left, extend: true}
+      L: {action: move-right, extend: true}
+      W: {action: move-word-forward, extend: true}
+      d: cut-selection
+      y: yank
+      p: paste-after
+      ';': collapse-selection
+      i: [{action: mode-enter, arg: kak-insert}, collapse-selection-start]
+    kak-insert:
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: kak-normal}]

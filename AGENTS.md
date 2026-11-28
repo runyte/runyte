@@ -64,7 +64,7 @@ Repository-local skills live in `skills/`; read the relevant skill's `SKILL.md` 
   a **program** is a bounded list of steps a binding runs, a **macro** is a
   sequence of keys replayed through the keymap, and a **preset** is a
   complete set of modes and bindings. See
-  `context/plans/active/PLAN_COMPOSABLE_KEY_BINDINGS.md`.
+  `context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md`.
 
 ## Storage boundary
 

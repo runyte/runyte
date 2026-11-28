@@ -8,7 +8,7 @@ import select
 import time
 
 VERSION = 'runyte-1'
-RUNYTE_RANGE = '>=0.3.0, <0.5.0'
+RUNYTE_RANGE = '>=0.3.0, <0.6.0'
 
 
 def supported_host(version):

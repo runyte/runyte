@@ -23,7 +23,7 @@
 
 #define LIMIT (1024 * 1024)
 #define VERSION "runyte-1"
-#define RUNYTE_RANGE ">=0.3.0, <0.5.0"
+#define RUNYTE_RANGE ">=0.3.0, <0.6.0"
 typedef struct json_object J;
 enum Stage { NONE, CREATE, SHOW, PUBLISH };
 static J *tasks, *candidate;

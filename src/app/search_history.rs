@@ -15,8 +15,8 @@ use super::{
     Mode, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
     SearchSelectionPresentation, Selection, SelectionSemantics, Transaction, ViewAlignment,
     buffer_language, buffer_matches, move_projected_start_backward, next_offset, next_visible_row,
-    offsets_after, offsets_before, operative_span, previous_offset, previous_visible_row,
-    primary_match, project_visible_rows, region_spans, word_bounds,
+    offsets_after, offsets_before, previous_offset, previous_visible_row, primary_match,
+    project_visible_rows, region_spans, word_bounds,
 };
 use crate::input::InputEvent;
 
@@ -762,11 +762,11 @@ impl App {
     fn selection_search_pattern(&mut self) -> Option<String> {
         let buffer = self.active_buffer();
         let primary = self.active().selection.primary();
-        let pattern = if primary.is_empty() {
+        let pattern = if primary.is_empty() && !self.active().selection.mode_imposed_linewise() {
             let (from, to) = word_bounds(buffer, primary.head);
             buffer.slice(from, to)
         } else {
-            let (from, to) = operative_span(buffer, &primary);
+            let (from, to) = self.inclusive_operative_range(&primary);
             buffer.slice(from, to)
         };
         if pattern.is_empty() || pattern.contains('\n') {
@@ -849,23 +849,33 @@ impl App {
     pub(super) fn pane_scoping_region(&self, pane_id: usize) -> Option<SearchRegion> {
         let pane = &self.panes[&pane_id];
         let buffer = &self.buffers[pane.buffer];
+        let linewise = pane.selection.mode_imposed_linewise();
         let spans: Vec<Range> = pane
             .selection
             .ranges()
             .iter()
-            .filter(|range| {
-                let (from, to) = match pane.selection_semantics() {
-                    SelectionSemantics::Runyte => operative_span(buffer, range),
-                    SelectionSemantics::HalfOpen => (range.from(), range.to()),
-                };
-                to.saturating_sub(from) >= 2
+            .filter_map(|range| {
+                let (from, to) = super::movement::selection_span(
+                    buffer,
+                    range,
+                    pane.selection_semantics(),
+                    linewise,
+                );
+                (linewise || to.saturating_sub(from) >= 2).then_some(if linewise {
+                    Range::new(from, to)
+                } else {
+                    *range
+                })
             })
-            .copied()
             .collect();
         (!spans.is_empty()).then_some(SearchRegion {
             buffer: pane.buffer,
             spans,
-            semantics: pane.selection_semantics(),
+            semantics: if linewise {
+                SelectionSemantics::HalfOpen
+            } else {
+                pane.selection_semantics()
+            },
         })
     }
 

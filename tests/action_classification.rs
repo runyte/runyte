@@ -109,7 +109,7 @@ fn retained_decisions_and_mode_actions_keep_their_contracts() {
 
 #[test]
 fn plan_pending_inventories_match_current_descriptors() {
-    let plan = include_str!("../context/plans/active/PLAN_COMPOSABLE_KEY_BINDINGS.md")
+    let plan = include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md")
         .replace("\r\n", "\n");
     for (stage, number) in [
         (SplitStage::Stage3, 3),

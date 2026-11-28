@@ -132,11 +132,22 @@ pub enum SelectionExtent {
 }
 
 /// One or more ranges with a designated primary.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct Selection {
     ranges: Vec<Range>,
     primary: usize,
     extent: SelectionExtent,
+    mode_imposed_linewise: bool,
+}
+
+impl std::fmt::Debug for Selection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Selection")
+            .field("ranges", &self.ranges)
+            .field("primary", &self.primary)
+            .field("extent", &self.extent)
+            .finish()
+    }
 }
 
 impl Default for Selection {
@@ -185,6 +196,7 @@ impl Selection {
             ranges: merged,
             primary: primary_index,
             extent: SelectionExtent::Characterwise,
+            mode_imposed_linewise: false,
         }
     }
 
@@ -193,6 +205,7 @@ impl Selection {
             ranges: vec![range],
             primary: 0,
             extent: SelectionExtent::Characterwise,
+            mode_imposed_linewise: false,
         }
     }
 
@@ -206,6 +219,26 @@ impl Selection {
 
     pub fn with_extent(mut self, extent: SelectionExtent) -> Self {
         self.extent = extent;
+        if extent == SelectionExtent::Characterwise {
+            self.mode_imposed_linewise = false;
+        }
+        self
+    }
+
+    /// Internal provenance; the public extent and wire values remain Linewise.
+    pub(crate) fn mode_imposed_linewise(&self) -> bool {
+        self.mode_imposed_linewise
+    }
+
+    pub(crate) fn with_mode_linewise(mut self) -> Self {
+        self.extent = SelectionExtent::Linewise;
+        self.mode_imposed_linewise = true;
+        self
+    }
+
+    pub(crate) fn with_extent_from(mut self, source: &Self) -> Self {
+        self.extent = source.extent;
+        self.mode_imposed_linewise = source.mode_imposed_linewise;
         self
     }
 
@@ -252,7 +285,7 @@ impl Selection {
 
     /// Changes coordinates without changing the selection's extent.
     pub fn transform_coordinates(&self, f: impl FnMut(Range) -> Range) -> Self {
-        self.transform(f).with_extent(self.extent)
+        self.transform(f).with_extent_from(self)
     }
 
     /// Applies a function that may expand one range into several.
@@ -289,7 +322,7 @@ impl Selection {
             return None;
         }
         let primary = primary.min(ranges.len() - 1);
-        Some(Self::new(ranges, primary).with_extent(self.extent))
+        Some(Self::new(ranges, primary).with_extent_from(self))
     }
 
     /// Maps every range through a transaction.
@@ -299,12 +332,12 @@ impl Selection {
             .iter()
             .map(|range| range.map(transaction))
             .collect();
-        Self::new(ranges, self.primary).with_extent(self.extent)
+        Self::new(ranges, self.primary).with_extent_from(self)
     }
 
     /// Drops every range except the primary.
     pub fn keep_primary(&self) -> Self {
-        Self::single(self.primary()).with_extent(self.extent)
+        Self::single(self.primary()).with_extent_from(self)
     }
 
     /// Drops the primary range, keeping the rest.
@@ -319,6 +352,7 @@ impl Selection {
             ranges,
             primary,
             extent: self.extent,
+            mode_imposed_linewise: self.mode_imposed_linewise,
         }
     }
 
@@ -334,6 +368,7 @@ impl Selection {
             ranges: self.ranges.clone(),
             primary,
             extent: self.extent,
+            mode_imposed_linewise: self.mode_imposed_linewise,
         }
     }
 
@@ -344,8 +379,7 @@ impl Selection {
 
     /// Flips anchor and head in every range.
     pub fn flip(&self) -> Self {
-        self.transform(|range| range.flip())
-            .with_extent(self.extent)
+        self.transform(|range| range.flip()).with_extent_from(self)
     }
 
     /// Adds a range and makes it primary.
@@ -420,6 +454,42 @@ mod tests {
                 .clone()
                 .with_extent(SelectionExtent::Characterwise)
         );
+    }
+
+    #[test]
+    fn mode_linewise_provenance_follows_extent_lifecycle() {
+        let selection =
+            Selection::new(vec![Range::new(4, 1), Range::point(8)], 0).with_mode_linewise();
+        for retained in [
+            selection.clone(),
+            selection.flip(),
+            selection.rotate(true),
+            selection.keep_primary(),
+            selection.remove_primary(),
+            selection.retain(|r| r.head == 1).unwrap(),
+            selection.transform_coordinates(|r| r),
+            selection.map(&Transaction::insert(0, "ab")),
+        ] {
+            assert!(retained.mode_imposed_linewise());
+            assert_eq!(retained.extent(), SelectionExtent::Linewise);
+        }
+        for changed in [
+            selection.collapse(),
+            selection.transform(|r| r),
+            selection.with_primary(Range::point(3)),
+            selection.push(Range::point(9)),
+            selection.flat_transform(|r| vec![r]).unwrap(),
+            selection
+                .clone()
+                .with_extent(SelectionExtent::Characterwise),
+        ] {
+            assert!(!changed.mode_imposed_linewise());
+            assert_eq!(changed.extent(), SelectionExtent::Characterwise);
+        }
+        let explicit = Selection::new(selection.ranges().to_vec(), selection.primary_index())
+            .with_extent(SelectionExtent::Linewise);
+        assert!(!explicit.mode_imposed_linewise());
+        assert_eq!(format!("{selection:?}"), format!("{explicit:?}"));
     }
 
     #[test]

@@ -173,6 +173,7 @@ impl App {
             pane: self.active_pane,
             buffer: self.active().buffer,
         });
+        self.apply_mode_selection_extent();
     }
 
     pub(super) fn lookup_active_binding(
@@ -392,6 +393,25 @@ impl App {
         }
     }
 
+    pub(super) fn mode_forces_linewise_extent(&self) -> bool {
+        self.current_binding_mode().is_some_and(|id| {
+            self.keymap.mode_graph().is_some_and(|graph| {
+                graph.selection_extent(id) == crate::keymap::mode_graph::SelectionExtent::Linewise
+            })
+        })
+    }
+
+    pub(super) fn apply_mode_selection_extent(&mut self) {
+        if self.mode_forces_linewise_extent()
+            && self.active_terminal().is_none()
+            && !self.directory_tree.focused
+            && !self.active().selection.mode_imposed_linewise()
+        {
+            let selection = self.active().selection.clone().with_mode_linewise();
+            self.active_mut().replace_selection(selection);
+        }
+    }
+
     pub fn motion_policy(&self) -> Motions {
         let Some((graph, id)) = self.keymap.mode_graph().zip(self.current_binding_mode()) else {
             // Legacy maps used by fixtures have no named property graph.
@@ -528,6 +548,73 @@ mod tests {
     }
 
     #[test]
+    fn inactive_pane_preserves_mode_linewise_projection() {
+        let config: Config = serde_yaml::from_str(
+            "editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("one\ntwo\n");
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.set_editing_role(Mode::Normal);
+        let source = app.active_pane;
+        let expected: Vec<_> = app
+            .plugin_selection_spans(source)
+            .into_iter()
+            .map(|s| (s.from, s.to))
+            .collect();
+        assert_eq!(expected, vec![(0, 3)]);
+        app.split(crate::layout::Axis::Vertical, None).unwrap();
+        assert_ne!(app.active_pane, source);
+        assert_eq!(
+            app.plugin_selection_spans(source)
+                .into_iter()
+                .map(|s| (s.from, s.to))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        app.activate_pane(source);
+        assert!(app.active().selection.mode_imposed_linewise());
+        assert_eq!(
+            app.active().selection.primary(),
+            crate::selection::Range::point(1)
+        );
+    }
+
+    #[test]
+    fn linewise_mode_property_applies_at_role_restore_and_reload_boundaries() {
+        let config: Config = serde_yaml::from_str(
+            "editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        assert!(app.active().selection.is_linewise());
+        app.insert_text("one\ntwo\n");
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.set_editing_role(Mode::Normal);
+        assert!(app.active().selection.is_linewise());
+        let name = app.binding_mode_name();
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.restore_binding_mode(Mode::Normal, name.as_deref());
+        assert!(app.active().selection.is_linewise());
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.rebind_named_mode();
+        assert!(app.active().selection.is_linewise());
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.handle_key(KeyStroke::char('d')).unwrap();
+        assert_eq!(
+            app.active_buffer()
+                .slice(0, app.active_buffer().len_chars()),
+            "two\n"
+        );
+    }
+
+    #[test]
     fn public_named_conditions_and_temporary_programs_execute() {
         let config: Config = serde_yaml::from_str(
             r#"
@@ -580,7 +667,11 @@ keys:
         app.enter_named_binding_mode("normal");
         press(&mut app, 8);
         assert_eq!(app.mode, Mode::Insert);
-        assert!(app.active_buffer().text().to_string().contains('\n'));
+        assert!(
+            app.active_buffer()
+                .slice(0, app.active_buffer().len_chars())
+                .contains('\n')
+        );
     }
 
     #[test]
@@ -752,7 +843,12 @@ keys:
                 .replace_selection(crate::selection::Selection::point(0));
             app.execute(command).unwrap();
             assert_eq!(app.mode, Mode::Normal, "{keys}");
-            assert_eq!(app.active_buffer().text().to_string(), "abc", "{keys}");
+            assert_eq!(
+                app.active_buffer()
+                    .slice(0, app.active_buffer().len_chars()),
+                "abc",
+                "{keys}"
+            );
             assert_eq!(app.active().selection.primary().head, 0, "{keys}");
             assert!(app.status_error, "{keys}: {}", app.status);
         }
@@ -796,7 +892,8 @@ keys:
                 };
                 app.handle_input(event).unwrap();
                 assert_eq!(
-                    app.active_buffer().text().to_string(),
+                    app.active_buffer()
+                        .slice(0, app.active_buffer().len_chars()),
                     expected,
                     "{policy} paste={paste}"
                 );

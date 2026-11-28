@@ -125,6 +125,35 @@ impl App {
             "motions: {}\n  Source: {source}\n",
             self.motion_policy().name()
         ));
+        let source = graph
+            .selection_extent_source(id)
+            .map(|source| {
+                let owner = graph.get(source).unwrap();
+                if graph.property_is_configured(owner.name(), "selection-extent") {
+                    match graph.property_source(owner.name(), "selection-extent") {
+                        Some(location) => match location.line {
+                            Some(line) => format!(
+                                "{}:{line} (modes.{}.selection-extent)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                            None => format!(
+                                "{} (modes.{}.selection-extent)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                        },
+                        None => format!("configuration modes.{}.selection-extent", owner.name()),
+                    }
+                } else {
+                    format!("preset modes.{}.selection-extent", owner.name())
+                }
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "selection-extent: {}\n  Source: {source}\n",
+            graph.selection_extent(id).name()
+        ));
         let hook_source = graph
             .chain(id)
             .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());

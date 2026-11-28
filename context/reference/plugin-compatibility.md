@@ -73,3 +73,73 @@ accepting the property; plugins omit it for older hosts. This changes neither
 the `runyte-1` epoch nor the frozen base schema/client fixtures. Native path
 selection edits the field only; submission and validation retain their existing
 authority and revision checks.
+
+## 0.5 keymap boundary
+
+The 0.5 configuration break retains `runyte-1`: action names, programs and mode
+properties are editor configuration, not new plugin wire fields. No wire/schema
+break was identified in the 0.4.5-to-stage-7d audit. Selection semantics still
+expose native operative spans. A mode with linewise extent projects whole-row
+content spans even if its reversible anchor/caret are inside the row; consumers
+must use the reported spans rather than reconstructing them from endpoints.
+The existing inclusive/half-open characterwise and explicit-line rules remain.
+`linewise_raw_caret_projects_plugin_search_filter_and_preview_content` in
+`src/app/tests/editing.rs` covers that projection alongside the native consumers.
+
+Evidence at stage 7d head `c7949608` (2026-11-28):
+
+- [CI run 46178417514](https://github.com/runyte/runyte/actions/runs/46178417514)
+  passed plugin conformance and both frozen plugin profiles on Linux and macOS.
+- `ru-time-v1` at `4e586d9316a9a3d675818e0cc75ede0c19001e0d` verifies refusal
+  outside its acknowledged `<0.4.0` range; that is an admission check, not a
+  successful plugin workload on the new host.
+- `ru-time-v1-04` at `3e33230c42af57c0749b5f0d7c13dd31cf5ea254` runs its native
+  workload under `>=0.4.0, <0.5.0`. Both retain the frozen base client/schema.
+
+These cells used the checkout's **0.4.5** package version: CI's candidate floor
+was still `0.4.0`, so candidate preparation selected exact mode. They establish
+regression evidence for the new implementation, not admission or publication
+approval for 0.5.0. Bundled examples and the MCP adapter also still acknowledge
+`>=0.3.0, <0.5.0` at this audit point.
+
+### Plugin binding admission audit
+
+`plugins[].bindings` retains its physical-key syntax, eight-key limit, Normal/
+Select role targeting, and all-or-nothing registration validation. Plugin
+commands remain external, last-only actions; they are not configured programs.
+The default Runyte preset retains both editing roles. Named modes adapt global
+bindings to the available role roots and view bindings to plugin-specific child
+modes. Existing editor-key/prefix collisions and same-owner plugin collisions
+remain errors.
+
+Decision 67 preserves 0.4.5 plugin admission rules while supporting presets that
+omit Select: both global and view bindings skip absent text roles. Global plugin
+keys and plugin view keys cannot shadow one another, including prefix conflicts,
+regardless of plugin owner or registration order. This restriction applies only
+to plugin registration; user/preset named-mode inheritance remains available.
+Concrete host registration tests in `src/workspace/host/tests/plugin_aliases.rs`
+cover default/no-Select presets and global/view collisions in both orders.
+Plugin binding syntax and admission are otherwise unchanged.
+
+The 0.5 boundary preparation widens the bundled examples, MCP adapter,
+recommended author range, documented configuration, benchmark harness and
+in-crate context fixtures to `>=0.3.0, <0.6.0`. `STABLE_RANGE` remains
+`>=0.3.0, <0.4.0`: it records the frozen shared wire fixture acknowledgement,
+not a recommendation for newly authored plugins. Stage 8a2 keeps CI on
+the 0.4.0 candidate floor (currently the exact 0.4.5 checkout).
+
+Both retained ru-time revisions have explicit pre-registration rejection
+scenarios using a synthetic 0.5 hello, in addition to the normal native checks.
+These tests exercise real pinned plugin processes, not a 0.5 host workload. The guard requiring at least one accepting immutable
+plugin profile remains: rejection-only cells cannot certify release compatibility.
+A new external ru-time revision admitting 0.5 requires separate maintainer
+authorization, followed by an additional immutable inventory entry. Existing
+pins, client/schema bytes and hashes are unchanged. Stage 8a3 will add that accepting pin and switch the CI candidate to 0.5.0
+together. Until then, 0.4 native acceptance remains required and green; no 0.5
+release acceptance is claimed.
+
+Stage 8b must run the required native cells against the exact versioned release
+commit. A `<0.5.0` declaration continues to reject 0.5; protocol compatibility
+does not override a plugin's acknowledged range. The
+[release runbook](releasing.md) remains the publication gate. This statement
+records the assessed contract and its evidence limits, not a completed release.

@@ -3,7 +3,7 @@
 ### The command palette
 
 `:` opens the command palette. It lists the commands that can run in the active
-view, grouped by category. Each one shows its aliases, usage and a short
+buffer type, grouped by category. Each one shows its aliases, usage and a short
 description.
 
 Exact names and aliases come first, then name or alias prefixes, then matches
@@ -20,7 +20,7 @@ in descriptions. For example, `:t` and `:term` offer `:terminal` first, and
 
 - **The palette is contextual.** It lists a command only when it could run
   here. Its platform, mode and frontend must support it, the service it needs
-  must be ready, and the active view must supply its target. Explorer actions
+  must be ready, and the active buffer type must supply its target. Explorer actions
   appear in an explorer, `:terminal-rename` in a pane showing a terminal,
   `:diff-off` while a comparison is open, `:pipe-cancel` while a pipe runs. A
   pane showing a terminal offers no document actions. If you type one there,
@@ -36,7 +36,7 @@ in descriptions. For example, `:t` and `:term` offer `:terminal` first, and
   `:lsp-trust`, `:plugins`, `:git-refresh` after a failed discovery, and the
   `:help` family. They are not hidden just because their list would be empty.
 - The full list is the [command list](#command-list) below. `:help` documents
-  every command, whatever the active view.
+  every command, whatever the active buffer type.
 - `::` opens the plugin-only palette. See [Plugins](plugins.md#plugins).
 
 #### Path arguments
@@ -233,6 +233,10 @@ The working directory starts where Runyte was launched.
 | `:config-reload` | | Re-read the loaded configuration file into this session |
 | `:copy-macro [name \| @register [name]]` | | Copy a configured macro or recorded register as a `keys.macros` entry; no arguments selects the last recording |
 | `:macro-save <name> [@register]` | | Save the last completed or specified recorded macro to a new `macros.d/<name>.yaml`; reload configuration to use it |
+| `:describe-key` | | Inspect the next key sequence and its effective binding |
+| `:browse-actions` | | Browse the action inventory |
+| `:describe-mode` | | Inspect the current mode, properties and inheritance |
+| `:copy-key-binding` | | Copy the inspected binding as YAML |
 | `:keymap-export [path]` | | Write effective key bindings as a new YAML fragment; defaults to `keymap.yaml` beside the per-user configuration |
 | `:write-config [path]` | | Write the effective configuration to a new file, by default the per-user configuration file |
 | `:write-config! [path]` | | Write the effective configuration, replacing any existing file |

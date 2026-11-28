@@ -23,11 +23,11 @@ use super::{
     SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
     buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
     hint_is_not_before, hover_content_rows, is_path_separator, is_path_token_boundary, is_word,
-    is_word_completion_character, keymap_for, mapped_applied_path, operative_span,
-    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
-    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
-    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
-    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
+    is_word_completion_character, keymap_for, mapped_applied_path, persistent_session_availability,
+    pointer_pane, pointer_resize_pair, prompt_backspace, prompt_delete, prompt_delete_range,
+    prompt_insert, prompt_left, prompt_right, prompt_word_backward, prompt_word_forward,
+    quote_path_hint, rect_contains, resolve_command, resolved_operation_path, row_characters,
+    unclosed_or_complete_quoted_path,
 };
 
 /// How soon a second left press on the same directory tree entry must follow
@@ -114,6 +114,7 @@ impl App {
         self.normalize_buffer(buffer);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
+        self.apply_mode_selection_extent();
     }
 
     pub fn pending_sequence(&self) -> &KeySequence {
@@ -717,6 +718,7 @@ impl App {
         self.plugin_physical_input = self.fresh_physical_approval_key(&input);
         let result = self.handle_frontend_input(input, true, true);
         self.plugin_physical_input = previous;
+        self.apply_mode_selection_extent();
         result
     }
 
@@ -1841,13 +1843,13 @@ impl App {
         };
         let pane = self.active();
         let buffer = self.active_buffer();
-        let half_open = matches!(pane.selection_semantics(), SelectionSemantics::HalfOpen);
         pane.selection.ranges().iter().any(|range| {
-            let (from, to) = if half_open {
-                (range.from(), range.to())
-            } else {
-                operative_span(buffer, range)
-            };
+            let (from, to) = super::movement::selection_span(
+                buffer,
+                range,
+                pane.selection_semantics(),
+                pane.selection.mode_imposed_linewise(),
+            );
             offset >= from && offset < to
         })
     }
@@ -4641,6 +4643,7 @@ impl App {
         if !matches!(command, Command::ShowDocumentation) {
             self.hover = None;
         }
+        self.apply_mode_selection_extent();
         let linewise_extent = self.active().selection.is_linewise();
         // A line selection lives only for as long as `x`/`X` keep arriving.
         // Anything else ends it and hands the mode back, so `j` after `x` is a
@@ -6196,6 +6199,9 @@ impl App {
             }
             return Ok(CommandOutcome::UserError(self.status.clone()));
         }
+        if !self.status_error && !self.sequence_halted {
+            self.apply_mode_selection_extent();
+        }
         self.retire_detached_ephemeral_buffers();
         self.note_destination_activation();
         self.refresh_navigator();
@@ -7411,4 +7417,162 @@ fn insert_confirmation_text(input: &mut String, cursor: &mut usize, text: &str) 
     *cursor = (*cursor).min(input.chars().count());
     input.insert_str(char_to_byte(input, *cursor), text);
     *cursor += text.chars().count();
+}
+
+#[cfg(test)]
+mod extent_parity_tests {
+    use super::*;
+    use crate::{
+        app::{FrameGeometry, Register},
+        config::Config,
+        text::Transaction,
+    };
+
+    #[test]
+    fn selected_text_consumers_preserve_dev_characterwise_and_x_ranges() {
+        // Expected spans are the dev contract, including its empty-row
+        // separator handling and legacy inclusive search/filter interpretation.
+        for (source, range, half_open, line, span, inclusive) in [
+            (
+                "alpha\nbeta\n",
+                Range::new(1, 3),
+                false,
+                false,
+                (1, 4),
+                (1, 4),
+            ),
+            (
+                "alpha\nbeta\n",
+                Range::new(3, 1),
+                false,
+                false,
+                (1, 4),
+                (1, 4),
+            ),
+            (
+                "alpha\nbeta\n",
+                Range::new(1, 3),
+                true,
+                false,
+                (1, 3),
+                (1, 4),
+            ),
+            (
+                "alpha\nbeta\n",
+                Range::point(0),
+                false,
+                true,
+                (0, 5),
+                (0, 5),
+            ),
+            ("a\nbeta\n", Range::point(0), false, true, (0, 1), (0, 1)),
+            ("\nbeta\n", Range::point(0), false, true, (0, 1), (0, 1)),
+            ("a\n", Range::point(2), false, true, (1, 2), (1, 2)),
+        ] {
+            let mut config = Config::default();
+            config.editor.line_numbers = false;
+            config.editor.scratch_markdown = false;
+            let mut app = App::new(config, None).unwrap();
+            app.buffers[0].apply(&Transaction::insert(0, source));
+            app.active_mut().replace_selection(Selection::single(range));
+            if line {
+                app.handle_key(crate::input::KeyStroke::char('x')).unwrap();
+            }
+            if half_open {
+                app.active_mut()
+                    .mark_selection_semantics(SelectionSemantics::HalfOpen);
+            }
+            let selection = app.active().selection.clone();
+            let raw = selection.primary();
+            let spans = app.plugin_selection_spans(app.active_pane);
+            assert_eq!(
+                (spans[0].from, spans[0].to),
+                span,
+                "plugin {source:?} {raw:?}"
+            );
+            assert_eq!(
+                app.inclusive_operative_range(&raw),
+                inclusive,
+                "legacy consumer {source:?}"
+            );
+            let region = app
+                .scoping_region()
+                .map(|region| super::super::region_spans(app.active_buffer(), &region));
+            assert_eq!(
+                region,
+                (span.1 - span.0 >= 2).then(|| vec![span]),
+                "search scope {source:?}"
+            );
+            if !raw.is_empty() {
+                app.set_search_from_selection();
+                assert_eq!(
+                    app.search.pattern,
+                    app.active_buffer().slice(inclusive.0, inclusive.1)
+                );
+            }
+            app.filter_selections(
+                true,
+                &regex::escape(&app.active_buffer().slice(inclusive.0, inclusive.1)),
+            );
+            assert!(!app.status_error, "filter {source:?}: {}", app.status);
+            app.native_media = true;
+            app.preview_document();
+            assert_eq!(
+                app.document_previews[&app.active_pane].text,
+                if raw.is_empty() {
+                    source.to_owned()
+                } else {
+                    app.active_buffer().slice(span.0, span.1)
+                },
+                "preview {source:?}"
+            );
+            let area = crate::layout::Rect {
+                width: 40,
+                height: 8,
+                ..Default::default()
+            };
+            let view = app.prepare_view(FrameGeometry {
+                screen: area,
+                editor: area,
+                status: Default::default(),
+                message: Default::default(),
+            });
+            let pane = view.pane(app.active_pane).unwrap();
+            for offset in 0..source.chars().count() {
+                if app.active_buffer().char_at(offset) == Some('\n') {
+                    continue;
+                }
+                let row = app.active_buffer().offset_to_row(offset);
+                let col = offset - app.active_buffer().line_to_offset(row);
+                assert_eq!(
+                    app.pointer_over_active_selection(
+                        &view,
+                        pane.body.x + pane.gutter_width as u16 + col as u16,
+                        pane.body.y + row as u16
+                    ),
+                    offset >= span.0 && offset < span.1,
+                    "hit {source:?} {offset}"
+                );
+            }
+            app.paste_register(
+                &Register {
+                    text: "R".into(),
+                    linewise: false,
+                    directory: None,
+                },
+                super::super::editing::Paste::Replace,
+                line,
+            );
+            let expected = format!(
+                "{}R{}",
+                source.chars().take(span.0).collect::<String>(),
+                source.chars().skip(span.1).collect::<String>()
+            );
+            assert_eq!(
+                app.active_buffer().to_string(),
+                expected,
+                "register replace {source:?}"
+            );
+        }
+    }
 }

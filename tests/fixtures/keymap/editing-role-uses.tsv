@@ -113,4 +113,4 @@ src/keymap.rs	terminal_clipboard_key	1	role adapter: registry construction, admi
 src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or mode-flow validation
 src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation
 src/ui.rs	terminal_preview_lines	1	role adapter: legacy theme color slots and inactive terminal presentation
-src/app/repeat_change.rs	modal_change_root	2	role adapter: decision 64 change-unit start and completion at named modal role roots
+src/app/repeat_change.rs	modal_change_root	1	role adapter: decision 65 change-unit start and completion at named Normal role roots

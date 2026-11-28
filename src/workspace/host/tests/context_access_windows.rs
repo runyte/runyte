@@ -91,7 +91,7 @@ fn authenticate(host: &mut WorkspaceHost, identity: &Identity, connection: u64) 
         frame(
             host,
             connection,
-            json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.5.0","name":"windows-host-fixture","commands":[],"required_capabilities":["terminal_read","terminal_write"],"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE]})
+            json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"windows-host-fixture","commands":[],"required_capabilities":["terminal_read","terminal_write"],"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE]})
         )
         .value["type"],
         "registered"

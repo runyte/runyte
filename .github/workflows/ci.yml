@@ -550,7 +550,7 @@ jobs:
       - name: Verify frozen schemas, SDK and real editor behavior
         working-directory: ${{ steps.candidate.outputs.source }}
         run: |
-          "$RUNNER_TEMP/frozen-schema/bin/python" docs/plugins/compatibility/check_frozen.py --checkout "$GITHUB_WORKSPACE/frozen-plugin" --plugin '${{ matrix.plugin.id }}' --host-bin "$CARGO_TARGET_DIR/debug/runyte" --host-version '${{ steps.candidate.outputs.host_version }}'
+          "$RUNNER_TEMP/frozen-schema/bin/python" docs/plugins/compatibility/check_frozen.py --checkout "$GITHUB_WORKSPACE/frozen-plugin" --plugin '${{ matrix.plugin.id }}' --probe-rejected-version 0.5.0 --host-bin "$CARGO_TARGET_DIR/debug/runyte" --host-version '${{ steps.candidate.outputs.host_version }}'
 
   macos:
     # A failed source resolver must fail required checks, not skip them green.

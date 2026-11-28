@@ -1,5 +1,7 @@
 ## Key bindings
 
+Upgrading an existing configuration? See [Migrating to 0.5](migrating-to-0.5.md).
+
 The spellings in this guide are Runyte's defaults. The `keys` configuration
 section can move the application and window prefixes, their descendants, and
 advertised aliases. See [Custom key
@@ -48,7 +50,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `i` / `a` / `I` / `A` | Insert before/after cursor or at line boundary |
 | `o` / `O` | Open line below / above |
 | `r` / `R` / `~` | Replace once / enter Replace mode / toggle case |
-| `v` | Enter Select mode |
+| `v` | Toggle Select mode |
 | `x` / `X` | Grow whole lines below / above, never shrinking |
 | `%` | Select the entire buffer |
 | `C` / `Alt-C` | Add a cursor on the nearest line below / above holding a character at the cursor's column, skipping the ones too short |
@@ -61,7 +63,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `_` | Delete trailing whitespace from every selected line; `%` then `_` strips the buffer |
 | `Alt-_` | Shrink every selection past the whitespace at its ends, without changing the text |
 | `Space p .` | Toggle dim `·`, `→`, and `¬` markers for spaces, tabs, and line endings |
-| `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `change-selection` do the same without yanking and have no default key |
+| `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `delete-selection-for-change` do the same without yanking and have no default key |
 | `y` / `p` / `P` | Yank selection or cursor character, leaving a caret / replace the selection, or paste after a bare caret / paste before |
 | `Y` | Yank every line the selection touches, as whole lines, leaving a caret |
 | `>` / `<` | Indent / unindent |
@@ -121,8 +123,9 @@ Select mode ended.
 #### Repeating a change
 
 `.` repeats the last text-changing key gesture through the current keymap, at
-the current selections. A gesture includes a submode and its operand, and any
-Insert or Replace session it enters, through Escape. A count before `.` replaces
+the current selections. A gesture starts in Normal and runs until the next idle
+Normal state, including Visual/Select selection building, submodes and operands,
+and Insert or Replace sessions through Escape. A count before `.` replaces
 the original leading count; without one, the original count is reused. A new
 register prefix overrides the recorded register. The replay is one undo step.
 The last change is shared across panes for the editor session.
@@ -208,7 +211,7 @@ normal`. The primitive actions themselves preserve the selection and mode.
 | A range holding text | Replace that text |
 | A bare caret, linewise register (from `x y` or `Y`) | Paste whole lines |
 | A characterwise selection, linewise register | Replace exactly the span, with the register's final line ending removed; inner line breaks stay |
-| An `x`/`X` or Vim line selection, linewise register | Replace whole lines |
+| An `x`/`X` selection or a custom linewise mode, linewise register | Replace whole lines |
 
 - The register is not used up and the replacement stays selected, so the same
   content can be pasted over one range after another.
@@ -223,7 +226,7 @@ normal`. The primitive actions themselves preserve the selection and mode.
   `paste-after` always pastes after the caret or range, and
   `replace-with-register` always replaces it, taking a bare caret as the
   character under it, as `d` does. In a terminal `p` sends the register and
-  enters Insert mode; `paste-after` sends it and stays in the current mode.
+  enters Insert mode; `terminal-paste` sends it and stays in the current mode.
 
 #### Pasting images
 

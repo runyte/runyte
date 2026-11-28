@@ -100,7 +100,9 @@ impl App {
         let range = self.active().selection.primary();
         let source = self.buffers[buffer].markdown_render_source();
         let directory = self.buffer_directory(source.unwrap_or(buffer));
-        let (requested_text, inferred) = if range.is_empty() {
+        let (requested_text, inferred) = if range.is_empty()
+            && !self.active().selection.mode_imposed_linewise()
+        {
             let markdown_link = if let Some(source) = source {
                 self.markdown_positions.get(&buffer).and_then(|positions| {
                     self.markdown_link_at(source, positions.to_source(range.head))
@@ -127,14 +129,7 @@ impl App {
                 inferred,
             )
         } else {
-            let (from, to) = if matches!(
-                self.active().selection_semantics(),
-                SelectionSemantics::HalfOpen
-            ) {
-                (range.from(), range.to())
-            } else {
-                super::operative_span(&self.buffers[buffer], &range)
-            };
+            let (from, to) = self.operative_range(&range);
             (Some(self.buffers[buffer].slice(from, to)), false)
         };
         self.open_navigation_target(requested_text, directory, inferred)

@@ -116,7 +116,7 @@ class TodoChecks:
                         self.assertTrue(line, 'Compatible host was refused')
                         registration = json.loads(line)
                         VALIDATOR.validate(registration)
-                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.5.0')
+                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.6.0')
                         self.assertEqual(registration['required_features'], [])
                         self.assertEqual(registration['optional_features'], [])
                     else:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use crate::command::Mode;
 use crate::input::KeyStroke;
 use crate::plugin::application as api;
 
@@ -322,5 +323,124 @@ fn view_default_bindings_reject_global_commands_and_collisions() {
             .is_err()
         );
         assert!(host.app.plugins.commands.is_empty());
+    }
+}
+
+#[test]
+fn view_bindings_follow_available_editing_roles_in_default_and_no_select_presets() {
+    use crate::keymap::{BindingScope, BindingTarget, KeySequence, Lookup};
+    for no_select in [false, true] {
+        let (root, mut host) = super::host();
+        if no_select {
+            let config = serde_yaml::from_str(
+                "modes: {plugin-normal: {}}\nbuffer-types: {text: {normal: plugin-normal}}\nkeys: {defaults: false, bind: {plugin-normal: {F6: open-command-palette}}}\n",
+            ).unwrap();
+            host.app = App::new_configured_in_isolated_project(
+                root.path(),
+                HostPorts::isolated(Box::new(Clipboard)),
+                true,
+                config,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            host.app
+                .keymap()
+                .named_mode_for(Mode::Select, BindingScope::Global)
+                .is_none(),
+            no_select
+        );
+        let mut cfg = config("browser");
+        cfg.bindings.insert("back".into(), "F12".into());
+        let _receiver = instance(&mut host, 0, cfg);
+        let mut back = command("back");
+        back.context = api::CommandContext::View;
+        host.application_message(0, registration(vec![back]))
+            .unwrap();
+        let registered = host.app.plugins.commands.values().next().unwrap();
+        let key = KeySequence::parse("F12").unwrap();
+        assert!(
+            matches!(host.app.keymap().lookup_in(Mode::Normal, BindingScope::Plugin(0), &key),
+            Lookup::Exact(binding) if binding.target == BindingTarget::Plugin(registered.id))
+        );
+        assert!(matches!(
+            host.app
+                .keymap()
+                .lookup_in(Mode::Normal, BindingScope::Plugin(1), &key),
+            Lookup::NoMatch
+        ));
+        if !no_select {
+            assert!(
+                matches!(host.app.keymap().lookup_in(Mode::Select, BindingScope::Plugin(0), &key),
+                Lookup::Exact(binding) if binding.target == BindingTarget::Plugin(registered.id))
+            );
+        }
+    }
+}
+
+#[test]
+fn plugin_view_bindings_cannot_shadow_global_plugin_keys_in_any_registration_order() {
+    for same_plugin in [false, true] {
+        for view_first in [false, true] {
+            for (global_key, view_key) in [("F12", "F12"), ("F12", "F12 a"), ("F12 a", "F12")] {
+                let (_root, mut host) = super::host();
+                let mut global = command("global");
+                global.context = api::CommandContext::Workspace;
+                let mut view = command("view");
+                view.context = api::CommandContext::View;
+                if same_plugin {
+                    let mut cfg = config("both");
+                    cfg.bindings.insert("global".into(), global_key.into());
+                    cfg.bindings.insert("view".into(), view_key.into());
+                    let _receiver = instance(&mut host, 0, cfg);
+                    let commands = if view_first {
+                        vec![view, global]
+                    } else {
+                        vec![global, view]
+                    };
+                    let error = host
+                        .application_message(0, registration(commands))
+                        .unwrap_err();
+                    assert!(error.to_string().contains("shadows global"), "{error:#}");
+                    assert!(host.app.plugins.commands.is_empty());
+                } else {
+                    let mut global_config = config("global");
+                    global_config
+                        .bindings
+                        .insert("global".into(), global_key.into());
+                    let mut view_config = config("view");
+                    view_config.bindings.insert("view".into(), view_key.into());
+                    let _global_receiver = instance(&mut host, 0, global_config);
+                    let _view_receiver = instance(&mut host, 1, view_config);
+                    let (first, second) = if view_first {
+                        ((1, view), (0, global))
+                    } else {
+                        ((0, global), (1, view))
+                    };
+                    host.application_message(first.0, registration(vec![first.1]))
+                        .unwrap();
+                    let previous = host
+                        .app
+                        .plugins
+                        .commands
+                        .keys()
+                        .copied()
+                        .collect::<Vec<_>>();
+                    let error = host
+                        .application_message(second.0, registration(vec![second.1]))
+                        .unwrap_err();
+                    assert!(error.to_string().contains("shadows global"), "{error:#}");
+                    assert_eq!(
+                        host.app
+                            .plugins
+                            .commands
+                            .keys()
+                            .copied()
+                            .collect::<Vec<_>>(),
+                        previous
+                    );
+                }
+            }
+        }
     }
 }
