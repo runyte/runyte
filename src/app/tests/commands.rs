@@ -1037,7 +1037,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     }
     assert_eq!(
         rows.len(),
-        1252 + 2 * macos_bindings,
+        1254 + 2 * macos_bindings,
         "mode-expanded binding inventory changed"
     );
 

@@ -3003,6 +3003,7 @@ fn mode_properties_graphless_maps_keep_legacy_input_sessions() {
     app.enter_normal_mode();
     app.undo();
     assert_eq!(text(&app), "abc");
+    app.active_mut().replace_selection(Selection::point(0));
     app.execute_editor_command(crate::command::EditorCommand::AppendAfter)
         .unwrap();
     app.handle_input(InputEvent::Text("Y".into())).unwrap();
