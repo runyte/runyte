@@ -118,7 +118,7 @@ class NodeTasksTests(unittest.TestCase):
                                 lambda: (child.poll(), stderr_snapshot(
                                     lambda maximum: os.read(child.stderr.fileno(), maximum))), LIMIT)
                             registration = reader.registration(launched_at)
-                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.5.0')
+                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.6.0')
                         self.assertEqual(registration['required_features'], [])
                         self.assertEqual(registration['optional_features'], [])
                     else:

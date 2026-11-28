@@ -29,7 +29,7 @@ plugins:
   - id: case
     enabled: true
     api: runyte-1
-    runyte: ">=0.3.0, <0.5.0"
+    runyte: ">=0.3.0, <0.6.0"
     executable: /absolute/path/to/python3
     args: [/absolute/path/to/plugins/uppercase.py]
     capabilities: [text, selections]
@@ -95,6 +95,11 @@ actions and keys. See [contextual help](plugins/applications.md#contextual-help)
 Bindings use physical spellings, at most eight keys, in Normal and Select modes.
 They cannot replace existing commands or grammar controls. Invalid commands,
 arguments, aliases or binding collisions reject the whole registration.
+Bindings follow the preset's available text Normal and Select roles; a preset
+without Select still admits view bindings in Normal. Plugin view bindings cannot
+shadow global plugin keys, including prefixes. User and preset named-mode
+inheritance remains available. See the
+[boundary audit](../context/reference/plugin-compatibility.md#plugin-binding-admission-audit).
 
 ## Protocol and behavior
 
@@ -125,7 +130,7 @@ not establish ownership, freshness, authority or successful side effects.
 A text plugin's registration looks like:
 
 ```json
-{"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.5.0","name":"Uppercase","commands":[{"name":"uppercase","alias":"uppercase","description":"Uppercase every selection","context":"buffer"}],"required_capabilities":["text","selections"],"optional_capabilities":[],"required_features":[],"optional_features":[]}
+{"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"Uppercase","commands":[{"name":"uppercase","alias":"uppercase","description":"Uppercase every selection","context":"buffer"}],"required_capabilities":["text","selections"],"optional_capabilities":[],"required_features":[],"optional_features":[]}
 ```
 
 ## Lifecycle and trust

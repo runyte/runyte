@@ -59,7 +59,7 @@ class Host:
                 if not raw:
                     return
                 self.frames.append(json.loads(raw))
-                self.send(connection, {'type': 'registered', 'runyte': '>=0.3.0, <0.5.0', 'features': [FEATURE],
+                self.send(connection, {'type': 'registered', 'runyte': '>=0.3.0, <0.6.0', 'features': [FEATURE],
                                        'commands': [], 'capabilities': self.scopes, 'limits': {'line_bytes': FRAME_BYTES}})
                 while raw := reader.readline():
                     request = json.loads(raw)
@@ -107,6 +107,19 @@ class ContextClientTests(unittest.TestCase):
             self.assertEqual(host.frames[1]['required_features'], [FEATURE])
             self.assertNotIn('credential', repr(client))
         self.assertIsNone(client._socket)
+
+    def test_supported_release_lines_complete_registration(self):
+        for version in ('0.3.0', '0.4.0', '0.5.0', '0.5.99+build.1'):
+            with self.subTest(version=version), Host(host_version=version) as host, self.client(host) as client:
+                self.assertEqual(host.frames[1]['runyte'], '>=0.3.0, <0.6.0')
+                self.assertEqual(client.request('terminal.list', {'offset': 0, 'limit': 1}),
+                                 {'terminals': [], 'next': None})
+        for version in ('0.2.99', '0.6.0', '0.5.0-rc.1', '0.05.0', '0.5.01'):
+            with self.subTest(version=version), Host(host_version=version) as host:
+                with self.assertRaises(ContextError) as error:
+                    self.client(host)
+                self.assertEqual(error.exception.code, 'unsupported')
+                self.assertEqual(len(host.frames), 1)
 
     def test_ungranted_edits_and_terminal_controls_never_reach_socket(self):
         with Host() as host, self.client(host) as client:
@@ -196,7 +209,7 @@ class ContextClientTests(unittest.TestCase):
         with Host() as host, self.assertRaises(ContextError) as error:
             self.client(host, expected_incarnation='b' * 64)
         self.assertEqual(error.exception.code, 'stale')
-        with Host(host_version='0.4.0') as host, self.assertRaises(ContextError) as error:
+        with Host(host_version='0.6.0') as host, self.assertRaises(ContextError) as error:
             self.client(host)
         self.assertEqual(error.exception.code, 'unsupported')
         with Host(scopes=('terminal_read', 'terminal_submit')) as host, self.assertRaises(ContextError):

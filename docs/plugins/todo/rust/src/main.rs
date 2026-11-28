@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = "runyte-1";
-const RUNYTE_RANGE: &str = ">=0.3.0, <0.5.0";
+const RUNYTE_RANGE: &str = ">=0.3.0, <0.6.0";
 
 // Fixed release-line check for this example, not a general range parser.
 fn supported_host(version: &str) -> bool {

@@ -10,6 +10,9 @@ fn the_recommended_range_admits_the_host_that_recommends_it() {
     let range = ReleaseRange::parse(RECOMMENDED_RANGE).unwrap();
     assert!(range.contains(&Version::parse(HOST_VERSION).unwrap()));
     assert!(range.contains(&Version::parse(STABLE_VERSION).unwrap()));
+    assert!(range.contains(&Version::parse("0.5.0").unwrap()));
+    assert!(range.contains(&Version::parse("0.5.99").unwrap()));
+    assert!(!range.contains(&Version::parse("0.6.0").unwrap()));
 }
 
 #[test]

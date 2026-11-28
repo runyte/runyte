@@ -656,10 +656,12 @@ pub(super) fn plugin_bindings(
         let mut owners = HashSet::new();
         for &mode in binding.modes {
             if let BindingScope::Plugin(plugin) = binding.scope {
-                let parent = tables
+                let Some(parent) = tables
                     .mode_for(mode, BindingScope::Global)
                     .and_then(|id| tables.graph.get(id))
-                    .ok_or_else(|| anyhow::anyhow!("plugin editing role is unavailable"))?;
+                else {
+                    continue;
+                };
                 let name = format!("plugin-{plugin}-{}", super::actions::mode_name(mode));
                 anyhow::ensure!(
                     tables.graph.id(&name).is_none() || previous_plugin_modes.contains(&name),
@@ -728,6 +730,30 @@ pub(super) fn plugin_bindings(
         );
     }
     for (index, binding) in result.iter().enumerate() {
+        for other in &result[..index] {
+            let (global, scoped) = match (binding.scope, other.scope) {
+                (BindingScope::Global, BindingScope::Plugin(_)) => (binding, other),
+                (BindingScope::Plugin(_), BindingScope::Global) => (other, binding),
+                _ => continue,
+            };
+            let global_mode = tables
+                .graph
+                .id(global.binding_mode.as_deref().unwrap())
+                .unwrap();
+            let scoped_mode = tables
+                .graph
+                .id(scoped.binding_mode.as_deref().unwrap())
+                .unwrap();
+            let shadows = tables.graph.chain(scoped_mode).any(|id| id == global_mode)
+                && (scoped.sequence.starts_with(&global.sequence)
+                    || global.sequence.starts_with(&scoped.sequence));
+            anyhow::ensure!(
+                !shadows,
+                "plugin binding collision: {} shadows global command {}",
+                scoped.sequence,
+                global.target.name()
+            );
+        }
         anyhow::ensure!(
             !result[..index]
                 .iter()

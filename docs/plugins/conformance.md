@@ -168,6 +168,13 @@ python3 docs/plugins/compatibility/check_inventory.py --verify-upstream
 python3 docs/plugins/compatibility/check_frozen.py
 ```
 
+Stage 8a2 retains this 0.4 candidate floor. The frozen jobs also pass
+`--probe-rejected-version 0.5.0`: after the normal external checks, a synthetic
+hello proves that each real pinned plugin rejects 0.5 before registration.
+This is not a 0.5 host workload. Stage 8a3 will add an authorized immutable
+0.5-accepting pin and switch the candidate floor together. The requirement for
+at least one accepting profile remains; rejection alone cannot certify 0.5.
+
 The checker needs `jsonschema`. External execution additionally takes `--checkout`,
 `--host-bin` and `--host-version`. It verifies the external checkout before running
 it. Pins must be publicly fetchable before CI/release acceptance. The

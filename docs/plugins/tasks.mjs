@@ -2,7 +2,7 @@
 // Stable v1 without an SDK: Node built-ins, continuous bounded reader, async handlers.
 // Run with `node docs/plugins/tasks.mjs`; stdout belongs exclusively to the protocol.
 const VERSION = 'runyte-1';
-const RUNYTE_RANGE = '>=0.3.0, <0.5.0';
+const RUNYTE_RANGE = '>=0.3.0, <0.6.0';
 // This example supports two release lines; it does not implement a range language.
 function supportedHost(version) {
   if (typeof version !== 'string' || version.length > 256) return false;

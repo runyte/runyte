@@ -221,9 +221,10 @@ selection response; private extent and mode state are not new wire fields.
 Plugins should use those spans, not infer them from caret endpoints.
 
 A plugin's declared Runyte version range still controls admission. A range ending
-at `<0.5.0` excludes 0.5 even if its protocol operations are unchanged. Exact 0.5
-acceptance and acknowledged ranges must be checked for the release; current
-pre-release checks do not waive that gate. The
+at `<0.5.0` excludes 0.5 even if its protocol operations are unchanged. Bundled examples and the MCP adapter now acknowledge `>=0.3.0, <0.6.0`.
+External plugins must update their own declarations after testing. Exact 0.5
+acceptance must still be checked for the release; pre-release checks do not
+waive that gate. The
 [compatibility evidence and release prerequisites](../../context/reference/plugin-compatibility.md#05-keymap-boundary)
 record what has been verified.
 

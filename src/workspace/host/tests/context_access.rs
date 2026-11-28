@@ -71,7 +71,7 @@ fn authenticate(host: &mut WorkspaceHost, identity: &Identity, id: u64, scopes: 
     frame(
         host,
         id,
-        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.5.0","name":"fixture","commands":[],"required_capabilities":scopes,"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[]}),
+        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"fixture","commands":[],"required_capabilities":scopes,"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[]}),
     )
 }
 fn request(
@@ -223,7 +223,7 @@ async fn write_is_negotiated_through_its_feature_and_needs_the_write_permission(
     let registered = frame(
         &mut host,
         1,
-        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.5.0","name":"fixture","commands":[],"required_capabilities":[],"optional_capabilities":["terminal_read","terminal_propose","terminal_write","buffer_edit"],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE,"runyte.context.channel.nudge.v1"]}),
+        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"fixture","commands":[],"required_capabilities":[],"optional_capabilities":["terminal_read","terminal_propose","terminal_write","buffer_edit"],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE,"runyte.context.channel.nudge.v1"]}),
     );
     assert_eq!(
         registered.value["type"], "registered",

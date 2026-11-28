@@ -1553,3 +1553,19 @@ Post-0.5 follow-ups to file separately as GitHub issues after review:
 This list is a release handoff, not new issue tracking or authorization to
 implement deferred work. Current source, guide and references supersede this
 historical plan when behavior is refined later.
+
+
+### Decision 67 — Preserve plugin admission and stage the accepting pin
+
+Stage 8a2 widens bundled examples, MCP and author recommendations to
+`>=0.3.0, <0.6.0`, retaining the frozen `STABLE_RANGE` and `runyte-1` contract.
+Plugin view bindings skip absent Select roles, like global bindings. Global/view
+plugin key and prefix collisions retain 0.4.5 rejection in either registration
+order; this does not restrict user/preset named-mode inheritance.
+
+Keep the CI candidate floor at 0.4.0 in 8a2 and retain the accepting-profile
+guard. Real retained plugin processes also test rejection of a synthetic 0.5
+hello. After separately authorized ru-time work, stage 8a3 adds an immutable
+0.5-accepting pin and switches the CI candidate to 0.5.0 together. Existing pins
+and frozen SDK/schema hashes remain unchanged. Stage 8b still requires explicit
+release authorization and exact-release native evidence.

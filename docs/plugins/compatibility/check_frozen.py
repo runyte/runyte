@@ -156,7 +156,7 @@ def run_external(checkout, binary, row, expected_version):
 
 
 def reject_old_ru_time(checkout, binary, row, expected_version, profile, root):
-    """Prove the retained 0.3 plugin refuses 0.4 before registration."""
+    """Prove retained 0.3/0.4 plugins refuse out-of-range hosts before registration."""
     from check_inventory import verify_checkout
     from application import ReleaseRange
     checkout, binary = checkout.resolve(), binary.resolve()
@@ -164,7 +164,18 @@ def reject_old_ru_time(checkout, binary, row, expected_version, profile, root):
     actual = host_version(binary)
     if actual != expected_version or ReleaseRange(row['runyte']).contains(actual):
         raise ValueError('Rejected frozen profile must be outside the exact host version')
-    if row['id'] != 'ru-time-v1' or row['repository'] != 'runyte/ru-time':
+    reject_ru_time_hello(checkout, row, actual, profile, root)
+
+
+def reject_ru_time_hello(checkout, row, actual, profile, root):
+    """Test a pinned plugin against a synthetic hello, not host acceptance."""
+    from check_inventory import verify_checkout
+    from application import ReleaseRange
+    checkout = checkout.resolve()
+    verify_checkout(checkout, row)
+    if ReleaseRange(row['runyte']).contains(actual):
+        raise ValueError('Rejection probe version must be outside the plugin range')
+    if row['id'] not in ('ru-time-v1', 'ru-time-v1-04') or row['repository'] != 'runyte/ru-time':
         raise ValueError('No rejection scenario is defined for ' + row['id'])
     fixtures = read_fixtures(root / profile['files']['fixtures']['path'])
     hello = next(fixture['message'] for fixture in fixtures
@@ -186,7 +197,7 @@ def reject_old_ru_time(checkout, binary, row, expected_version, profile, root):
         if (result.returncode == 0 or result.stdout or database.exists()
                 or 'outside ' + row['runyte'] not in result.stderr):
             raise ValueError('Retained ru-time did not reject the out-of-range host before registration')
-    print(f"External {row['id']}={row['revision']} host={actual} expected=reject", flush=True)
+    print(f"External {row['id']}={row['revision']} synthetic-hello={actual} expected=reject", flush=True)
 
 
 def verify_loaded_sdk(expected):
@@ -237,7 +248,10 @@ def main():
     parser.add_argument('--plugin', default='ru-time-v1')
     parser.add_argument('--host-bin', type=Path)
     parser.add_argument('--host-version')
+    parser.add_argument('--probe-rejected-version', help='Additional synthetic hello rejection test')
     args = parser.parse_args()
+    if args.probe_rejected_version and args.checkout is None:
+        parser.error('Rejection probes require the normal external checks')
     inventory = load_inventory(args.inventory)
     check_profiles(inventory, args.inventory.resolve().parent)
     if any(value is not None for value in (args.checkout, args.host_bin, args.host_version)):
@@ -257,6 +271,10 @@ def main():
             profiles = {profile['id']: profile for profile in inventory['profiles']}
             reject_old_ru_time(args.checkout, args.host_bin, row, args.host_version,
                                profiles[row['profile']], args.inventory.resolve().parent)
+        if args.probe_rejected_version:
+            profiles = {profile['id']: profile for profile in inventory['profiles']}
+            reject_ru_time_hello(args.checkout, row, args.probe_rejected_version,
+                                 profiles[row['profile']], args.inventory.resolve().parent)
 
 
 if __name__ == '__main__':
