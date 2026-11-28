@@ -378,6 +378,7 @@ modes:
 keys:
   bind:
     modal-keys:
+      .: repeat-last-change
       Esc:
         steps:
           - fit-selection-for-normal-mode

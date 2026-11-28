@@ -22,6 +22,7 @@ struct State {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct CountState {
+    body_action: bool,
     pending: bool,
     original: Option<bool>,
 }
@@ -35,6 +36,7 @@ impl CountState {
                         state,
                         Self {
                             pending: true,
+                            body_action: false,
                             original: Some(present),
                         },
                     )
@@ -45,6 +47,7 @@ impl CountState {
                 state,
                 Self {
                     pending: true,
+                    body_action: false,
                     original: None,
                 },
             )]
@@ -591,7 +594,11 @@ impl Analysis<'_> {
         if state.temporary.is_none() {
             return;
         }
-        if !matches!(self.role(state), Mode::Normal | Mode::Select) {
+        if self
+            .graph()
+            .get(state.mode)
+            .is_some_and(|mode| mode.unbound_keys() != super::mode_graph::UnboundKeys::Report)
+        {
             let Some(mode) = self
                 .graph()
                 .role_mode(self.kinds[state.kind], EditingRole::Normal)
@@ -629,6 +636,7 @@ impl Analysis<'_> {
         prefix: &str,
         first: bool,
         outer_tail: bool,
+        successful_only: bool,
     ) -> Result<Vec<(State, CountState)>, String> {
         for (index, step) in program.steps().iter().enumerate() {
             self.charge(states.len())?;
@@ -673,24 +681,30 @@ impl Analysis<'_> {
                             }
                         };
                         count_state.pending = count_state.pending
+                            && !matches!(step, Step::ActionWithOptions {options, ..} if options.keep_count)
                             && !(count == Prefix::Consume
                                 && action
                                     .target()
                                     .id()
                                     .descriptor()
                                     .is_some_and(|d| d.policy.count.accepts()));
+                        count_state.body_action = true;
                         let outputs = self
                             .step(
                                 action,
                                 state,
-                                outer_tail || index + 1 < program.steps().len(),
+                                outer_tail
+                                    || index + 1 < program.steps().len()
+                                    || (successful_only && action.can_continue()),
                                 counted,
                             )
                             .map_err(|reason| format!("step {path}: {reason}"))?
                             .into_iter()
                             .map(|state| (state, count_state))
                             .collect();
-                        self.append_states(&mut next, &mut seen, outputs)?;
+                        if !successful_only || action.can_continue() {
+                            self.append_states(&mut next, &mut seen, outputs)?;
+                        }
                     }
                 }
                 Step::If {
@@ -731,6 +745,7 @@ impl Analysis<'_> {
                         &format!("{path}.then."),
                         false,
                         outer_tail || index + 1 < program.steps().len(),
+                        successful_only,
                     )?;
                     self.append_states(&mut next, &mut seen, outputs)?;
                     let outputs = self.walk(
@@ -739,6 +754,7 @@ impl Analysis<'_> {
                         &format!("{path}.else."),
                         false,
                         outer_tail || index + 1 < program.steps().len(),
+                        successful_only,
                     )?;
                     self.append_states(&mut next, &mut seen, outputs)?;
                 }
@@ -1068,21 +1084,54 @@ fn analyze(
             let result = if let Some(cached) = memo.get(&(state, index)) {
                 cached.clone()
             } else {
-                let result = analysis
-                    .walk(
+                let hook = tables.graph.after_each(state.mode);
+                let result = (|| {
+                    let combined = if let Some(hook) = hook {
+                        Program::from_steps(
+                            binding
+                                .program
+                                .steps()
+                                .iter()
+                                .chain(hook.steps())
+                                .cloned()
+                                .collect(),
+                        )?
+                    } else {
+                        binding.program.clone()
+                    };
+                    let states = analysis.walk(
                         &binding.program,
-                        CountState::entry(&binding.program, state),
+                        CountState::entry(&combined, state),
                         "",
                         true,
                         false,
-                    )
-                    .map(|states| {
-                        states
-                            .into_iter()
-                            .map(|(state, _)| state)
-                            .collect::<Vec<_>>()
-                    });
-                if independent[index] {
+                        hook.is_some(),
+                    )?;
+                    if let Some(hook) = hook {
+                        let (continuing, mut departed): (Vec<_>, Vec<_>) =
+                            states.into_iter().partition(|(output, count)| {
+                                output.mode == state.mode && count.body_action
+                            });
+                        departed.extend(analysis.walk(
+                            hook,
+                            continuing,
+                            "after-each.",
+                            false,
+                            false,
+                            false,
+                        )?);
+                        Ok(departed)
+                    } else {
+                        Ok(states)
+                    }
+                })()
+                .map(|states| {
+                    states
+                        .into_iter()
+                        .map(|(state, _)| state)
+                        .collect::<Vec<_>>()
+                });
+                if independent[index] && hook.is_none() {
                     memo.insert((state, index), result.clone());
                 }
                 result
@@ -1193,6 +1242,7 @@ mod tests {
                 "",
                 true,
                 true,
+                false,
             )
             .unwrap_err();
         assert!(error.contains("work bound"), "{error}");

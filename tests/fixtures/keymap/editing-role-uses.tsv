@@ -1,7 +1,7 @@
-# Stage 7a retained editing-role uses. Each row is reviewed; counts exclude test-only items.
+# Stage 7b retained editing-role uses. Each row is reviewed; counts exclude test-only items.
 # file	function	count	reason
 src/app/action_discovery.rs	open_discovery_page	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/binding_modes.rs	restore_binding_mode	4	temporary restore: captured editing-role identity retained through 7b
+src/app/binding_modes.rs	restore_binding_mode	1	role adapter: captured role identity with property-driven restoration
 src/app/binding_modes.rs	role_available	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/binding_modes.rs	motion_policy	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/binding_modes.rs	source_unbound_key_policy	2	role adapter: public editing-role identity, lookup or destination selection
@@ -59,7 +59,7 @@ src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role i
 src/app/presentation.rs	open_help	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/search_history.rs	binding_label	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/search_history.rs	commit_search	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/selection_history.rs	capture_selection_origin	3	temporary restore: captured editing-role identity retained through 7b
+src/app/selection_history.rs	capture_selection_origin	1	role adapter: captured role identity with property-driven restoration
 src/app/settings_workflows.rs	open_settings_buffer	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/settings_workflows.rs	open_notifications_buffer	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/settings_workflows.rs	preview_selected_setting_value	1	role adapter: public editing-role identity, lookup or destination selection
@@ -78,7 +78,7 @@ src/app.rs	new_with_boundaries	2	role adapter: public editing-role identity, loo
 src/command/descriptor/editor.rs	<module>	8	role adapter: registry construction, admission or mode-flow validation
 src/command/descriptor.rs	action_policy	2	role adapter: registry construction, admission or mode-flow validation
 src/help.rs	render_document_with_descriptions	3	role adapter: contextual prose and role-oriented help lookup
-src/input_grammar.rs	unbound	2	role adapter: legacy map fallback or prefix-completion role interface (7b)
+src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallback
 src/key_hints.rs	literal_input	2	role adapter: public editing-role identity, lookup or destination selection
 src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
@@ -90,7 +90,6 @@ src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admis
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/configured.rs	compile	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	step_path	3	role adapter: registry construction, admission or mode-flow validation
-src/keymap/flow.rs	remember_history	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
@@ -114,3 +113,4 @@ src/keymap.rs	terminal_clipboard_key	1	role adapter: registry construction, admi
 src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or mode-flow validation
 src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation
 src/ui.rs	terminal_preview_lines	1	role adapter: legacy theme color slots and inactive terminal presentation
+src/app/repeat_change.rs	modal_change_root	2	role adapter: decision 64 change-unit start and completion at named modal role roots

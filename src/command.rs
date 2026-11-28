@@ -1189,6 +1189,7 @@ editor_commands! {
     RecordDefaultMacro => ("macro-record-default", "Start recording the default macro"),
     StopMacroRecording => ("macro-stop-recording", "Stop recording the current macro"),
     ReplayMacro => ("macro-replay", "Replay the macro named by the next key"),
+    RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
@@ -1591,6 +1592,7 @@ impl EditorCommand {
             | Self::RecordDefaultMacro
             | Self::StopMacroRecording
             | Self::ReplayMacro
+            | Self::RepeatLastChange
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,
             Self::OpenChangedFile

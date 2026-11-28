@@ -60,6 +60,12 @@ pub struct Properties {
     pub display_name: Option<String>,
     #[serde(default)]
     pub motions: Option<Motions>,
+    #[serde(
+        default,
+        deserialize_with = "super::step::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub after_each: Option<serde_yaml::Value>,
 }
 
 pub type Definitions = BTreeMap<String, Properties>;
@@ -112,6 +118,7 @@ pub struct BindingMode {
     unbound_keys: UnboundKeys,
     display_name: Option<String>,
     authored: Properties,
+    after_each: Option<super::program::Program>,
 }
 
 impl BindingMode {
@@ -172,6 +179,18 @@ impl ModeGraph {
         }
     }
 
+    pub fn after_each(&self, id: ModeId) -> Option<&super::program::Program> {
+        self.chain(id)
+            .find_map(|id| {
+                let mode = self.get(id)?;
+                mode.authored
+                    .after_each
+                    .as_ref()
+                    .map(|_| mode.after_each.as_ref())
+            })
+            .flatten()
+    }
+
     pub fn motions_source(&self, id: ModeId) -> Option<ModeId> {
         self.chain(id).find(|&id| {
             self.get(id)
@@ -193,6 +212,7 @@ impl ModeGraph {
                     && a.unbound_keys == b.unbound_keys
                     && a.display_name == b.display_name
                     && a.authored.motions == b.authored.motions
+                    && a.authored.after_each == b.authored.after_each
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })
             && self.roles.len() == other.roles.len()
@@ -258,6 +278,19 @@ impl ModeGraph {
                 name: name.clone(),
                 parent: None,
                 unbound_keys: properties.unbound_keys.unwrap_or_default(),
+                after_each: properties
+                    .after_each
+                    .as_ref()
+                    .filter(|v| !v.is_null())
+                    .map(|value| {
+                        let steps: Vec<super::step::StepDef> =
+                            serde_yaml::from_value(value.clone())
+                                .map_err(|e| format!("modes.{name}.after-each: {e}"))?;
+                        let program = super::step::compile(&steps, 0, false)?;
+                        program.validate_structure().map_err(str::to_owned)?;
+                        Ok::<_, String>(program)
+                    })
+                    .transpose()?,
                 authored: properties.clone(),
                 display_name: properties.display_name.clone(),
             });

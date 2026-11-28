@@ -158,6 +158,7 @@ that supplies an inspected binding.
 | `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
+| `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
 
@@ -188,6 +189,48 @@ modes:
     motions: extend
     display-name: SELECT
 ```
+
+### Submodes and completion programs
+
+A mode outside the current buffer type's role roots is a submode. Entry records
+its source mode; entering a role root clears that return point. The status line
+shows its display name. Escape first cancels any pending key or character input;
+a later Escape returns to the source mode without changing the selection or
+running a hook. A binding authored directly on the submode for Escape takes
+priority over this engine cancellation rule.
+
+An `after-each` program runs once after a successful complete binding that
+started and ended in the mode, including after character operands arrive.
+Leaving the mode skips its hook: inherited `a` enters Insert without deleting. It shares that
+binding's count, register, undo group and execution bounds. It does not run
+between steps, recursively for its own steps, or for macro wrappers. Replayed
+bindings run their hooks. Failed, no-op and unbound input skips the hook and
+leaves the submode active. Prompt and background actions end execution.
+
+```yaml
+modes:
+  delete-pending:
+    inherits: normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+keys:
+  bind:
+    normal:
+      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+    delete-pending:
+      d: select-line
+      i w: select-inside-word
+```
+
+Here `3d2w` deletes six words, `dd` deletes a line, `d3d` deletes three lines,
+and `"add` deletes a line into register `a`. `d` then Escape changes nothing.
+The boolean `keep-count` and `keep-register` options belong only on `mode-enter`.
+They reserve still-pending prefixes for the very next binding, including its
+hook; later steps in the current binding cannot consume them. The next binding
+consumes the carried prefixes even when unused. A carried count multiplies a
+newly typed count; a product above 999999 fails before any action. Escape,
+failed or unbound input, focus or buffer changes, and reload clear the carry.
+Without these options, prefixes expire at the binding boundary.
 
 ### Named modes and buffer types
 
@@ -1269,6 +1312,8 @@ selection and mode behavior until the shared line-selection split.
   history boundaries. A save's whitespace cleanup belongs to the program.
   Separate bindings replayed by a macro
   remain separate steps, while a counted binding remains one step.
+  `repeat-last-change` has an outer undo group covering all replayed bindings
+  and typing; explicit checkpoints inside that replay also stay in its group.
 
 Paste stays literal, and macros record the physical keys you press, as before.
 
@@ -1733,6 +1778,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `macro-record-default` | normal, select | can be followed by another action | Start recording the default macro |
 | `macro-stop-recording` | normal, select | can be followed by another action | Stop recording the current macro |
 | `macro-replay` | normal, select | must be the last action | Replay the macro named by the next key |
+| `repeat-last-change` | normal, select | must be the last action | Repeat the last text change |
 | `macro-replay-default` | normal, select | must be the last action | Replay the default macro |
 | `macro-list` | normal, select | can be followed by another action | List the recorded macros |
 
@@ -2483,6 +2529,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-stop-recording` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

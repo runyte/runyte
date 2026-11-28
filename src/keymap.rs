@@ -1846,7 +1846,7 @@ mod tests {
     /// Buffer scopes may add behavior but never replace a global key. The
     /// sidebar is a separate focus surface and owns navigation outright.
     #[test]
-    fn document_mode_overrides_are_limited_to_directory_paste() {
+    fn document_mode_overrides_are_directory_paste_and_hidden_files() {
         for (keymap_name, keymap) in built_in_keymaps() {
             for mode in [Mode::Normal, Mode::Select] {
                 for &scope in BindingScope::ALL {
@@ -1855,8 +1855,23 @@ mod tests {
                     }
                     let overrides = keymap.shadowed_bindings(mode, scope);
                     if scope == BindingScope::Directory {
-                        assert_eq!(overrides.len(), 1);
-                        let (directory, inherited) = &overrides[0];
+                        assert_eq!(overrides.len(), 2);
+                        let (directory, inherited) = overrides
+                            .iter()
+                            .find(|(binding, _)| binding.sequence.to_string() == ".")
+                            .unwrap();
+                        assert_eq!(
+                            directory.target,
+                            BindingTarget::Editor(EditorCommand::ToggleHiddenFiles)
+                        );
+                        assert_eq!(
+                            inherited.target,
+                            BindingTarget::Editor(EditorCommand::RepeatLastChange)
+                        );
+                        let (directory, inherited) = overrides
+                            .iter()
+                            .find(|(binding, _)| binding.sequence.to_string() == "p")
+                            .unwrap();
                         assert_eq!(directory.sequence.to_string(), "p");
                         assert_eq!(
                             directory.target,
@@ -2527,7 +2542,7 @@ mod tests {
         ));
         assert!(matches!(
             default_keymap().lookup(Mode::Select, &dot),
-            Lookup::NoMatch
+            Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::RepeatLastChange)
         ));
         assert!(matches!(
             default_keymap().lookup_in(Mode::Normal, BindingScope::Directory, &space_p_dot),

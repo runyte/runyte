@@ -988,3 +988,14 @@ caret movement or line insertion. Normal and Select entry remain shared mode
 actions. Document undo, insertion, append, open-line and Replace actions are
 not terminal aliases. Terminal undo preserves the current mode and consumes a
 temporary line-selection gesture without restoring its previous mode.
+
+
+## Repeat last change
+
+**Deviation:** Helix `.` repeats the last insert. Runyte `.` repeats the last
+text-changing key gesture, including a submode and an Insert or Replace session,
+through the live keymap at the current selections. A supplied count replaces the
+recorded leading count; otherwise that count is reused. The recorded register
+is reused unless a new prefix overrides it. Replay is one undo step and shares
+macro work and recursion limits. Directory buffer/tree `.` still toggles hidden
+files. See [Repeating a change](../../docs/user-guide/key-bindings.md#repeating-a-change).

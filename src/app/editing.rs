@@ -1093,9 +1093,18 @@ impl App {
                 .iter()
                 .any(|session| session.has_buffer(buffer_id));
         let before = watched.then(|| self.buffers[buffer_id].text().clone());
+        let repeat_changed = self.change_unit.is_some()
+            && transaction.changes().iter().any(|change| {
+                self.buffers[buffer_id]
+                    .text()
+                    .rope()
+                    .get_slice(change.from..change.to)
+                    .is_none_or(|before| !before.chars().eq(change.text.chars()))
+            });
         if !self.buffers[buffer_id].apply(transaction) {
             return false;
         }
+        self.note_change_edit(repeat_changed);
         if let Some(before) = before.as_ref() {
             let after = self.buffers[buffer_id].text();
             for session in &mut self.diffs {
@@ -4080,6 +4089,7 @@ impl App {
             return;
         }
         self.selected_register = name;
+        self.change_register_prefix = Some(name);
         self.grammar.set_pending_register(name);
         self.status(format!("register {name} selected"));
     }

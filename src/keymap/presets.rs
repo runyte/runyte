@@ -188,6 +188,14 @@ struct BindingMap {
     arg: Option<String>,
     #[serde(default, deserialize_with = "super::step::present")]
     temporary: Option<bool>,
+    #[serde(
+        rename = "keep-count",
+        default,
+        deserialize_with = "super::step::present"
+    )]
+    keep_count: Option<bool>,
+    #[serde(rename = "keep-register", default, deserialize_with = "step::present")]
+    keep_register: Option<bool>,
     #[serde(default, deserialize_with = "super::step::present")]
     command: Option<Value>,
     #[serde(default, deserialize_with = "super::step::present")]
@@ -219,6 +227,8 @@ impl BindingMap {
             action: self.action,
             arg: self.arg,
             temporary: self.temporary,
+            keep_count: self.keep_count,
+            keep_register: self.keep_register,
             command: self.command,
             argument: self.argument,
             condition: self.condition,
@@ -260,7 +270,9 @@ impl<'de> Deserialize<'de> for BindingDef {
                     return Err(serde::de::Error::custom("platforms must not be empty"));
                 }
                 if let Some(steps) = record.steps.take() {
-                    if record.temporary.is_some()
+                    if record.keep_count.is_some()
+                        || record.keep_register.is_some()
+                        || record.temporary.is_some()
                         || record.action.is_some()
                         || record.arg.is_some()
                         || record.command.is_some()

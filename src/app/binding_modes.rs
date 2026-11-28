@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Named binding identity alongside stage 4's retained editing semantics.
 use super::{App, Mode};
+use crate::input_grammar::InputGrammar;
 use crate::keymap::{
     BindingScope,
     mode_graph::{ModeId, Motions, UnboundKeys},
@@ -26,7 +27,75 @@ pub(super) struct TemporaryMode {
     scope: BindingScope,
 }
 
+/// Observable editor effects for hook completion, separate from lossy selection history.
+#[derive(PartialEq, Eq)]
+pub(super) struct BindingEffect {
+    pane: usize,
+    destination: super::OpenDestination,
+    selection: crate::selection::Selection,
+    semantics: super::SelectionSemantics,
+    terminal: Option<(u64, crate::selection::Selection)>,
+    media_requests: usize,
+    buffer_revision: u64,
+    mode: Option<ModeId>,
+    editing_mode: Mode,
+    folds: Vec<super::SyntaxFoldRange>,
+    maximized: Option<super::MaximizedPane>,
+    diffs: Vec<u64>,
+    pending_diff: Option<usize>,
+    tree_selection: std::path::PathBuf,
+    tree_state: (bool, bool, bool, bool),
+    input_overlay: bool,
+    scope: BindingScope,
+    terminal_scroll: Option<usize>,
+    layout: crate::layout::Layout,
+    scroll: (usize, usize, usize, usize),
+}
+
 impl App {
+    pub(super) fn binding_effect(&self) -> BindingEffect {
+        BindingEffect {
+            pane: self.active_pane,
+            destination: self.active().destination(),
+            selection: self.active().selection.clone(),
+            semantics: self.active().selection_semantics,
+            terminal: self.active_terminal().and_then(|id| {
+                self.terminals
+                    .get(id)?
+                    .review_selection_state()
+                    .map(|(revision, selection)| (revision, selection.clone()))
+            }),
+            media_requests: self.media_requests.len(),
+            buffer_revision: self.active_buffer().revision(),
+            mode: self.current_binding_mode(),
+            editing_mode: self.mode,
+            folds: self.active().folds.collapsed.clone(),
+            maximized: self.maximized,
+            diffs: self.diffs.iter().map(|diff| diff.id()).collect(),
+            pending_diff: self.pending_diff,
+            tree_selection: self.directory_tree.selected.clone(),
+            tree_state: (
+                self.directory_tree.visible,
+                self.directory_tree.focused,
+                self.directory_tree.selected_expanded(),
+                self.directory_tree.legend_visible,
+            ),
+            input_overlay: self.has_input_overlay(),
+            scope: self.key_binding_scope(),
+            terminal_scroll: self
+                .active_terminal()
+                .and_then(|id| self.terminals.get(id))
+                .map(|terminal| terminal.scroll()),
+            layout: self.layout.clone(),
+            scroll: (
+                self.active().scroll_row,
+                self.active().scroll_wrap,
+                self.active().scroll_col,
+                self.active().row_prefix_scroll,
+            ),
+        }
+    }
+
     pub(super) fn temporary_mode_origin(&self) -> TemporaryMode {
         TemporaryMode {
             mode: self.mode,
@@ -38,6 +107,23 @@ impl App {
     }
 
     pub(super) fn discard_departed_temporary_mode(&mut self) {
+        if self.carried_prefix_owner.as_ref().is_some_and(|origin| {
+            origin.pane != self.active_pane
+                || origin.destination != self.active().destination()
+                || origin.scope != self.key_binding_scope()
+        }) {
+            self.carried_prefix_owner = None;
+            self.grammar.clear_carried_prefixes();
+        }
+
+        if self.submode_return.as_ref().is_some_and(|origin| {
+            origin.pane != self.active_pane
+                || origin.destination != self.active().destination()
+                || origin.scope != self.key_binding_scope()
+        }) {
+            self.submode_return = None;
+            self.grammar.clear_carried_prefixes();
+        }
         if self.line_select.as_ref().is_some_and(|origin| {
             origin.pane != self.active_pane
                 || origin.destination != self.active().destination()
@@ -113,14 +199,31 @@ impl App {
         } else {
             (Mode::Normal, None)
         };
-        if mode == Mode::Normal && matches!(self.mode, Mode::Insert | Mode::Replace) {
-            self.enter_normal_mode();
-        } else {
-            self.set_editing_role(mode);
+        self.reenter_carried_mode(mode, name);
+    }
+
+    pub(super) fn cancel_submode(&mut self, key: crate::input::KeyStroke) -> bool {
+        if key != crate::input::KeyStroke::plain(crate::input::KeyCode::Escape)
+            || !self.grammar.pending_sequence().is_empty()
+            || self.grammar.awaiting_character().is_some()
+            || self.grammar.pending_count().is_some()
+        {
+            return false;
         }
-        if let Some(id) = name.and_then(|name| self.retained_mode(name, mode)) {
-            self.remember_binding_mode(id);
+        self.discard_departed_temporary_mode();
+        let name = self.binding_mode_name();
+        let sequence = crate::keymap::KeySequence::from(key);
+        if matches!(self.lookup_active_binding(&sequence), crate::keymap::Lookup::Exact(binding) | crate::keymap::Lookup::ExactAndPrefix { exact: binding, .. } if binding.binding_mode.as_deref() == name.as_deref())
+        {
+            return false;
         }
+        let Some(origin) = self.submode_return.take() else {
+            return false;
+        };
+        self.reset_program_input();
+        self.selected_register = '"';
+        self.restore_binding_mode(origin.mode, origin.name.as_deref());
+        true
     }
 
     pub(super) fn role_available(&self, mode: Mode) -> bool {
@@ -182,6 +285,12 @@ impl App {
             return;
         }
         self.mode = mode;
+        if crate::keymap::mode_graph::EditingRole::ALL
+            .into_iter()
+            .any(|role| role.editing_mode() == mode)
+        {
+            self.submode_return = None;
+        }
         self.binding_mode = None;
         if self.panes.contains_key(&self.active_pane)
             && let Some(id) = self.keymap.named_mode_for(mode, self.key_binding_scope())
@@ -194,11 +303,22 @@ impl App {
         let target = name
             .and_then(|name| self.retained_mode(name, mode))
             .or_else(|| self.keymap.named_mode_for(mode, self.key_binding_scope()));
+        let submode_return = self.submode_return.clone();
         if self.require_editing_role(mode)
             && self.enter_mode_with_properties(mode, target)
             && let Some(id) = target
         {
             self.remember_binding_mode(id);
+            if !crate::keymap::mode_graph::EditingRole::ALL
+                .into_iter()
+                .any(|role| {
+                    self.keymap
+                        .named_mode_for(role.editing_mode(), self.key_binding_scope())
+                        == Some(id)
+                })
+            {
+                self.submode_return = submode_return;
+            }
         }
     }
 
@@ -254,7 +374,19 @@ impl App {
             self.action_failed("binding mode is unavailable");
             return;
         };
+        let role_root = crate::keymap::mode_graph::EditingRole::ALL
+            .into_iter()
+            .any(|role| self.keymap.named_mode_for(role.editing_mode(), scope) == Some(id));
+        let origin = if role_root {
+            None
+        } else if self.current_binding_mode() == Some(id) {
+            self.submode_return.clone()
+        } else {
+            Some(self.temporary_mode_origin())
+        };
         if self.enter_mode_with_properties(role.editing_mode(), Some(id)) {
+            self.submode_return = origin;
+            self.carried_prefix_owner = Some(self.temporary_mode_origin());
             self.remember_binding_mode(id);
             self.grammar.reset_prefix();
         }
@@ -340,6 +472,7 @@ impl App {
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
+        self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();
         let retained = self
             .binding_mode
@@ -353,14 +486,24 @@ impl App {
             })
             .map(|active| active.name.clone());
         self.binding_mode = None;
-        if let Some(id) = retained
+        let retained_id = retained
             .as_deref()
-            .and_then(|name| self.retained_mode(name, self.mode))
-            .or_else(|| {
-                self.keymap
-                    .named_mode_for(self.mode, self.key_binding_scope())
-            })
-        {
+            .and_then(|name| self.retained_mode(name, self.mode));
+        if retained_id.is_none_or(|id| {
+            crate::keymap::mode_graph::EditingRole::ALL
+                .into_iter()
+                .any(|role| {
+                    self.keymap
+                        .named_mode_for(role.editing_mode(), self.key_binding_scope())
+                        == Some(id)
+                })
+        }) {
+            self.submode_return = None;
+        }
+        if let Some(id) = retained_id.or_else(|| {
+            self.keymap
+                .named_mode_for(self.mode, self.key_binding_scope())
+        }) {
             self.remember_binding_mode(id);
         }
     }
@@ -730,3 +873,7 @@ keys:
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "tests/submodes.rs"]
+mod submode_tests;

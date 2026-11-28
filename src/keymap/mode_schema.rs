@@ -28,6 +28,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property.",
     },
     Property {
+        name: "after-each",
+        values: "A program; null disables inheritance",
+        default: "inherited value, or none",
+        meaning: "Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks.",
+    },
+    Property {
         name: "display-name",
         values: "1–64 UTF-8 bytes without control characters; null resets to the mode name",
         default: "the mode name",

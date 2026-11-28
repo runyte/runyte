@@ -94,8 +94,12 @@ impl App {
             self.binding_mode_name()
         };
         let source_policy = self.source_unbound_key_policy(source_mode, source_name.as_deref());
-        let mode = if mode == Mode::Select {
-            Mode::Select
+        let mode = if matches!(
+            source_policy,
+            crate::keymap::mode_graph::UnboundKeys::Report
+        ) && source_mode != Mode::List
+        {
+            source_mode
         } else {
             Mode::Normal
         };
