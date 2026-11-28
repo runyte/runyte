@@ -3188,3 +3188,115 @@ fn exported_manual_help_and_contextual_help_keep_their_origins() {
         assert_eq!(app.active_buffer().is_help(), !manual);
     }
 }
+
+#[test]
+fn configured_macros_replay_live_bindings_with_counts_and_inline_keys() {
+    let mut app = configured(
+        "macros: {advance: 'l'}\nbind: {normal: {l: move-left, F6: {macro: advance}, F7: {macro-keys: 'ihello<Esc>'}}}",
+    );
+    seed(&mut app, "abcdef");
+    press(&mut app, 'w');
+    let before = cursor(&app).col;
+    press(&mut app, '2');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, before.saturating_sub(2));
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert!(text(&app).contains("hello"));
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn configured_macro_recursion_and_work_limit_stop_the_root() {
+    let mut app = configured(
+        "macros: {cycle: '<F6>iunreachable<Esc>', advance: 'l'}\nbind: {normal: {F6: {macro: cycle}, F7: {macro: advance}}}",
+    );
+    seed(&mut app, "abcdef");
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert!(
+        app.status.contains("recursive macro replay stopped"),
+        "{}",
+        app.status
+    );
+    assert_eq!(text(&app), "abcdef");
+    for digit in "99999".chars() {
+        press(&mut app, digit);
+    }
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert!(
+        app.status.contains("10000-unit safety limit"),
+        "{}",
+        app.status
+    );
+}
+
+#[test]
+fn configured_macro_owns_register_prefix_even_when_cancelled() {
+    let mut app = configured("macros: {advance: 'l'}\nbind: {normal: {F6: {macro: advance}}}");
+    seed(&mut app, "abcdef");
+    press(&mut app, '"');
+    press(&mut app, 'a');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(app.selected_register, '"');
+    app.cancel_macro_replay();
+    press(&mut app, 'y');
+    assert!(!app.registers.contains_key(&'a'));
+    assert!(app.registers.contains_key(&'"'));
+}
+
+#[test]
+fn macro_fragment_diagnostics_invalidate_reload_cache_without_key_changes() {
+    let mut app = configured("{}");
+    let mut config = Config::default();
+    config.macro_errors.push("invalid macro file".into());
+    assert!(
+        app.keymaps_for_reload(&config)
+            .errors
+            .iter()
+            .any(|e| e.contains("invalid macro file"))
+    );
+    config.macro_errors.clear();
+    assert!(app.keymaps_for_reload(&config).errors.is_empty());
+}
+
+#[test]
+fn configured_macros_start_in_insert_and_replace_modes() {
+    let mut app = configured(
+        "bind: {insert: {F6: {macro-keys: '<Esc>o'}}, replace: {F7: {macro-keys: 'Z<Esc>'}}}",
+    );
+    seed(&mut app, "abc");
+    press(&mut app, 'i');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert_eq!(text(&app), "abc\n");
+    assert_eq!(app.mode, Mode::Insert);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    press(&mut app, 'g');
+    press(&mut app, 'g');
+    press(&mut app, 'R');
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert!(text(&app).starts_with('Z'), "{}", text(&app));
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn configured_macro_is_visible_in_custom_directory_tree_help() {
+    let mut config: Config = serde_yaml::from_str(
+        "modes: {custom-tree: {inherits: directory-tree}}\nkeys: {macros: {down: {keys: j, description: 'Configured tree movement'}}, bind: {custom-tree: {F6: {macro: down}}}}"
+    ).unwrap();
+    config.editor.scratch_markdown = false;
+    let mut app = App::new(config, None).unwrap();
+    app.directory_tree.focused = true;
+    app.enter_named_binding_mode("custom-tree");
+    app.open_help();
+    assert!(
+        text(&app).contains("Active binding mode: custom-tree"),
+        "{}",
+        text(&app)
+    );
+    assert!(text(&app).contains("Configured tree movement"));
+}

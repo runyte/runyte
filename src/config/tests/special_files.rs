@@ -67,6 +67,7 @@ fn special_file_config_reads_refuse_without_blocking() {
 #[ignore = "owned by the bounded config special-file parent fixture"]
 fn special_file_config_fixture() {
     let root = PathBuf::from(std::env::var_os("RUNYTE_CONFIG_SPECIAL_FILE_TEST_ROOT").unwrap());
+    check_macro_fifo(&root);
     let path = root.join("config.yaml");
     fs::write(&path, "editor: {tab_width: 7}\n").unwrap();
     let (config, _) = Config::load(Some(&path)).unwrap();
@@ -135,4 +136,23 @@ fn special_file_config_fixture() {
             .file_type()
             .is_symlink()
     );
+}
+
+#[cfg(unix)]
+fn check_macro_fifo(root: &Path) {
+    let directory = root.join("macros.d");
+    fs::create_dir_all(&directory).unwrap();
+    let fifo = directory.join("blocked.yaml");
+    let native = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: native is NUL-terminated and the FIFO is fixture-owned.
+    assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o600) }, 0);
+    fs::write(directory.join("good.yaml"), "keys: j").unwrap();
+    let config = Config::load(Some(&root.join("config.yaml"))).unwrap().0;
+    assert!(
+        config
+            .macro_errors
+            .iter()
+            .any(|e| e.contains("blocked.yaml"))
+    );
+    assert_eq!(config.keys.unwrap()["macros"]["good"]["keys"], "j");
 }

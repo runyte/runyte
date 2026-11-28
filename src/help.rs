@@ -591,7 +591,7 @@ pub(crate) fn render_document_with_descriptions(
                 (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
             )
         })
-        .filter(|binding| crate::keymap::admission::admits(scope, binding.target))
+        .filter(|binding| binding.admitted_in(scope))
         .collect::<Vec<_>>();
     if scope.is_merge_review() {
         use crate::keymap::ui::{Action, Owner};
@@ -681,7 +681,7 @@ pub(crate) fn render_document_with_descriptions(
             keymap.bindings_for_scope(mode, scope).any(|binding| {
                 binding.sequence.len() > 1
                     && binding.sequence.as_slice()[0] == entry.key
-                    && crate::keymap::admission::admits(scope, binding.target)
+                    && binding.admitted_in(scope)
             })
         })
         .collect::<Vec<_>>();
@@ -708,7 +708,7 @@ pub(crate) fn render_document_with_descriptions(
         .filter(
             |entry| match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                    crate::keymap::admission::admits(scope, binding.target)
+                    binding.admitted_in(scope)
                 }
                 _ => true,
             },
@@ -796,6 +796,7 @@ pub(crate) fn render_document_with_descriptions(
             let same = |left: &&crate::keymap::Binding, right: &&crate::keymap::Binding| {
                 left.sequence == right.sequence
                     && left.target == right.target
+                    && left.macro_binding == right.macro_binding
                     && left.description == right.description
             };
             let shared = insert
@@ -1387,9 +1388,7 @@ mod tests {
                     }
                     // Refused in this view; `help_lists_no_key_its_view_refuses`
                     // checks that it is absent.
-                    if matches!(mode, Mode::Normal | Mode::Select)
-                        && !crate::keymap::admission::admits(scope, binding.target)
-                    {
+                    if matches!(mode, Mode::Normal | Mode::Select) && !binding.admitted_in(scope) {
                         continue;
                     }
                     let label = if matches!(mode, Mode::Normal | Mode::Select)

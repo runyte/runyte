@@ -83,7 +83,7 @@ impl KeySources {
                     let levels = match k {
                         "scopes" => 3,
                         "bind" | "ui" => 2,
-                        "rebind" | "pointer" => 1,
+                        "rebind" | "pointer" | "macros" => 1,
                         _ => 0,
                     };
                     apply(self, v, &mut vec![k.into()], levels, &positions, file, main);

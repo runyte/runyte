@@ -49,7 +49,6 @@ fn representative_target_consumers_have_reviewed_dispatch_contracts() {
         ("git_merge_review.rs", "review_key_hint", 1),
         ("presentation.rs", "list_action_keys", 1),
         ("presentation.rs", "list_legend", 4),
-        ("presentation.rs", "open_help", 1),
         ("presentation.rs", "path_hint_rows", 1),
         ("search_history.rs", "binding_label", 1),
         // Native approval navigation explicitly refuses configured/non-plain bindings.

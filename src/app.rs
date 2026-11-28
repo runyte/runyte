@@ -2801,9 +2801,26 @@ const MAX_MACRO_REPLAY_ATOMIC_REPETITIONS: usize = MACRO_REPLAY_BATCH_INPUTS;
 /// earlier with their register chain; this still bounds malformed state.
 const MAX_MACRO_REPLAY_DEPTH: usize = 16;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MacroReplayIdentity {
+    Recorded(char),
+    Configured(crate::keymap::macros::Binding),
+}
+impl std::fmt::Display for MacroReplayIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Recorded(register) => write!(f, "{register}"),
+            Self::Configured(crate::keymap::macros::Binding::Named(name)) => write!(f, "{name}"),
+            Self::Configured(crate::keymap::macros::Binding::Inline(_)) => {
+                f.write_str("inline macro")
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct MacroReplayFrame {
-    register: char,
+    register: MacroReplayIdentity,
     inputs: Vec<InputEvent>,
     repetitions_remaining: usize,
     next_input: usize,
@@ -2828,7 +2845,7 @@ enum MacroReplayAction {
 
 #[derive(Clone, Debug)]
 struct MacroReplay {
-    root_register: char,
+    root_register: MacroReplayIdentity,
     frames: Vec<MacroReplayFrame>,
     commands: Vec<MacroReplayCommand>,
     remaining_work: usize,
@@ -5366,6 +5383,7 @@ pub(crate) struct ConfiguredKeymaps {
 
 #[derive(Clone, PartialEq)]
 struct KeymapConfiguration {
+    macro_errors: Vec<String>,
     keys: Option<serde_yaml::Value>,
     modes: Option<serde_yaml::Value>,
     buffer_types: Option<serde_yaml::Value>,
@@ -5373,6 +5391,7 @@ struct KeymapConfiguration {
 impl From<&Config> for KeymapConfiguration {
     fn from(config: &Config) -> Self {
         Self {
+            macro_errors: config.macro_errors.clone(),
             keys: config.keys.clone(),
             modes: config.modes.clone(),
             buffer_types: config.buffer_types.clone(),
@@ -5399,7 +5418,8 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     let mut rejected = 0;
     let keymaps = (config.keys.is_some()
         || config.modes.is_some()
-        || config.buffer_types.is_some())
+        || config.buffer_types.is_some()
+        || !config.macro_errors.is_empty())
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);

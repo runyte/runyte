@@ -645,7 +645,7 @@ work limit).
 
 - `keys.macros.<name>` or a file under `macros.d/` defines a macro in the
   compact notation (decision 27): `"ihello<Esc>"`, `"miw*n"`.
-- `{ macro: <name> }` or `{ macro: "<keys>" }` binds one.
+- `{ macro: <name> }` binds a named macro; `{ macro-keys: "<keys>" }` binds inline keys (decision 58).
 - A macro cannot be a step in a program, because a program would have to feed
   input mid-run and then continue. A macro may press keys that run programs.
   A program may end with `macro-replay`.
@@ -1286,3 +1286,32 @@ become expressible. Currently remaps originate only in the Space/Ctrl-w
 namespaces, while preset list/merge rows use neither; arbitrary Down-to-F2
 remapping is rejected. No extra rebind representation is needed for those
 owners in 0.5.
+
+### Decision 58 — Unambiguous macro bindings (2026-11-28)
+
+`keys.macros.<name>` takes a compact string or `{ keys, description? }`.
+`macros.d/<name>.yaml` holds `{ keys, description? }`, named by its file stem.
+`{ macro: <name> }` refers only to a defined name; unknown names are errors.
+Inline recordings use `{ macro-keys: "<keys>" }`. This prevents a misspelled
+name from silently becoming typed letters. Identical definitions may repeat;
+conflicting definitions have no winner. Macros cannot be program steps.
+Export includes every effective macro and both binding forms.
+
+Stage 6a implements configuration, compact notation, bindings and export.
+Stage 6b adds `:macro-save`, `copy-macro` and named macro-list presentation.
+
+### Decision 59 — Macro admission and bounds (2026-11-28)
+
+Macro bindings execute in every named mode and buffer type with a program
+executor, including Insert, Replace and terminal modes. Decision 54's UI/list
+owners reject them with the single-action diagnostic. Replay starts in the
+current mode and pane; each key follows the live keymap and terminal routing.
+The existing register-based `macro-replay` action keeps Normal/Select admission.
+
+Limits: 256 named macros, 10,000 decoded keys per recording, descriptions of
+at most 1,024 UTF-8 bytes without control characters, portable file-stem names
+under the existing fragment naming rule, and 256 files of at most 1 MiB each.
+Conflicting definitions reject the name and every binding that references it,
+with diagnostics naming both sources. Equality compares parsed keys and
+optional descriptions. Replay retains the existing shared work, recursion,
+nesting and cancellation limits.

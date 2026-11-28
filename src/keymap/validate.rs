@@ -157,6 +157,8 @@ pub(super) fn with_input_policy(
             for binding in &effective {
                 if let Err(message) = if binding.binding_mode.is_some() {
                     binding.program.validate_structure()
+                } else if binding.macro_binding.is_some() {
+                    Ok(())
                 } else {
                     binding.program.validate(scope)
                 } {

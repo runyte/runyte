@@ -1275,7 +1275,7 @@ capability gates. Document state and action-specific guards can still prevent an
 action from running.
 
 `:keymap-export [path]` writes the effective bindings, descriptions, mode graph,
-and UI/pointer overrides as a YAML configuration fragment. It has no default
+configured macros, and UI/pointer overrides as a YAML configuration fragment. It has no default
 key. Without a path it writes `keymap.yaml` beside the per-user configuration
 file, like `:write-config`; relative paths use the working directory. Existing
 files are never replaced. Choose another path to export again.
@@ -1292,6 +1292,60 @@ The export refuses a result above 65,536 assignments before writing a file.
 Generated descriptions use canonical action names and arguments, escape control
 characters, and are limited to 1024 UTF-8 bytes; explicit descriptions are
 preserved. The post-0.5 list executor will allow full export of list-owner rows.
+
+### Configured macros
+
+Macros replay keys through the live keymap, starting in the current mode and
+pane. Define a name under `keys.macros`, then bind it with `{ macro: name }`:
+
+```yaml
+keys:
+  macros:
+    greeting:
+      keys: "ihello<Esc>"
+      description: Insert a greeting
+    next-word: "w"
+  bind:
+    normal:
+      F6: { macro: greeting }
+      F7: { macro: next-word }
+    insert:
+      Ctrl-j: { macro-keys: "<Esc>o" }
+```
+
+`{ macro: name }` always refers to a defined name; an unknown name is an error.
+Use `{ macro-keys: "keys" }` for an inline recording. Macro bindings work in
+all modes and buffer types that execute programs, including terminal Insert,
+where ordinary replayed keys reach the child process. UI/list owners still take
+one action in 0.5. A macro cannot be a program step, though a program may end
+with the existing `macro-replay` action to replay a recorded register.
+
+Plain characters are keys. Angle brackets name special keys: `<Esc>`, `<Enter>`,
+`<Space>`, `<lt>` for `<`, and `<gt>` for `>`. Modifier forms accept short
+`C-`, `A-`, `S-`, `D-` or the ordinary `Ctrl-`, `Alt-`, `Shift-`, `Super-`
+spellings, for example `<C-w>` and `<Shift-Left>`. Write shifted characters
+literally, rather than `<S-a>`. Control characters must use named key spellings.
+
+A file `macros.d/greeting.yaml` beside the configuration defines `greeting`:
+
+```yaml
+keys: "ihello<Esc>"
+description: Insert a greeting
+```
+
+Definitions may be repeated only when their parsed keys and descriptions are
+identical. A conflict rejects that name and its referencing bindings, with both
+sources in the diagnostics. Other valid names remain available. Configuration
+reload rereads these files. Names use 1–128 ASCII letters, digits, dots, hyphens
+or underscores and cannot begin with a dot. Limits are 256 named macros,
+10,000 keys per macro, 1,024 UTF-8 bytes per control-free description, and
+256 files of at most 1 MiB each in `macros.d`.
+
+Counts repeat a macro, and the invoking register prefix does not leak into its
+keys or the next binding. Replay shares recorded macros' recursion, nesting,
+work and cancellation limits. `:keymap-export` includes every effective named
+macro under `keys.macros`, plus named and inline macro bindings. Its identical
+definitions can be loaded beside the same `macros.d` directory.
 
 ### Bindable action reference
 

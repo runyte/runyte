@@ -516,6 +516,7 @@ fn apply_candidate(
                 );
                 binding.binding_mode = Some(name.into());
                 binding.program = rule.program.clone();
+                binding.macro_binding = rule.macro_binding.clone();
                 binding.description = rule.description.clone().into();
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];

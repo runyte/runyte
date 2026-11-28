@@ -1234,7 +1234,7 @@ impl App {
                 .name();
             text.push_str(&format!("\nActive binding mode: {name}\n\n"));
             for binding in self.keymap.bindings_for_named_mode(id) {
-                if crate::keymap::admission::admits(self.key_binding_scope(), binding.target) {
+                if binding.admitted_in(self.key_binding_scope()) {
                     text.push_str(&format!(
                         "  {}  {}\n",
                         binding.sequence, binding.description

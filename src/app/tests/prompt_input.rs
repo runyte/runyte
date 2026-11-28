@@ -558,7 +558,7 @@ fn covered_prompt_does_not_grant_configured_accept_authority() {
     assert!(!app.fresh_physical_approval_key(&input));
     app.jump = None;
     app.macro_replay = Some(MacroReplay {
-        root_register: 'a',
+        root_register: MacroReplayIdentity::Recorded('a'),
         frames: vec![],
         commands: vec![],
         remaining_work: 0,

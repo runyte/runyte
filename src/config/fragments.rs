@@ -10,6 +10,7 @@
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -22,10 +23,13 @@ use super::{Config, ThemeDefinition, custom_themes};
 pub const THEMES_DIRECTORY: &str = "themes.d";
 /// Fragments of the `keys` section.
 pub const KEYBINDS_DIRECTORY: &str = "keybinds.d";
+/// Named configured macros, one definition per file.
+pub const MACROS_DIRECTORY: &str = "macros.d";
 /// The `keybinds.d` file `:write-config` gives everything other than `bind`.
 pub const PREFIXES_FILE: &str = "00-prefixes.yaml";
 /// A directory with more files than this is refused rather than read.
 const MAX_FILES: usize = 256;
+const MAX_MACRO_FILE_BYTES: usize = 1024 * 1024;
 /// The modes written to a `keybinds.d` file of their own.
 const BIND_MODES: [&str; 4] = ["normal", "select", "insert", "replace"];
 
@@ -57,9 +61,56 @@ impl Config {
         }
         for (file, source) in prospective_files(directory, KEYBINDS_DIRECTORY, generated)? {
             let source = source.cloned().map(Ok).unwrap_or_else(|| read(&file))?;
-            self.merge_keys_source(&source)
+            self.merge_keys_source_at(&source, &file.display().to_string())
                 .with_context(|| format!("invalid YAML in {}", file.display()))?;
             self.key_sources.merge(&source, &file, false);
+        }
+        match prospective_files(directory, MACROS_DIRECTORY, generated) {
+            Ok(files) => {
+                for (file, source) in files {
+                    let result = (|| -> Result<()> {
+                        let name = file
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .context("macro file name must be UTF-8")?;
+                        let source = match source {
+                            Some(source) => {
+                                if source.len() > MAX_MACRO_FILE_BYTES {
+                                    bail!("macro file exceeds 1 MiB");
+                                }
+                                source.clone()
+                            }
+                            None => {
+                                let mut bytes = Vec::new();
+                                crate::path_safety::open_regular_file(&file, false)?
+                                    .take((MAX_MACRO_FILE_BYTES + 1) as u64)
+                                    .read_to_end(&mut bytes)?;
+                                if bytes.len() > MAX_MACRO_FILE_BYTES {
+                                    bail!("macro file exceeds 1 MiB");
+                                }
+                                String::from_utf8(bytes)?
+                            }
+                        };
+                        let value: Value = serde_yaml::from_str(&source)?;
+                        if !value.is_mapping() {
+                            bail!("macro file must contain {{ keys, description? }}");
+                        }
+                        self.merge_macro_definition(
+                            name.into(),
+                            value,
+                            &file.display().to_string(),
+                        );
+                        Ok(())
+                    })();
+                    if let Err(error) = result {
+                        self.macro_errors
+                            .push(format!("macro file {} rejected: {error:#}", file.display()));
+                    }
+                }
+            }
+            Err(error) => self
+                .macro_errors
+                .push(format!("macros.d rejected: {error:#}")),
         }
         Ok(())
     }
@@ -73,8 +124,27 @@ impl Config {
     /// An empty file adds nothing. Anything else is merged into `keys`, where
     /// a malformed shape is reported by the keymap compiler like any other
     /// `keys` mistake rather than refusing the whole configuration.
+    #[cfg(test)]
     pub(crate) fn merge_keys_source(&mut self, source: &str) -> Result<()> {
-        let fragment: Value = serde_yaml::from_str(source)?;
+        self.merge_keys_source_at(source, "keys fragment")
+    }
+
+    fn merge_keys_source_at(&mut self, source: &str, origin: &str) -> Result<()> {
+        let mut fragment: Value = serde_yaml::from_str(source)?;
+        if let Some(macros) = fragment.as_mapping_mut().and_then(|m| m.remove("macros")) {
+            if let Some(macros) = macros.as_mapping() {
+                for (name, value) in macros {
+                    if let Some(name) = name.as_str() {
+                        self.merge_macro_definition(name.into(), value.clone(), origin);
+                    } else {
+                        self.macro_errors.push("macro name must be a string".into());
+                    }
+                }
+            } else {
+                self.macro_errors
+                    .push("keys.macros must be a mapping".into());
+            }
+        }
         if fragment.is_null() {
             return Ok(());
         }
@@ -83,6 +153,42 @@ impl Config {
             None => self.keys = Some(fragment),
         }
         Ok(())
+    }
+
+    fn merge_macro_definition(&mut self, name: String, value: Value, origin: &str) {
+        let previous = self
+            .key_sources
+            .location(&["macros".into(), name.clone()])
+            .map(|loc| loc.file.display().to_string())
+            .unwrap_or_else(|| "keys.macros".into());
+        let keys = self
+            .keys
+            .get_or_insert_with(|| Value::Mapping(Mapping::new()));
+        let Some(keys) = keys.as_mapping_mut() else {
+            return;
+        };
+        if !keys.contains_key("macros") {
+            keys.insert("macros".into(), Value::Mapping(Mapping::new()));
+        }
+        let Some(macros) = keys.get_mut("macros").and_then(Value::as_mapping_mut) else {
+            return;
+        };
+        if let Some(existing) = macros.get(name.as_str()) {
+            let same = crate::keymap::macros::definition(existing)
+                .ok()
+                .zip(crate::keymap::macros::definition(&value).ok())
+                .is_some_and(|(left, right)| left == right);
+            if !same {
+                let error = format!(
+                    "conflicting definitions for macro {name:?} in {previous} and {origin}; name rejected"
+                );
+                self.macro_conflicts.insert(name.clone(), error.clone());
+                self.macro_errors.push(error);
+                macros.insert(name.into(), Value::Null);
+            }
+        } else {
+            macros.insert(name.into(), value);
+        }
     }
 
     /// The configuration as the files `:write-config` writes: the

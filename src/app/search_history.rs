@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::pasted_image::ImageFormat;
 
 // Application-module dependencies:
+use super::MacroReplayIdentity;
 use super::{
     App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand, ListAction,
     ListPicker, MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS,
@@ -17,6 +18,7 @@ use super::{
     next_offset, next_visible_row, offsets_after, offsets_before, operative_span, previous_offset,
     previous_visible_row, primary_match, project_visible_rows, region_spans, word_bounds,
 };
+use crate::input::InputEvent;
 
 impl App {
     /// The keys a command is reached by, for a message that has to name one.
@@ -261,7 +263,7 @@ impl App {
     }
 
     pub(super) fn replay_macro(&mut self, register: char, count: usize) -> Result<()> {
-        let Some(inputs) = self.macros.get(&register) else {
+        let Some(inputs) = self.macros.remove(&register) else {
             self.action_failed(if register == DEFAULT_MACRO_REGISTER {
                 format!(
                     "no default macro recorded; {} records one",
@@ -273,6 +275,38 @@ impl App {
             return Ok(());
         };
 
+        let result = self.replay_inputs(MacroReplayIdentity::Recorded(register), &inputs, count);
+        self.macros.insert(register, inputs);
+        result
+    }
+
+    pub(super) fn replay_configured_macro(
+        &mut self,
+        binding: crate::keymap::macros::Binding,
+        count: usize,
+    ) -> Result<()> {
+        use crate::keymap::macros::Binding;
+        let identity = MacroReplayIdentity::Configured(binding.clone());
+        let keys = match binding {
+            Binding::Named(name) => {
+                let Some(definition) = self.keymap.macros.get(&name) else {
+                    self.action_failed(format!("unknown macro {name:?}"));
+                    return Ok(());
+                };
+                definition.keys.clone()
+            }
+            Binding::Inline(keys) => keys,
+        };
+        let inputs = keys.into_iter().map(InputEvent::Key).collect::<Vec<_>>();
+        self.replay_inputs(identity, &inputs, count)
+    }
+
+    fn replay_inputs(
+        &mut self,
+        register: MacroReplayIdentity,
+        inputs: &[InputEvent],
+        count: usize,
+    ) -> Result<()> {
         if let Some(replay) = self.macro_replay.as_mut() {
             if let Some(cycle_start) = replay
                 .frames
@@ -328,8 +362,8 @@ impl App {
         }
 
         let frame = MacroReplayFrame {
-            register,
-            inputs: inputs.clone(),
+            register: register.clone(),
+            inputs: inputs.to_vec(),
             repetitions_remaining: count,
             next_input: 0,
         };
@@ -603,7 +637,7 @@ impl App {
         let Some(replay) = self.macro_replay.as_ref() else {
             return;
         };
-        let register = replay.root_register;
+        let register = replay.root_register.clone();
         let processed = replay.processed_work;
         let cancel = self.keymap.ui().label(
             crate::keymap::ui::Owner::MacroReplay,

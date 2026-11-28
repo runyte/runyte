@@ -880,7 +880,9 @@ pairs.
 
 ### Macros
 
-Macros live in the `Space m` namespace.
+Recorded macros live in the `Space m` namespace.
+[Configured macros](custom-key-bindings.md#configured-macros) use named or inline
+key sequences and can be bound in any program-executing mode.
 
 | Key | Action |
 | --- | --- |

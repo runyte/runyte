@@ -490,3 +490,64 @@ fn over_limit_assignments_refuse_forced_export_without_touching_files() {
     assert!(!root.0.join("themes.d").exists());
     assert!(!root.0.join("keybinds.d/insert.yaml").exists());
 }
+
+#[test]
+fn macro_fragments_accept_identical_definitions_and_reject_conflicts() {
+    let root = Root::new();
+    root.write(
+        "config.yaml",
+        "keys: {macros: {hello: 'ihello<Esc>'}, bind: {normal: {F6: {macro: hello}}}}\n",
+    );
+    root.write("macros.d/hello.yaml", "keys: 'ihello<Esc>'\n");
+    let compile = |config: &Config| {
+        crate::keymap::configured::compile_configuration(config, crate::keymap::default_keymap())
+    };
+    let initial = compile(&root.load().unwrap());
+    assert!(initial.errors.is_empty(), "{:?}", initial.errors);
+    let exported = crate::keymap::export::yaml(&initial.keymap).unwrap();
+    root.write("config.yaml", &exported);
+    let reloaded = compile(&root.load().unwrap());
+    assert!(reloaded.errors.is_empty(), "{:?}", reloaded.errors);
+    assert_eq!(
+        exported,
+        crate::keymap::export::yaml(&reloaded.keymap).unwrap()
+    );
+    root.write("macros.d/hello.yaml", "keys: 'different'\n");
+    root.write("macros.d/good.yaml", "keys: 'j'\n");
+    root.write("macros.d/bad.yaml", "keys: [\n");
+    let bad = compile(&root.load().unwrap());
+    assert!(!bad.keymap.macros.contains_key("hello"));
+    assert!(bad.keymap.macros.contains_key("good"));
+    assert!(
+        bad.errors
+            .iter()
+            .any(|e| e.contains("conflicting definitions"))
+    );
+    assert!(bad.errors.iter().any(|e| e.contains("bad.yaml")));
+    assert!(bad.errors.iter().any(|e| e.contains("unknown macro")
+        && e.contains("config.yaml")
+        && e.contains("macros.d")));
+}
+
+#[test]
+fn oversized_macro_files_are_nonfatal_before_parsing() {
+    let root = Root::new();
+    root.write("config.yaml", "{}");
+    root.write("macros.d/good.yaml", "keys: j");
+    let oversized = format!("keys: j\n#{}", "x".repeat(1024 * 1024));
+    root.write("macros.d/large.yaml", &oversized);
+    let config = root.load().unwrap();
+    assert!(config.macro_errors.iter().any(|e| e.contains("1 MiB")));
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.keymap.macros.contains_key("good"));
+    assert!(!compiled.keymap.macros.contains_key("large"));
+    let mut prospective = Config::default();
+    prospective
+        .merge_prospective_fragments(
+            &root.config(),
+            &[(PathBuf::from("macros.d/large.yaml"), oversized)],
+        )
+        .unwrap();
+    assert!(prospective.macro_errors.iter().any(|e| e.contains("1 MiB")));
+}

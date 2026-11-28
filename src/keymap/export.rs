@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Unchanged UI/list rows stay implicit until decision 54's post-0.5 list executor; structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
 
 fn value(binding: &Binding) -> Result<Value, String> {
+    if let Some(mac) = &binding.macro_binding {
+        return Ok(mac.yaml());
+    }
     let program = super::program_yaml(&binding.program)?;
     let mut record = Mapping::new();
     record.insert(
@@ -35,6 +38,7 @@ fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Optio
         b.binding_mode == binding.binding_mode
             && b.sequence == binding.sequence
             && b.program == binding.program
+            && b.macro_binding == binding.macro_binding
             && b.description == binding.description
     }) {
         return None;
@@ -133,6 +137,17 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         ));
     }
     let mut keys = Mapping::new();
+    if !map.macros.is_empty() {
+        keys.insert(
+            "macros".into(),
+            Value::Mapping(
+                map.macros
+                    .iter()
+                    .map(|(name, definition)| (name.clone().into(), definition.yaml()))
+                    .collect(),
+            ),
+        );
+    }
     keys.insert("leader".into(), map.leader.to_string().into());
     keys.insert("window".into(), map.window.to_string().into());
     keys.insert(
@@ -203,9 +218,12 @@ mod tests {
         )
         .unwrap()
     }
-    fn executable(
-        map: &Keymap,
-    ) -> BTreeMap<String, BTreeMap<String, (super::super::program::Program, String)>> {
+    type ExecutableBinding = (
+        super::super::program::Program,
+        String,
+        Option<super::super::macros::Binding>,
+    );
+    fn executable(map: &Keymap) -> BTreeMap<String, BTreeMap<String, ExecutableBinding>> {
         let tables = map.overrides.1.as_ref().unwrap();
         tables
             .graph
@@ -219,7 +237,11 @@ mod tests {
                     .map(|b| {
                         (
                             b.sequence.to_string(),
-                            (executable_program(&b.program), b.description.to_string()),
+                            (
+                                executable_program(&b.program),
+                                b.description.to_string(),
+                                b.macro_binding.clone(),
+                            ),
                         )
                     })
                     .collect();
@@ -236,6 +258,7 @@ mod tests {
         let config: crate::config::Config = serde_yaml::from_str(&first).unwrap();
         let loaded = super::super::configured::compile_configuration(&config, &preset);
         assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert_eq!(original.keymap.macros, loaded.keymap.macros);
         let before = executable(&original.keymap);
         let after = executable(&loaded.keymap);
         assert_eq!(
@@ -263,6 +286,14 @@ mod tests {
         );
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
     }
+    #[test]
+    fn macro_bindings_and_definitions_round_trip() {
+        round_trip(
+            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\n  bind:\n    normal:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
+            false,
+        );
+    }
+
     #[test]
     fn preset_round_trip() {
         for fast in [false, true] {

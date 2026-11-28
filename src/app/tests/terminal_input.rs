@@ -1116,3 +1116,17 @@ fn mode_entry_captures_and_focuses_terminal_review_without_editing_hidden_buffer
         assert_eq!(app.line_select.is_some(), temporary);
     }
 }
+
+#[test]
+fn configured_terminal_macro_replays_into_the_live_pty_route() {
+    let (mut app, terminal) =
+        terminal_app("bind: {terminal-insert: {F6: {macro-keys: 'hello<Enter>'}}}");
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "F6");
+    finish_macro_replay(&mut app);
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 6
+    );
+    assert_eq!(app.mode, Mode::Insert);
+}
