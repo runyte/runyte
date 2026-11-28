@@ -173,7 +173,7 @@ impl App {
                     &self.buffers[pane.buffer],
                     range,
                     pane.selection_semantics(),
-                    pane.selection.is_linewise(),
+                    pane.selection.mode_imposed_linewise(),
                 );
                 plugin::editor::Span { from, to }
             })

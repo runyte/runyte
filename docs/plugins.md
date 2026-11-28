@@ -40,6 +40,11 @@ plugins:
 Run `::uppercase` or press F12 in Normal or Select mode. The example reads the
 invoking pane's native operative spans, checks its captured selection identity,
 reads text at the captured buffer revision, and submits one atomic edit.
+Linewise selections report projected whole-row content spans even when their
+reversible anchor and caret remain inside those rows. The existing characterwise
+and explicit `select-line` spans retain their inclusive/half-open rules; these
+are operative spans, not raw motion endpoints.
+
 Unicode scalar offsets let `éß` become `ÉSS`; a reversed selection preserves
 its native span. `u` undoes the complete edit. A changed selection before the
 read or a changed buffer before the edit refuses the action without replay.

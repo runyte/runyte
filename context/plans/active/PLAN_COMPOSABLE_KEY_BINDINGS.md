@@ -1510,3 +1510,11 @@ A change unit starts in Normal and ends at the next idle Normal root; Select
 no longer closes it. This amends decision 64 without changing pure-key replay,
 work bounds, exclusions or previous-change preservation. Visual delete and
 change repeat their entry, selection-building and editing keys together.
+
+Implementation note (channel seq 494): Selection retains a private mode-imposed
+linewise provenance flag. Both origins still expose `SelectionExtent::Linewise`;
+the flag never enters the wire, snapshots or headless API. It follows extent
+through history, transactions, inactive panes and plugin captures and resets
+with characterwise transforms. Shared projection uses row-content semantics for
+mode-imposed ranges and preserves dev's explicit x semantics, including empty
+rows and point-range paste policy. Characterwise behavior remains unchanged.

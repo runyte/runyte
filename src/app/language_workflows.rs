@@ -1079,7 +1079,7 @@ impl App {
         let encoding = self.encoding_for(&server);
         let text = self.buffers[buffer_id].text();
         let range = self.active().selection.primary();
-        let (from, to) = self.operative_range(&range);
+        let (from, to) = self.inclusive_operative_range(&range);
         let lsp_range = LspRange::new(
             to_lsp_position(text, from, encoding),
             to_lsp_position(text, to, encoding),

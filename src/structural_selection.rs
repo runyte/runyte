@@ -108,6 +108,7 @@ struct ExpansionFrame {
 #[derive(Clone, Debug)]
 struct SelectionSnapshot {
     extent: SelectionExtent,
+    mode_imposed_linewise: bool,
     ranges: Vec<DirectedRange>,
     primary: usize,
     mode: Mode,
@@ -158,6 +159,7 @@ impl SelectionSnapshot {
             .collect::<Result<_, SyntaxError>>()?;
         Ok(Self {
             extent: selection.extent(),
+            mode_imposed_linewise: selection.mode_imposed_linewise(),
             ranges,
             primary: selection.primary_index(),
             mode,
@@ -178,7 +180,12 @@ impl SelectionSnapshot {
                 })
             })
             .collect::<Result<_, SyntaxError>>()?;
-        Ok(Selection::new(ranges, self.primary).with_extent(self.extent))
+        let selection = Selection::new(ranges, self.primary).with_extent(self.extent);
+        Ok(if self.mode_imposed_linewise {
+            selection.with_mode_linewise()
+        } else {
+            selection
+        })
     }
 }
 

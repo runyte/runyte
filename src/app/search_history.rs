@@ -762,11 +762,11 @@ impl App {
     fn selection_search_pattern(&mut self) -> Option<String> {
         let buffer = self.active_buffer();
         let primary = self.active().selection.primary();
-        let pattern = if primary.is_empty() && !self.active().selection.is_linewise() {
+        let pattern = if primary.is_empty() && !self.active().selection.mode_imposed_linewise() {
             let (from, to) = word_bounds(buffer, primary.head);
             buffer.slice(from, to)
         } else {
-            let (from, to) = self.operative_range(&primary);
+            let (from, to) = self.inclusive_operative_range(&primary);
             buffer.slice(from, to)
         };
         if pattern.is_empty() || pattern.contains('\n') {
@@ -849,7 +849,7 @@ impl App {
     pub(super) fn pane_scoping_region(&self, pane_id: usize) -> Option<SearchRegion> {
         let pane = &self.panes[&pane_id];
         let buffer = &self.buffers[pane.buffer];
-        let linewise = pane.selection.is_linewise();
+        let linewise = pane.selection.mode_imposed_linewise();
         let spans: Vec<Range> = pane
             .selection
             .ranges()

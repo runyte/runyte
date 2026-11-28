@@ -1174,15 +1174,25 @@ impl App {
             self.active_buffer(),
             range,
             self.active().selection_semantics(),
-            self.active().selection.is_linewise(),
+            self.active().selection.mode_imposed_linewise(),
         )
+    }
+
+    /// These older consumers intentionally interpret characterwise ranges as
+    /// inclusive even when their source retained half-open pointer semantics.
+    pub(super) fn inclusive_operative_range(&self, range: &Range) -> (Offset, Offset) {
+        if self.active().selection.mode_imposed_linewise() {
+            self.operative_range(range)
+        } else {
+            super::operative_span(self.active_buffer(), range)
+        }
     }
 
     /// Projected linewise ranges may overlap even when their raw endpoints do
     /// not. Edit each union once; retain operative_spans for range-zipped users.
     pub(super) fn operative_edit_spans(&self) -> Vec<(Offset, Offset)> {
         let spans = self.operative_spans();
-        if !self.active().selection.is_linewise() {
+        if !self.active().selection.mode_imposed_linewise() {
             return spans;
         }
         merge_operative_spans(spans)
@@ -2767,7 +2777,7 @@ impl App {
     pub(super) fn split_selection_at_line_edges(&mut self, at_end: bool) {
         let buffer = self.active_buffer();
         let Some(selection) = self.active().selection.flat_transform(|range| {
-            let (from, to) = self.operative_range(&range);
+            let (from, to) = self.inclusive_operative_range(&range);
             if from == to {
                 return vec![range];
             }
@@ -2908,7 +2918,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let filtered = self.active().selection.retain(|range| {
-            let (from, to) = self.operative_range(range);
+            let (from, to) = self.inclusive_operative_range(range);
             pattern.is_match(&buffer.slice(from, to)) == keep
         });
         match filtered {
@@ -2925,7 +2935,7 @@ impl App {
     pub(super) fn trim_selections(&mut self) {
         let buffer = self.active_buffer();
         let selection = self.active().selection.transform(|range| {
-            let (from, to) = self.operative_range(&range);
+            let (from, to) = self.inclusive_operative_range(&range);
             let mut start = from;
             let mut end = to;
             while start < end && buffer.char_at(start).is_some_and(char::is_whitespace) {
@@ -3071,7 +3081,12 @@ impl App {
             .filter(|(range, _)| !range.is_empty())
             .map(|(_, span)| span)
             .collect();
-        let changes = merge_operative_spans(spans)
+        let spans = if self.active().selection.mode_imposed_linewise() {
+            merge_operative_spans(spans)
+        } else {
+            spans
+        };
+        let changes = spans
             .into_iter()
             .filter_map(|(from, to)| {
                 let to = if half_open {
@@ -3285,7 +3300,7 @@ impl App {
                 }
                 continue;
             }
-            let (from, to) = self.operative_range(range);
+            let (from, to) = self.inclusive_operative_range(range);
             let first = buffer.offset_to_row(from);
             let last = buffer.offset_to_row(to.saturating_sub(1));
             if from != buffer.line_to_offset(first)
@@ -3882,12 +3897,21 @@ impl App {
                     Paste::Before | Paste::After => false,
                     Paste::Replace => true,
                     Paste::AfterOrReplace => {
-                        !range.is_empty() || replace_point_ranges || line_selection
+                        !range.is_empty()
+                            || replace_point_ranges
+                            || (line_selection && register.linewise)
+                            || self.active().selection.mode_imposed_linewise()
                     }
                 };
                 if replace {
-                    let (from, to, text) =
-                        replaced_span(buffer, range, register, half_open, line_selection);
+                    let (from, to, text) = replaced_span(
+                        buffer,
+                        range,
+                        register,
+                        half_open,
+                        line_selection,
+                        self.active().selection.mode_imposed_linewise(),
+                    );
                     return (from, to, text, true);
                 }
                 let mut text = clipboard.clone();
@@ -3921,9 +3945,17 @@ impl App {
                             buffer.len_chars()
                         }
                     }
-                } else if line_selection {
-                    let (from, to) = self.operative_range(range);
-                    if before { from } else { to }
+                } else if self.active().selection.mode_imposed_linewise() {
+                    let last = if half_open && !range.is_empty() {
+                        range.to() - 1
+                    } else {
+                        range.to()
+                    };
+                    if before {
+                        buffer.line_to_offset(buffer.offset_to_row(range.from()))
+                    } else {
+                        buffer.row_end_offset(buffer.offset_to_row(last), true)
+                    }
                 } else if before {
                     range.from()
                 } else if half_open && !range.is_empty() {
@@ -3953,7 +3985,7 @@ impl App {
         for (from, to, text, replace) in spans {
             match projected.last_mut() {
                 Some((previous_from, previous_to, previous_text, previous_replace))
-                    if line_selection
+                    if self.active().selection.mode_imposed_linewise()
                         && replace
                         && *previous_replace
                         && (from < *previous_to
@@ -4171,6 +4203,7 @@ fn replaced_span(
     register: &Register,
     half_open: bool,
     line_selection: bool,
+    mode_linewise: bool,
 ) -> (Offset, Offset, String) {
     if register.linewise && line_selection {
         let first = buffer.offset_to_row(range.from());
@@ -4200,7 +4233,7 @@ fn replaced_span(
         } else {
             SelectionSemantics::Runyte
         },
-        line_selection,
+        mode_linewise,
     );
     if !register.linewise {
         return (from, to, register.text.clone());

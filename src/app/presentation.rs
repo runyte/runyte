@@ -1370,7 +1370,8 @@ impl App {
             .into_iter()
             .zip(self.active().selection.ranges())
             .filter_map(|(span, range)| {
-                (!range.is_empty() || self.active().selection.is_linewise()).then_some(span)
+                (!range.is_empty() || self.active().selection.mode_imposed_linewise())
+                    .then_some(span)
             })
             .collect::<Vec<_>>();
         let (text, selection_only) =

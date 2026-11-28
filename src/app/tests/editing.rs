@@ -3014,12 +3014,10 @@ fn mode_properties_graphless_maps_keep_legacy_input_sessions() {
 
 #[test]
 fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
-    use crate::selection::SelectionExtent;
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "aaa\nbbb\nccc\n");
-    app.active_mut().replace_selection(
-        Selection::single(Range::new(0, 4)).with_extent(SelectionExtent::Linewise),
-    );
+    app.active_mut()
+        .replace_selection(Selection::single(Range::new(0, 4)).with_mode_linewise());
     app.active_mut()
         .mark_selection_semantics(SelectionSemantics::HalfOpen);
     assert_eq!(app.operative_spans(), vec![(0, 3)]);
@@ -3029,8 +3027,7 @@ fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "aaa\nbbb\nccc\n");
     app.active_mut().replace_selection(
-        Selection::new(vec![Range::new(0, 4), Range::new(6, 8)], 1)
-            .with_extent(SelectionExtent::Linewise),
+        Selection::new(vec![Range::new(0, 4), Range::new(6, 8)], 1).with_mode_linewise(),
     );
     app.active_mut()
         .mark_selection_semantics(SelectionSemantics::Runyte);
@@ -3045,17 +3042,14 @@ fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
 
 #[test]
 fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
-    use crate::selection::SelectionExtent;
-    let mut app = App::new(Config::default(), None).unwrap();
+    let config: Config =
+        serde_yaml::from_str("modes: {normal: {selection-extent: linewise}}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
     seed(&mut app, "first word\nsecond\n");
     app.active_mut()
-        .replace_selection(Selection::point(2).with_extent(SelectionExtent::Linewise));
+        .replace_selection(Selection::point(2).with_mode_linewise());
     let spans = app.plugin_selection_spans(app.active_pane);
     assert_eq!((spans[0].from, spans[0].to), (0, 10));
-    assert!(selection_is_deliberate(
-        app.active_buffer(),
-        &app.active().selection
-    ));
     let region = app.scoping_region().unwrap();
     assert_eq!(region_spans(app.active_buffer(), &region), vec![(0, 10)]);
     app.set_search_from_selection();
@@ -3067,4 +3061,60 @@ fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
     app.preview_document();
     assert_eq!(app.document_previews[&app.active_pane].text, "first word");
     assert!(app.document_previews[&app.active_pane].selection_only);
+}
+
+#[test]
+fn explicit_line_points_preserve_dev_character_register_paste_variants() {
+    use super::super::editing::Paste;
+    for (source, point, before_after, replaced) in [
+        ("a\nz\n", 0, ("Ra\nz\n", "aR\nz\n"), "R\nz\n"),
+        ("\nz\n", 0, ("R\nz\n", "R\nz\n"), "Rz\n"),
+        ("a\n", 2, ("a\nR", "a\nR"), "aR"),
+    ] {
+        for (paste, expected) in [
+            (Paste::Before, before_after.0),
+            (Paste::After, before_after.1),
+            (Paste::AfterOrReplace, before_after.1),
+            (Paste::Replace, replaced),
+        ] {
+            let mut app = App::new(Config::default(), None).unwrap();
+            seed(&mut app, source);
+            app.active_mut().replace_selection(Selection::point(point));
+            app.select_line_up();
+            assert!(app.active().selection.is_linewise());
+            app.paste_register(
+                &Register {
+                    text: "R".into(),
+                    linewise: false,
+                    directory: None,
+                },
+                paste,
+                true,
+            );
+            assert_eq!(text(&app), expected, "{source:?} {paste:?}");
+        }
+    }
+}
+
+#[test]
+fn explicit_empty_line_change_preserves_dev_separator_consumption() {
+    for source in ["\nsecond\n", "\r\nsecond\r\n"] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, source);
+        app.active_mut().replace_selection(Selection::point(0));
+        for key in crate::keymap::KeySequence::parse("x c X Esc")
+            .unwrap()
+            .as_slice()
+        {
+            app.handle_key(*key).unwrap();
+        }
+        assert_eq!(
+            text(&app),
+            if source.starts_with("\r") {
+                "Xsecond\r\n"
+            } else {
+                "Xsecond\n"
+            }
+        );
+    }
 }

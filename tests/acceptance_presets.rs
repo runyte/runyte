@@ -355,7 +355,7 @@ fn extent_property_inherits_exports_and_keeps_runyte_defaults() {
     );
     press(&mut e, "V j d");
     assert_eq!(e.active_text(), "third\n");
-    let inherited = VIM.replace("visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}", "line-base: {inherits: visual, selection-extent: linewise}\n  visual-line: {inherits: line-base, display-name: VISUAL-LINE}");
+    let inherited = VIM.replace("\r\n", "\n").replace("visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}", "line-base: {inherits: visual, selection-extent: linewise}\n  visual-line: {inherits: line-base, display-name: VISUAL-LINE}");
     let (_root, mut e) = editor(&inherited, "first\nsecond\nthird\n");
     press(&mut e, "V j d");
     assert_eq!(e.active_text(), "third\n");
@@ -451,7 +451,7 @@ fn runyte_selecting_motion_delete_and_line_selection_repeat_stay_unchanged() {
 #[test]
 fn visual_line_replacement_projects_character_register_and_overlapping_ranges() {
     use runyte::selection::Range;
-    let yaml = VIM.replace("    visual:\n", "    visual:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, collapse-selection]\n");
+    let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", "    visual:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, collapse-selection]\n");
     for ranges in [
         vec![Range::point(9)],
         vec![Range::new(7, 11), Range::new(13, 15)],
@@ -480,12 +480,21 @@ fn linewise_mode_character_register_paste_variants_use_row_boundaries() {
         ("paste-after", "X tail\nabcX \n"),
         ("paste-after-or-replace", "X tail\nX \n"),
     ] {
-        let yaml = VIM.replace("    visual:\n", &format!("    visual:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, collapse-selection]\n"))
+        let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", &format!("    visual:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, collapse-selection]\n"))
             .replace("visual-line: {inherits: visual,", "visual-line: {inherits: visual, motions: move,");
         let (_root, mut e) = editor(&yaml, "X tail\nabc\n");
         press(&mut e, "y w");
         e.set_active_selection(Selection::point(8));
         press(&mut e, "V F6");
         assert_eq!(e.active_text(), expected, "{action}");
+    }
+}
+
+#[test]
+fn visual_line_change_on_empty_row_retains_separator() {
+    for source in ["\nsecond\n", "\r\nsecond\r\n"] {
+        let (_root, mut e) = editor(VIM, source);
+        press(&mut e, "V c X Esc");
+        assert_eq!(e.active_text(), format!("X{source}"));
     }
 }

@@ -393,22 +393,21 @@ impl App {
         }
     }
 
-    pub(super) fn apply_mode_selection_extent(&mut self) {
-        let linewise = self.current_binding_mode().is_some_and(|id| {
+    pub(super) fn mode_forces_linewise_extent(&self) -> bool {
+        self.current_binding_mode().is_some_and(|id| {
             self.keymap.mode_graph().is_some_and(|graph| {
                 graph.selection_extent(id) == crate::keymap::mode_graph::SelectionExtent::Linewise
             })
-        });
-        if linewise
+        })
+    }
+
+    pub(super) fn apply_mode_selection_extent(&mut self) {
+        if self.mode_forces_linewise_extent()
             && self.active_terminal().is_none()
             && !self.directory_tree.focused
-            && !self.active().selection.is_linewise()
+            && !self.active().selection.mode_imposed_linewise()
         {
-            let selection = self
-                .active()
-                .selection
-                .clone()
-                .with_extent(crate::selection::SelectionExtent::Linewise);
+            let selection = self.active().selection.clone().with_mode_linewise();
             self.active_mut().replace_selection(selection);
         }
     }
@@ -546,6 +545,41 @@ mod tests {
         app.active_mut()
             .replace_selection(crate::selection::Selection::point(0));
         app
+    }
+
+    #[test]
+    fn inactive_pane_preserves_mode_linewise_projection() {
+        let config: Config = serde_yaml::from_str(
+            "editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("one\ntwo\n");
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        app.set_editing_role(Mode::Normal);
+        let source = app.active_pane;
+        let expected: Vec<_> = app
+            .plugin_selection_spans(source)
+            .into_iter()
+            .map(|s| (s.from, s.to))
+            .collect();
+        assert_eq!(expected, vec![(0, 3)]);
+        app.split(crate::layout::Axis::Vertical, None).unwrap();
+        assert_ne!(app.active_pane, source);
+        assert_eq!(
+            app.plugin_selection_spans(source)
+                .into_iter()
+                .map(|s| (s.from, s.to))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        app.activate_pane(source);
+        assert!(app.active().selection.mode_imposed_linewise());
+        assert_eq!(
+            app.active().selection.primary(),
+            crate::selection::Range::point(1)
+        );
     }
 
     #[test]

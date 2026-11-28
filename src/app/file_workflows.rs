@@ -101,7 +101,7 @@ impl App {
         let source = self.buffers[buffer].markdown_render_source();
         let directory = self.buffer_directory(source.unwrap_or(buffer));
         let (requested_text, inferred) = if range.is_empty()
-            && !self.active().selection.is_linewise()
+            && !self.active().selection.mode_imposed_linewise()
         {
             let markdown_link = if let Some(source) = source {
                 self.markdown_positions.get(&buffer).and_then(|positions| {

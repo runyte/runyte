@@ -447,8 +447,7 @@ pub(super) fn is_refreshed_projection(buffer: &Buffer) -> bool {
 /// distinguishes a deliberate selection, such as the one `s` leaves behind
 /// on every search match.
 pub(super) fn selection_is_deliberate(buffer: &Buffer, selection: &Selection) -> bool {
-    selection.is_linewise()
-        || selection.ranges().len() > 1
+    selection.ranges().len() > 1
         || selection.ranges().iter().any(|range| {
             let (from, to) = operative_span(buffer, range);
             to.saturating_sub(from) >= 2
@@ -561,18 +560,20 @@ pub(super) fn selection_span(
     buffer: &Buffer,
     range: &Range,
     semantics: super::SelectionSemantics,
-    linewise: bool,
+    mode_linewise: bool,
 ) -> (Offset, Offset) {
     let half_open = semantics == super::SelectionSemantics::HalfOpen;
-    if linewise {
+    if mode_linewise {
         let last = if half_open && !range.is_empty() {
             range.to() - 1
         } else {
             range.to()
         };
+        let first_row = buffer.offset_to_row(range.from());
+        let last_row = buffer.offset_to_row(last);
         return (
-            buffer.line_to_offset(buffer.offset_to_row(range.from())),
-            buffer.row_end_offset(buffer.offset_to_row(last), true),
+            buffer.line_to_offset(first_row),
+            buffer.row_end_offset(last_row, true),
         );
     }
     if half_open {
