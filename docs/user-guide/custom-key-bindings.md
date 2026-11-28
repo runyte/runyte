@@ -1778,7 +1778,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `macro-record-default` | normal, select | can be followed by another action | Start recording the default macro |
 | `macro-stop-recording` | normal, select | can be followed by another action | Stop recording the current macro |
 | `macro-replay` | normal, select | must be the last action | Replay the macro named by the next key |
-| `repeat-last-change` | normal, select | must be the last action | Repeat the last text change using the live keymap |
+| `repeat-last-change` | normal, select | must be the last action | Repeat the last text change |
 | `macro-replay-default` | normal, select | must be the last action | Replay the default macro |
 | `macro-list` | normal, select | can be followed by another action | List the recorded macros |
 

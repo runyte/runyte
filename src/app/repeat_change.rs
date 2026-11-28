@@ -167,6 +167,13 @@ impl App {
     }
 
     pub(super) fn repeat_last_change(&mut self, count: Option<usize>) -> Result<()> {
+        if !crate::keymap::admission::admits_command(
+            self.key_binding_scope(),
+            EditorCommand::RepeatLastChange,
+        ) {
+            self.action_failed("repeat-last-change needs a buffer");
+            return Ok(());
+        }
         self.change_unit = None;
         let Some(change) = self.last_change.clone() else {
             self.action_failed("no text change to repeat");
