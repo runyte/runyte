@@ -688,12 +688,16 @@ the model, not in the preset. Known differences that remain: Runyte's cursor
 always covers one character, Vim-specific edge cases of motion rules, and Vim
 features outside bindings (marks, ex ranges, `:normal`).
 
-#### Stage 7d acceptance findings (in progress)
+#### Stage 7d acceptance findings
 
 The test-only presets are `tests/fixtures/keymap/vim-acceptance.yaml` and
 `tests/fixtures/keymap/no-select-acceptance.yaml`; they are not shipped presets.
 The headless acceptance suite loads them through the ordinary configuration
 compiler and dispatches input through the existing editor input boundary.
+All 23 acceptance tests pass without ignored model gaps. The final Astra High
+review, core and desktop checks, and canonical coverage (92.88% lines) pass.
+Paired reload and ARM editing-readiness measurements are recorded in the
+[startup performance register](../../reference/startup-performance.md).
 
 1. **Custom Normal exit validation — fixed in 7d.** `keys.defaults: false`
    rejected valid exits to a configured Normal root. Exit validation now

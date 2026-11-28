@@ -18,6 +18,38 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-11-28 — Acceptance presets and mode extent (stage 7d)
+
+Stage 7d of [#132](https://github.com/runyte/runyte/issues/132) adds standalone acceptance presets, inherited linewise extent,
+and Normal-to-Normal repeat units for Visual gestures.
+Ten alternating fresh-process pairs after warm-up compare stage 7c with
+implementation `28d1cc07`. The x86 baseline uses saved stage 7c probes from
+the prior measurement record; ARM checks out `37d55975`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/acceptance-presets-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46173649990)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 7c changed ms | 7d changed ms | 7c unchanged ms | 7d unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1014.930 | 1013.223 | 269.476 | 270.440 |
+| x86_64 release | 93.645 | 93.438 | 25.667 | 25.251 |
+| aarch64 debug | 2935.953 | 2904.506 | 777.458 | 771.113 |
+| aarch64 release | 154.918 | 153.041 | 41.121 | 40.444 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 95.137 ms changed and 25.958 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 7c ms | 7d ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.897 | 41.687 | +1.93% |
+| short.lua | 42.056 | 42.602 | +1.30% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 125.333 → 125.144 ms median.
+ARM release preset initialization: 8.977 → 8.945 ms median.
+
 ## 2026-11-28 — Repeat last change (stage 7c)
 
 Stage 7c of [#132](https://github.com/runyte/runyte/issues/132) adds recording and bounded replay of complete text change units,
