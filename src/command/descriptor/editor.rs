@@ -1302,7 +1302,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::ReplayDefaultMacro => ActionPolicy {
+        C::RepeatLastChange | C::ReplayDefaultMacro => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Macro, Text, Background],
             count: CountBehavior::Repeat,

@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: MPL-2.0
+use super::*;
+use crate::{config::Config, keymap::KeySequence, selection::Selection};
+
+fn app() -> App {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  waiting: {inherits: normal}
+  delete-pending:
+    inherits: normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+  change-pending:
+    inherits: normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: insert}]
+keys:
+  bind:
+    normal:
+      F7: {action: mode-enter, arg: waiting}
+      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+      c: {action: mode-enter, arg: change-pending, keep-count: true, keep-register: true}
+      x: cut-selection
+    delete-pending:
+      d: select-line
+    change-pending:
+      c: select-line
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("one two three four five six seven eight\nsecond\nthird\nfourth\n");
+    app.active_mut().replace_selection(Selection::point(0));
+    app.buffers[0].commit_undo_group();
+    app
+}
+fn press(app: &mut App, keys: &str) {
+    for key in KeySequence::parse(keys).unwrap().as_slice() {
+        app.handle_input(InputEvent::Key(*key)).unwrap();
+        while app.macro_replay_pending() {
+            app.advance_macro_replay().unwrap();
+        }
+    }
+}
+fn text(app: &App) -> String {
+    app.active_buffer().text().to_string()
+}
+fn recorded(app: &App) -> String {
+    app.last_change
+        .as_ref()
+        .unwrap()
+        .inputs
+        .iter()
+        .map(|input| match input {
+            InputEvent::Key(key) => key.to_string(),
+            _ => "<text>".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+#[test]
+fn words_repeat_and_count_replaces() {
+    let mut app = app();
+    press(&mut app, "d w .");
+    assert!(
+        text(&app).starts_with("three four"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+    assert_eq!(recorded(&app), "d w");
+    press(&mut app, "3 .");
+    assert!(
+        text(&app).starts_with("six seven"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+    press(&mut app, "u");
+    assert!(text(&app).starts_with("three four"));
+}
+#[test]
+fn inner_count_is_kept_and_outer_count_replaced() {
+    let mut app = app();
+    press(&mut app, "2 d 2 w");
+    assert_eq!(recorded(&app), "d 2 w");
+    assert_eq!(app.last_change.as_ref().unwrap().count, Some(2));
+    press(&mut app, "1 .");
+    assert!(
+        text(&app).starts_with("seven eight"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+}
+#[test]
+fn change_insert_session_repeats_as_one_undo() {
+    let mut app = app();
+    press(&mut app, "c w a b c Esc");
+    assert_eq!(recorded(&app), "c w a b c Esc");
+    press(&mut app, "w");
+    app.active_mut().replace_selection(Selection::point(3));
+    let before = text(&app);
+    press(&mut app, ".");
+    assert_ne!(text(&app), before, "{}", app.status);
+    press(&mut app, "u");
+    assert_eq!(text(&app), before);
+}
+#[test]
+fn register_is_reused_and_overridden() {
+    let mut app = app();
+    press(&mut app, "\" a d d .");
+    assert_eq!(app.registers[&'a'].text, "second\n");
+    assert_eq!(recorded(&app), "d d");
+    press(&mut app, "\" b .");
+    assert_eq!(app.registers[&'b'].text, "third\n");
+    assert_eq!(app.registers[&'a'].text, "second\n");
+}
+#[test]
+fn character_change_and_empty_repeat() {
+    let mut app = app();
+    press(&mut app, ".");
+    assert!(app.status.contains("no text change"));
+    press(&mut app, "x .");
+    assert!(
+        text(&app).starts_with("e two"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+    assert_eq!(recorded(&app), "x");
+}
+#[test]
+fn operands_and_replace_sessions_are_complete_units() {
+    let mut app = app();
+    press(&mut app, "r z .");
+    assert!(text(&app).starts_with("zne"));
+    assert_eq!(recorded(&app), "r z");
+    press(&mut app, "R a b Esc");
+    assert_eq!(recorded(&app), "R a b Esc");
+}
+#[test]
+fn noop_and_prompt_units_keep_previous_change() {
+    let mut app = app();
+    press(&mut app, "x h : Esc / Esc u U");
+    assert_eq!(recorded(&app), "x");
+    press(&mut app, "i Esc");
+    assert_eq!(recorded(&app), "x");
+}
+#[test]
+fn last_inner_macro_change_is_recorded() {
+    let mut app = app();
+    app.macros.insert(
+        'q',
+        KeySequence::parse("x d w")
+            .unwrap()
+            .as_slice()
+            .iter()
+            .copied()
+            .map(InputEvent::Key)
+            .collect(),
+    );
+    app.replay_macro('q', 1).unwrap();
+    while app.macro_replay_pending() {
+        app.advance_macro_replay().unwrap();
+    }
+    assert_eq!(recorded(&app), "d w");
+    let before = text(&app);
+    press(&mut app, ".");
+    assert_ne!(text(&app), before);
+}
+
+#[test]
+fn explicit_unnamed_register_overrides_recorded_named_register() {
+    let mut app = app();
+    press(&mut app, "\" a d d");
+    let named = app.registers[&'a'].text.clone();
+    press(&mut app, "\" \" .");
+    assert_eq!(app.registers[&'a'].text, named);
+    assert_eq!(app.registers[&'"'].text, "second\n");
+}
+
+#[test]
+fn replacement_with_identical_text_is_not_a_change() {
+    let mut app = app();
+    press(&mut app, "x r n");
+    assert_eq!(recorded(&app), "x");
+}
+
+#[test]
+fn bulk_text_retains_macro_event_semantics() {
+    let mut app = app();
+    press(&mut app, "i");
+    app.handle_input(InputEvent::Text("λé".into())).unwrap();
+    press(&mut app, "Esc .");
+    assert!(
+        text(&app).starts_with("λéλéone"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+    assert!(matches!(
+        app.last_change.as_ref().unwrap().inputs[1],
+        InputEvent::Text(_)
+    ));
+}
+
+#[test]
+fn insert_unit_can_end_in_another_buffer_type() {
+    let mut app = app();
+    press(&mut app, "i a");
+    let root = crate::test_support::TestRuntimeRoot::new("repeat-buffer-type").unwrap();
+    let path = root.join("other.md");
+    std::fs::write(&path, "text\n").unwrap();
+    app.open_file(path).unwrap();
+    // A destination change can rebind the active Insert role. The unit remains
+    // open until the named modal root of the new type is reached.
+    press(&mut app, "Esc");
+    assert_eq!(recorded(&app), "i a Esc");
+    assert_eq!(
+        app.key_binding_scope(),
+        crate::keymap::BindingScope::Markdown
+    );
+    let before = text(&app);
+    press(&mut app, ".");
+    assert_ne!(text(&app), before);
+    press(&mut app, "u");
+    assert_eq!(text(&app), before);
+}
+
+#[test]
+fn changed_live_binding_is_used_and_recursion_is_bounded() {
+    let mut app = app();
+    press(&mut app, "x");
+    let config: Config = serde_yaml::from_str("keys: {bind: {normal: {x: toggle-case}}}").unwrap();
+    app.keymap =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+            .keymap;
+    press(&mut app, ".");
+    assert!(text(&app).starts_with("Ne"), "{}", text(&app));
+    let config: Config =
+        serde_yaml::from_str("keys: {bind: {normal: {x: repeat-last-change}}}").unwrap();
+    app.keymap =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+            .keymap;
+    press(&mut app, ".");
+    assert!(app.status.contains("recursive"), "{}", app.status);
+    assert!(app.repeat_undo.is_none());
+    assert_eq!(recorded(&app), "x");
+}
+
+#[test]
+fn nested_repeat_group_ends_before_later_macro_change() {
+    let mut app = app();
+    press(&mut app, "x");
+    let before = text(&app);
+    app.macros.insert(
+        'q',
+        KeySequence::parse(". x")
+            .unwrap()
+            .as_slice()
+            .iter()
+            .copied()
+            .map(InputEvent::Key)
+            .collect(),
+    );
+    app.replay_macro('q', 1).unwrap();
+    while app.macro_replay_pending() {
+        app.advance_macro_replay().unwrap();
+    }
+    assert!(
+        text(&app).starts_with(" two"),
+        "{} / {}",
+        text(&app),
+        app.status
+    );
+    press(&mut app, "u");
+    assert!(text(&app).starts_with("e two"));
+    press(&mut app, "u");
+    assert_eq!(text(&app), before);
+}
+
+#[test]
+fn clipboard_or_prompt_after_an_edit_excludes_whole_unit() {
+    let mut app = app();
+    press(&mut app, "x i a");
+    app.handle_input(InputEvent::ClipboardPaste).unwrap();
+    press(&mut app, "Esc");
+    assert_eq!(recorded(&app), "x");
+    let config: Config =
+        serde_yaml::from_str("keys: {bind: {normal: {F6: [cut-selection, open-command-palette]}}}")
+            .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    press(&mut app, "F6 Esc");
+    assert_eq!(recorded(&app), "x");
+}
+
+#[test]
+fn repeat_has_text_defaults_and_preserves_directory_dot() {
+    use crate::{
+        command::CommandId,
+        keymap::{BindingScope, BindingTarget},
+    };
+    let app = app();
+    for mode in [Mode::Normal, Mode::Select] {
+        assert_eq!(
+            app.keymap
+                .global_sequence_for(mode, BindingTarget::Editor(EditorCommand::RepeatLastChange))
+                .unwrap()
+                .to_string(),
+            "."
+        );
+        for scope in [BindingScope::Directory, BindingScope::DirectoryTree] {
+            let binding = app
+                .keymap
+                .bindings_for_scope(mode, scope)
+                .find(|binding| binding.sequence.to_string() == ".")
+                .unwrap();
+            assert_eq!(
+                binding.target.id(),
+                CommandId::Editor(EditorCommand::ToggleHiddenFiles)
+            );
+        }
+    }
+}
+
+#[test]
+fn external_edit_interrupts_yielded_repeat_and_keeps_undo_separate() {
+    let mut app = app();
+    press(&mut app, "i");
+    for _ in 0..300 {
+        app.handle_key(crate::input::KeyStroke::char('a')).unwrap();
+    }
+    press(&mut app, "Esc");
+    app.handle_key(crate::input::KeyStroke::char('.')).unwrap();
+    app.advance_macro_replay().unwrap();
+    assert!(app.macro_replay_pending());
+    let before_external = text(&app);
+    let buffer = app.active().buffer;
+    app.apply_to_buffer(buffer, &crate::text::Transaction::insert(0, "external"));
+    assert!(!app.macro_replay_pending());
+    app.undo();
+    assert_eq!(text(&app), before_external);
+}
+
+#[test]
+fn cancelled_register_prefix_does_not_override_repeat() {
+    let mut app = app();
+    press(&mut app, "\" a d d F7 \" b Esc .");
+    assert_eq!(app.registers[&'a'].text, "second\n");
+}
+
+#[test]
+fn explicit_step_register_none_overrides_recorded_register() {
+    let mut app = app();
+    press(&mut app, "\" a d d");
+    let named = app.registers[&'a'].text.clone();
+    let config: Config = serde_yaml::from_str(
+        "keys: {bind: {normal: {F6: {action: repeat-last-change, register: none}}}}",
+    )
+    .unwrap();
+    let mut full = app.config.clone();
+    let additions = config.keys.as_ref().unwrap()["bind"]["normal"]
+        .as_mapping()
+        .unwrap();
+    full.keys.as_mut().unwrap()["bind"]["normal"]
+        .as_mapping_mut()
+        .unwrap()
+        .extend(additions.clone());
+    let compiled =
+        crate::keymap::configured::compile_configuration(&full, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    press(&mut app, "F6");
+    assert_eq!(app.registers[&'a'].text, named);
+    assert_eq!(app.registers[&'"'].text, "second\n");
+}
+
+#[test]
+fn register_first_consumer_and_inherit_apply_to_repeat_step() {
+    for (options, target) in [("", 'a'), (", register: inherit", 'b')] {
+        let mut app = app();
+        press(&mut app, "\" a d d");
+        let config: Config = serde_yaml::from_str(&format!(
+            "keys: {{bind: {{normal: {{F6: [yank, {{action: repeat-last-change{options}}}]}}}}}} "
+        ))
+        .unwrap();
+        let mut full = app.config.clone();
+        let additions = config.keys.as_ref().unwrap()["bind"]["normal"]
+            .as_mapping()
+            .unwrap();
+        full.keys.as_mut().unwrap()["bind"]["normal"]
+            .as_mapping_mut()
+            .unwrap()
+            .extend(additions.clone());
+        let compiled = crate::keymap::configured::compile_configuration(
+            &full,
+            crate::keymap::default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        app.keymap = compiled.keymap;
+        press(&mut app, "\" b F6");
+        assert_eq!(app.registers[&target].text, "second\n", "{options}");
+    }
+}
+
+#[test]
+fn oversized_recording_keeps_previous_and_cancel_closes_repeat_group() {
+    let mut app = app();
+    press(&mut app, "x i");
+    app.handle_input(InputEvent::Text("a".repeat(MAX_MACRO_REPLAY_WORK + 1)))
+        .unwrap();
+    press(&mut app, "Esc");
+    assert_eq!(recorded(&app), "x");
+    press(&mut app, "i");
+    for _ in 0..300 {
+        app.handle_key(crate::input::KeyStroke::char('b')).unwrap();
+    }
+    press(&mut app, "Esc");
+    let before = text(&app);
+    app.handle_key(crate::input::KeyStroke::char('.')).unwrap();
+    app.advance_macro_replay().unwrap();
+    assert!(app.macro_replay_pending());
+    app.cancel_macro_replay();
+    assert!(app.repeat_undo.is_none());
+    app.undo();
+    assert_eq!(text(&app), before);
+}
+
+#[test]
+fn non_text_input_does_not_join_an_insert_unit() {
+    let mut app = app();
+    press(&mut app, "x i a");
+    app.directory_tree.focused = true;
+    app.handle_key(crate::input::KeyStroke::char('j')).unwrap();
+    app.directory_tree.focused = false;
+    press(&mut app, "Esc");
+    assert_eq!(recorded(&app), "x");
+}

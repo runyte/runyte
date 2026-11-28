@@ -27,6 +27,7 @@ pub struct GrammarContext<'a> {
     keymap: &'a Keymap,
     recording_macro: bool,
     selected_register: char,
+    explicit_register: bool,
 }
 
 impl<'a> GrammarContext<'a> {
@@ -38,6 +39,7 @@ impl<'a> GrammarContext<'a> {
             keymap,
             recording_macro: false,
             selected_register: '"',
+            explicit_register: false,
         }
     }
 
@@ -88,6 +90,12 @@ impl<'a> GrammarContext<'a> {
 
     pub const fn with_register(mut self, register: char) -> Self {
         self.selected_register = register;
+        self.explicit_register = register != '"';
+        self
+    }
+
+    pub const fn with_explicit_register(mut self, explicit: bool) -> Self {
+        self.explicit_register = explicit;
         self
     }
 
@@ -235,7 +243,7 @@ pub struct RunyteGrammar {
     count: Option<usize>,
     count_keys: KeySequence,
     carried_count: Option<usize>,
-    carried_register: Option<char>,
+    carried_register: Option<(char, bool)>,
     awaiting_character: Option<(EditorCommand, usize)>,
     /// The first operand of an awaited two-character command, once typed.
     first_operand: Option<char>,
@@ -255,6 +263,9 @@ struct ProgramExecution {
     original_count: Option<usize>,
     original_register: char,
     pending_register: char,
+    original_register_explicit: bool,
+    pending_register_explicit: bool,
+    step_register_explicit: bool,
     step_register: Option<(char, bool)>,
     step_extend: Option<bool>,
     frames: Vec<(crate::keymap::program::Program, usize)>,
@@ -291,6 +302,12 @@ impl Default for ActiveGrammar {
 }
 
 impl ActiveGrammar {
+    pub(crate) fn set_repeat_count(&mut self, count: Option<usize>) {
+        match self {
+            Self::Runyte(grammar) => grammar.count = count,
+        }
+    }
+
     pub fn new(kind: GrammarKind) -> Self {
         match kind {
             GrammarKind::Runyte => Self::Runyte(RunyteGrammar::default()),
@@ -335,7 +352,16 @@ impl ActiveGrammar {
         let Self::Runyte(grammar) = self;
         if let Some(program) = grammar.program.as_mut() {
             program.pending_register = register;
+            program.pending_register_explicit = true;
         }
+    }
+
+    pub(crate) fn step_register_explicit(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|p| p.step_register_explicit)
     }
 
     pub(crate) fn step_overrides(&self) -> (Option<(char, bool)>, Option<bool>) {
@@ -432,7 +458,9 @@ impl ActiveGrammar {
                 && !matches!(
                     action.target(),
                     BindingTarget::Editor(
-                        EditorCommand::ReplayMacro | EditorCommand::ReplayDefaultMacro
+                        EditorCommand::RepeatLastChange
+                            | EditorCommand::ReplayMacro
+                            | EditorCommand::ReplayDefaultMacro
                     )
                 )
             {
@@ -654,11 +682,11 @@ impl RunyteGrammar {
         binding: &crate::keymap::Binding,
         context: GrammarContext<'_>,
     ) -> Result<Vec<EditorIntent>, CommandInvocationError> {
-        let selected_register = self
+        let (selected_register, explicit_register) = self
             .carried_register
             .take()
-            .filter(|_| context.selected_register == '"')
-            .unwrap_or(context.selected_register);
+            .filter(|_| !context.explicit_register)
+            .unwrap_or((context.selected_register, context.explicit_register));
         if let Some(carried) = self.carried_count.take() {
             let count = carried.checked_mul(self.count.unwrap_or(1));
             if !count.is_some_and(|count| count <= 999_999) {
@@ -692,6 +720,9 @@ impl RunyteGrammar {
             original_count: self.count,
             original_register: selected_register,
             pending_register: selected_register,
+            original_register_explicit: explicit_register,
+            pending_register_explicit: explicit_register,
+            step_register_explicit: false,
             step_register: None,
             step_extend: None,
             count: self.count.take(),
@@ -803,7 +834,10 @@ impl RunyteGrammar {
             self.carried_count = program.count.take();
         }
         if options.keep_register {
-            self.carried_register = Some(std::mem::replace(&mut program.pending_register, '"'));
+            self.carried_register = Some((
+                std::mem::replace(&mut program.pending_register, '"'),
+                std::mem::take(&mut program.pending_register_explicit),
+            ));
         }
         self.count = if action
             .target()
@@ -822,6 +856,11 @@ impl RunyteGrammar {
             None
         };
         use crate::keymap::program::Prefix;
+        program.step_register_explicit = match options.register {
+            Prefix::Consume => program.pending_register_explicit,
+            Prefix::Inherit => program.original_register_explicit,
+            Prefix::None | Prefix::Fixed(_) => true,
+        };
         program.step_register = action
             .target()
             .id()
@@ -829,6 +868,7 @@ impl RunyteGrammar {
             .filter(|d| d.uses_register)
             .map(|_| match options.register {
                 Prefix::Consume => {
+                    program.pending_register_explicit = false;
                     let register = std::mem::replace(&mut program.pending_register, '"');
                     (register, true)
                 }

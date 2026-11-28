@@ -44,7 +44,7 @@ impl App {
             && !self.active_buffer().is_read_only())
         .then(|| self.active().buffer);
         for buffer in owner.buffers() {
-            if Some(buffer) != insert_buffer {
+            if Some(buffer) != insert_buffer && !self.repeat_owns_buffer(buffer) {
                 self.buffers[buffer].commit_undo_group();
             }
         }
@@ -66,6 +66,7 @@ impl App {
     }
 
     pub(super) fn reset_program_input(&mut self) {
+        self.change_register_prefix = None;
         self.finish_program_undo(false);
         self.grammar.reset();
     }
@@ -73,6 +74,9 @@ impl App {
     /// Incidental mode/save boundaries yield to the binding's checkpoint.
     /// Explicit undo, redo and checkpoint actions call Buffer directly.
     pub(super) fn commit_edit_checkpoint(&mut self, buffer: usize) {
+        if self.repeat_owns_buffer(buffer) {
+            return;
+        }
         if self.executing_program
             && self
                 .program_undo
@@ -86,9 +90,11 @@ impl App {
     }
 
     pub(super) fn owns_program_buffer(&self, buffer: usize) -> bool {
-        self.program_undo
-            .as_ref()
-            .is_some_and(|owner| owner.contains(buffer))
+        self.repeat_owns_buffer(buffer)
+            || self
+                .program_undo
+                .as_ref()
+                .is_some_and(|owner| owner.contains(buffer))
             || self.macro_replay.as_ref().is_some_and(|replay| {
                 replay.commands.iter().any(|command| {
                     command
@@ -100,6 +106,9 @@ impl App {
     }
 
     pub(super) fn interrupt_program_edit(&mut self, buffer: usize) {
+        if self.repeat_owns_buffer(buffer) && !self.capturing_change_input {
+            self.cancel_macro_replay();
+        }
         if self.executing_program {
             return;
         }
@@ -126,13 +135,19 @@ impl App {
     }
 
     pub(super) fn prepare_program_edit(&mut self, buffer: usize) {
+        self.prepare_repeat_edit(buffer);
         if !self.executing_program {
             self.interrupt_program_edit(buffer);
             return;
         }
         if let Some(owner) = self.program_undo.as_mut() {
             if !owner.contains(buffer) {
-                if owner.inherited_insert != Some(buffer) {
+                if owner.inherited_insert != Some(buffer)
+                    && !self
+                        .repeat_undo
+                        .as_ref()
+                        .is_some_and(|buffers| buffers.contains(&buffer))
+                {
                     self.buffers[buffer].commit_undo_group();
                 }
                 if owner.first.is_none() {

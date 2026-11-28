@@ -301,6 +301,7 @@ mod native_input;
 mod navigation_workflows;
 mod pane_drag;
 mod pane_resize;
+mod repeat_change;
 use navigation_workflows::DestinationScope;
 mod context_privacy;
 mod diff_work;
@@ -2805,12 +2806,14 @@ const MAX_MACRO_REPLAY_DEPTH: usize = 16;
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MacroReplayIdentity {
     Recorded(char),
+    RepeatChange,
     Configured(crate::keymap::macros::Binding),
 }
 impl std::fmt::Display for MacroReplayIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Recorded(register) => write!(f, "{register}"),
+            Self::RepeatChange => f.write_str("repeat-last-change"),
             Self::Configured(crate::keymap::macros::Binding::Named(name)) => write!(f, "{name}"),
             Self::Configured(crate::keymap::macros::Binding::Inline(_)) => {
                 f.write_str("inline macro")
@@ -2825,6 +2828,7 @@ struct MacroReplayFrame {
     inputs: Vec<InputEvent>,
     repetitions_remaining: usize,
     next_input: usize,
+    prefix: Option<(Option<usize>, char)>,
 }
 
 #[derive(Clone, Debug)]
@@ -3342,6 +3346,11 @@ pub struct App {
     macro_staging: Vec<InputEvent>,
     macro_replay: Option<MacroReplay>,
     macro_replay_generation: u64,
+    last_change: Option<repeat_change::Change>,
+    change_unit: Option<repeat_change::ChangeUnit>,
+    capturing_change_input: bool,
+    change_register_prefix: Option<char>,
+    repeat_undo: Option<Vec<usize>>,
     /// Bounded composed-program repetitions already charged to the replay budget.
     atomic_program_replay: bool,
     program_undo: Option<program_history::ProgramUndo>,
@@ -4107,6 +4116,11 @@ impl App {
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,
+            last_change: None,
+            change_unit: None,
+            capturing_change_input: false,
+            change_register_prefix: None,
+            repeat_undo: None,
             atomic_program_replay: false,
             program_undo: None,
             executing_program: false,

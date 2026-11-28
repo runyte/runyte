@@ -941,7 +941,12 @@ impl App {
             self.capture_described_input(input);
             return Ok(());
         }
-        self.with_selection_action(|app| app.handle_input_action(input, replaying))
+        self.begin_change_input(&input);
+        self.capturing_change_input = true;
+        let result = self.with_selection_action(|app| app.handle_input_action(input, replaying));
+        self.capturing_change_input = false;
+        self.finish_change_input(result.is_ok());
+        result
     }
 
     fn handle_input_action(&mut self, input: InputEvent, replaying: bool) -> Result<()> {
@@ -1052,6 +1057,7 @@ impl App {
         view: &PreparedView,
         repetitions: u16,
     ) -> Result<PointerOutcome> {
+        self.exclude_change_unit();
         if self.pane_resize.is_some() {
             return Ok(PointerOutcome::Unchanged);
         }
@@ -2644,6 +2650,7 @@ impl App {
                 && self.grammar.awaiting_character().is_none()
                 && self.handle_completion_key(*key)
             {
+                self.exclude_change_unit();
                 return Ok(());
             }
 
@@ -2680,13 +2687,21 @@ impl App {
             let context = GrammarContext::new(self.mode, self.key_binding_scope(), &self.keymap)
                 .with_binding_mode(self.current_binding_mode())
                 .with_recording_macro(self.recording_macro.is_some())
-                .with_register(self.selected_register);
+                .with_register(self.selected_register)
+                .with_explicit_register(
+                    self.change_register_prefix.is_some() || self.selected_register != '"',
+                );
             let GrammarOutput {
                 intents,
                 reprocess,
                 post_action,
                 resolved_binding,
             } = self.grammar.translate(input, context)?;
+            if self.grammar.program_description().is_some()
+                && self.grammar.awaiting_character() != Some(EditorCommand::SelectRegister)
+            {
+                self.note_change_binding();
+            }
             let resolved_macro = intents
                 .iter()
                 .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
@@ -2968,6 +2983,7 @@ impl App {
         }
         match intent {
             EditorIntent::Macro(binding, count) => {
+                self.change_unit = None;
                 self.selected_register = '"';
                 self.replay_configured_macro(binding, count)?;
             }
@@ -2975,11 +2991,16 @@ impl App {
                 unreachable!("handled before input-owner filtering")
             }
             EditorIntent::Command(invocation) => {
+                if let crate::command::CommandId::Editor(command) = invocation.id() {
+                    self.note_change_command(command);
+                }
                 if self.grammar.conditional_program()
                     && !matches!(
                         invocation.id(),
                         crate::command::CommandId::Editor(
-                            EditorCommand::ReplayMacro | EditorCommand::ReplayDefaultMacro
+                            EditorCommand::RepeatLastChange
+                                | EditorCommand::ReplayMacro
+                                | EditorCommand::ReplayDefaultMacro
                         )
                     )
                     && self.macro_replay.is_some()
@@ -4523,6 +4544,7 @@ impl App {
     }
 
     fn execute_editor_command_count(&mut self, command: EditorCommand, count: usize) -> Result<()> {
+        self.note_change_command(command);
         use EditorCommand as Command;
         let role = match command {
             Command::TerminalEnterInput
@@ -4731,6 +4753,9 @@ impl App {
             }
             Command::StopMacroRecording => self.stop_macro_recording(),
             Command::RecordDefaultMacro => self.record_default_macro(),
+            Command::RepeatLastChange => {
+                self.repeat_last_change(None)?;
+            }
             Command::ReplayDefaultMacro => {
                 self.replay_macro(DEFAULT_MACRO_REGISTER, 1)?;
             }
@@ -5113,7 +5138,9 @@ impl App {
             }
             Command::CommitUndoCheckpoint => {
                 let buffer_id = self.active().buffer;
-                self.buffers[buffer_id].commit_undo_group();
+                if !self.repeat_owns_buffer(buffer_id) {
+                    self.buffers[buffer_id].commit_undo_group();
+                }
             }
             Command::GotoDefinition => {
                 let position = self.lsp_cursor();
@@ -6521,7 +6548,11 @@ impl App {
             }
             return Ok(());
         }
+        if command == EditorCommand::RepeatLastChange {
+            return self.repeat_last_change(execution.count());
+        }
         if command == EditorCommand::ReplayDefaultMacro {
+            self.change_unit = None;
             self.replay_macro(DEFAULT_MACRO_REGISTER, execution.repetitions())?;
             return Ok(());
         }

@@ -1430,3 +1430,27 @@ identity, even when the hook text is supplied by an ancestor.
 The register-writing delete-pending example uses `cut-selection`, the existing
 atomic delete-and-yank action. `delete-selection` intentionally discards text
 without writing a register (decision 37).
+
+
+### Decision 64 — repeat-last-change units (2026-11-28)
+
+A change unit starts with a binding pressed in a modal Normal or Select role
+root of any text-editing buffer type. It ends when the editor is next idle in
+a modal role root, including after submodes, character operands, and any Insert
+or Replace session through Escape. Only units that changed buffer text replace
+the session-wide last change, shared across panes.
+
+Record the unit's inputs like a macro, excluding its leading count and register
+prefix; store those separately. `repeat-last-change` replays through the live
+keymap at current selections. A new count replaces the recorded leading count;
+otherwise reuse it. A new register prefix overrides the recorded register.
+Replay is one undo group, uses the macro work budget and recursion guard, and
+never records itself. A macro wrapper is not a change, but its last inner change
+is recorded. Prompt, picker and search-prompt units, mouse input, platform
+clipboard paste, undo/redo and no-text-change units are excluded.
+
+The Runyte preset binds `.` in modal text modes. Directory buffers and the tree
+keep their direct hidden-files binding. This deliberately differs from Helix's
+last-insert repeat. Acceptance covers `dw.`, replacing counts, change/Insert,
+named registers, single-character deletion, empty repeat, a different ending
+buffer type, exclusions and one-undo replay.

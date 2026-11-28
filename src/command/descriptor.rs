@@ -287,7 +287,8 @@ impl EditorCommand {
             classification: classification::editor_classification(self),
             uses_register: matches!(
                 self,
-                EditorCommand::Yank
+                EditorCommand::RepeatLastChange
+                    | EditorCommand::Yank
                     | EditorCommand::YankLine
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange

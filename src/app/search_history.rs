@@ -267,7 +267,7 @@ impl App {
         self.replay_inputs(identity, &inputs, count)
     }
 
-    fn replay_inputs(
+    pub(super) fn replay_inputs(
         &mut self,
         register: MacroReplayIdentity,
         inputs: &[InputEvent],
@@ -332,6 +332,7 @@ impl App {
             inputs: inputs.to_vec(),
             repetitions_remaining: count,
             next_input: 0,
+            prefix: None,
         };
         if let Some(replay) = self.macro_replay.as_mut() {
             replay.frames.push(frame);
@@ -407,7 +408,9 @@ impl App {
                     self.program_undo = owner;
                     let previous = self.executing_program;
                     self.executing_program = self.program_undo.is_some();
+                    self.capturing_change_input = true;
                     let result = self.execute(invocation).map(|_| ());
+                    self.capturing_change_input = false;
                     self.executing_program = previous;
                     if finished || result.is_err() || self.status_error || self.sequence_halted {
                         self.finish_program_undo(
@@ -427,7 +430,9 @@ impl App {
                     result
                 }
             };
+            self.finish_change_input(outcome.is_ok());
             if let Err(error) = outcome {
+                self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
                 self.reset_program_input();
@@ -437,6 +442,7 @@ impl App {
                 replay.last_action_error = self.status_error;
             }
             if self.should_quit || self.workspace_switch.is_some() {
+                self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
                 self.reset_program_input();
@@ -463,12 +469,22 @@ impl App {
         let Some(replay) = self.macro_replay.as_mut() else {
             return false;
         };
+        if !replay.commands.is_empty() {
+            return false;
+        }
         while replay
             .frames
             .last()
             .is_some_and(|frame| frame.inputs.is_empty() || frame.repetitions_remaining == 0)
         {
-            replay.frames.pop();
+            let repeated = replay
+                .frames
+                .pop()
+                .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
+            if repeated {
+                self.finish_repeat_undo();
+                return self.finish_macro_replay_if_exhausted();
+            }
         }
         if !replay.commands.is_empty() || !replay.frames.is_empty() {
             return false;
@@ -506,10 +522,21 @@ impl App {
             }
             let frame = replay.frames.last_mut()?;
             if frame.inputs.is_empty() || frame.repetitions_remaining == 0 {
-                replay.frames.pop();
+                let repeated = replay
+                    .frames
+                    .pop()
+                    .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
+                if repeated {
+                    self.finish_repeat_undo();
+                }
                 continue;
             }
 
+            if let Some((count, register)) = frame.prefix.take() {
+                self.grammar.set_repeat_count(count);
+                self.selected_register = register;
+                self.change_register_prefix = Some(register);
+            }
             let work =
                 Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
             if work > replay.remaining_work {
@@ -526,7 +553,7 @@ impl App {
         }
     }
 
-    fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
+    pub(super) fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
         match input {
             super::InputEvent::Text(text) => text
                 .chars()
@@ -616,6 +643,8 @@ impl App {
 
     /// Cancels generated input but keeps actions that already completed.
     pub fn cancel_macro_replay(&mut self) -> bool {
+        self.finish_repeat_undo();
+        self.change_unit = None;
         self.finish_deferred_program_undo();
         let Some(replay) = self.macro_replay.take() else {
             return false;
@@ -629,6 +658,8 @@ impl App {
     }
 
     fn abort_macro_replay(&mut self, reason: String) {
+        self.finish_repeat_undo();
+        self.change_unit = None;
         self.finish_deferred_program_undo();
         self.macro_replay = None;
         self.reset_program_input();

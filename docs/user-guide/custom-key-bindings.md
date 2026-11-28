@@ -1312,6 +1312,8 @@ selection and mode behavior until the shared line-selection split.
   history boundaries. A save's whitespace cleanup belongs to the program.
   Separate bindings replayed by a macro
   remain separate steps, while a counted binding remains one step.
+  `repeat-last-change` has an outer undo group covering all replayed bindings
+  and typing; explicit checkpoints inside that replay also stay in its group.
 
 Paste stays literal, and macros record the physical keys you press, as before.
 
@@ -1776,6 +1778,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `macro-record-default` | normal, select | can be followed by another action | Start recording the default macro |
 | `macro-stop-recording` | normal, select | can be followed by another action | Stop recording the current macro |
 | `macro-replay` | normal, select | must be the last action | Replay the macro named by the next key |
+| `repeat-last-change` | normal, select | must be the last action | Repeat the last text change using the live keymap |
 | `macro-replay-default` | normal, select | must be the last action | Replay the default macro |
 | `macro-list` | normal, select | can be followed by another action | List the recorded macros |
 
@@ -2526,6 +2529,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-stop-recording` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

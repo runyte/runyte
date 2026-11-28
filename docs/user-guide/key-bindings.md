@@ -68,6 +68,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `J` | Join the selected lines with a space, or pull the line below up to a single-line selection or caret |
 | `Ctrl-c` | Comment or uncomment every line the selection touches, using the buffer language's line comment; also bound in Insert mode |
 | `u` / `U` | Undo / redo |
+| `.` | Repeat the last text change at the current selections |
 | `Alt-u` / `Alt-U`; `Space s u` / `Space s U` | Undo / redo selection changes, back to the last text edit |
 | `s` / `/` | Search with an escaped literal, ignoring case / with a regular expression |
 | `n` / `N` | Step to the next / previous match |
@@ -116,6 +117,22 @@ includes each selected row’s terminating newline, just like a linewise registe
 For example, on a row containing `alpha`, `x` then `Space c y` copies
 `"alpha\n"`; previously the clipboard received `"alpha"` after the temporary
 Select mode ended.
+
+#### Repeating a change
+
+`.` repeats the last text-changing key gesture through the current keymap, at
+the current selections. A gesture includes a submode and its operand, and any
+Insert or Replace session it enters, through Escape. A count before `.` replaces
+the original leading count; without one, the original count is reused. A new
+register prefix overrides the recorded register. The replay is one undo step.
+The last change is shared across panes for the editor session.
+
+Motions and other gestures that do not change text keep the previous change.
+Command, search and picker prompts, mouse input, platform clipboard paste, and
+undo/redo do not become repeatable changes. A macro's last inner change does;
+repeating a change never replaces its own recording. Replay uses the same work
+and recursion limits as macros. Directory buffers and the directory tree retain
+`.` for hidden files.
 
 #### Selection history
 
