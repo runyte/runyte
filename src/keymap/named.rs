@@ -306,6 +306,21 @@ pub(super) fn configure_graph(
         removed: tables.removed.clone(),
         plugin_modes: tables.plugin_modes.clone(),
     }));
+    let tables = candidate.overrides.1.as_ref().unwrap();
+    for (id, mode) in tables.graph.modes() {
+        if tables.graph.after_each(id).is_some()
+            && (matches!(mode.name(), "list" | "session-manager")
+                || tables.contexts(id).iter().any(|(mode, scope)| {
+                    (*mode == Mode::List || scope.is_merge_review())
+                        && tables.mode_for(*mode, *scope) == Some(id)
+                }))
+        {
+            return Err(format!(
+                "modes.{}.after-each is unavailable for UI-owned lists",
+                mode.name()
+            ));
+        }
+    }
     candidate.rebuild_lookup_index();
     Ok(candidate)
 }
@@ -658,6 +673,7 @@ pub(super) fn plugin_bindings(
                         unbound_keys: Some(parent.unbound_keys()),
                         display_name: Some(parent.display_name().into()),
                         motions: None,
+                        after_each: None,
                     },
                 );
                 owners.insert(name);

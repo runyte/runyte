@@ -113,6 +113,10 @@ pub(super) struct StepRecord {
     pub arg: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub temporary: Option<bool>,
+    #[serde(rename = "keep-count", default, deserialize_with = "present")]
+    pub keep_count: Option<bool>,
+    #[serde(rename = "keep-register", default, deserialize_with = "present")]
+    pub keep_register: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     pub command: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present")]
@@ -140,6 +144,8 @@ impl StepRecord {
             return Err(E::custom("step options require an action"));
         }
         let options = program::StepOptions {
+            keep_count: self.keep_count.unwrap_or(false),
+            keep_register: self.keep_register.unwrap_or(false),
             count: parse_prefix(self.count, |v| {
                 v.as_u64()
                     .filter(|n| (1..=999_999).contains(n))
@@ -162,6 +168,11 @@ impl StepRecord {
                 })
                 .transpose()?,
         };
+        if (self.keep_count.is_some() || self.keep_register.is_some())
+            && self.action.as_deref() != Some("mode-enter")
+        {
+            return Err(E::custom("keep-count and keep-register require mode-enter"));
+        }
         if self.temporary.is_some() && self.action.as_deref() != Some("mode-enter") {
             return Err(E::custom("temporary requires mode-enter"));
         }
@@ -468,6 +479,12 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                 if let Some(v) = prefix(options.register) {
                     map.insert("register".into(), v);
                 }
+                if options.keep_register {
+                    map.insert("keep-register".into(), true.into());
+                }
+                if options.keep_count {
+                    map.insert("keep-count".into(), true.into());
+                }
                 if let Some(v) = options.extend {
                     map.insert("extend".into(), v.into());
                 }
@@ -627,6 +644,8 @@ mod tests {
     #[test]
     fn public_control_flow_round_trips_without_changing_semantics() {
         for source in [
+            "[{action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]",
+            "[{action: mode-enter, arg: normal, keep-count: false}]",
             "[{action: mode-enter, arg: select, temporary: true}, {if: {mode: select}, then: [yank], else: []}]",
             "[{action: mode-enter, arg: review, temporary: false}, {if: {mode: review}, then: [move-right], else: [move-left]}]",
             "[{if: recording-macro, then: [macro-stop-recording], else: []}]",
@@ -678,6 +697,12 @@ mod tests {
             "{action: yank, register: null}",
             "{action: yank, extend: null}",
             "{action: yank, temporary: false}",
+            "{action: yank, keep-count: false}",
+            "{action: yank, keep-register: false}",
+            "{action: mode-enter, arg: normal, keep-register: null}",
+            "{action: mode-enter, arg: normal, keep-register: 1}",
+            "{action: mode-enter, arg: normal, keep-count: null}",
+            "{action: mode-enter, arg: normal, keep-count: 1}",
             "{action: yank, extra: true}",
         ] {
             cases.push((source.into(), false));

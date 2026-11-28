@@ -598,7 +598,7 @@ A mode is a binding table plus properties (decision 23):
 | `inherits` | A mode name, or none | none | A mode whose bindings apply where this one has none |
 | `unbound-keys` | `pass-to-buffer`, `overwrite`, `report` | `report` | What a key with no binding in the chain does |
 | `motions` | `move`, `select`, `extend` | inherited value, or `move` | Move carets, select supported crossed spans, or extend all motions (decision 62) |
-| `after-each` | A program, or none | none | A program run after every action in this mode |
+| `after-each` | A program, or none | none | A program run after every successful complete binding in this mode |
 | `display-name` | Text | The mode name | What the status line shows |
 
 The exact set and defaults are fixed in stage 4 (`inherits`, `unbound-keys`)
@@ -614,11 +614,11 @@ modes:
   delete-pending:
     inherits: normal
     motions: extend
-    after-each: [delete-selection, { action: mode-enter, arg: normal }]
+    after-each: [cut-selection, { action: mode-enter, arg: normal }]
 keys:
   bind:
     normal:
-      d: { action: mode-enter, arg: delete-pending, keep-count: true }
+      d: { action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true }
     delete-pending:
       d: select-line
       i w: select-inside-word
@@ -1389,3 +1389,44 @@ mode restoration remain until 7b. An exhaustive source inventory records each
 remaining editing Mode reference and its role-adapter, temporary-restore or 7b
 reason. Crossed-selection support is descriptor metadata shared by execution,
 validation and discovery.
+
+
+### Decision 63 — submode binding completion and prefix ownership (2026-11-28)
+
+`after-each` runs once after a successful complete binding invocation that
+started in the mode, including operand resumes. It never runs between steps,
+recursively for hook steps, or for a macro wrapper; replayed bindings run their
+own hooks. Omission inherits the hook; explicit null disables it. Hooks obey
+ordinary program rules and share the binding's bounded execution, undo and
+macro budgets. Flow validation checks the hook after every successful binding
+path; prompt and background paths terminate before the hook.
+
+Entering a mode outside the current buffer type's role roots captures the source
+mode as a return point. Entering a role root clears it. Escape cancels pending
+key or character input first; a later Escape returns to the exact source mode,
+unless the submode directly binds Escape. Cancellation runs no hook and preserves
+the current selection. Failed, no-op and unbound input leaves the submode active,
+skips its hook and drops consumed prefixes; unbound input obeys `unbound-keys`.
+
+Boolean `keep-count` and `keep-register` options on `mode-enter` reserve still
+pending prefixes for the very next binding invocation, including its hook.
+Later steps in the current binding cannot consume the reserved values. The next
+binding consumes them even if unused. A carried count multiplies the newly typed
+count; a product above 999999 fails before effects. Escape, failed or unbound
+input, focus or buffer changes, and reload clear carried prefixes. Without an
+explicit carry option, prefixes retain their per-binding lifetime.
+
+Acceptance examples for the delete-pending mode are `3d2w` (six words), `dd`
+and `d3d` (lines), `"add` (a line into register a), and `d` then Escape
+(no change). The entry binding uses both carry options.
+
+Amendment (2026-11-28): the successful binding must also end in the same mode.
+Leaving that mode skips its hook; entering a role root clears the return point.
+Flow validation checks hook continuations only on paths that remain in the
+starting mode. Inherited `a`, `o` and `c` may therefore enter Insert without
+running the delete-pending hook. Hook inheritance uses the active starting mode
+identity, even when the hook text is supplied by an ancestor.
+
+The register-writing delete-pending example uses `cut-selection`, the existing
+atomic delete-and-yank action. `delete-selection` intentionally discards text
+without writing a register (decision 37).

@@ -103,6 +103,8 @@ pub enum Prefix<T> {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StepOptions {
+    pub keep_count: bool,
+    pub keep_register: bool,
     pub count: Prefix<usize>,
     pub register: Prefix<char>,
     pub extend: Option<bool>,
@@ -110,6 +112,11 @@ pub struct StepOptions {
 
 impl StepOptions {
     pub fn validate(self, action: &Action) -> Result<(), &'static str> {
+        if (self.keep_count || self.keep_register)
+            && action.target() != BindingTarget::Editor(crate::command::EditorCommand::ModeEnter)
+        {
+            return Err("keep-count and keep-register require mode-enter");
+        }
         if matches!(self.count, Prefix::Fixed(n) if !(1..=999_999).contains(&n)) {
             return Err("count must be between 1 and 999999");
         }

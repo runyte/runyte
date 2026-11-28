@@ -125,6 +125,33 @@ impl App {
             "motions: {}\n  Source: {source}\n",
             self.motion_policy().name()
         ));
+        let hook_source = graph
+            .chain(id)
+            .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());
+        let hook = graph
+            .after_each(id)
+            .map(|program| {
+                crate::keymap::program_yaml(program)
+                    .and_then(|value| {
+                        serde_yaml::to_string(&value).map_err(|error| error.to_string())
+                    })
+                    .unwrap_or_else(|error| format!("unavailable: {error}"))
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_else(|| "none".into());
+        let source = hook_source
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "after-each") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                format!("{origin} modes.{name}.after-each")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!("after-each: {hook}\n  Source: {source}\n"));
         self.open_discovery_page(&text);
     }
 

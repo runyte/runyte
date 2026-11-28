@@ -2632,6 +2632,11 @@ impl App {
     }
 
     fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
+        if let InputEvent::Key(key) = input
+            && self.cancel_submode(key)
+        {
+            return Ok(());
+        }
         loop {
             if let InputEvent::Key(key) = &input
                 && self.accepts_text_input()
@@ -2725,6 +2730,15 @@ impl App {
                 let mut pending_intents = intents.into_iter();
                 let mut next = pending_intents.next();
                 while let Some(intent) = next {
+                    if self.grammar.take_hook_ready()
+                        && self.macro_replay.is_some()
+                        && !self.reserve_macro_replay_program_work(
+                            &self.grammar.program_repetitions().unwrap_or_default(),
+                        )
+                    {
+                        self.reset_program_input();
+                        break;
+                    }
                     self.sequence_halted = false;
                     command_outcome = self
                         .apply_editor_intent(intent, typed_character)?
@@ -2754,7 +2768,9 @@ impl App {
                     }
                     next = match pending_intents.next() {
                         Some(intent) => Some(intent),
-                        None => self.grammar.next_program_intent()?,
+                        None => self
+                            .grammar
+                            .next_program_intent(self.current_binding_mode())?,
                     };
                 }
                 Ok(command_outcome)
@@ -2989,8 +3005,32 @@ impl App {
                 if let Some((register, _)) = register {
                     self.selected_register = register;
                 }
+                let observable_editor_effect = invocation.id().descriptor().is_some_and(|d| {
+                    use crate::command::descriptor::ActionEffect;
+                    d.supports_extend
+                        || (!d.policy.effects.is_empty()
+                            && d.policy.effects.iter().all(|effect| {
+                                matches!(
+                                    effect,
+                                    ActionEffect::Text
+                                        | ActionEffect::Selection
+                                        | ActionEffect::Mode
+                                        | ActionEffect::Pane
+                                        | ActionEffect::View
+                                )
+                            }))
+                });
+                let before = (observable_editor_effect && self.grammar.has_pending_hook())
+                    .then(|| self.binding_effect());
                 let previous_extend = std::mem::replace(&mut self.step_extend, extend);
                 let result = self.execute(invocation);
+                if result.is_ok()
+                    && !self.status_error
+                    && !self.sequence_halted
+                    && before.is_none_or(|before| before != self.binding_effect())
+                {
+                    self.grammar.note_binding_effect();
+                }
                 self.step_extend = previous_extend;
                 if extend == Some(false)
                     && result.is_ok()
@@ -3027,12 +3067,22 @@ impl App {
                 self.after_insert(&text);
             }
             EditorIntent::Range(RangeIntent::SelectLine { direction, count }) => {
+                let before = self
+                    .grammar
+                    .has_pending_hook()
+                    .then(|| self.binding_effect());
                 let command = match direction {
                     LineDirection::Down => EditorCommand::SelectLine,
                     LineDirection::Up => EditorCommand::SelectLineUp,
                 };
                 for _ in 0..count.get() {
                     self.execute_editor_command(command)?;
+                }
+                if !self.status_error
+                    && !self.sequence_halted
+                    && before.is_none_or(|before| before != self.binding_effect())
+                {
+                    self.grammar.note_binding_effect();
                 }
             }
             EditorIntent::Notice(notice) => {
@@ -3041,6 +3091,9 @@ impl App {
                         self.status(format!("{sequence} …"))
                     }
                     GrammarNotice::Count(count) => self.status(format!("{count} …")),
+                    GrammarNotice::CountOverflow => {
+                        self.action_failed("count product exceeds 999999")
+                    }
                     GrammarNotice::SequenceCancelled => self.status("key sequence cancelled"),
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
