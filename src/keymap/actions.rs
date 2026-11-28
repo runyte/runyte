@@ -393,29 +393,30 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
 /// nothing else could supply, and the two a person chose elsewhere or could
 /// not get back without: the terminal escape `Ctrl-\`, which `Esc` cannot be
 /// inside a terminal, and the fast pane keys `editor.fast_pane_keys` turned on.
-fn enters_normal(binding: &Binding) -> bool {
+fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
     // A conditional leaf or an intermediate Normal entry is not an escape:
     // it may never execute, or a later step may immediately leave Normal.
-    fn ends_normal(program: &super::program::Program) -> bool {
+    fn ends_normal(program: &super::program::Program, is_normal: &dyn Fn(&str) -> bool) -> bool {
         use super::program::Step;
         match program.steps().last() {
             Some(Step::Action(action) | Step::ActionWithOptions { action, .. }) => matches!(action,
                 Action::Invocation(invocation)
                     if invocation.id() == CommandId::Editor(EditorCommand::ModeEnter)
-                        && matches!(invocation.parameters(), command::InvocationParameters::OptionalText(Some(name)) if name == "normal")
+                        && matches!(invocation.parameters(), command::InvocationParameters::OptionalText(Some(name)) if is_normal(name))
             ),
             Some(Step::If {
                 then, otherwise, ..
-            }) => ends_normal(then) && ends_normal(otherwise),
+            }) => ends_normal(then, is_normal) && ends_normal(otherwise, is_normal),
             None => false,
         }
     }
-    ends_normal(&binding.program)
+    ends_normal(&binding.program, &is_normal)
 }
 
 fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
     let single = |test: fn(Key) -> bool| matches!(binding.sequence.as_slice(), [key] if test(*key));
-    let terminal_escape = enters_normal(binding) && single(super::is_terminal_normal_key);
+    let terminal_escape =
+        enters_normal(binding, |name| name == "normal") && single(super::is_terminal_normal_key);
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
         && !(fast_pane_keys && single(super::is_fast_pane_key))
@@ -591,7 +592,14 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
         if !keymap
             .bindings_for_scope(mode, BindingScope::Global)
             .any(|binding| {
-                binding.availability == BindingAvailability::Implemented && enters_normal(binding)
+                binding.availability == BindingAvailability::Implemented
+                    && enters_normal(binding, |name| {
+                        keymap.mode_graph().map_or(name == "normal", |graph| {
+                            graph
+                                .entry_mode("text", name)
+                                .is_some_and(|target| Some(target) == graph.starting_mode("text"))
+                        })
+                    })
             })
         {
             missing.push(format!("mode-enter normal in {}", mode_name(mode)));

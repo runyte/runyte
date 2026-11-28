@@ -2327,6 +2327,7 @@ impl App {
         let pane = self.active_mut();
         pane.replace_selection(selection.with_extent(SelectionExtent::Linewise));
         pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        self.grammar.note_binding_effect();
     }
 
     /// The active selection as the half-open spans a text object compares
@@ -2371,6 +2372,10 @@ impl App {
         };
         self.active_mut().replace_selection(selection);
         self.active_mut().mark_selection_semantics(semantics);
+        // Finding an object succeeds even when it is already selected (a
+        // one-character word is represented by the same inclusive point).
+        // Do not confuse that outcome with a boundary motion or failed lookup.
+        self.grammar.note_binding_effect();
     }
 
     pub(super) fn navigate_syntax_object(

@@ -688,6 +688,46 @@ the model, not in the preset. Known differences that remain: Runyte's cursor
 always covers one character, Vim-specific edge cases of motion rules, and Vim
 features outside bindings (marks, ex ranges, `:normal`).
 
+#### Stage 7d acceptance findings (in progress)
+
+The test-only presets are `tests/fixtures/keymap/vim-acceptance.yaml` and
+`tests/fixtures/keymap/no-select-acceptance.yaml`; they are not shipped presets.
+The headless acceptance suite loads them through the ordinary configuration
+compiler and dispatches input through the existing editor input boundary.
+
+1. **Custom Normal exit validation — fixed in 7d.** `keys.defaults: false`
+   rejected valid exits to a configured Normal root. Exit validation now
+   resolves the mode-entry destination through the text buffer's role map,
+   considering only declared roles. Every conditional exit path must still end
+   in Normal. Positive Vim/no-Select tests and a negative missing-exit test
+   cover the boundary; no built-in names are added to the test presets.
+2. **Successful unchanged text objects — fixed in 7d.** Selecting a
+   one-character word already covered by the cursor succeeded without changing
+   coordinates, so effect comparison suppressed the pending operator hook.
+   Successful object installation now marks semantic binding success. Failed
+   objects and boundary-motion no-ops still skip hooks. This corrects decision
+   63's success boundary without treating all unchanged actions as successes.
+3. **Visual-line vertical motion — open model gap.** `V j d` loses linewise
+   extent and deletes a character span; `V j k` also needs reversible linewise
+   endpoints. The ignored regression asserts whole-line deletion and reversal.
+   Proposed fix, pending approval: an inherited `selection-extent` mode
+   property to retain linewise operative ranges through motions, with
+   characterwise behavior as the default. Rebinding to grow-only line actions
+   would not implement reversal and is not used as a preset workaround.
+4. **Visual repeat — open contract gap.** Under decision 64, `v` ends at an
+   idle Select role root, so `v l d` records only `d`. Replaying it in Normal
+   enters the operator submode instead of repeating the Visual gesture. The
+   ignored regression records the desired result. Proposed fix, pending a
+   contract decision: keep Visual entry and selection-building inputs in the
+   change unit until the editing operation completes. Capturing a geometric
+   shape instead would depart from the plan's pure-input replay contract.
+
+Yank is not a text change, so `yw`, `yy`, `yap` and Visual yank leave the last
+change intact; `.` repeats that earlier edit. This is intentional under
+decision 64 and agrees with Vim's exclusion of yanks from dot repeat. The
+accepted differences listed above (one-character cursor, motion edge cases,
+marks, ex ranges and `:normal`) remain documented limits, not model-gap tests.
+
 ### Discoverability
 
 - **Describe key.** After a key press, shows the buffer type, mode, the mode
