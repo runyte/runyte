@@ -733,6 +733,7 @@ pub enum TextRole {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StatusSnapshot {
     pub mode: Mode,
+    pub mode_display_name: String,
     /// The digit that reaches this workspace from the session manager, when it
     /// has one. Kept in the snapshot for wire compatibility; the global status
     /// line leaves shortcut presentation to the manager itself.
@@ -1035,7 +1036,7 @@ impl App {
             pointer_bindings: self.keymap().pointer().clone(),
             window_bindings: self.native_window_bindings(),
             preview_bindings,
-            preview_structural: matches!(self.mode, Mode::Insert | Mode::Replace)
+            preview_structural: self.accepts_text_input()
                 || self.awaiting_character_command().is_some(),
             preview_terminal: self
                 .active_terminal()
@@ -1046,6 +1047,7 @@ impl App {
                 .then_some((self.active_pane, self.active().buffer)),
             status: StatusSnapshot {
                 mode: self.mode,
+                mode_display_name: self.mode_display_name().to_owned(),
                 workspace_number: self.workspace_number,
                 workspace_directory: if self.is_editor_mode() {
                     self.working_directory.to_string_lossy().into_owned()
@@ -1205,7 +1207,9 @@ impl App {
                 title: PaneTitle {
                     name: terminal_title(
                         session,
-                        (prepared.pane_id == self.active_pane).then_some(self.mode),
+                        prepared.pane_id == self.active_pane
+                            && self.unbound_key_policy()
+                                == crate::keymap::mode_graph::UnboundKeys::PassToBuffer,
                     ),
                     dirty: false,
                     external_file_status: ExternalFileStatus::Synchronized,
@@ -1651,8 +1655,8 @@ impl App {
                 .map(|(_, _, severity)| *severity)
                 .max()
         };
-        let pristine_search =
-            self.mode == Mode::Select && self.pristine_search_selection(prepared.pane_id);
+        let pristine_search = self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+            && self.pristine_search_selection(prepared.pane_id);
         let replacing = self.awaiting_character_command() == Some(EditorCommand::ReplaceChar);
         let preview = self.search_preview_for(prepared.pane_id, prepared.buffer_id);
         let first_offset =
@@ -1667,12 +1671,12 @@ impl App {
             pane.selection.ranges(),
             pane.selection.primary_index(),
             first_offset,
-            self.mode == Mode::Select,
+            self.motion_policy() == crate::keymap::mode_graph::Motions::Extend,
             pristine_search,
             replacing,
             pane.selection_semantics(),
         )
-        .with_lone_range_shown(self.config.editor.selecting_motions);
+        .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move);
         let mut role_at = |offset: Offset| {
             let role = if !active {
                 TextRole::Plain
@@ -2307,9 +2311,9 @@ pub(crate) fn terminal_label(session: &crate::terminal::TerminalSession) -> Stri
 /// reaches the child — and NORMAL is where every other pane already lives, so
 /// spelling it out here would repeat the mode line on the title of the one
 /// pane that has other things to say.
-fn terminal_title(session: &crate::terminal::TerminalSession, active_mode: Option<Mode>) -> String {
+fn terminal_title(session: &crate::terminal::TerminalSession, child_input: bool) -> String {
     let mut name = terminal_label(session);
-    if active_mode == Some(Mode::Insert) {
+    if child_input {
         name.push_str(" [insert]");
     }
     if session.scroll() > 0 {
@@ -2915,6 +2919,7 @@ mod tests {
     /// percentage reads.
     fn progress(row: usize, line_count: usize) -> u8 {
         StatusSnapshot {
+            mode_display_name: "NOR".into(),
             workspace_number: None,
             mode: Mode::Normal,
             workspace_directory: String::new(),

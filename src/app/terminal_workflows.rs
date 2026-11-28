@@ -711,12 +711,15 @@ impl App {
         let (_, rows) = self.pane_cells(self.active_pane);
         let page = rows.max(1);
         let scroll_offset = self.config.editor.scroll_offset;
+        let extend = self.motion_extends();
+        let child_input =
+            self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         let Some(session) = self.terminals.get_mut(id) else {
             return false;
         };
         match command {
             Command::FitSelectionForNormalMode => {
-                if self.mode == Mode::Insert {
+                if child_input {
                     session.scroll_to_live();
                 } else {
                     session.begin_review();
@@ -846,10 +849,7 @@ impl App {
                     Command::GotoWindowBottom => ReviewMotion::WindowBottom,
                     _ => unreachable!(),
                 };
-                session.move_review(
-                    motion,
-                    self.step_extend.unwrap_or(self.mode == Mode::Select),
-                );
+                session.move_review(motion, extend);
                 session.focus_review_selection(page, scroll_offset);
                 let _ = session;
                 true
@@ -916,7 +916,7 @@ impl App {
                 true
             }
             Command::ClipboardYank => {
-                if self.mode == Mode::Insert && !session.reviewing() {
+                if child_input && !session.reviewing() {
                     self.status("no terminal review selection to copy");
                     return true;
                 }

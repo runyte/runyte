@@ -144,9 +144,10 @@ pub fn details_indexed(
         joined(effective.keys(id))
     );
     text.push_str(&format!(
-        "Uses register: {}\nSupports extend: {}\n",
+        "Uses register: {}\nSupports extend: {}\nSupports crossed selection: {}\n",
         d.uses_register,
-        d.supports_extend_in(scope)
+        d.supports_extend_in(scope),
+        d.supports_crossed_selection_in(scope)
     ));
     text.push_str(&format!(
         "Classification: {}\n",

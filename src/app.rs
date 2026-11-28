@@ -294,6 +294,7 @@ mod git_workflows;
 mod input;
 mod language_workflows;
 mod lsp_trust_workflows;
+mod macro_authoring;
 mod mouse_autoscroll;
 mod movement;
 mod native_input;
@@ -3331,6 +3332,7 @@ pub struct App {
     step_extend: Option<bool>,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
+    last_recorded_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -4099,6 +4101,7 @@ impl App {
             step_extend: None,
             macros: HashMap::new(),
             recording_macro: None,
+            last_recorded_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,
@@ -4296,6 +4299,10 @@ enum ListAction {
         target: SyntaxSelectionRange,
     },
     Macro(char),
+    ConfiguredMacro(String),
+    CopyMacro(String),
+    SaveMacro(char),
+    MacroListBack,
     GitCommit(String),
     GitNetworkRef(String),
     CheckoutGitBranch(String),
@@ -5383,6 +5390,9 @@ pub(crate) struct ConfiguredKeymaps {
 
 #[derive(Clone, PartialEq)]
 struct KeymapConfiguration {
+    mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
+    selecting_motions: bool,
+    selecting_motions_authored: bool,
     macro_errors: Vec<String>,
     keys: Option<serde_yaml::Value>,
     modes: Option<serde_yaml::Value>,
@@ -5391,6 +5401,15 @@ struct KeymapConfiguration {
 impl From<&Config> for KeymapConfiguration {
     fn from(config: &Config) -> Self {
         Self {
+            mode_sources: config
+                .key_sources
+                .0
+                .iter()
+                .filter(|(path, _)| path.first().is_some_and(|part| part == "modes"))
+                .map(|(path, location)| (path.clone(), location.clone()))
+                .collect(),
+            selecting_motions: config.editor.selecting_motions,
+            selecting_motions_authored: config.editor.selecting_motions_authored,
             macro_errors: config.macro_errors.clone(),
             keys: config.keys.clone(),
             modes: config.modes.clone(),
@@ -5416,7 +5435,8 @@ impl App {
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     let mut errors = Vec::new();
     let mut rejected = 0;
-    let keymaps = (config.keys.is_some()
+    let keymaps = (!config.editor.selecting_motions
+        || config.keys.is_some()
         || config.modes.is_some()
         || config.buffer_types.is_some()
         || !config.macro_errors.is_empty())

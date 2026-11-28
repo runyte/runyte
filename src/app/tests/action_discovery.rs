@@ -207,3 +207,59 @@ fn default_help_keys_start_discovery_without_executing_inspected_input() {
     }
     assert!(app.list.is_some());
 }
+
+#[test]
+fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "unchanged");
+    let buffer = app.active().buffer;
+    assert_eq!(app.mode_display_name(), "Custom");
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Describe mode: custom"), "{text}");
+    assert!(text.contains("custom → normal → modal-keys → common"));
+    assert!(text.contains("display-name: Custom"));
+    assert!(text.contains("configuration modes.custom.display-name"));
+    assert!(text.contains("unbound-keys: report\n  Source: schema default"));
+    assert_eq!(app.buffers[buffer].text().to_string(), "unchanged");
+}
+
+#[test]
+fn describe_mode_does_not_attribute_rejected_properties_to_configuration() {
+    let config: Config =
+        serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {normal: {display-name: Rejected, inherits: missing}}\n")
+            .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("display-name: NOR"), "{text}");
+    assert!(text.contains("preset modes.normal.display-name"), "{text}");
+    assert!(!text.contains("configuration modes.normal"), "{text}");
+}
+
+#[test]
+fn describe_mode_keeps_accepted_sources_when_config_reloads_without_the_keymap() {
+    let mut config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {normal: {display-name: Accepted, motions: extend}}\n").unwrap();
+    for property in ["display-name", "motions"] {
+        config.key_sources.0.insert(
+            vec!["modes".into(), "normal".into(), property.into()],
+            crate::config::KeySourceLocation {
+                file: "accepted.yaml".into(),
+                line: Some(3),
+            },
+        );
+    }
+    let mut app = App::new(config, None).unwrap();
+    // Plugin collision rollback retains the accepted map while other config
+    // sections and their source locations advance to the new document.
+    for location in app.config.key_sources.0.values_mut() {
+        location.file = "rejected.yaml".into();
+        location.line = Some(20);
+    }
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("display-name: Accepted"), "{text}");
+    assert_eq!(text.matches("accepted.yaml:3").count(), 2, "{text}");
+    assert!(!text.contains("rejected.yaml"), "{text}");
+}

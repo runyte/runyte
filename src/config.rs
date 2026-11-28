@@ -18,7 +18,7 @@ mod core_themes;
 mod everforest;
 mod fragments;
 mod key_sources;
-pub use key_sources::KeySources;
+pub use key_sources::{KeySources, Location as KeySourceLocation};
 mod imported;
 mod nightfox;
 mod one_off;
@@ -62,6 +62,7 @@ pub struct Config {
     /// [`Config::mode`].
     pub mode: Option<RunMode>,
     pub plugins: Vec<crate::plugin::PluginConfig>,
+    #[serde(deserialize_with = "deserialize_editor_config")]
     pub editor: EditorConfig,
     pub terminal: TerminalConfig,
     pub focus: FocusConfig,
@@ -748,6 +749,9 @@ pub struct EditorConfig {
     /// that reading straight after a motion, so `w p` replaces the word `w`
     /// selected. Turned off, these motions move a caret instead.
     pub selecting_motions: bool,
+    /// Presence metadata for non-fatal mode-property conflict diagnostics.
+    #[serde(skip)]
+    pub selecting_motions_authored: bool,
     /// Gray out the text in every pane while a command prompt is open.
     ///
     /// On by default: a prompt takes the keyboard away from the panes, and
@@ -1342,6 +1346,7 @@ impl Default for EditorConfig {
             word_completion_minimum: 3,
             fast_pane_keys: false,
             selecting_motions: true,
+            selecting_motions_authored: false,
             command_mode_dim: true,
             terminal_theme_colors: true,
             preview_theme_colors: true,
@@ -1410,6 +1415,16 @@ impl Default for ThemeDefinition {
             ]),
         }
     }
+}
+
+fn deserialize_editor_config<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<EditorConfig, D::Error> {
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    let authored = value.get("selecting_motions").is_some();
+    let mut editor: EditorConfig = serde_yaml::from_value(value).map_err(D::Error::custom)?;
+    editor.selecting_motions_authored = authored;
+    Ok(editor)
 }
 
 impl Config {

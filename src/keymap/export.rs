@@ -287,6 +287,23 @@ mod tests {
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
     }
     #[test]
+    fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
+        round_trip("editor: {selecting_motions: false}\n", false);
+        round_trip(
+            "modes: {normal: {motions: extend}, help: {motions: move}}\n",
+            false,
+        );
+    }
+
+    #[test]
+    fn explicit_mode_property_resets_round_trip() {
+        round_trip(
+            "modes: {normal: {display-name: null}, insert: {unbound-keys: null}}",
+            false,
+        );
+    }
+
+    #[test]
     fn macro_bindings_and_definitions_round_trip() {
         round_trip(
             "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\n  bind:\n    normal:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",

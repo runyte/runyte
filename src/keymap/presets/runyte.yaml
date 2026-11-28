@@ -137,127 +137,243 @@ modes:
   insert-keys:
     inherits: common
   normal:
+    motions: select
+    display-name: NOR
     inherits: modal-keys
   select:
+    motions: extend
+    display-name: SEL
     inherits: normal
   insert:
+    motions: move
+    display-name: INS
     inherits: insert-keys
     unbound-keys: pass-to-buffer
   replace:
+    motions: move
+    display-name: REP
     inherits: insert-keys
     unbound-keys: overwrite
   list: {}
   session-manager:
+    display-name: LST
     inherits: list
   media:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   media-select:
+    motions: extend
+    display-name: SEL
     inherits: media
   pdf-pages:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   pdf-pages-select:
+    motions: extend
+    display-name: SEL
     inherits: pdf-pages
   directory:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   directory-select:
+    motions: extend
+    display-name: SEL
     inherits: directory
   directory-tree:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   directory-tree-select:
+    motions: extend
+    display-name: SEL
     inherits: directory-tree
   settings:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   settings-select:
+    motions: extend
+    display-name: SEL
     inherits: settings
   git-status:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-status-select:
+    motions: extend
+    display-name: SEL
     inherits: git-status
   git-branches:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-branches-select:
+    motions: extend
+    display-name: SEL
     inherits: git-branches
   git-conflicts:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-conflicts-select:
+    motions: extend
+    display-name: SEL
     inherits: git-conflicts
   git-conflict-file:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-conflict-file-select:
+    motions: extend
+    display-name: SEL
     inherits: git-conflict-file
   git-conflict-markdown:
+    display-name: NOR
+    motions: select
     inherits: markdown
   git-conflict-markdown-select:
+    motions: extend
+    display-name: SEL
     inherits: git-conflict-markdown
   git-merge-review:
+    display-name: NOR
+    motions: select
     inherits: common
   git-merge-review-select:
+    motions: extend
+    display-name: SEL
     inherits: git-merge-review
   git-merge-detail:
+    display-name: NOR
+    motions: select
     inherits: common
   git-merge-detail-select:
+    motions: extend
+    display-name: SEL
     inherits: git-merge-detail
   git-merge-input:
+    display-name: NOR
+    motions: select
     inherits: common
   git-merge-input-select:
+    motions: extend
+    display-name: SEL
     inherits: git-merge-input
   terminal:
+    display-name: NOR
     inherits: modal-keys
   terminal-select:
+    motions: extend
+    display-name: SEL
     inherits: terminal
   terminal-insert:
+    motions: move
+    display-name: INS
     inherits: insert-keys
     unbound-keys: pass-to-buffer
   terminal-replace:
+    motions: move
+    display-name: REP
     inherits: insert-keys
     unbound-keys: overwrite
   git-worktrees:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-worktrees-select:
+    motions: extend
+    display-name: SEL
     inherits: git-worktrees
   git-comparison:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-comparison-select:
+    motions: extend
+    display-name: SEL
     inherits: git-comparison
   git-revision-diff:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-revision-diff-select:
+    motions: extend
+    display-name: SEL
     inherits: git-revision-diff
   git-log:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-log-select:
+    motions: extend
+    display-name: SEL
     inherits: git-log
   git-network:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-network-select:
+    motions: extend
+    display-name: SEL
     inherits: git-network
   git-blame:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-blame-select:
+    motions: extend
+    display-name: SEL
     inherits: git-blame
   git-stash:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   git-stash-select:
+    motions: extend
+    display-name: SEL
     inherits: git-stash
   workspace-search:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   workspace-search-select:
+    motions: extend
+    display-name: SEL
     inherits: workspace-search
   help:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   help-select:
+    motions: extend
+    display-name: SEL
     inherits: help
   commit-message:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   commit-message-select:
+    motions: extend
+    display-name: SEL
     inherits: commit-message
   diff:
+    display-name: NOR
+    motions: select
     inherits: modal-keys
   diff-select:
+    motions: extend
+    display-name: SEL
     inherits: diff
   markdown:
+    display-name: NOR
+    motions: select
     inherits: normal
   markdown-select:
+    motions: extend
+    display-name: SEL
     inherits: markdown
 keys:
   bind:
@@ -521,6 +637,7 @@ keys:
       Shift-Right: session-next-running
       Space ?: show-help
       Space h k: describe-key
+      Space h m: describe-mode
       Space h a: browse-actions
       Space b b: open-buffer-picker
       Space b c: close

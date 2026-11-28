@@ -1345,6 +1345,7 @@ mod tests {
         let (_, theme) = crate::config::Config::default().startup_theme().unwrap();
         let status = StatusSnapshot {
             mode: Mode::Normal,
+            mode_display_name: "NOR".into(),
             workspace_number: None,
             workspace_directory: "/workspace".to_owned(),
             working_directory: None,
@@ -2961,6 +2962,7 @@ impl TryFrom<TextRunKind> for core::TextRunKind {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StatusSnapshot {
     pub mode: Mode,
+    pub mode_display_name: String,
     #[serde(default)]
     pub workspace_number: Option<u8>,
     pub workspace_directory: String,
@@ -3044,6 +3046,7 @@ impl From<core::StatusSnapshot> for StatusSnapshot {
     fn from(value: core::StatusSnapshot) -> Self {
         Self {
             mode: value.mode.into(),
+            mode_display_name: value.mode_display_name,
             workspace_number: value.workspace_number,
             workspace_directory: value.workspace_directory,
             working_directory: value.working_directory,
@@ -3068,6 +3071,7 @@ impl From<StatusSnapshot> for core::StatusSnapshot {
     fn from(value: StatusSnapshot) -> Self {
         Self {
             mode: value.mode.into(),
+            mode_display_name: value.mode_display_name,
             workspace_number: value.workspace_number,
             workspace_directory: value.workspace_directory,
             working_directory: value.working_directory,

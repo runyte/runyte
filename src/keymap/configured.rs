@@ -76,6 +76,7 @@ pub struct CompiledKeymap {
 /// Compile the root mode schema together with the keys section.
 pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
     let mut result = compile_configuration_inner(config, built_in);
+    Arc::make_mut(&mut result.keymap).apply_motion_shorthand(config.editor.selecting_motions);
     for error in &mut result.errors {
         for (name, conflict) in &config.macro_conflicts {
             if error.contains(&format!("unknown macro {name:?}")) {
@@ -83,8 +84,44 @@ pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) 
             }
         }
     }
+    if let Some(message) = motion_shorthand_diagnostic(config, &result.keymap) {
+        result.errors.push(message);
+    }
     result.errors.extend(config.macro_errors.clone());
     result
+}
+
+pub(crate) fn motion_shorthand_diagnostic(
+    config: &crate::config::Config,
+    map: &Keymap,
+) -> Option<String> {
+    if !config.editor.selecting_motions_authored {
+        return None;
+    }
+    let graph = map.mode_graph()?;
+    let shorthand = if config.editor.selecting_motions {
+        super::mode_graph::Motions::Select
+    } else {
+        super::mode_graph::Motions::Move
+    };
+    let conflicts = graph
+        .motion_shorthand_modes
+        .iter()
+        .filter_map(|name| {
+            if !graph.property_is_configured(name, "motions") {
+                return None;
+            }
+            let motions = graph.motions(graph.id(name)?);
+            (motions != shorthand).then(|| format!("modes.{name}.motions ({})", motions.name()))
+        })
+        .collect::<Vec<_>>();
+    (!conflicts.is_empty()).then(|| {
+        format!(
+            "{} overrides the conflicting editor.selecting_motions shorthand ({})",
+            conflicts.join(", "),
+            shorthand.name()
+        )
+    })
 }
 
 fn compile_configuration_inner(
@@ -104,6 +141,7 @@ fn compile_configuration_inner(
         config.modes.as_ref(),
         config.buffer_types.as_ref(),
         section.get("bind"),
+        Some(&config.key_sources),
     ) {
         Ok(base) => {
             let result = compile(section, &base);
@@ -151,13 +189,14 @@ fn compile_configuration_inner(
 /// rejected independently and the returned keymap is always usable.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     let mut errors = Vec::new();
-    let expanded = match super::named::configure_graph(built_in, None, None, section.get("bind")) {
-        Ok(map) => map,
-        Err(reason) => {
-            errors.push(format!("mode graph rejected: {reason}"));
-            built_in.clone()
-        }
-    };
+    let expanded =
+        match super::named::configure_graph(built_in, None, None, section.get("bind"), None) {
+            Ok(map) => map,
+            Err(reason) => {
+                errors.push(format!("mode graph rejected: {reason}"));
+                built_in.clone()
+            }
+        };
     let built_in = &expanded;
     let Some(mut parsed) = parse_section(section, &mut errors) else {
         return CompiledKeymap {

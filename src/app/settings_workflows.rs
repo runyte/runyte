@@ -821,6 +821,12 @@ impl App {
             "saved {}: {value}{suffix}",
             setting.descriptor().key
         ));
+        if setting == SettingId::EditorSelectingMotions
+            && let Some(message) =
+                crate::keymap::configured::motion_shorthand_diagnostic(&self.config, &self.keymap)
+        {
+            self.action_warning("Mode motion property takes priority", message);
+        }
         true
     }
 

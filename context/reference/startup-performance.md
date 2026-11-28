@@ -18,6 +18,72 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-11-28 — Preset mode properties (stage 7a)
+
+Stage 7a of [#132](https://github.com/runyte/runyte/issues/132) adds preset-defined motion and input behavior, status labels,
+and effective mode discovery with accepted property provenance.
+Ten alternating fresh-process pairs after warm-up compare stage 6b with
+implementation `b830970f`. The x86 baseline uses saved stage 6b probes from
+the prior measurement record; ARM checks out `d5a8b3f6`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/preset-mode-properties-2026-11-28.json)
+include binary hashes and every reload phase. Later commits through `5ee32848` only correct
+test setup/inventory expectations and generated-document whitespace. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46149972655)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 6b changed ms | 7a changed ms | 6b unchanged ms | 7a unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1021.145 | 1015.996 | 271.363 | 270.714 |
+| x86_64 release | 95.912 | 98.206 | 26.057 | 26.690 |
+| aarch64 debug | 2940.826 | 2930.376 | 780.698 | 779.589 |
+| aarch64 release | 153.654 | 157.318 | 40.777 | 41.605 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 98.698 ms changed and 26.686 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 6b ms | 7a ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 41.715 | 42.385 | +1.61% |
+| short.lua | 43.492 | 43.121 | -0.85% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.420 → 125.204 ms median.
+ARM release preset initialization: 8.904 → 8.989 ms median.
+
+## 2026-11-28 — Macro authoring (stage 6b)
+
+Stage 6b of [#132](https://github.com/runyte/runyte/issues/132) adds macro save and copy, unified macro discovery,
+and retained fragment provenance for source labels.
+Ten alternating fresh-process pairs after warm-up compare stage 6a with
+implementation `3c1fc717`. The x86 baseline uses saved stage 6a probes at
+`9e5a7910`; ARM checks out `7099d28e`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/macro-authoring-2026-11-28.json)
+include binary hashes and every reload phase. Later `420d51bb` adds only documentation and a
+command inventory test count correction. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46143322828)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 6a changed ms | 6b changed ms | 6a unchanged ms | 6b unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1015.401 | 1018.027 | 271.064 | 270.087 |
+| x86_64 release | 94.701 | 95.464 | 25.703 | 25.969 |
+| aarch64 debug | 2940.925 | 2945.585 | 778.909 | 782.632 |
+| aarch64 release | 152.473 | 152.840 | 40.414 | 40.541 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 95.862 ms changed and 26.441 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 6a ms | 6b ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.978 | 40.900 | -0.19% |
+| short.lua | 42.481 | 41.974 | -1.19% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.073 → 124.359 ms median.
+ARM release preset initialization: 8.808 → 8.853 ms median.
+
 ## 2026-11-28 — Configured macros (stage 6a)
 
 Stage 6a of [#132](https://github.com/runyte/runyte/issues/132) adds configured

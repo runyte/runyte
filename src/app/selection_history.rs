@@ -88,6 +88,12 @@ impl App {
         };
         // History never re-enters an editing mode or reopens a prompt.
         let source_mode = mode;
+        let source_name = if self.mode == Mode::Command {
+            self.prompt_origin_binding_mode.clone()
+        } else {
+            self.binding_mode_name()
+        };
+        let source_policy = self.source_unbound_key_policy(source_mode, source_name.as_deref());
         let mode = if mode == Mode::Select {
             Mode::Select
         } else {
@@ -129,12 +135,13 @@ impl App {
             subject: Subject::Buffer(pane.buffer),
             revision: self.active_buffer().revision(),
             state: State {
-                selection: if matches!(source_mode, Mode::Insert | Mode::Replace) {
+                selection: if source_policy != crate::keymap::mode_graph::UnboundKeys::Report {
                     self.normal_mode_selection(
                         pane.buffer,
                         pane.selection.clone(),
                         pane.selection_semantics,
                         source_mode,
+                        source_name.as_deref(),
                     )
                 } else {
                     pane.selection.clone()

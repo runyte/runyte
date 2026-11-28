@@ -96,7 +96,7 @@ impl App {
         if self.mode == Mode::Command {
             return self.prompt_ui_owner().structural(key);
         }
-        matches!(self.mode, Mode::Normal | Mode::Select)
+        (!matches!(self.mode, Mode::Command | Mode::List) && !self.accepts_text_input())
             && self.grammar.awaiting_character().is_some()
     }
 }

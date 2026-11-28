@@ -12,7 +12,7 @@ The `keys` section configures keyboard actions and pane gestures:
 | `keys.defaults` | `false` starts `bind` from an empty keyboard instead of Runyte's. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
 | `keys.pointer` | Replaces editor, pane, media, and preview pointer gestures. |
 | `keys.ui` | Replaces actions in prompts, menus, overlays, confirmations, and native controls. |
-| `modes` | Declares mode inheritance and the policy for unbound keys. |
+| `modes` | Declares inheritance, input and motion properties, and status labels. |
 | `buffer-types` | Maps each buffer type to its starting mode and editing roles. |
 
 - `keys` is read from the configuration file and from
@@ -144,6 +144,51 @@ keys:
 - bind a command that has no default key,
 - move most direct single-key editing bindings.
 
+### Mode properties
+
+The Runyte preset declares Normal, Select, Insert and Replace using the same
+properties as other named modes. `:help modes` shows this schema in the editor.
+`Space h m` (`:describe-mode`) shows the active mode’s effective values,
+inheritance chain and the source of each value. `Space h k` identifies the mode
+that supplies an inspected binding.
+
+<!-- mode-schema:start -->
+| Property | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
+| `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
+| `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
+| `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
+<!-- mode-schema:end -->
+
+The preset uses `motions: select` for Normal, `extend` for Select, and `move`
+for Insert and Replace. `select` starts a fresh crossed selection for word
+and character-find motions (`w b e W B E f t F T`); other motions move carets.
+`extend` retains the anchor for every motion. A program step’s `extend: true`
+or `extend: false` takes priority for that step.
+
+In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
+preset modes declared with `motions: select`, including Normal and specialized
+Normal text views such as Help and Git pages. True means `select`, false means
+`move`; terminal input and review are unaffected. User-defined modes and explicit
+`motions` properties are never overwritten. Children inherit their parent’s
+resulting value unless they declare their own.
+
+An explicit property takes priority. If an explicitly authored shorthand
+(configuration file or saved live setting) disagrees with explicit properties,
+one non-fatal diagnostic names both. The default shorthand never conflicts, so
+an exported keymap reloads without that diagnostic.
+
+```yaml
+modes:
+  normal:
+    motions: move
+    display-name: NAV
+  select:
+    motions: extend
+    display-name: SELECT
+```
+
 ### Named modes and buffer types
 
 A binding lives in `keys.bind.<mode>`. Lookup starts in the active named mode,
@@ -217,14 +262,14 @@ named modes. The `normal` role supplies the starting mode. The scalar shorthand
 and `replace` modes when they exist. An explicit mapping supplies exactly the
 listed roles. Entering an omitted role is unavailable and stops the binding.
 Internal mode-entry steps resolve role names through this mapping; other declared
-names enter that mode directly. Until editing properties arrive, a named mode
-uses the semantics of its mapped role, or the nearest mapped ancestor; an
-unmapped root uses Normal semantics. Terminal activation preserves live input
-or review: its Insert role is live input and its Normal role is review.
+names enter that mode directly. Roles still determine action admission and
+temporary restoration; input, overwrite, motion and selection behavior read
+the named mode’s properties. Terminal activation preserves live input or review.
 
 `unbound-keys` accepts `report`, `pass-to-buffer` and `overwrite`. It defaults
 to `report`; the built-in Insert and Replace modes declare the corresponding
-text-input policies. Properties belong to the mode; only key lookup inherits.
+text-input policies. The `motions` property inherits; `unbound-keys` and
+`display-name` belong to the mode itself.
 Mode declarations merge property by property with the preset, while a supplied
 buffer-type role mapping replaces that type's entire mapping. Reload retains a
 submode by name only while its editing role stays the same; otherwise it returns
@@ -1347,6 +1392,33 @@ work and cancellation limits. `:keymap-export` includes every effective named
 macro under `keys.macros`, plus named and inline macro bindings. Its identical
 definitions can be loaded beside the same `macros.d` directory.
 
+Save the last completed recording with `:macro-save <name>`, or choose a
+recorded register with `:macro-save <name> @<register>`. Spell the space register
+as `@<Space>` and a less-than sign as `@<lt>`. The command writes
+`macros.d/<name>.yaml` beside the loaded configuration (or the default
+configuration when none is loaded), and refuses to overwrite an existing file.
+Run `:config-reload` afterward to make the saved definition available. Saving
+does not add a binding; assign one with `{ macro: name }`.
+
+Only recordings represented exactly by compact key notation can be saved.
+Mouse events, literal text/paste events, empty recordings, unfinished recordings
+and keys that cannot round-trip are refused with a reason.
+
+Copy a configured definition with `:copy-macro <name>`. Unknown names are
+errors. Copy a recording with `:copy-macro @<register> [name]`, or use
+`:copy-macro` without arguments for the last completed recording. The clipboard
+receives a complete `keys.macros` YAML entry, preserving keys and description.
+Recorded entries default to `macro-<register>`; registers unsuitable for a
+portable name use `macro-u<hex-codepoint>` (for example `macro-u0040` for
+the default `@` register). An explicit name overrides this default.
+
+`Space m l` and `:help macros` open the same list of recorded and configured
+macros. Each entry shows compact keys, description and source; unrepresentable
+recordings show the refusal reason. Enter replays the selected macro. The list's
+actions menu offers YAML copy, and recorded entries also offer save with an
+editable name in the command palette. Contextual help continues to show macro
+bindings in its normal key table.
+
 ### Bindable action reference
 
 Regenerate this block with `cargo run --example action_reference`.
@@ -1696,6 +1768,7 @@ Select modes. Prompt and background effects must end a sequence; supplying promp
 
 | Command | Usage | Description |
 | --- | --- | --- |
+| `describe-mode` | `describe-mode` | Inspect the current mode and its effective properties |
 | `describe-key` | `describe-key` | Inspect a key without executing it |
 | `browse-actions` | `browse-actions` | Browse action descriptors and default keys |
 | `copy-key-binding` | `copy-key-binding` | Copy the last inspected binding as YAML |
@@ -1718,6 +1791,8 @@ Select modes. Prompt and background effects must end a sequence; supplying promp
 | `plugin-stop` | `plugin-stop <configured-id>` | Stop a plugin or cancel its pending restart |
 | `plugin-restart` | `plugin-restart <configured-id>` | Restart a configured plugin after cleanup |
 | `config-reload` | `config-reload` | Re-read the loaded configuration file without restarting |
+| `copy-macro` | `copy-macro [name | @register [name]]` | Copy a configured or recorded macro as YAML |
+| `macro-save` | `macro-save <name> [@register]` | Save a recorded macro to a new macros.d file |
 | `keymap-export` | `keymap-export [path]` | Export the effective keymap to a new YAML configuration fragment |
 | `write-config` | `write-config [path]` | Write the effective configuration to a new file |
 | `write-config!` | `write-config! [path]` | Write the effective configuration, replacing any existing file |
@@ -2454,6 +2529,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `git-worktrees` | background work, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Opens or updates a workflow destination with the mode belonging to that destination. |
 | `config-reload` | configuration, background work | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `keymap-export` | file | not accepted | false | false | none | keymap-export [path] | palette argument, if any |  | atomic operation |
+| `macro-save` | file | not accepted | false | false | none | macro-save <name> [@register] | palette argument, if any |  | atomic operation |
 | `write-config` | file | not accepted | false | false | none | write-config [path] | palette argument, if any |  | atomic operation |
 | `write-config!` | file | not accepted | false | false | none | write-config! [path] | palette argument, if any |  | atomic operation |
 | `grammar` | configuration, mode, selection | not accepted | false | false | none | grammar [runyte] | palette argument, if any |  | decision: Changes the editing grammar and reconciles its current mode and selection. |
@@ -2467,8 +2543,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `open` | file, presentation, prompt, background work | not accepted | false | false | none | open <path> | palette argument, if any |  | atomic operation |
 | `path` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `describe-key` | prompt, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Opens or updates a workflow destination with the mode belonging to that destination. |
+| `describe-mode` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Opens or updates a workflow destination with the mode belonging to that destination. |
 | `browse-actions` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Opens or updates a workflow destination with the mode belonging to that destination. |
 | `copy-key-binding` | register | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `copy-macro` | register | not accepted | false | false | none | copy-macro [name &#124; @register [name]] | palette argument, if any |  | atomic operation |
 | `detach` | application | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `quit` | pane, presentation, application | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `quit!` | pane, presentation, application | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

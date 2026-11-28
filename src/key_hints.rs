@@ -486,6 +486,14 @@ impl KeyHintState {
         }
     }
 
+    fn literal_input(&self, mode: Mode, scope: BindingScope, keymap: &Keymap) -> bool {
+        self.binding_mode
+            .or_else(|| keymap.named_mode_for(mode, scope))
+            .and_then(|id| keymap.mode_graph()?.get(id))
+            .map(|mode| mode.unbound_keys() != crate::keymap::mode_graph::UnboundKeys::Report)
+            .unwrap_or(matches!(mode, Mode::Insert | Mode::Replace))
+    }
+
     fn lookup<'a>(
         &self,
         keymap: &'a Keymap,
@@ -567,7 +575,8 @@ impl KeyHintState {
         keymap: &Keymap,
     ) -> bool {
         if !self.is_pending()
-            || !matches!(mode, Mode::Normal | Mode::Select)
+            || matches!(mode, Mode::Command | Mode::List)
+            || self.literal_input(mode, scope, keymap)
             || !matches!(code, KeyCode::Up | KeyCode::Down)
         {
             return false;
@@ -601,7 +610,7 @@ impl KeyHintState {
     }
 
     pub(crate) fn cancel_key_label(&self, mode: Mode, keymap: &Keymap) -> String {
-        if matches!(mode, Mode::Normal | Mode::Select) {
+        if !self.literal_input(mode, BindingScope::Global, keymap) {
             keymap.ui().label(
                 crate::keymap::ui::Owner::GrammarPrefix,
                 crate::keymap::ui::Action::Cancel,
@@ -732,7 +741,7 @@ impl KeyHintState {
         self.binding_mode = named;
         let key = key.into();
         self.expire_at(now);
-        if matches!(mode, Mode::Insert | Mode::Replace)
+        if self.literal_input(mode, scope, keymap)
             && !self.is_pending()
             && key.canonical_for_binding() != keymap.window_prefix()
         {
@@ -755,7 +764,7 @@ impl KeyHintState {
             return HintEventResult::Consumed;
         }
 
-        let prefix_action = if matches!(mode, Mode::Normal | Mode::Select) {
+        let prefix_action = if !self.literal_input(mode, scope, keymap) {
             self.is_pending()
                 .then(|| {
                     keymap
@@ -1071,7 +1080,7 @@ mod tests {
                 CommandId::Editor(_) | CommandId::Plugin(_) => None,
             }))
             .collect::<Vec<_>>();
-        assert_eq!(targets.len(), 460, "the command inventory changed");
+        assert_eq!(targets.len(), 463, "the command inventory changed");
         for target in targets {
             let mut row = KeyHintRow {
                 sequence: KeySequence::default(),

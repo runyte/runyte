@@ -117,6 +117,130 @@ pub fn print(keys: &[KeyStroke]) -> String {
     text
 }
 
+/// A saved recording must survive compact printing and parsing unchanged.
+pub fn recorded_definition(inputs: &[crate::input::InputEvent]) -> Result<Definition, String> {
+    use crate::input::InputEvent;
+    if inputs.len() > MAX_KEYS {
+        return Err(format!("macro exceeds {MAX_KEYS} keys"));
+    }
+    let keys = inputs
+        .iter()
+        .map(|input| match input {
+            InputEvent::Key(key) => Ok(*key),
+            InputEvent::Text(_) => {
+                Err("literal text or paste input cannot be represented as macro keys")
+            }
+            InputEvent::ClipboardPaste => {
+                Err("clipboard paste input cannot be represented as macro keys")
+            }
+            InputEvent::Pointer(_) => Err("mouse input cannot be represented as macro keys"),
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(str::to_owned)?;
+    let printed = print(&keys);
+    let decoded = parse(&printed)?;
+    if decoded != keys {
+        return Err("recorded key cannot be represented without changing its identity".into());
+    }
+    Ok(Definition {
+        keys,
+        description: None,
+    })
+}
+
+pub fn save_arguments(argument: &str) -> Result<(&str, Option<char>), String> {
+    let mut parts = argument.trim().splitn(2, char::is_whitespace);
+    let name = parts
+        .next()
+        .filter(|name| !name.is_empty())
+        .ok_or("expected a macro name")?;
+    if !valid_name(name) {
+        return Err("macro name must be a portable file stem of at most 128 bytes".into());
+    }
+    let register = parts
+        .next()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|source| {
+            source
+                .strip_prefix('@')
+                .ok_or_else(|| "macro register must start with @".to_owned())
+                .and_then(parse_register)
+        })
+        .transpose()?;
+    Ok((name, register))
+}
+
+/// A single unmodified printable character in compact key notation.
+pub fn parse_register(source: &str) -> Result<char, String> {
+    let keys = parse(source)?;
+    if let [key] = keys.as_slice()
+        && key.modifiers.is_empty()
+        && let KeyCode::Char(c) = key.code
+        && !c.is_control()
+    {
+        return Ok(c);
+    }
+    Err("macro register must be one unmodified printable character".into())
+}
+
+pub enum CopySelection {
+    Configured(String),
+    Recorded {
+        register: Option<char>,
+        name: Option<String>,
+    },
+}
+
+pub fn copy_arguments(argument: Option<&str>) -> Result<CopySelection, String> {
+    let Some(argument) = argument.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(CopySelection::Recorded {
+            register: None,
+            name: None,
+        });
+    };
+    let Some(recorded) = argument.strip_prefix('@') else {
+        if !valid_name(argument) {
+            return Err("expected a configured macro name or @register [name]".into());
+        }
+        return Ok(CopySelection::Configured(argument.into()));
+    };
+    let end = if recorded.starts_with('<') {
+        recorded
+            .find('>')
+            .map(|end| end + 1)
+            .ok_or("unterminated register key")?
+    } else {
+        recorded.find(char::is_whitespace).unwrap_or(recorded.len())
+    };
+    let register = parse_register(&recorded[..end])?;
+    let rest = &recorded[end..];
+    if rest.chars().next().is_some_and(|c| !c.is_whitespace()) {
+        return Err("separate the register and macro name with whitespace".into());
+    }
+    let name = rest.trim();
+    if !name.is_empty() && !valid_name(name) {
+        return Err("copied macro name must be a portable file stem".into());
+    }
+    Ok(CopySelection::Recorded {
+        register: Some(register),
+        name: (!name.is_empty()).then(|| name.into()),
+    })
+}
+
+pub fn register_selector(register: char) -> String {
+    format!("@{}", print(&[KeyStroke::char(register)]))
+}
+
+pub fn recording_name(register: char) -> String {
+    let literal = format!("macro-{register}");
+    if valid_name(&literal) {
+        literal
+    } else {
+        format!("macro-u{:04x}", register as u32)
+    }
+}
+
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -194,6 +318,20 @@ impl Definition {
         map.into()
     }
 }
+/// A self-contained configuration fragment for copying one named definition.
+pub fn definition_yaml(name: &str, definition: &Definition) -> Result<String, String> {
+    if !valid_name(name) {
+        return Err("macro name must be a portable file stem of at most 128 bytes".into());
+    }
+    let mut macros = Mapping::new();
+    macros.insert(name.into(), definition.yaml());
+    let mut keys = Mapping::new();
+    keys.insert("macros".into(), macros.into());
+    let mut root = Mapping::new();
+    root.insert("keys".into(), keys.into());
+    serde_yaml::to_string(&root).map_err(|error| error.to_string())
+}
+
 impl Binding {
     pub fn yaml(&self) -> Value {
         let (name, value) = match self {
@@ -231,6 +369,86 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn recorded_selectors_use_key_notation_and_portable_default_names() {
+        for (selector, register, name) in [
+            ("@a", 'a', "macro-a"),
+            ("@@", '@', "macro-u0040"),
+            ("@<Space>", ' ', "macro-u0020"),
+            ("@<lt>", '<', "macro-u003c"),
+            ("@<\u{00a0}>", '\u{00a0}', "macro-u00a0"),
+            ("@<\u{3000}>", '\u{3000}', "macro-u3000"),
+        ] {
+            assert_eq!(register_selector(register), selector);
+            assert_eq!(recording_name(register), name);
+            assert!(matches!(copy_arguments(Some(selector)).unwrap(),
+                CopySelection::Recorded { register: Some(r), name: None } if r == register));
+            let saved = format!("custom {selector}");
+            assert_eq!(save_arguments(&saved).unwrap(), ("custom", Some(register)));
+            let named = format!("{selector} custom");
+            assert!(matches!(copy_arguments(Some(&named)).unwrap(),
+                CopySelection::Recorded { register: Some(r), name: Some(n) } if r == register && n == "custom"));
+        }
+        for invalid in [r#"@" ""#, "@<C-a>", "@<Enter>", "@ab", "@<Space>name"] {
+            assert!(copy_arguments(Some(invalid)).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn copied_definition_loads_with_identical_keys_and_metadata() {
+        let definition = Definition {
+            keys: parse("ihello<Space><lt><Esc>").unwrap(),
+            description: Some("A greeting".into()),
+        };
+        let yaml = definition_yaml("greeting", &definition).unwrap();
+        let config: crate::config::Config = serde_yaml::from_str(&yaml).unwrap();
+        let compiled = super::super::configured::compile_configuration(
+            &config,
+            super::super::default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(compiled.keymap.macros["greeting"], definition);
+        assert!(definition_yaml("../bad", &definition).is_err());
+    }
+
+    #[test]
+    fn recordings_refuse_non_key_events_and_lossy_key_identities() {
+        use crate::input::{InputEvent, KeyCode, Modifiers, PointerEvent, PointerEventKind};
+        for input in [
+            InputEvent::Text("paste".into()),
+            InputEvent::ClipboardPaste,
+            InputEvent::Pointer(PointerEvent {
+                kind: PointerEventKind::Moved,
+                column: 0,
+                row: 0,
+                modifiers: Modifiers::NONE,
+            }),
+            InputEvent::Key(KeyStroke::new(KeyCode::Char('A'), Modifiers::SHIFT)),
+        ] {
+            assert!(recorded_definition(&[input]).is_err());
+        }
+        assert!(recorded_definition(&[]).is_err());
+        assert!(
+            recorded_definition(&vec![InputEvent::Key(KeyStroke::char('j')); MAX_KEYS + 1])
+                .is_err()
+        );
+        let keys = parse("ihello<Space><lt><C-w><Esc>").unwrap();
+        let inputs = keys
+            .iter()
+            .copied()
+            .map(InputEvent::Key)
+            .collect::<Vec<_>>();
+        assert_eq!(recorded_definition(&inputs).unwrap().keys, keys);
+        for argument in ["", "../escape", ".hidden", "okay ab", "okay a extra"] {
+            assert!(save_arguments(argument).is_err(), "{argument}");
+        }
+        assert_eq!(save_arguments("greeting").unwrap(), ("greeting", None));
+        assert_eq!(
+            save_arguments("greeting @@").unwrap(),
+            ("greeting", Some('@'))
+        );
     }
 
     #[test]
