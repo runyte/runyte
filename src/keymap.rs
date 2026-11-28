@@ -731,6 +731,8 @@ impl std::error::Error for DuplicateBinding {}
 
 #[derive(Clone, Debug)]
 pub struct Keymap {
+    /// Retain the effective configuration layer when exporting the keymap.
+    defaults_disabled: bool,
     pub macros: std::collections::BTreeMap<String, macros::Definition>,
     pointer: pointer_actions::Bindings,
     preview: native_preview::Cache,
@@ -945,6 +947,7 @@ impl Keymap {
             }
         }
         let mut keymap = Self {
+            defaults_disabled: false,
             macros: Default::default(),
             pointer: pointer_actions::Bindings::default(),
             preview: native_preview::Cache::default(),

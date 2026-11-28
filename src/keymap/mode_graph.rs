@@ -48,6 +48,23 @@ impl Motions {
     }
 }
 
+/// Operative selection extent, independent of how motion endpoints move.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum SelectionExtent {
+    #[default]
+    Characterwise,
+    Linewise,
+}
+impl SelectionExtent {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Characterwise => "characterwise",
+            Self::Linewise => "linewise",
+        }
+    }
+}
+
 /// Authored mode properties; omitted display names use the mode identity.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -60,6 +77,8 @@ pub struct Properties {
     pub display_name: Option<String>,
     #[serde(default)]
     pub motions: Option<Motions>,
+    #[serde(default)]
+    pub selection_extent: Option<SelectionExtent>,
     #[serde(
         default,
         deserialize_with = "super::step::present",
@@ -204,6 +223,19 @@ impl ModeGraph {
             .unwrap_or_default()
     }
 
+    pub fn selection_extent_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.selection_extent.is_some())
+        })
+    }
+
+    pub fn selection_extent(&self, id: ModeId) -> SelectionExtent {
+        self.selection_extent_source(id)
+            .and_then(|id| self.get(id)?.authored.selection_extent)
+            .unwrap_or_default()
+    }
+
     /// Identity generations differ between compilations; execution structure does not.
     pub(crate) fn same_structure(&self, other: &Self) -> bool {
         self.modes.len() == other.modes.len()
@@ -212,6 +244,7 @@ impl ModeGraph {
                     && a.unbound_keys == b.unbound_keys
                     && a.display_name == b.display_name
                     && a.authored.motions == b.authored.motions
+                    && a.authored.selection_extent == b.authored.selection_extent
                     && a.authored.after_each == b.authored.after_each
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })

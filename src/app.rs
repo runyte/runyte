@@ -4225,6 +4225,7 @@ impl App {
             app.ask_for_external_program(path);
         }
         app.finish_workspace_startup();
+        app.apply_mode_selection_extent();
         startup.mark(StartupPhase::AppReady);
         Ok(app)
     }

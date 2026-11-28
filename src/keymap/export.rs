@@ -137,6 +137,9 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         ));
     }
     let mut keys = Mapping::new();
+    if map.defaults_disabled {
+        keys.insert("defaults".into(), false.into());
+    }
     if !map.macros.is_empty() {
         keys.insert(
             "macros".into(),
@@ -290,7 +293,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "modes: {normal: {motions: extend}, help: {motions: move}}\n",
+            "modes: {normal: {motions: extend, selection-extent: linewise}, help: {motions: move}}\n",
             false,
         );
     }

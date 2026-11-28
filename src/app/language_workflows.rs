@@ -17,8 +17,8 @@ use super::{
     WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
     buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
     from_lsp_range, is_word_completion_character, language_completion_prefix_start, open_or_new,
-    operative_span, path_token_before, push_matching_words, response_name, row_is_not_before,
-    to_lsp_position, word_bounds, word_token_before, workspace_edit_path_identity,
+    path_token_before, push_matching_words, response_name, row_is_not_before, to_lsp_position,
+    word_bounds, word_token_before, workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
 use super::{SessionAction, SessionActionMenu};
@@ -1079,7 +1079,7 @@ impl App {
         let encoding = self.encoding_for(&server);
         let text = self.buffers[buffer_id].text();
         let range = self.active().selection.primary();
-        let (from, to) = operative_span(&self.buffers[buffer_id], &range);
+        let (from, to) = self.operative_range(&range);
         let lsp_range = LspRange::new(
             to_lsp_position(text, from, encoding),
             to_lsp_position(text, to, encoding),

@@ -707,20 +707,18 @@ compiler and dispatches input through the existing editor input boundary.
    Successful object installation now marks semantic binding success. Failed
    objects and boundary-motion no-ops still skip hooks. This corrects decision
    63's success boundary without treating all unchanged actions as successes.
-3. **Visual-line vertical motion — open model gap.** `V j d` loses linewise
-   extent and deletes a character span; `V j k` also needs reversible linewise
-   endpoints. The ignored regression asserts whole-line deletion and reversal.
-   Proposed fix, pending approval: an inherited `selection-extent` mode
-   property to retain linewise operative ranges through motions, with
-   characterwise behavior as the default. Rebinding to grow-only line actions
-   would not implement reversal and is not used as a preset workaround.
-4. **Visual repeat — open contract gap.** Under decision 64, `v` ends at an
-   idle Select role root, so `v l d` records only `d`. Replaying it in Normal
-   enters the operator submode instead of repeating the Visual gesture. The
-   ignored regression records the desired result. Proposed fix, pending a
-   contract decision: keep Visual entry and selection-building inputs in the
-   change unit until the editing operation completes. Capturing a geometric
-   shape instead would depart from the plan's pure-input replay contract.
+3. **Visual-line extent — fixed under decision 65.** The inherited
+   `selection-extent: linewise` property keeps operative rows and visible
+   highlighting whole-line while motions retain reversible raw endpoints.
+   Characterwise is the default; Runyte's preset needs no new declarations.
+4. **Visual repeat — fixed under decision 65.** A change unit now starts in
+   Normal and ends at the next idle Normal root. Visual entry and motions are
+   replayed as inputs; no geometry is captured. Acceptance exercises `vld.`,
+   `Vjd.` and Visual change through Insert/Escape.
+5. **Standalone export layer — fixed under decision 56 clarification.** Export
+   retains `keys.defaults: false` when effective compilation used it. Normal
+   exports omit the flag. This preserves the source layer without weakening
+   load-time namespace validation; standalone export/load/export is identical.
 
 Yank is not a text change, so `yw`, `yy`, `yap` and Visual yank leave the last
 change intact; `.` repeats that earlier edit. This is intentional under
@@ -1307,6 +1305,10 @@ programs, descriptions and mode graph. Coverage includes supplied arguments,
 step options, conditional and temporary programs, remaps, platform keys,
 unbinds, and changed, removed and untouched list-owner rows.
 
+The standalone layer is retained as `keys.defaults: false` when effective
+compilation used it; ordinary exports omit the flag. Namespace validation stays
+in its existing load phase (7d clarification, channel seq 488).
+
 ### Decision 57 — Export bounds and generated labels (2026-11-28)
 
 Export refuses a result above the loader's 65,536-assignment cap before
@@ -1474,9 +1476,9 @@ without writing a register (decision 37).
 
 ### Decision 64 — repeat-last-change units (2026-11-28)
 
-A change unit starts with a binding pressed in a modal Normal or Select role
-root of any text-editing buffer type. It ends when the editor is next idle in
-a modal role root, including after submodes, character operands, and any Insert
+As amended by decision 65, a change unit starts with a binding pressed in a
+modal Normal role root of any text-editing buffer type. It ends when the editor
+is next idle in that buffer type’s modal Normal role root, including after submodes, character operands, and any Insert
 or Replace session through Escape. Only units that changed buffer text replace
 the session-wide last change, shared across panes.
 
@@ -1494,3 +1496,17 @@ keep their direct hidden-files binding. This deliberately differs from Helix's
 last-insert repeat. Acceptance covers `dw.`, replacing counts, change/Insert,
 named registers, single-character deletion, empty repeat, a different ending
 buffer type, exclusions and one-undo replay.
+
+### Decision 65 — Visual-line extent and repeat boundary (2026-11-28)
+
+Stage 7d must pass all core Vim acceptance tests before completion. Modes gain
+inherited `selection-extent: characterwise | linewise`, default characterwise.
+This is orthogonal to motions and per-step extend. Linewise operative ranges
+use the existing selection extent, keeping raw anchors/heads reversible.
+Schema, help, describe-mode and export expose the property; Runyte remains
+unchanged. Coverage includes down/up reversal, empty rows, counts and operators.
+
+A change unit starts in Normal and ends at the next idle Normal root; Select
+no longer closes it. This amends decision 64 without changing pure-key replay,
+work bounds, exclusions or previous-change preservation. Visual delete and
+change repeat their entry, selection-building and editing keys together.

@@ -3011,3 +3011,60 @@ fn mode_properties_graphless_maps_keep_legacy_input_sessions() {
     assert_eq!(text(&app), "aYbc");
     assert_eq!(app.active().selection.primary().head, 1);
 }
+
+#[test]
+fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
+    use crate::selection::SelectionExtent;
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "aaa\nbbb\nccc\n");
+    app.active_mut().replace_selection(
+        Selection::single(Range::new(0, 4)).with_extent(SelectionExtent::Linewise),
+    );
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::HalfOpen);
+    assert_eq!(app.operative_spans(), vec![(0, 3)]);
+    app.cut_selection(true, false);
+    assert_eq!(text(&app), "\nbbb\nccc\n");
+
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "aaa\nbbb\nccc\n");
+    app.active_mut().replace_selection(
+        Selection::new(vec![Range::new(0, 4), Range::new(6, 8)], 1)
+            .with_extent(SelectionExtent::Linewise),
+    );
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::Runyte);
+    assert_eq!(app.operative_spans(), vec![(0, 7), (4, 11)]);
+    app.replace_with_char('X');
+    assert_eq!(text(&app), "XXX\nXXX\nXXX\n");
+    app.undo();
+    assert_eq!(text(&app), "aaa\nbbb\nccc\n");
+    app.cut_selection(true, false);
+    assert_eq!(text(&app), "\n");
+}
+
+#[test]
+fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
+    use crate::selection::SelectionExtent;
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "first word\nsecond\n");
+    app.active_mut()
+        .replace_selection(Selection::point(2).with_extent(SelectionExtent::Linewise));
+    let spans = app.plugin_selection_spans(app.active_pane);
+    assert_eq!((spans[0].from, spans[0].to), (0, 10));
+    assert!(selection_is_deliberate(
+        app.active_buffer(),
+        &app.active().selection
+    ));
+    let region = app.scoping_region().unwrap();
+    assert_eq!(region_spans(app.active_buffer(), &region), vec![(0, 10)]);
+    app.set_search_from_selection();
+    assert_eq!(app.search.pattern, "first word");
+    app.filter_selections(true, "word");
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.active().selection.primary(), Range::point(2));
+    app.native_media = true;
+    app.preview_document();
+    assert_eq!(app.document_previews[&app.active_pane].text, "first word");
+    assert!(app.document_previews[&app.active_pane].selection_only);
+}

@@ -210,7 +210,7 @@ fn default_help_keys_start_discovery_without_executing_inspected_input() {
 
 #[test]
 fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "unchanged");
     let buffer = app.active().buffer;
@@ -220,6 +220,8 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
     assert!(text.contains("Describe mode: custom"), "{text}");
     assert!(text.contains("custom → normal → modal-keys → common"));
     assert!(text.contains("display-name: Custom"));
+    assert!(text.contains("selection-extent: linewise"));
+    assert!(text.contains("configuration modes.normal.selection-extent"));
     assert!(text.contains("configuration modes.custom.display-name"));
     assert!(text.contains("unbound-keys: report\n  Source: schema default"));
     assert_eq!(app.buffers[buffer].text().to_string(), "unchanged");

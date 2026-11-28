@@ -121,8 +121,9 @@ Select mode ended.
 #### Repeating a change
 
 `.` repeats the last text-changing key gesture through the current keymap, at
-the current selections. A gesture includes a submode and its operand, and any
-Insert or Replace session it enters, through Escape. A count before `.` replaces
+the current selections. A gesture starts in Normal and runs until the next idle
+Normal state, including Visual/Select selection building, submodes and operands,
+and Insert or Replace sessions through Escape. A count before `.` replaces
 the original leading count; without one, the original count is reused. A new
 register prefix overrides the recorded register. The replay is one undo step.
 The last change is shared across panes for the editor session.

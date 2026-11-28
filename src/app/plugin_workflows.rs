@@ -169,14 +169,12 @@ impl App {
             .ranges()
             .iter()
             .map(|range| {
-                let (from, to) = if matches!(
+                let (from, to) = super::movement::selection_span(
+                    &self.buffers[pane.buffer],
+                    range,
                     pane.selection_semantics(),
-                    super::SelectionSemantics::HalfOpen
-                ) {
-                    (range.from(), range.to())
-                } else {
-                    super::operative_span(&self.buffers[pane.buffer], range)
-                };
+                    pane.selection.is_linewise(),
+                );
                 plugin::editor::Span { from, to }
             })
             .collect()

@@ -42,7 +42,7 @@ impl App {
             !self.buffers[buffer].is_read_only(),
             "pipe buffer is read-only"
         );
-        let spans = self.operative_spans();
+        let spans = self.operative_edit_spans();
         ensure!(spans.len() <= 256, "pipe supports at most 256 selections");
         ensure!(
             spans.windows(2).all(|s| s[0].1 <= s[1].0),

@@ -1369,7 +1369,9 @@ impl App {
             .operative_spans()
             .into_iter()
             .zip(self.active().selection.ranges())
-            .filter_map(|(span, range)| (!range.is_empty()).then_some(span))
+            .filter_map(|(span, range)| {
+                (!range.is_empty() || self.active().selection.is_linewise()).then_some(span)
+            })
             .collect::<Vec<_>>();
         let (text, selection_only) =
             match crate::document_preview::capture(&self.buffers[source], &spans) {

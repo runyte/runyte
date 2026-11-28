@@ -445,3 +445,19 @@ fn non_text_input_does_not_join_an_insert_unit() {
     press(&mut app, "Esc");
     assert_eq!(recorded(&app), "x");
 }
+
+#[test]
+fn select_recording_over_budget_keeps_previous_change() {
+    let mut app = app();
+    press(&mut app, "x v");
+    assert_eq!(recorded(&app), "x");
+    // Text events count toward the same bound even when a modal mode rejects
+    // their input. Staying in Select must not retain an unbounded key stream.
+    app.handle_input(InputEvent::Text("a".repeat(MAX_MACRO_REPLAY_WORK + 1)))
+        .unwrap();
+    assert_eq!(app.mode, Mode::Select);
+    assert!(app.change_unit.as_ref().unwrap().excluded);
+    assert!(app.change_unit.as_ref().unwrap().change.inputs.len() < 3);
+    press(&mut app, "Esc");
+    assert_eq!(recorded(&app), "x");
+}

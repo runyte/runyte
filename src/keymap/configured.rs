@@ -391,6 +391,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         .with_context_actions(built_in.all_context_actions().to_vec())
         .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
         .with_spelling_metadata(resolution.leader, resolution.window, spelling);
+    keymap.defaults_disabled = parsed.standalone;
     keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
     keymap.overrides = base.overrides.clone();
     keymap.rebuild_lookup_index();

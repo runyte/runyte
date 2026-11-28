@@ -23,11 +23,11 @@ use super::{
     SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
     buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
     hint_is_not_before, hover_content_rows, is_path_separator, is_path_token_boundary, is_word,
-    is_word_completion_character, keymap_for, mapped_applied_path, operative_span,
-    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
-    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
-    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
-    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
+    is_word_completion_character, keymap_for, mapped_applied_path, persistent_session_availability,
+    pointer_pane, pointer_resize_pair, prompt_backspace, prompt_delete, prompt_delete_range,
+    prompt_insert, prompt_left, prompt_right, prompt_word_backward, prompt_word_forward,
+    quote_path_hint, rect_contains, resolve_command, resolved_operation_path, row_characters,
+    unclosed_or_complete_quoted_path,
 };
 
 /// How soon a second left press on the same directory tree entry must follow
@@ -114,6 +114,7 @@ impl App {
         self.normalize_buffer(buffer);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
+        self.apply_mode_selection_extent();
     }
 
     pub fn pending_sequence(&self) -> &KeySequence {
@@ -717,6 +718,7 @@ impl App {
         self.plugin_physical_input = self.fresh_physical_approval_key(&input);
         let result = self.handle_frontend_input(input, true, true);
         self.plugin_physical_input = previous;
+        self.apply_mode_selection_extent();
         result
     }
 
@@ -1841,13 +1843,13 @@ impl App {
         };
         let pane = self.active();
         let buffer = self.active_buffer();
-        let half_open = matches!(pane.selection_semantics(), SelectionSemantics::HalfOpen);
         pane.selection.ranges().iter().any(|range| {
-            let (from, to) = if half_open {
-                (range.from(), range.to())
-            } else {
-                operative_span(buffer, range)
-            };
+            let (from, to) = super::movement::selection_span(
+                buffer,
+                range,
+                pane.selection_semantics(),
+                pane.selection.is_linewise(),
+            );
             offset >= from && offset < to
         })
     }
@@ -4641,6 +4643,7 @@ impl App {
         if !matches!(command, Command::ShowDocumentation) {
             self.hover = None;
         }
+        self.apply_mode_selection_extent();
         let linewise_extent = self.active().selection.is_linewise();
         // A line selection lives only for as long as `x`/`X` keep arriving.
         // Anything else ends it and hands the mode back, so `j` after `x` is a
@@ -6195,6 +6198,9 @@ impl App {
                 self.error_from("Runyte", "Command failed", error.to_string());
             }
             return Ok(CommandOutcome::UserError(self.status.clone()));
+        }
+        if !self.status_error && !self.sequence_halted {
+            self.apply_mode_selection_extent();
         }
         self.retire_detached_ephemeral_buffers();
         self.note_destination_activation();

@@ -673,6 +673,7 @@ pub(super) fn plugin_bindings(
                         unbound_keys: Some(parent.unbound_keys()),
                         display_name: Some(parent.display_name().into()),
                         motions: None,
+                        selection_extent: None,
                         after_each: None,
                     },
                 );
