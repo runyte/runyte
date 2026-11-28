@@ -66,7 +66,7 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Match native acceptance's resource envelope. Tests that verify process
       # overlap create their own concurrent children within this runner limit.
