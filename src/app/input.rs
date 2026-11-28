@@ -6823,6 +6823,14 @@ impl App {
                 self.reload_configuration();
                 Ok(())
             }
+            (Colon::CopyMacro, InvocationParameters::OptionalText(argument)) => {
+                self.copy_macro(argument.as_deref());
+                Ok(())
+            }
+            (Colon::MacroSave, InvocationParameters::OptionalText(Some(argument))) => {
+                self.save_macro(&argument);
+                Ok(())
+            }
             (Colon::KeymapExport, InvocationParameters::OptionalPath(path)) => {
                 self.export_keymap(path);
                 Ok(())
@@ -7178,9 +7186,11 @@ impl App {
             let argument = argument.trim();
             if let Some(topic) = crate::manual::ManualTopic::ALL
                 .iter()
-                .find(|topic| topic.slug().starts_with(argument))
+                .map(|topic| topic.slug())
+                .chain(std::iter::once("macros"))
+                .find(|topic| topic.starts_with(argument))
             {
-                self.command = format!("{name} {}", topic.slug());
+                self.command = format!("{name} {topic}");
                 self.command_cursor = self.command.chars().count();
                 self.command_selection = 0;
             }

@@ -2789,6 +2789,12 @@ impl App {
         match command {
             EditorCommand::ListCloseTarget => self.request_list_close(),
             EditorCommand::ListOpenActions => {
+                if let Some(action @ (ListAction::Macro(_) | ListAction::ConfiguredMacro(_))) =
+                    self.selected_list_action()
+                {
+                    self.open_macro_actions(action);
+                    return Ok(());
+                }
                 if let Some(ListAction::PluginEntry(index)) = self.selected_list_action() {
                     self.open_plugin_manager_actions(index);
                     return Ok(());
@@ -4235,6 +4241,21 @@ impl App {
             }
             Some(ListAction::ActionDetails(text)) => self.open_discovery_page(&text),
             Some(ListAction::Macro(register)) => self.replay_macro(register, 1)?,
+            Some(ListAction::ConfiguredMacro(name)) => {
+                self.replay_configured_macro(crate::keymap::macros::Binding::Named(name), 1)?
+            }
+            Some(ListAction::CopyMacro(selector)) => self.copy_macro(Some(&selector)),
+            Some(ListAction::SaveMacro(register)) => {
+                self.open_prompt_with_value(
+                    PromptKind::Command,
+                    format!(
+                        "macro-save {} {}",
+                        crate::keymap::macros::recording_name(register),
+                        crate::keymap::macros::register_selector(register)
+                    ),
+                );
+            }
+            Some(ListAction::MacroListBack) => self.open_macro_list(),
             Some(ListAction::GitNetworkRef(reference)) => {
                 self.open_git_network(crate::git::NetworkScope::Ref(reference))
             }

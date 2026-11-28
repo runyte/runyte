@@ -648,7 +648,10 @@ fn the_default_macro_is_recorded_replayed_and_listed_from_one_namespace() {
     let list = app.list.as_ref().expect("the macro list is open");
     assert_eq!(list.items.len(), 1);
     assert_eq!(list.items[0].label, "@@");
-    assert_eq!(list.items[0].detail, "default · 3 input(s)");
+    assert_eq!(
+        list.items[0].detail,
+        "ix<Esc> · Default recording · recorded"
+    );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     finish_macro_replay(&mut app);
     assert!(app.list.is_none());
@@ -680,7 +683,7 @@ fn an_empty_macro_list_says_so_instead_of_opening_an_empty_picker() {
         press(&mut app, stroke);
     }
     assert!(app.list.is_none());
-    assert_eq!(app.status, "no macros recorded");
+    assert_eq!(app.status, "no macros recorded or configured");
 }
 
 #[test]

@@ -439,11 +439,17 @@ impl Analysis<'_> {
                 tree_return: Some((s.kind, s.mode)),
             }]);
         }
+        let help_macros = matches!(action, Action::Invocation(invocation)
+            if id == CommandId::Editor(C::ShowHelp)
+                && matches!(invocation.parameters(), P::Help(crate::command::HelpInvocation::Manual(Some(topic))) if topic == "macros"));
         if self.scope(s) == BindingScope::DirectoryTree
-            && matches!(
-                id,
-                CommandId::Editor(C::DirectoryTreeClose | C::ToggleDirectoryTree | C::CloseWindow)
-            )
+            && (help_macros
+                || matches!(
+                    id,
+                    CommandId::Editor(
+                        C::DirectoryTreeClose | C::ToggleDirectoryTree | C::CloseWindow
+                    )
+                ))
         {
             if let Some((kind, mode)) = s.tree_return {
                 return Ok(vec![State {
@@ -505,6 +511,11 @@ impl Analysis<'_> {
                     }
                 })
                 .collect());
+        }
+        // The macro manager overlays the current view; unlike other manual
+        // topics it neither changes its buffer nor enters Normal mode.
+        if help_macros {
+            return Ok(vec![s]);
         }
         let destination = match id {
             CommandId::Editor(C::ShowHelp) => Some("help"),

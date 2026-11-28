@@ -187,6 +187,7 @@ pub fn available_topics() -> String {
     ManualTopic::ALL
         .iter()
         .map(|topic| topic.slug())
+        .chain(std::iter::once("macros"))
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -9,14 +9,14 @@ use crate::pasted_image::ImageFormat;
 // Application-module dependencies:
 use super::MacroReplayIdentity;
 use super::{
-    App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand, ListAction,
-    ListPicker, MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS,
-    MAX_MACRO_REPLAY_DEPTH, MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction,
-    MacroReplayCommand, MacroReplayFrame, Mode, PickerItem, Range, Register, Result, SearchMode,
-    SearchQuery, SearchRegion, SearchSelectionPresentation, Selection, SelectionSemantics,
-    Transaction, ViewAlignment, buffer_language, buffer_matches, move_projected_start_backward,
-    next_offset, next_visible_row, offsets_after, offsets_before, operative_span, previous_offset,
-    previous_visible_row, primary_match, project_visible_rows, region_spans, word_bounds,
+    App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand,
+    MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS, MAX_MACRO_REPLAY_DEPTH,
+    MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction, MacroReplayCommand, MacroReplayFrame,
+    Mode, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
+    SearchSelectionPresentation, Selection, SelectionSemantics, Transaction, ViewAlignment,
+    buffer_language, buffer_matches, move_projected_start_backward, next_offset, next_visible_row,
+    offsets_after, offsets_before, operative_span, previous_offset, previous_visible_row,
+    primary_match, project_visible_rows, region_spans, word_bounds,
 };
 use crate::input::InputEvent;
 
@@ -223,43 +223,9 @@ impl App {
             self.status("no macro is being recorded");
             return;
         };
+        self.last_recorded_macro = Some(register);
         let length = self.macros.get(&register).map_or(0, Vec::len);
         self.status(format!("recorded macro @{register}; {length} input(s)"));
-    }
-
-    /// Every macro that has been recorded, default one first.
-    pub(super) fn open_macro_list(&mut self) {
-        let mut registers = self.macros.keys().copied().collect::<Vec<_>>();
-        registers.sort_unstable_by_key(|register| (*register != DEFAULT_MACRO_REGISTER, *register));
-        if registers.is_empty() {
-            self.status("no macros recorded");
-            return;
-        }
-        let items = registers
-            .iter()
-            .enumerate()
-            .map(|(index, register)| {
-                let inputs = self.macros.get(register).map_or(0, Vec::len);
-                let default = if *register == DEFAULT_MACRO_REGISTER {
-                    "default · "
-                } else {
-                    ""
-                };
-                let recording = if self.recording_macro == Some(*register) {
-                    " · recording"
-                } else {
-                    ""
-                };
-                PickerItem::new(
-                    format!("@{register}"),
-                    format!("{default}{inputs} input(s){recording}"),
-                    index,
-                )
-            })
-            .collect();
-        self.list_actions = registers.into_iter().map(ListAction::Macro).collect();
-        self.settings_view = None;
-        self.list = Some(ListPicker::new("Macros", items).with_primary_action("replay"));
     }
 
     pub(super) fn replay_macro(&mut self, register: char, count: usize) -> Result<()> {

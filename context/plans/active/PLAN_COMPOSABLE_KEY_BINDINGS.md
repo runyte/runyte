@@ -1315,3 +1315,24 @@ Conflicting definitions reject the name and every binding that references it,
 with diagnostics naming both sources. Equality compares parsed keys and
 optional descriptions. Replay retains the existing shared work, recursion,
 nesting and cancellation limits.
+
+### Decision 60 — Macro authoring and one list (2026-11-28)
+
+`:copy-macro <name>` selects a configured macro; unknown names are errors.
+`:copy-macro @<register> [name]` selects a recording, with no fallback from
+a configured name. Without arguments, it selects the last completed recording.
+Recorded entries use `macro-<register>` unless an explicit name is supplied.
+`:macro-save <name> [@<register>]` uses the same explicit register spelling
+and otherwise selects the last completed recording. Saving requires an explicit
+configuration reload, matching `:write-config`.
+
+`Space m l` is the single list of all macros. It shows name/register, compact
+keys, description and source; lossy recordings show the refusal reason.
+Its actions offer copy and, for recordings, save. `:help macros` opens the
+same list. Contextual help does not duplicate the list.
+
+Recorded export names default to `macro-<register>` for portable characters,
+otherwise `macro-u<lowercase hex codepoint>` (`macro-u0040` for `@`,
+`macro-u0020` for Space); an explicit name overrides this default. Register
+arguments use decision 27 compact key notation (`@a`, `@<Space>`, `@<lt>`),
+with no additional JSON-quoted spelling.

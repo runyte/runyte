@@ -514,6 +514,7 @@ pub(super) const fn colon_classification(command: ColonCommand) -> ActionClassif
         | C::GitStageLines
         | C::GitUnstage
         | C::ConfigReload
+        | C::MacroSave
         | C::KeymapExport
         | C::WriteConfig
         | C::ForceWriteConfig
@@ -524,6 +525,7 @@ pub(super) const fn colon_classification(command: ColonCommand) -> ActionClassif
         | C::Open
         | C::Path
         | C::CopyBinding
+        | C::CopyMacro
         | C::Detach
         | C::Quit
         | C::ForceQuit

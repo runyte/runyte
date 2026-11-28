@@ -100,6 +100,13 @@ impl Config {
                             value,
                             &file.display().to_string(),
                         );
+                        self.key_sources.0.insert(
+                            vec!["macros".into(), name.into()],
+                            super::key_sources::Location {
+                                file: file.clone(),
+                                line: None,
+                            },
+                        );
                         Ok(())
                     })();
                     if let Err(error) = result {

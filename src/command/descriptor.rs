@@ -369,7 +369,7 @@ impl ColonCommand {
             C::CloseBuffer | C::ForceCloseBuffer => &[View],
             C::DescribeKey => &[Prompt, View, Mode],
             C::ActionBrowser => &[View, Mode],
-            C::CopyBinding => &[Register],
+            C::CopyBinding | C::CopyMacro => &[Register],
             C::DiffDisk => &[File, View],
             C::DiffRemote => &[Background, View],
             C::DiffOff | C::DiffThis => &[View],
@@ -407,7 +407,7 @@ impl ColonCommand {
             }
             C::ConfigReload => &[Configuration, Background],
             C::Grammar => &[Configuration, Mode, Selection],
-            C::KeymapExport | C::WriteConfig | C::ForceWriteConfig => &[File],
+            C::MacroSave | C::KeymapExport | C::WriteConfig | C::ForceWriteConfig => &[File],
             C::LspStatus => &[Background, View],
             C::AgentChannel => &[Background, View, Mode],
             C::Notifications => &[View, Mode],

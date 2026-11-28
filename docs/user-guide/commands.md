@@ -231,6 +231,8 @@ The working directory starts where Runyte was launched.
 | --- | --- | --- |
 | `:config` | `settings` | Open the settings menu |
 | `:config-reload` | | Re-read the loaded configuration file into this session |
+| `:copy-macro [name \| @register [name]]` | | Copy a configured macro or recorded register as a `keys.macros` entry; no arguments selects the last recording |
+| `:macro-save <name> [@register]` | | Save the last completed or specified recorded macro to a new `macros.d/<name>.yaml`; reload configuration to use it |
 | `:keymap-export [path]` | | Write effective key bindings as a new YAML fragment; defaults to `keymap.yaml` beside the per-user configuration |
 | `:write-config [path]` | | Write the effective configuration to a new file, by default the per-user configuration file |
 | `:write-config! [path]` | | Write the effective configuration, replacing any existing file |

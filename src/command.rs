@@ -270,6 +270,7 @@ pub enum ColonCommand {
     GitWorktrees,
     ConfigReload,
     KeymapExport,
+    MacroSave,
     WriteConfig,
     ForceWriteConfig,
     Grammar,
@@ -285,6 +286,7 @@ pub enum ColonCommand {
     DescribeKey,
     ActionBrowser,
     CopyBinding,
+    CopyMacro,
     Detach,
     Quit,
     ForceQuit,
@@ -466,6 +468,7 @@ impl ColonCommand {
         Self::GitWorktrees,
         Self::ConfigReload,
         Self::KeymapExport,
+        Self::MacroSave,
         Self::WriteConfig,
         Self::ForceWriteConfig,
         Self::Grammar,
@@ -481,6 +484,7 @@ impl ColonCommand {
         Self::DescribeKey,
         Self::ActionBrowser,
         Self::CopyBinding,
+        Self::CopyMacro,
         Self::Detach,
         Self::Quit,
         Self::ForceQuit,
@@ -526,7 +530,8 @@ impl ColonCommand {
             | Self::Path
             | Self::DescribeKey
             | Self::ActionBrowser
-            | Self::CopyBinding => CommandCategory::View,
+            | Self::CopyBinding
+            | Self::CopyMacro => CommandCategory::View,
             Self::Format | Self::LspTrust | Self::LspRestart | Self::LspStatus => {
                 CommandCategory::Language
             }
@@ -570,6 +575,7 @@ impl ColonCommand {
             | Self::QuitHere
             | Self::ForceQuitHere => CommandCategory::Application,
             Self::ConfigReload
+            | Self::MacroSave
             | Self::KeymapExport
             | Self::WriteConfig
             | Self::ForceWriteConfig
@@ -2316,6 +2322,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         NoArguments
     ),
     spec!(
+        ColonId(Colon::CopyMacro),
+        "copy-macro",
+        [],
+        "copy-macro [name | @register [name]]",
+        "Copy a configured or recorded macro as YAML",
+        Optional(FreeText)
+    ),
+    spec!(
+        ColonId(Colon::MacroSave),
+        "macro-save",
+        [],
+        "macro-save <name> [@register]",
+        "Save a recorded macro to a new macros.d file",
+        Required(FreeText)
+    ),
+    spec!(
         ColonId(Colon::KeymapExport),
         "keymap-export",
         [],
@@ -3511,6 +3533,10 @@ fn valid_colon_parameters(command: ColonCommand, parameters: &InvocationParamete
             | Colon::ForceWriteConfig,
             InvocationParameters::OptionalPath(_),
         ) => true,
+        (Colon::CopyMacro, InvocationParameters::OptionalText(_)) => true,
+        (Colon::MacroSave, InvocationParameters::OptionalText(Some(value))) => {
+            crate::keymap::macros::save_arguments(value).is_ok()
+        }
         (Colon::SessionRename, InvocationParameters::SessionRename { workspace, name }) => {
             !workspace.as_os_str().is_empty() && !name.trim().is_empty()
         }
@@ -4004,133 +4030,145 @@ fn invocation_from_parts(
             )),
             _ => Err(invalid()),
         },
-        CommandId::Colon(command) => match (command, argument) {
-            (ColonCommand::SessionAttach, ParsedArgument::Path(Some(path))) => {
-                Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
-            }
-            (
-                ColonCommand::CloseBuffer
-                | ColonCommand::DiffDisk
-                | ColonCommand::DiffRemote
-                | ColonCommand::DiffOff
-                | ColonCommand::DiffThis
-                | ColonCommand::ForceCloseBuffer
-                | ColonCommand::Format
-                | ColonCommand::GitCompare
-                | ColonCommand::GitBranches
-                | ColonCommand::GitBlame
-                | ColonCommand::GitBlameFile
-                | ColonCommand::GitCancel
-                | ColonCommand::GitCommit
-                | ColonCommand::GitDiff
-                | ColonCommand::GitDiffSideBySide
-                | ColonCommand::GitDiscard
-                | ColonCommand::GitIndex
-                | ColonCommand::GitNetwork
-                | ColonCommand::GitNetworkHead
-                | ColonCommand::GitNetworkChooseRef
-                | ColonCommand::GitNetworkAll
-                | ColonCommand::GitLog
-                | ColonCommand::GitSearchCommits
-                | ColonCommand::GitRefresh
-                | ColonCommand::GitStage
-                | ColonCommand::GitStatus
-                | ColonCommand::GitStashes
-                | ColonCommand::GitStashApply
-                | ColonCommand::GitStashDrop
-                | ColonCommand::GitStageHunk
-                | ColonCommand::GitUnstageHunk
-                | ColonCommand::GitStageLines
-                | ColonCommand::GitUnstage
-                | ColonCommand::GitWorktrees
-                | ColonCommand::ConfigReload
-                | ColonCommand::LogOpen
-                | ColonCommand::LspStatus
-                | ColonCommand::LspTrust
-                | ColonCommand::AgentChannel
-                | ColonCommand::Notifications
-                | ColonCommand::Path
-                | ColonCommand::DescribeKey
-                | ColonCommand::ActionBrowser
-                | ColonCommand::CopyBinding
-                | ColonCommand::ServiceHealth
-                | ColonCommand::PipeCancel
-                | ColonCommand::Plugins
-                | ColonCommand::Detach
-                | ColonCommand::Quit
-                | ColonCommand::ForceQuit
-                | ColonCommand::QuitAll
-                | ColonCommand::ForceQuitAll
-                | ColonCommand::TerminateQuitAll
-                | ColonCommand::QuitHere
-                | ColonCommand::ForceQuitHere
-                | ColonCommand::Reload
-                | ColonCommand::Resize
-                | ColonCommand::WriteQuit
-                | ColonCommand::WriteBufferClose
-                | ColonCommand::SessionList
-                | ColonCommand::SessionClean,
-                ParsedArgument::None,
-            ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),
-            (
-                ColonCommand::GitStashTracked
-                | ColonCommand::GitStashAll
-                | ColonCommand::GitStashUntracked,
-                ParsedArgument::Text(value),
-            ) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(value),
-            )),
-            (ColonCommand::Open, ParsedArgument::Path(Some(path))) => {
-                Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
-            }
-            (ColonCommand::SessionRename, ParsedArgument::Text(Some(value))) => {
-                let (workspace, name) = parse_session_rename(command, &value)?;
-                Ok(CommandInvocation::new(
+        CommandId::Colon(command) => {
+            match (command, argument) {
+                (ColonCommand::SessionAttach, ParsedArgument::Path(Some(path))) => {
+                    Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
+                }
+                (
+                    ColonCommand::CloseBuffer
+                    | ColonCommand::DiffDisk
+                    | ColonCommand::DiffRemote
+                    | ColonCommand::DiffOff
+                    | ColonCommand::DiffThis
+                    | ColonCommand::ForceCloseBuffer
+                    | ColonCommand::Format
+                    | ColonCommand::GitCompare
+                    | ColonCommand::GitBranches
+                    | ColonCommand::GitBlame
+                    | ColonCommand::GitBlameFile
+                    | ColonCommand::GitCancel
+                    | ColonCommand::GitCommit
+                    | ColonCommand::GitDiff
+                    | ColonCommand::GitDiffSideBySide
+                    | ColonCommand::GitDiscard
+                    | ColonCommand::GitIndex
+                    | ColonCommand::GitNetwork
+                    | ColonCommand::GitNetworkHead
+                    | ColonCommand::GitNetworkChooseRef
+                    | ColonCommand::GitNetworkAll
+                    | ColonCommand::GitLog
+                    | ColonCommand::GitSearchCommits
+                    | ColonCommand::GitRefresh
+                    | ColonCommand::GitStage
+                    | ColonCommand::GitStatus
+                    | ColonCommand::GitStashes
+                    | ColonCommand::GitStashApply
+                    | ColonCommand::GitStashDrop
+                    | ColonCommand::GitStageHunk
+                    | ColonCommand::GitUnstageHunk
+                    | ColonCommand::GitStageLines
+                    | ColonCommand::GitUnstage
+                    | ColonCommand::GitWorktrees
+                    | ColonCommand::ConfigReload
+                    | ColonCommand::LogOpen
+                    | ColonCommand::LspStatus
+                    | ColonCommand::LspTrust
+                    | ColonCommand::AgentChannel
+                    | ColonCommand::Notifications
+                    | ColonCommand::Path
+                    | ColonCommand::DescribeKey
+                    | ColonCommand::ActionBrowser
+                    | ColonCommand::CopyBinding
+                    | ColonCommand::ServiceHealth
+                    | ColonCommand::PipeCancel
+                    | ColonCommand::Plugins
+                    | ColonCommand::Detach
+                    | ColonCommand::Quit
+                    | ColonCommand::ForceQuit
+                    | ColonCommand::QuitAll
+                    | ColonCommand::ForceQuitAll
+                    | ColonCommand::TerminateQuitAll
+                    | ColonCommand::QuitHere
+                    | ColonCommand::ForceQuitHere
+                    | ColonCommand::Reload
+                    | ColonCommand::Resize
+                    | ColonCommand::WriteQuit
+                    | ColonCommand::WriteBufferClose
+                    | ColonCommand::SessionList
+                    | ColonCommand::SessionClean,
+                    ParsedArgument::None,
+                ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),
+                (
+                    ColonCommand::GitStashTracked
+                    | ColonCommand::GitStashAll
+                    | ColonCommand::GitStashUntracked,
+                    ParsedArgument::Text(value),
+                ) => Ok(CommandInvocation::new(
                     id,
-                    InvocationParameters::SessionRename { workspace, name },
-                ))
-            }
-            (
-                ColonCommand::PluginStop | ColonCommand::PluginRestart,
-                ParsedArgument::Text(Some(value)),
-            ) if crate::plugin::valid_name(&value) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(Some(value)),
-            )),
-            (ColonCommand::GitNetworkRef, ParsedArgument::Text(Some(value))) => Ok(
-                CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
-            ),
-            (ColonCommand::Pipe, ParsedArgument::Text(Some(value))) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(Some(value)),
-            )),
-            (
-                ColonCommand::LspRestart | ColonCommand::ContextAccess,
-                ParsedArgument::Text(value),
-            ) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(value),
-            )),
-            (ColonCommand::Grammar, ParsedArgument::Text(value)) => {
-                let grammar = value
-                    .map(|value| {
-                        value
-                            .parse()
-                            .map_err(|()| CommandParseError::InvalidArgument {
-                                command: "grammar",
-                                value,
-                                expected: "runyte",
-                            })
-                    })
-                    .transpose()?;
-                Ok(CommandInvocation::new(
+                    InvocationParameters::OptionalText(value),
+                )),
+                (ColonCommand::Open, ParsedArgument::Path(Some(path))) => {
+                    Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
+                }
+                (ColonCommand::CopyMacro, ParsedArgument::Text(value)) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(value)),
+                ),
+                (ColonCommand::MacroSave, ParsedArgument::Text(Some(value)))
+                    if crate::keymap::macros::save_arguments(&value).is_ok() =>
+                {
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::OptionalText(Some(value)),
+                    ))
+                }
+                (ColonCommand::SessionRename, ParsedArgument::Text(Some(value))) => {
+                    let (workspace, name) = parse_session_rename(command, &value)?;
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::SessionRename { workspace, name },
+                    ))
+                }
+                (
+                    ColonCommand::PluginStop | ColonCommand::PluginRestart,
+                    ParsedArgument::Text(Some(value)),
+                ) if crate::plugin::valid_name(&value) => Ok(CommandInvocation::new(
                     id,
-                    InvocationParameters::Grammar(grammar),
-                ))
+                    InvocationParameters::OptionalText(Some(value)),
+                )),
+                (ColonCommand::GitNetworkRef, ParsedArgument::Text(Some(value))) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
+                ),
+                (ColonCommand::Pipe, ParsedArgument::Text(Some(value))) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
+                ),
+                (
+                    ColonCommand::LspRestart | ColonCommand::ContextAccess,
+                    ParsedArgument::Text(value),
+                ) => Ok(CommandInvocation::new(
+                    id,
+                    InvocationParameters::OptionalText(value),
+                )),
+                (ColonCommand::Grammar, ParsedArgument::Text(value)) => {
+                    let grammar = value
+                        .map(|value| {
+                            value
+                                .parse()
+                                .map_err(|()| CommandParseError::InvalidArgument {
+                                    command: "grammar",
+                                    value,
+                                    expected: "runyte",
+                                })
+                        })
+                        .transpose()?;
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::Grammar(grammar),
+                    ))
+                }
+                _ => Err(invalid()),
             }
-            _ => Err(invalid()),
-        },
+        }
     }
 }
 

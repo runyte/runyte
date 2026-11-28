@@ -1288,6 +1288,10 @@ impl App {
     /// the top of the active pane. It is a different reusable buffer from
     /// contextual view help, so consulting one never overwrites the other.
     pub(super) fn open_manual(&mut self, requested: Option<&str>) {
+        if requested == Some("macros") {
+            self.open_macro_list();
+            return;
+        }
         let topic = match requested.map(crate::manual::ManualTopic::resolve) {
             Some(Some(topic)) => Some(topic),
             Some(None) => {

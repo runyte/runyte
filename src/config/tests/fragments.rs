@@ -551,3 +551,17 @@ fn oversized_macro_files_are_nonfatal_before_parsing() {
         .unwrap();
     assert!(prospective.macro_errors.iter().any(|e| e.contains("1 MiB")));
 }
+
+#[test]
+fn macro_file_provenance_survives_removal_after_load() {
+    let root = Root::new();
+    root.write("config.yaml", "{}");
+    root.write("macros.d/greeting.yaml", "keys: j");
+    let config = root.load().unwrap();
+    fs::remove_file(root.0.join("macros.d/greeting.yaml")).unwrap();
+    let location = config
+        .key_sources
+        .location(&["macros".into(), "greeting".into()])
+        .unwrap();
+    assert_eq!(location.file, root.0.join("macros.d/greeting.yaml"));
+}
