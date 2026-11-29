@@ -189,7 +189,7 @@ impl HelpTopic {
                 "COMMAND owns the interaction-line prompt. Type to edit a command, or use its prompt controls listed below; it returns to editing when submitted or cancelled.",
                 "Search selects every match at once, and highlights them while the pattern is still being typed. With two or more characters selected, s and / search only inside the selection, leaving a cursor on every match; n and N then select only one result and step through them.",
                 "Press {prefix:Space} and pause to explore command groups without memorising the full keymap.",
-                "{key:swap-window} exchanges this pane's complete content with the previously focused pane and follows it to its new position; {key:swap-window:compatibility} is the compatibility spelling.",
+                "{key:pane-swap} exchanges this pane's complete content with the previously focused pane and follows it to its new position; {key:pane-swap:compatibility} is the compatibility spelling.",
                 "{binding:Space n} opens Navigator over open buffers and running terminals. Enter focuses a visible destination; Tab offers actions including bringing it into this pane. {binding:Ctrl-w p} returns to this pane's previous destination.",
                 "An ordinary file changed outside Runyte keeps its in-memory text and gains [STALE]. {binding:Space b d} compares a fresh disk snapshot without discarding edits; {binding:Space r} reloads, asking first whenever the buffer is dirty.",
                 "Below the editor area, the global status line reports editor state and unread notification counts. The interaction line below it is reserved for active prompts and the last action echo; :notifications or :not opens complete retained feedback.",

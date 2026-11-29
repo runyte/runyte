@@ -180,7 +180,7 @@ if args.no_system_fonts:
     env['FONTCONFIG_FILE'] = str(fontconfig)
 if args.document_preview:
     with (storage / 'config/config.yaml').open('a') as config:
-        config.write('editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: focus-window-left\n      Ctrl-Right: focus-window-right\n      Ctrl-Up: focus-window-up\n      Ctrl-Down: focus-window-down\n')
+        config.write('editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n')
     import shutil
     fixtures = pathlib.Path(__file__).resolve().parents[1] / 'crates/runyte-preview/fixtures'
     for source in fixtures.iterdir():

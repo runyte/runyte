@@ -119,7 +119,7 @@ fn inherited_count_presence_stays_correlated_across_mode_conditions() {
 fn tree_motion_options_are_rejected_in_the_reachable_view() {
     for steps in [
         "{action: goto-window-bottom, extend: true}",
-        "{action: half-page-down, extend: false}",
+        "{action: view-page-down-half, extend: false}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
             "keys:\n  bind:\n    directory-tree:\n      F6: {steps}\n"

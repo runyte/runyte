@@ -503,7 +503,7 @@ fn conditional_discovery_shows_both_branches_and_exports_complete_programs() {
     let rendered = discovery::binding_steps(binding, BindingScope::Global);
     for expected in [
         "mode: select",
-        "collapse-selection",
+        "selection-collapse",
         "mode-enter",
         "select",
         "else",

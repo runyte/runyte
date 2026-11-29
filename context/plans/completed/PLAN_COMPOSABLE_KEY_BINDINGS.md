@@ -1577,3 +1577,66 @@ The accepting `python-v1-05`/`ru-time-v1-05` rows and the 0.5.0 CI candidate flo
 land together, preserving every earlier row and SDK/schema hash. The current
 compatibility register owns the exact external revision and evidence. Stage 8b
 remains on hold; this implementation does not authorize a release.
+
+
+### Decision 68 — Final action family names before 0.5
+
+The maintainer adopted these final family renames for 0.5 (#132). This extends
+decision 47; its historical targets below are superseded by this table where
+applicable. Migration hints for both generations point directly to final names.
+Default keys and behavior are unchanged. `Ctrl-w`, `keys.window`, separate UI
+and pointer actions, and `directory-tree-expand` retain their identities.
+
+| Old action | Replacement |
+| --- | --- |
+| `page-up` | `view-page-up` |
+| `half-page-up` | `view-page-up-half` |
+| `scroll-view-up` | `view-scroll-up` |
+| `page-down` | `view-page-down` |
+| `half-page-down` | `view-page-down-half` |
+| `scroll-view-down` | `view-scroll-down` |
+| `align-view-center` | `view-align-center` |
+| `align-view-top` | `view-align-top` |
+| `align-view-bottom` | `view-align-bottom` |
+| `align-view-middle` | `view-align-middle` |
+| `collapse-selection` | `selection-collapse` |
+| `flip-selection` | `selection-flip` |
+| `keep-primary-selection` | `selection-keep-primary` |
+| `remove-primary-selection` | `selection-remove-primary` |
+| `collapse-selection-start` | `selection-collapse-start` |
+| `collapse-selection-head` | `selection-collapse-head` |
+| `split-selection-at-line-ends` | `selection-split-at-line-ends` |
+| `split-selection-at-line-starts` | `selection-split-at-line-starts` |
+| `copy-selection-down` | `selection-copy-down` |
+| `copy-selection-down-padded` | `selection-copy-down-padded` |
+| `copy-selection-up` | `selection-copy-up` |
+| `copy-selection-up-padded` | `selection-copy-up-padded` |
+| `rotate-selection-forward` | `selection-rotate-forward` |
+| `rotate-selection-contents-forward` | `selection-rotate-contents-forward` |
+| `rotate-selection-backward` | `selection-rotate-backward` |
+| `rotate-selection-contents-backward` | `selection-rotate-contents-backward` |
+| `keep-matching-selections` | `selections-keep-matching` |
+| `remove-matching-selections` | `selections-remove-matching` |
+| `align-selections` | `selections-align` |
+| `trim-selections` | `selections-trim` |
+| `split-vertical` | `pane-split-vertical` |
+| `split-horizontal` | `pane-split-horizontal` |
+| `focus-window-left` | `pane-focus-left` |
+| `move-window-left` | `pane-move-left` |
+| `focus-window-down` | `pane-focus-down` |
+| `move-window-down` | `pane-move-down` |
+| `focus-window-up` | `pane-focus-up` |
+| `move-window-up` | `pane-move-up` |
+| `focus-window-right` | `pane-focus-right` |
+| `move-window-right` | `pane-move-right` |
+| `next-window` | `pane-next` |
+| `swap-window` | `pane-swap` |
+| `close-window` | `pane-close` |
+| `only-window` | `pane-only` |
+| `equalize-windows` | `pane-equalize` |
+| `syntax-expand-selection` | `syntax-extend-selection` |
+
+Pointer/UI orientation remains deferred (#181/#176). Mode properties remain in
+`modes.<name>` and bindings in `keys.bind.<mode>`. `selection-extent` remains a
+mode property: wrapped motions cannot preserve its fixed line anchor or operator
+semantics. Stage 8b remains on hold; these names do not authorize a release.

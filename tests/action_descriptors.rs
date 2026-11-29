@@ -205,7 +205,7 @@ fn palette_arguments_and_interactive_operands_remain_separate() {
 fn configuration_rejects_blocking_effects_and_retains_mode_boundaries() {
     use runyte::keymap::{configured, default_keymap};
     for source in [
-        "bind: {normal: {F8: [split-vertical, move-left]}}",
+        "bind: {normal: {F8: [pane-split-vertical, move-left]}}",
         "bind: {normal: {F8: [{action: pipe, arg: sort}, move-left]}}",
         "bind: {normal: {F8: list-next}}",
         "bind: {normal: {F8: commit-undo-checkpoint}}",

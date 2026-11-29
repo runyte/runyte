@@ -215,7 +215,7 @@ fn configured_continuation_uses_effects_and_actual_prompt_arguments() {
         "{action: mode-enter, arg: insert}, move-left",
         "find-next-char, yank",
         "surround-replace, yank",
-        "focus-window-right, move-left",
+        "pane-focus-right, move-left",
         "show-help, move-file-end",
         "match-bracket, yank",
         "{action: terminal-rename, arg: build}, move-left",

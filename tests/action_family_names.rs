@@ -28,21 +28,30 @@ fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
         include_str!("../docs/user-guide/custom-key-bindings.md"),
         "### Action name migration",
     );
-    let plan = migration_table(
+    let mut plan = migration_table(
         include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
         "### Decision 47",
     );
+    let final_names = migration_table(
+        include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
+        "### Decision 68",
+    );
+    assert_eq!(final_names.len(), 46);
+    for (_, replacement) in &mut plan {
+        if let Some((_, final_name)) = final_names.iter().find(|(old, _)| old == replacement) {
+            *replacement = final_name.clone();
+        }
+    }
+    plan.extend(final_names);
     assert_eq!(guide, plan);
-    assert_eq!(guide.len(), 66);
+    assert_eq!(guide.len(), 112);
     let names: HashSet<_> = C::ALL.iter().map(|c| c.metadata().name).collect();
     assert_eq!(names.len(), C::ALL.len());
     let mut old_names = HashSet::new();
-    let mut new_names = HashSet::new();
     let mut yaml = String::from("bind:\n  normal:\n");
     let mut cases = Vec::new();
     for (old, new) in guide {
         assert!(old_names.insert(old.clone()));
-        assert!(new_names.insert(new.clone()));
         assert!(!names.contains(old.as_str()));
         assert!(names.contains(new.as_str()), "missing replacement {new}");
         assert!(command::resolve_command(&old).is_none());
@@ -130,4 +139,26 @@ fn shared_colon_migrations_preserve_identity_and_existing_terminal_spellings() {
     ] {
         assert!(command::removed_action_replacement(command.metadata().name).is_none());
     }
+}
+
+#[test]
+fn final_family_hints_compile_as_normal_mode_bindings() {
+    let renames = migration_table(
+        include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
+        "### Decision 68",
+    );
+    let mut yaml = String::from("bind:\n  normal:\n");
+    for (index, (old, new)) in renames.iter().enumerate() {
+        let hint = command::removed_action_replacement(old).unwrap();
+        assert_eq!(hint.strip_prefix("use "), Some(new.as_str()));
+        yaml.push_str(&format!(
+            "    'F7 {} {}': {}\n",
+            char::from(b'a' + (index / 26) as u8),
+            char::from(b'a' + (index % 26) as u8),
+            &hint[4..]
+        ));
+    }
+    let value = serde_yaml::from_str(&yaml).unwrap();
+    let result = configured::compile(&value, default_keymap());
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
 }

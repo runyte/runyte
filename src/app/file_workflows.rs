@@ -2976,7 +2976,7 @@ impl App {
     /// Lays the active pane along one whole side of the layout, spanning
     /// everything else, the way Vim's `Ctrl-w H/J/K/L` do.
     ///
-    /// Unlike `swap-window` this reshapes the split tree, and the pane carries
+    /// Unlike `pane-swap` this reshapes the split tree, and the pane carries
     /// its identity with it: selections, folds, history and a terminal session
     /// stay with the content, which is what keeps focus where it was.
     pub(super) fn move_pane_to_edge(&mut self, axis: Axis, edge: Edge) {

@@ -592,7 +592,7 @@ mod tests {
     #[test]
     fn named_source_modes_keep_distinct_preview_forwarding_and_cached_help() {
         let config = serde_yaml::from_str(
-            "modes:\n  edit-nav: {inherits: normal}\n  view-nav: {inherits: normal}\nkeys:\n  bind:\n    edit-nav: {j: delete-selection, F8: focus-window-right}\n    view-nav: {F9: focus-window-left}\n",
+            "modes:\n  edit-nav: {inherits: normal}\n  view-nav: {inherits: normal}\nkeys:\n  bind:\n    edit-nav: {j: delete-selection, F8: pane-focus-right}\n    view-nav: {F9: pane-focus-left}\n",
         ).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,
@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn only_exact_effective_focus_bindings_grant_a_focus_handoff() {
         let map = configured(
-            "bind: {normal: {F8: focus-window-right, 'F9 h': focus-window-left, 'F9 x': close-window}}",
+            "bind: {normal: {F8: pane-focus-right, 'F9 h': pane-focus-left, 'F9 x': pane-close}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(

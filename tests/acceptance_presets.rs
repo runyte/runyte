@@ -451,7 +451,7 @@ fn runyte_selecting_motion_delete_and_line_selection_repeat_stay_unchanged() {
 #[test]
 fn visual_line_replacement_projects_character_register_and_overlapping_ranges() {
     use runyte::selection::Range;
-    let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", "    visual:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, collapse-selection]\n");
+    let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", "    visual:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, selection-collapse]\n");
     for ranges in [
         vec![Range::point(9)],
         vec![Range::new(7, 11), Range::new(13, 15)],
@@ -480,7 +480,7 @@ fn linewise_mode_character_register_paste_variants_use_row_boundaries() {
         ("paste-after", "X tail\nabcX \n"),
         ("paste-after-or-replace", "X tail\nX \n"),
     ] {
-        let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", &format!("    visual:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, collapse-selection]\n"))
+        let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", &format!("    visual:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, selection-collapse]\n"))
             .replace("visual-line: {inherits: visual,", "visual-line: {inherits: visual, motions: move,");
         let (_root, mut e) = editor(&yaml, "X tail\nabc\n");
         press(&mut e, "y w");

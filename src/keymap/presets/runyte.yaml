@@ -422,16 +422,16 @@ keys:
       '0': move-line-start
       ^: move-first-non-whitespace
       $: move-line-end
-      Ctrl-b: page-up
-      PageUp: page-up
-      Ctrl-f: page-down
-      PageDown: page-down
-      Ctrl-u: half-page-up
-      Ctrl-d: half-page-down
+      Ctrl-b: view-page-up
+      PageUp: view-page-up
+      Ctrl-f: view-page-down
+      PageDown: view-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
       i:
-        steps: [{action: mode-enter, arg: insert}, collapse-selection-start]
+        steps: [{action: mode-enter, arg: insert}, selection-collapse-start]
         description: Insert before the selection
-        target: collapse-selection-start
+        target: selection-collapse-start
       a: append-after
       I: insert-line-start
       A: insert-line-end
@@ -442,9 +442,9 @@ keys:
         - action: mode-enter
           arg: normal
       R:
-        steps: [{action: mode-enter, arg: replace}, collapse-selection-head]
+        steps: [{action: mode-enter, arg: replace}, selection-collapse-head]
         description: Replace text from each selection head
-        target: collapse-selection-head
+        target: selection-collapse-head
       '~':
         - toggle-case
         - action: mode-enter
@@ -461,8 +461,8 @@ keys:
         alias: Alt-U
       u: undo
       U: redo
-      y: [yank, collapse-selection, {action: mode-enter, arg: normal}]
-      Y: [yank-line, collapse-selection, {action: mode-enter, arg: normal}]
+      y: [yank, selection-collapse, {action: mode-enter, arg: normal}]
+      Y: [yank-line, selection-collapse, {action: mode-enter, arg: normal}]
       p: [paste-after-or-replace, {action: mode-enter, arg: normal}]
       P: [paste-before, {action: mode-enter, arg: normal}]
       '>': indent
@@ -481,7 +481,7 @@ keys:
           - if:
               mode: select
             then:
-              - collapse-selection
+              - selection-collapse
               - action: mode-enter
                 arg: normal
             else:
@@ -503,26 +503,26 @@ keys:
         - action: mode-enter
           arg: select
       ;:
-        - collapse-selection
+        - selection-collapse
         - action: mode-enter
           arg: normal
       Alt-;:
-        - flip-selection
+        - selection-flip
         - action: mode-enter
           arg: select
-      ',': keep-primary-selection
-      Alt-,: remove-primary-selection
-      C: copy-selection-down
-      Alt-C: copy-selection-up
-      V: copy-selection-down-padded
-      Alt-V: copy-selection-up-padded
-      ): rotate-selection-forward
-      (: rotate-selection-backward
-      Alt-): rotate-selection-contents-forward
-      Alt-(: rotate-selection-contents-backward
-      '&': align-selections
+      ',': selection-keep-primary
+      Alt-,: selection-remove-primary
+      C: selection-copy-down
+      Alt-C: selection-copy-up
+      V: selection-copy-down-padded
+      Alt-V: selection-copy-up-padded
+      ): selection-rotate-forward
+      (: selection-rotate-backward
+      Alt-): selection-rotate-contents-forward
+      Alt-(: selection-rotate-contents-backward
+      '&': selections-align
       _: trim-trailing-whitespace
-      Alt-_: trim-selections
+      Alt-_: selections-trim
       Space p w: hard-wrap
       Space p r: reflow
       Space p s: toggle-soft-wrap
@@ -571,36 +571,36 @@ keys:
       g y: goto-type-definition
       g r: goto-references
       g i: goto-implementation
-      z z: align-view-center
-      z c: align-view-center
-      z t: align-view-top
-      z b: align-view-bottom
-      z m: align-view-middle
-      z j: scroll-view-down
-      z Down: scroll-view-down
-      z k: scroll-view-up
-      z Up: scroll-view-up
-      z Ctrl-f: page-down
-      z PageDown: page-down
-      z Ctrl-b: page-up
-      z PageUp: page-up
-      z Ctrl-u: half-page-up
-      z Ctrl-d: half-page-down
-      Z z: align-view-center
-      Z c: align-view-center
-      Z t: align-view-top
-      Z b: align-view-bottom
-      Z m: align-view-middle
-      Z j: scroll-view-down
-      Z Down: scroll-view-down
-      Z k: scroll-view-up
-      Z Up: scroll-view-up
-      Z Ctrl-f: page-down
-      Z PageDown: page-down
-      Z Ctrl-b: page-up
-      Z PageUp: page-up
-      Z Ctrl-u: half-page-up
-      Z Ctrl-d: half-page-down
+      z z: view-align-center
+      z c: view-align-center
+      z t: view-align-top
+      z b: view-align-bottom
+      z m: view-align-middle
+      z j: view-scroll-down
+      z Down: view-scroll-down
+      z k: view-scroll-up
+      z Up: view-scroll-up
+      z Ctrl-f: view-page-down
+      z PageDown: view-page-down
+      z Ctrl-b: view-page-up
+      z PageUp: view-page-up
+      z Ctrl-u: view-page-up-half
+      z Ctrl-d: view-page-down-half
+      Z z: view-align-center
+      Z c: view-align-center
+      Z t: view-align-top
+      Z b: view-align-bottom
+      Z m: view-align-middle
+      Z j: view-scroll-down
+      Z Down: view-scroll-down
+      Z k: view-scroll-up
+      Z Up: view-scroll-up
+      Z Ctrl-f: view-page-down
+      Z PageDown: view-page-down
+      Z Ctrl-b: view-page-up
+      Z PageUp: view-page-up
+      Z Ctrl-u: view-page-up-half
+      Z Ctrl-d: view-page-down-half
       Space e:
         steps:
           - directory-open
@@ -663,23 +663,23 @@ keys:
       Space / a: open-all-files-picker
       Space / p: open-path-file-picker
       Space s e:
-        - split-selection-at-line-ends
+        - selection-split-at-line-ends
         - action: mode-enter
           arg: normal
       Space s b:
-        - split-selection-at-line-starts
+        - selection-split-at-line-starts
         - action: mode-enter
           arg: normal
       Space s c:
         steps:
-          - keep-primary-selection
+          - selection-keep-primary
         alias: ','
       Space s a:
         steps:
-          - align-selections
+          - selections-align
         alias: '&'
-      Space s k: keep-matching-selections
-      Space s r: remove-matching-selections
+      Space s k: selections-keep-matching
+      Space s r: selections-remove-matching
       Space r: reload
       Space g b: git-branches
       Space g g: git-status
@@ -720,7 +720,7 @@ keys:
       Space l g r: goto-references
       Space l g i: goto-implementation
       Space x e:
-        - syntax-expand-selection
+        - syntax-extend-selection
         - action: mode-enter
           arg: select
       Space x s: syntax-shrink-selection
@@ -752,59 +752,59 @@ keys:
       Space x ] p: goto-next-syntax-parameter
       Ctrl-w w:
         steps:
-          - next-window
+          - pane-next
         role: compatibility
       Ctrl-w Ctrl-w:
         steps:
-          - next-window
+          - pane-next
         role: compatibility
       Ctrl-w x:
         steps:
-          - swap-window
+          - pane-swap
         role: compatibility
       Ctrl-w H:
         steps:
-          - move-window-left
+          - pane-move-left
         role: compatibility
       Ctrl-w J:
         steps:
-          - move-window-down
+          - pane-move-down
         role: compatibility
       Ctrl-w K:
         steps:
-          - move-window-up
+          - pane-move-up
         role: compatibility
       Ctrl-w L:
         steps:
-          - move-window-right
+          - pane-move-right
         role: compatibility
       Ctrl-w v:
         steps:
-          - split-vertical
+          - pane-split-vertical
         role: compatibility
       Ctrl-w Ctrl-v:
         steps:
-          - split-vertical
+          - pane-split-vertical
         role: compatibility
       Ctrl-w s:
         steps:
-          - split-horizontal
+          - pane-split-horizontal
         role: compatibility
       Ctrl-w Ctrl-s:
         steps:
-          - split-horizontal
+          - pane-split-horizontal
         role: compatibility
       Ctrl-w c:
         steps:
-          - close-window
+          - pane-close
         role: compatibility
       Ctrl-w o:
         steps:
-          - only-window
+          - pane-only
         role: compatibility
       Ctrl-w Ctrl-o:
         steps:
-          - only-window
+          - pane-only
         role: compatibility
       Ctrl-w f:
         steps:
@@ -820,53 +820,53 @@ keys:
         role: compatibility
       Ctrl-w h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: compatibility
       Ctrl-w Ctrl-h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: compatibility
       Ctrl-w j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: compatibility
       Ctrl-w Ctrl-j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: compatibility
       Ctrl-w k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: compatibility
       Ctrl-w Ctrl-k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: compatibility
       Ctrl-w l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: compatibility
       Ctrl-w Ctrl-l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: compatibility
-      Space w w: next-window
-      Space w x: swap-window
-      Space w v: split-vertical
-      Space w s: split-horizontal
-      Space w c: close-window
-      Space w o: only-window
-      Space w =: equalize-windows
+      Space w w: pane-next
+      Space w x: pane-swap
+      Space w v: pane-split-vertical
+      Space w s: pane-split-horizontal
+      Space w c: pane-close
+      Space w o: pane-only
+      Space w =: pane-equalize
       Space w f: toggle-fullscreen
       Space w z: toggle-zen
-      Space w h: focus-window-left
-      Space w j: focus-window-down
-      Space w k: focus-window-up
-      Space w l: focus-window-right
-      Space w H: move-window-left
-      Space w J: move-window-down
-      Space w K: move-window-up
-      Space w L: move-window-right
+      Space w h: pane-focus-left
+      Space w j: pane-focus-down
+      Space w k: pane-focus-up
+      Space w l: pane-focus-right
+      Space w H: pane-move-left
+      Space w J: pane-move-down
+      Space w K: pane-move-up
+      Space w L: pane-move-right
       '"': register-select
       Space m m:
         steps:
@@ -1070,63 +1070,63 @@ keys:
       Shift-Right: session-next-running
       Ctrl-w w:
         steps:
-          - next-window
+          - pane-next
         role: compatibility
       Ctrl-w Ctrl-w:
         steps:
-          - next-window
+          - pane-next
         role: compatibility
       Ctrl-w x:
         steps:
-          - swap-window
+          - pane-swap
         role: compatibility
       Ctrl-w H:
         steps:
-          - move-window-left
+          - pane-move-left
         role: compatibility
       Ctrl-w J:
         steps:
-          - move-window-down
+          - pane-move-down
         role: compatibility
       Ctrl-w K:
         steps:
-          - move-window-up
+          - pane-move-up
         role: compatibility
       Ctrl-w L:
         steps:
-          - move-window-right
+          - pane-move-right
         role: compatibility
       Ctrl-w h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: compatibility
       Ctrl-w Ctrl-h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: compatibility
       Ctrl-w j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: compatibility
       Ctrl-w Ctrl-j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: compatibility
       Ctrl-w k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: compatibility
       Ctrl-w Ctrl-k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: compatibility
       Ctrl-w l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: compatibility
       Ctrl-w Ctrl-l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: compatibility
       Esc:
         steps:
@@ -1172,8 +1172,8 @@ keys:
       Down: move-down
       Home: move-line-start
       End: move-line-end
-      PageUp: page-up
-      PageDown: page-down
+      PageUp: view-page-up
+      PageDown: view-page-down
       Ctrl-s: save
     media:
       +: media-zoom-in
@@ -1181,8 +1181,8 @@ keys:
       Down: media-move-down
       k: media-move-up
       Up: media-move-up
-      Ctrl-n: page-down
-      Ctrl-p: page-up
+      Ctrl-n: view-page-down
+      Ctrl-p: view-page-up
       '=': media-zoom-in
       '-': media-zoom-out
       z f: media-fit
@@ -1217,8 +1217,8 @@ keys:
       G: directory-tree-last
       Ctrl-b: directory-tree-page-up
       Ctrl-f: directory-tree-page-down
-      Ctrl-u: half-page-up
-      Ctrl-d: half-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
       g t: goto-window-top
       g c: goto-window-center
       g b: goto-window-bottom
@@ -1407,19 +1407,19 @@ keys:
     terminal-insert: &id001
       Ctrl-w v:
         steps:
-          - split-vertical
+          - pane-split-vertical
         role: compatibility
       Ctrl-w Ctrl-v:
         steps:
-          - split-vertical
+          - pane-split-vertical
         role: compatibility
       Ctrl-w s:
         steps:
-          - split-horizontal
+          - pane-split-horizontal
         role: compatibility
       Ctrl-w Ctrl-s:
         steps:
-          - split-horizontal
+          - pane-split-horizontal
         role: compatibility
       Ctrl-w f:
         steps:
@@ -2770,42 +2770,42 @@ fast-pane:
     modal-keys:
       Ctrl-h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: fast
         alias: Ctrl-w h
       Ctrl-j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: fast
         alias: Ctrl-w j
       Ctrl-k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: fast
         alias: Ctrl-w k
       Ctrl-l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: fast
         alias: Ctrl-w l
     insert-keys:
       Ctrl-h:
         steps:
-          - focus-window-left
+          - pane-focus-left
         role: fast
         alias: Ctrl-w h
       Ctrl-j:
         steps:
-          - focus-window-down
+          - pane-focus-down
         role: fast
         alias: Ctrl-w j
       Ctrl-k:
         steps:
-          - focus-window-up
+          - pane-focus-up
         role: fast
         alias: Ctrl-w k
       Ctrl-l:
         steps:
-          - focus-window-right
+          - pane-focus-right
         role: fast
         alias: Ctrl-w l

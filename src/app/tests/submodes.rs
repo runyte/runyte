@@ -24,7 +24,7 @@ keys:
       F7: [{if: recording-macro, then: [select-line], else: []}]
       F8: trim-trailing-whitespace
       F9: selection-redo
-      F10: focus-window-left
+      F10: pane-focus-left
 "#,
     )
     .unwrap();
