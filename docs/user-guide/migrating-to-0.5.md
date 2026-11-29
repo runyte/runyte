@@ -83,9 +83,13 @@ that require that role. See [starting without defaults](custom-key-bindings.md#w
 
 ### Action names and programs
 
-Subject-first names replace 66 family spellings, for example `select-register`
+Subject-first names replace 112 family spellings, for example `select-register`
 → `register-select`, `record-macro` → `macro-record`, and `list-macros` →
-`macro-list`. The [complete old/new table](custom-key-bindings.md#action-name-migration)
+`macro-list`. Viewport actions use `view-*`, existing-selection operations use
+`selection-*`/`selections-*`, and pane actions use `pane-*`. Both
+`expand-syntax-selection` and `syntax-expand-selection` now point directly to
+`syntax-extend-selection`. `Ctrl-w`, `keys.window`, pointer actions and the
+separate UI action names stay unchanged. The [complete old/new table](custom-key-bindings.md#action-name-migration)
 is the migration checklist. These are removals, not aliases: the diagnostic is
 `<old-name> was removed in 0.5; use <new-name>`. Matching colon command spellings
 also change; unrelated shorter colon commands, such as `:terminal`, remain.
@@ -103,8 +107,8 @@ following program, including inside an existing sequence:
 | Old action | New program |
 | --- | --- |
 | `enter-normal-mode` | `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]` |
-| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, collapse-selection-start]` |
-| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, collapse-selection-head]` |
+| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, selection-collapse-start]` |
+| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, selection-collapse-head]` |
 | `enter-select-mode` | `[{action: mode-enter, arg: select}]` |
 
 Each diagnostic starts `<old-name> was removed in 0.5; use` and prints the

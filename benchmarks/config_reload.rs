@@ -19,7 +19,7 @@ fn main() {
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
         (
             "preview",
-            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: focus-window-left\n      Ctrl-Right: focus-window-right\n      Ctrl-Up: focus-window-up\n      Ctrl-Down: focus-window-down\n",
+            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ),
     ] {
         fs::write(&path, source).unwrap();

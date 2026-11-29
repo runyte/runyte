@@ -20,7 +20,7 @@ keys:
       d: cut-selection
       y: yank
       p: paste-after
-      ';': collapse-selection
-      i: [{action: mode-enter, arg: kak-insert}, collapse-selection-start]
+      ';': selection-collapse
+      i: [{action: mode-enter, arg: kak-insert}, selection-collapse-start]
     kak-insert:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: kak-normal}]

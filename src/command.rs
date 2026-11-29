@@ -678,10 +678,10 @@ editor_commands! {
     FindPreviousChar => ("find-previous-char", "Find previous character"),
     FindTillNextChar => ("find-till-next-char", "Find before next character"),
     FindTillPreviousChar => ("find-till-previous-char", "Find after previous character"),
-    PageUp => ("page-up", "Move one page up"),
-    PageDown => ("page-down", "Move one page down"),
-    HalfPageUp => ("half-page-up", "Move half a page up"),
-    HalfPageDown => ("half-page-down", "Move half a page down"),
+    PageUp => ("view-page-up", "Move one page up"),
+    PageDown => ("view-page-down", "Move one page down"),
+    HalfPageUp => ("view-page-up-half", "Move half a page up"),
+    HalfPageDown => ("view-page-down-half", "Move half a page down"),
 
     AppendAfter => ("append-after", "Insert after the selection"),
     InsertLineStart => ("insert-line-start", "Insert at line start"),
@@ -716,11 +716,11 @@ editor_commands! {
     ExtendLineBelow => ("extend-line-below", "Extend whole lines below"),
     SelectLineUp => ("select-line-up", "Select the current line, then extend upward"),
     SelectAll => ("select-all", "Select all text"),
-    CollapseSelectionStart => ("collapse-selection-start", "Collapse each range to its raw start offset"),
-    CollapseSelectionHead => ("collapse-selection-head", "Collapse to the raw head without converting half-open endpoints"),
-    CollapseSelection => ("collapse-selection", "Collapse selection to the cursor"),
-    FlipSelection => ("flip-selection", "Flip the selection anchor and cursor"),
-    ExpandSyntaxSelection => ("syntax-expand-selection", "Expand to the enclosing syntax node"),
+    CollapseSelectionStart => ("selection-collapse-start", "Collapse each range to its raw start offset"),
+    CollapseSelectionHead => ("selection-collapse-head", "Collapse to the raw head without converting half-open endpoints"),
+    CollapseSelection => ("selection-collapse", "Collapse selection to the cursor"),
+    FlipSelection => ("selection-flip", "Flip the selection anchor and cursor"),
+    ExpandSyntaxSelection => ("syntax-extend-selection", "Expand to the enclosing syntax node"),
     ShrinkSyntaxSelection => ("syntax-shrink-selection", "Shrink the syntax selection"),
     SelectSyntaxParent => ("select-syntax-parent", "Select the enclosing syntax node"),
     SelectSyntaxChild => ("select-syntax-child", "Select the first child syntax node"),
@@ -805,42 +805,42 @@ editor_commands! {
     UnfoldAllSyntax => ("syntax-unfold-all", "Unfold every syntax region"),
 
     SplitSelectionAtLineEnds => (
-        "split-selection-at-line-ends",
+        "selection-split-at-line-ends",
         "Place a cursor at the end of every selected line"
     ),
     SplitSelectionAtLineStarts => (
-        "split-selection-at-line-starts",
+        "selection-split-at-line-starts",
         "Place a cursor at the start of every selected line"
     ),
-    KeepPrimarySelection => ("keep-primary-selection", "Drop every selection except the primary"),
-    RemovePrimarySelection => ("remove-primary-selection", "Drop the primary selection"),
-    CopySelectionDown => ("copy-selection-down", "Add a cursor on the line below"),
-    CopySelectionUp => ("copy-selection-up", "Add a cursor on the line above"),
+    KeepPrimarySelection => ("selection-keep-primary", "Drop every selection except the primary"),
+    RemovePrimarySelection => ("selection-remove-primary", "Drop the primary selection"),
+    CopySelectionDown => ("selection-copy-down", "Add a cursor on the line below"),
+    CopySelectionUp => ("selection-copy-up", "Add a cursor on the line above"),
     CopySelectionDownPadded => (
-        "copy-selection-down-padded",
+        "selection-copy-down-padded",
         "Add a cursor on the line below, padding it when needed"
     ),
     CopySelectionUpPadded => (
-        "copy-selection-up-padded",
+        "selection-copy-up-padded",
         "Add a cursor on the line above, padding it when needed"
     ),
-    RotateSelectionForward => ("rotate-selection-forward", "Make the next selection primary"),
-    RotateSelectionBackward => ("rotate-selection-backward", "Make the previous selection primary"),
+    RotateSelectionForward => ("selection-rotate-forward", "Make the next selection primary"),
+    RotateSelectionBackward => ("selection-rotate-backward", "Make the previous selection primary"),
     RotateSelectionContentsForward => (
-        "rotate-selection-contents-forward",
+        "selection-rotate-contents-forward",
         "Rotate selected text forward"
     ),
     RotateSelectionContentsBackward => (
-        "rotate-selection-contents-backward",
+        "selection-rotate-contents-backward",
         "Rotate selected text backward"
     ),
-    KeepMatchingSelections => ("keep-matching-selections", "Keep selections matching a regular expression"),
-    RemoveMatchingSelections => ("remove-matching-selections", "Remove selections matching a regular expression"),
+    KeepMatchingSelections => ("selections-keep-matching", "Keep selections matching a regular expression"),
+    RemoveMatchingSelections => ("selections-remove-matching", "Remove selections matching a regular expression"),
     AlignSelections => (
-        "align-selections",
+        "selections-align",
         "Pad with spaces so every cursor shares the rightmost column"
     ),
-    TrimSelections => ("trim-selections", "Trim whitespace from every selection"),
+    TrimSelections => ("selections-trim", "Trim whitespace from every selection"),
     TrimTrailingWhitespace => (
         "trim-trailing-whitespace",
         "Delete trailing whitespace from every selected line"
@@ -874,12 +874,12 @@ editor_commands! {
     MediaBack => ("media-back", "Fit media, clear selection, or leave preview"),
     MediaSelectAll => ("media-select-all", "Select all PDF text or the whole image"),
 
-    AlignViewCenter => ("align-view-center", "Center the cursor line in the view"),
-    AlignViewTop => ("align-view-top", "Align the cursor line at the top"),
-    AlignViewBottom => ("align-view-bottom", "Align the cursor line at the bottom"),
-    AlignViewMiddle => ("align-view-middle", "Center the cursor column in the view"),
-    ScrollViewDown => ("scroll-view-down", "Scroll the view down"),
-    ScrollViewUp => ("scroll-view-up", "Scroll the view up"),
+    AlignViewCenter => ("view-align-center", "Center the cursor line in the view"),
+    AlignViewTop => ("view-align-top", "Align the cursor line at the top"),
+    AlignViewBottom => ("view-align-bottom", "Align the cursor line at the bottom"),
+    AlignViewMiddle => ("view-align-middle", "Center the cursor column in the view"),
+    ScrollViewDown => ("view-scroll-down", "Scroll the view down"),
+    ScrollViewUp => ("view-scroll-up", "Scroll the view up"),
     GotoWindowTop => ("goto-window-top", "Move to the top of the view"),
     GotoWindowCenter => ("goto-window-center", "Move to the center of the view"),
     GotoWindowBottom => ("goto-window-bottom", "Move to the bottom of the view"),
@@ -1033,8 +1033,8 @@ editor_commands! {
     ActivateSetting => ("activate-setting", "Change the setting on this line"),
     OpenSettings => ("open-settings", "Open editor settings"),
     OpenThemeSettings => ("open-theme-settings", "Choose and save the editor theme"),
-    SplitVertical => ("split-vertical", "Create a side-by-side split"),
-    SplitHorizontal => ("split-horizontal", "Create a stacked split"),
+    SplitVertical => ("pane-split-vertical", "Create a side-by-side split"),
+    SplitHorizontal => ("pane-split-horizontal", "Create a stacked split"),
     Save => ("save", "Write the active buffer"),
     ForceSave => ("force-save", "Write the active buffer, replacing an existing file"),
     // Quitting has no key binding on purpose: leaving the editor is a typed
@@ -1042,32 +1042,32 @@ editor_commands! {
     ShowHelp => ("show-help", "Open general or contextual Runyte help"),
     ShowAbout => ("show-about", "Introduce Runyte and show its version"),
     ShowTutorial => ("show-tutorial", "Open the interactive Runyte tutorial"),
-    FocusWindowLeft => ("focus-window-left", "Focus the pane to the left"),
-    FocusWindowDown => ("focus-window-down", "Focus the pane below"),
-    FocusWindowUp => ("focus-window-up", "Focus the pane above"),
-    FocusWindowRight => ("focus-window-right", "Focus the pane to the right"),
-    NextWindow => ("next-window", "Focus the next pane"),
-    SwapWindow => ("swap-window", "Swap this pane's content with the previously focused pane"),
+    FocusWindowLeft => ("pane-focus-left", "Focus the pane to the left"),
+    FocusWindowDown => ("pane-focus-down", "Focus the pane below"),
+    FocusWindowUp => ("pane-focus-up", "Focus the pane above"),
+    FocusWindowRight => ("pane-focus-right", "Focus the pane to the right"),
+    NextWindow => ("pane-next", "Focus the next pane"),
+    SwapWindow => ("pane-swap", "Swap this pane's content with the previously focused pane"),
     MoveWindowLeft => (
-        "move-window-left",
+        "pane-move-left",
         "Move pane to the left edge, full height"
     ),
     MoveWindowDown => (
-        "move-window-down",
+        "pane-move-down",
         "Move pane to the bottom edge, full width"
     ),
     MoveWindowUp => (
-        "move-window-up",
+        "pane-move-up",
         "Move pane to the top edge, full width"
     ),
     MoveWindowRight => (
-        "move-window-right",
+        "pane-move-right",
         "Move pane to the right edge, full height"
     ),
-    CloseWindow => ("close-window", "Close the active pane"),
-    OnlyWindow => ("only-window", "Close every pane except the active pane"),
+    CloseWindow => ("pane-close", "Close the active pane"),
+    OnlyWindow => ("pane-only", "Close every pane except the active pane"),
     EqualizeWindows => (
-        "equalize-windows",
+        "pane-equalize",
         "Equalize pane widths, then pane heights within each column"
     ),
 
@@ -3672,11 +3672,11 @@ pub const REMOVED_ACTION_PROGRAMS: &[(&str, &str)] = &[
     ),
     (
         "enter-insert-mode",
-        "use [{ action: mode-enter, arg: insert }, collapse-selection-start]",
+        "use [{ action: mode-enter, arg: insert }, selection-collapse-start]",
     ),
     (
         "enter-replace-mode",
-        "use [{ action: mode-enter, arg: replace }, collapse-selection-head]",
+        "use [{ action: mode-enter, arg: replace }, selection-collapse-head]",
     ),
     (
         "enter-select-mode",
@@ -3684,11 +3684,11 @@ pub const REMOVED_ACTION_PROGRAMS: &[(&str, &str)] = &[
     ),
     (
         "yank-collapse-normal-mode",
-        "use [{ if: { buffer-type: terminal }, then: [yank], else: [yank, collapse-selection] }, { action: mode-enter, arg: normal }]",
+        "use [{ if: { buffer-type: terminal }, then: [yank], else: [yank, selection-collapse] }, { action: mode-enter, arg: normal }]",
     ),
     (
         "yank-line-collapse-normal-mode",
-        "use [yank-line, collapse-selection, { action: mode-enter, arg: normal }]",
+        "use [yank-line, selection-collapse, { action: mode-enter, arg: normal }]",
     ),
     (
         "directory-tree-left",
@@ -3722,6 +3722,53 @@ pub fn removed_action_replacement(name: &str) -> Option<&'static str> {
         return Some(replacement);
     }
     match name {
+        "page-up" => Some("use view-page-up"),
+        "half-page-up" => Some("use view-page-up-half"),
+        "scroll-view-up" => Some("use view-scroll-up"),
+        "page-down" => Some("use view-page-down"),
+        "half-page-down" => Some("use view-page-down-half"),
+        "scroll-view-down" => Some("use view-scroll-down"),
+        "align-view-center" => Some("use view-align-center"),
+        "align-view-top" => Some("use view-align-top"),
+        "align-view-bottom" => Some("use view-align-bottom"),
+        "align-view-middle" => Some("use view-align-middle"),
+        "collapse-selection" => Some("use selection-collapse"),
+        "flip-selection" => Some("use selection-flip"),
+        "keep-primary-selection" => Some("use selection-keep-primary"),
+        "remove-primary-selection" => Some("use selection-remove-primary"),
+        "collapse-selection-start" => Some("use selection-collapse-start"),
+        "collapse-selection-head" => Some("use selection-collapse-head"),
+        "split-selection-at-line-ends" => Some("use selection-split-at-line-ends"),
+        "split-selection-at-line-starts" => Some("use selection-split-at-line-starts"),
+        "copy-selection-down" => Some("use selection-copy-down"),
+        "copy-selection-down-padded" => Some("use selection-copy-down-padded"),
+        "copy-selection-up" => Some("use selection-copy-up"),
+        "copy-selection-up-padded" => Some("use selection-copy-up-padded"),
+        "rotate-selection-forward" => Some("use selection-rotate-forward"),
+        "rotate-selection-contents-forward" => Some("use selection-rotate-contents-forward"),
+        "rotate-selection-backward" => Some("use selection-rotate-backward"),
+        "rotate-selection-contents-backward" => Some("use selection-rotate-contents-backward"),
+        "keep-matching-selections" => Some("use selections-keep-matching"),
+        "remove-matching-selections" => Some("use selections-remove-matching"),
+        "align-selections" => Some("use selections-align"),
+        "trim-selections" => Some("use selections-trim"),
+        "split-vertical" => Some("use pane-split-vertical"),
+        "split-horizontal" => Some("use pane-split-horizontal"),
+        "focus-window-left" => Some("use pane-focus-left"),
+        "move-window-left" => Some("use pane-move-left"),
+        "focus-window-down" => Some("use pane-focus-down"),
+        "move-window-down" => Some("use pane-move-down"),
+        "focus-window-up" => Some("use pane-focus-up"),
+        "move-window-up" => Some("use pane-move-up"),
+        "focus-window-right" => Some("use pane-focus-right"),
+        "move-window-right" => Some("use pane-move-right"),
+        "next-window" => Some("use pane-next"),
+        "swap-window" => Some("use pane-swap"),
+        "close-window" => Some("use pane-close"),
+        "only-window" => Some("use pane-only"),
+        "equalize-windows" => Some("use pane-equalize"),
+        "syntax-expand-selection" => Some("use syntax-extend-selection"),
+
         "select-register" => Some("use register-select"),
         "record-macro" => Some("use macro-record"),
         "record-default-macro" => Some("use macro-record-default"),
@@ -3733,7 +3780,7 @@ pub fn removed_action_replacement(name: &str) -> Option<&'static str> {
         "global-search-regex" => Some("use search-workspace-regex"),
         "open-workspace-search-result" => Some("use search-open-workspace-result"),
         "open-fuzzy-grep" => Some("use search-open-fuzzy-grep"),
-        "expand-syntax-selection" => Some("use syntax-expand-selection"),
+        "expand-syntax-selection" => Some("use syntax-extend-selection"),
         "shrink-syntax-selection" => Some("use syntax-shrink-selection"),
         "document-outline" => Some("use syntax-document-outline"),
         "toggle-syntax-fold" => Some("use syntax-toggle-fold"),

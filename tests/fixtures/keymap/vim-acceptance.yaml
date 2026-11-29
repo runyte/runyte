@@ -11,19 +11,19 @@ modes:
   visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}
   delete-pending:
     inherits: operator-motions
-    after-each: [cut-selection, {action: mode-enter, arg: vim-normal}, collapse-selection]
+    after-each: [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
   change-pending:
     inherits: operator-motions
-    after-each: [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, collapse-selection-start]
+    after-each: [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
   yank-pending:
     inherits: operator-motions
-    after-each: [yank, {action: mode-enter, arg: vim-normal}, collapse-selection]
+    after-each: [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
   indent-pending:
     inherits: operator-motions
-    after-each: [indent, {action: mode-enter, arg: vim-normal}, collapse-selection]
+    after-each: [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
   unindent-pending:
     inherits: operator-motions
-    after-each: [unindent, {action: mode-enter, arg: vim-normal}, collapse-selection]
+    after-each: [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
 keys:
   defaults: false
   bind:
@@ -37,7 +37,7 @@ keys:
       b: move-word-backward
       $: move-line-end
       '0': move-line-start
-      i: [{action: mode-enter, arg: vim-insert}, collapse-selection-start]
+      i: [{action: mode-enter, arg: vim-insert}, selection-collapse-start]
       v: {action: mode-enter, arg: visual}
       V: {action: mode-enter, arg: visual-line}
       '.': repeat-last-change
@@ -62,12 +62,12 @@ keys:
       i (: select-inside-parentheses
       a p: select-around-paragraph
     visual:
-      Esc: [collapse-selection, {action: mode-enter, arg: vim-normal}]
-      'd': [cut-selection, {action: mode-enter, arg: vim-normal}, collapse-selection]
-      'c': [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, collapse-selection-start]
-      'y': [yank, {action: mode-enter, arg: vim-normal}, collapse-selection]
-      '>': [indent, {action: mode-enter, arg: vim-normal}, collapse-selection]
-      '<': [unindent, {action: mode-enter, arg: vim-normal}, collapse-selection]
+      Esc: [selection-collapse, {action: mode-enter, arg: vim-normal}]
+      'd': [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      'c': [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
+      'y': [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      '>': [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      '<': [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
     delete-pending:
       'd': select-line
     change-pending:

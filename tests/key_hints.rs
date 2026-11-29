@@ -516,9 +516,9 @@ fn the_search_namespaces_and_their_prompts_are_discoverable_on_screen() {
         "Place a cursor at the end",
         "Place a cursor at the start",
         "Drop every selection except the primary",
-        "keep matching selections",
-        "remove matching selections",
-        "align selections",
+        "selections keep matching",
+        "selections remove matching",
+        "selections align",
     ] {
         assert!(
             selections.contains(entry),

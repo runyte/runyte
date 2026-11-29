@@ -13,7 +13,7 @@ fn configured(source: &str) -> App {
 #[test]
 fn action_binding_sequences_execute_and_group_selection_history() {
     let mut app = configured(
-        "bind:\n  normal:\n    F6: [move-right, move-right]\n    F7: [select-all, yank]\n    F8: [select-all, { action: mode-enter, arg: insert }, collapse-selection-start]\n",
+        "bind:\n  normal:\n    F6: [move-right, move-right]\n    F7: [select-all, yank]\n    F8: [select-all, { action: mode-enter, arg: insert }, selection-collapse-start]\n",
     );
     seed(&mut app, "abc def");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -33,7 +33,7 @@ fn action_binding_sequences_execute_and_group_selection_history() {
 #[test]
 fn action_binding_counts_character_arguments_and_runtime_errors() {
     let mut app = configured(
-        "bind:\n  normal:\n    F1: move-right\n    F2: [move-right, move-right]\n    F3: [move-right, find-next-char]\n    F4: [remove-primary-selection, move-right]\n",
+        "bind:\n  normal:\n    F1: move-right\n    F2: [move-right, move-right]\n    F3: [move-right, find-next-char]\n    F4: [selection-remove-primary, move-right]\n",
     );
     seed(&mut app, "abc def");
     press(&mut app, '3');
@@ -389,7 +389,7 @@ fn yank_and_yank_line_keep_the_selection_and_mode_while_y_and_y_line_collapse() 
 #[test]
 fn delete_and_change_selection_leave_registers_alone_while_d_and_c_yank() {
     let mut app = configured(
-        "bind:\n  normal:\n    F5: delete-selection\n    F6: [delete-selection-for-change, { action: mode-enter, arg: insert }, collapse-selection-start]\n    F7: [select-all, delete-selection]\n",
+        "bind:\n  normal:\n    F5: delete-selection\n    F6: [delete-selection-for-change, { action: mode-enter, arg: insert }, selection-collapse-start]\n    F7: [select-all, delete-selection]\n",
     );
     seed(&mut app, "abc def");
     app.panes.get_mut(&0).unwrap().selection = Selection::new(vec![Range::new(0, 2)], 0);
@@ -1086,7 +1086,7 @@ fn native_link_focus_cancels_the_source_panes_paused_program() {
 #[test]
 fn configured_programs_continue_after_mode_operand_and_view_effects() {
     let mut app = configured(
-        "bind: {normal: {F6: [{ action: mode-enter, arg: insert }, collapse-selection-start, move-right, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], F7: [find-next-char, move-right], F8: [show-help, move-file-end]}}",
+        "bind: {normal: {F6: [{ action: mode-enter, arg: insert }, selection-collapse-start, move-right, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], F7: [find-next-char, move-right], F8: [show-help, move-file-end]}}",
     );
     seed(&mut app, "abxcd");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1123,7 +1123,7 @@ fn internal_programs_cannot_continue_after_deferred_macro_replay() {
 #[test]
 fn configured_grammar_and_tree_mode_changes_preserve_the_tail() {
     let mut app = configured(
-        "bind: {normal: {F6: [{action: grammar, arg: runyte}, move-right], F7: [directory-tree-focus, close-window]}}",
+        "bind: {normal: {F6: [{action: grammar, arg: runyte}, move-right], F7: [directory-tree-focus, pane-close]}}",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1276,7 +1276,7 @@ fn explicit_mode_entry_preserves_ranges_and_replaces_transient_line_mode() {
 #[test]
 fn atomic_selection_and_character_actions_leave_mode_to_the_program() {
     let mut app = configured(
-        "bind:\n  normal:\n    F1: select-all\n  select:\n    F2: collapse-selection\n    F3: toggle-case\n    F4: replace-char\n",
+        "bind:\n  normal:\n    F1: select-all\n  select:\n    F2: selection-collapse\n    F3: toggle-case\n    F4: replace-char\n",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(1), Modifiers::NONE);
@@ -1381,7 +1381,7 @@ fn selection_fit_is_separate_from_mode_entry_and_keeps_append_escape_behavior() 
 fn atomic_actions_finish_line_selection_without_restoring_its_previous_mode() {
     for action in [
         "select-all",
-        "collapse-selection",
+        "selection-collapse",
         "toggle-case",
         "replace-char",
         "fit-selection-for-normal-mode",
@@ -2624,7 +2624,7 @@ fn supplied_filter_and_empty_join_delimiter_continue_synchronously() {
     assert_ne!(app.mode, Mode::Command);
     assert_eq!(app.registers[&'"'].text, "abcd");
     let mut app = configured(
-        "bind: {normal: {F6: [{action: search, arg: a}, {action: keep-matching-selections, arg: a}, yank]}}",
+        "bind: {normal: {F6: [{action: search, arg: a}, {action: selections-keep-matching, arg: a}, yank]}}",
     );
     seed(&mut app, "a b a");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -3053,7 +3053,7 @@ fn register_empty_accepts_an_empty_directory_payload() {
 #[test]
 fn mode_entry_programs_preserve_raw_endpoints_and_primary_range() {
     // HalfOpen forward endpoints are insertion seams, not inclusive cursors.
-    // This matrix demonstrates why Replace needs collapse-selection-head.
+    // This matrix demonstrates why Replace needs selection-collapse-head.
     let mut differs = false;
     for semantics in [SelectionSemantics::Runyte, SelectionSemantics::HalfOpen] {
         for range in [

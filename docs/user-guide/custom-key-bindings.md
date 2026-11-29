@@ -347,7 +347,7 @@ keys:
       F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Ctrl-4: null
       'Ctrl-\': null
-      'F7 h': focus-window-left
+      'F7 h': pane-focus-left
 ```
 
 Ordinary terminal keys still reach the child. An assigned action claims its
@@ -393,8 +393,10 @@ The same change applies to colon commands whose spelling matches a row.
 Other colon spellings, such as `:terminal` and `:terminal-file-directory`,
 remain available. Default keys and action behavior do not change.
 
-Core text and selection operations, including syntax text objects and
-motions, keep their names. The four `enter-*-mode` actions are removed; use the
+Core text operations and syntax text objects keep their names. Viewport,
+existing-selection and pane operations use `view-`, `selection-`/`selections-`
+and `pane-` names; syntax selection growth uses `syntax-extend-selection`.
+`Ctrl-w`, `keys.window`, UI actions and pointer action names stay unchanged. The four `enter-*-mode` actions are removed; use the
 [replacement programs](#removed-bundled-mode-actions).
 
 | Old action | Replacement |
@@ -410,7 +412,7 @@ motions, keep their names. The four `enter-*-mode` actions are removed; use the
 | `global-search-regex` | `search-workspace-regex` |
 | `open-workspace-search-result` | `search-open-workspace-result` |
 | `open-fuzzy-grep` | `search-open-fuzzy-grep` |
-| `expand-syntax-selection` | `syntax-expand-selection` |
+| `expand-syntax-selection` | `syntax-extend-selection` |
 | `shrink-syntax-selection` | `syntax-shrink-selection` |
 | `document-outline` | `syntax-document-outline` |
 | `toggle-syntax-fold` | `syntax-toggle-fold` |
@@ -465,6 +467,52 @@ motions, keep their names. The four `enter-*-mode` actions are removed; use the
 | `open-session-directory` | `session-open-directory` |
 | `open-explorer-session` | `session-open-explorer` |
 | `open-session-destinations` | `session-open-destinations` |
+| `page-up` | `view-page-up` |
+| `half-page-up` | `view-page-up-half` |
+| `scroll-view-up` | `view-scroll-up` |
+| `page-down` | `view-page-down` |
+| `half-page-down` | `view-page-down-half` |
+| `scroll-view-down` | `view-scroll-down` |
+| `align-view-center` | `view-align-center` |
+| `align-view-top` | `view-align-top` |
+| `align-view-bottom` | `view-align-bottom` |
+| `align-view-middle` | `view-align-middle` |
+| `collapse-selection` | `selection-collapse` |
+| `flip-selection` | `selection-flip` |
+| `keep-primary-selection` | `selection-keep-primary` |
+| `remove-primary-selection` | `selection-remove-primary` |
+| `collapse-selection-start` | `selection-collapse-start` |
+| `collapse-selection-head` | `selection-collapse-head` |
+| `split-selection-at-line-ends` | `selection-split-at-line-ends` |
+| `split-selection-at-line-starts` | `selection-split-at-line-starts` |
+| `copy-selection-down` | `selection-copy-down` |
+| `copy-selection-down-padded` | `selection-copy-down-padded` |
+| `copy-selection-up` | `selection-copy-up` |
+| `copy-selection-up-padded` | `selection-copy-up-padded` |
+| `rotate-selection-forward` | `selection-rotate-forward` |
+| `rotate-selection-contents-forward` | `selection-rotate-contents-forward` |
+| `rotate-selection-backward` | `selection-rotate-backward` |
+| `rotate-selection-contents-backward` | `selection-rotate-contents-backward` |
+| `keep-matching-selections` | `selections-keep-matching` |
+| `remove-matching-selections` | `selections-remove-matching` |
+| `align-selections` | `selections-align` |
+| `trim-selections` | `selections-trim` |
+| `split-vertical` | `pane-split-vertical` |
+| `split-horizontal` | `pane-split-horizontal` |
+| `focus-window-left` | `pane-focus-left` |
+| `move-window-left` | `pane-move-left` |
+| `focus-window-down` | `pane-focus-down` |
+| `move-window-down` | `pane-move-down` |
+| `focus-window-up` | `pane-focus-up` |
+| `move-window-up` | `pane-move-up` |
+| `focus-window-right` | `pane-focus-right` |
+| `move-window-right` | `pane-move-right` |
+| `next-window` | `pane-next` |
+| `swap-window` | `pane-swap` |
+| `close-window` | `pane-close` |
+| `only-window` | `pane-only` |
+| `equalize-windows` | `pane-equalize` |
+| `syntax-expand-selection` | `syntax-extend-selection` |
 
 ### Binding actions
 
@@ -901,13 +949,13 @@ is rejected with a complete replacement program:
 | Removed action | Replacement program |
 | --- | --- |
 | `enter-normal-mode` | `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]` |
-| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, collapse-selection-start]` |
-| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, collapse-selection-head]` |
+| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, selection-collapse-start]` |
+| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, selection-collapse-head]` |
 | `enter-select-mode` | `[{action: mode-enter, arg: select}]` |
 
 Mode entry comes first for Insert and Replace, so refusal on a read-only buffer
 does not change its selection. The raw start and head collapses produce point
-selections without converting half-open endpoints. Ordinary `collapse-selection`
+selections without converting half-open endpoints. Ordinary `selection-collapse`
 first converts a half-open selection to inclusive coordinates; its cursor can
 therefore differ from the raw head used by Replace.
 
@@ -1016,7 +1064,7 @@ keys:
 ```
 
 `yank` leaves the selection and mode alone, so the buffer stays selected
-afterwards. The default `y` program adds `collapse-selection` and `mode-enter
+afterwards. The default `y` program adds `selection-collapse` and `mode-enter
 normal`; terminal `y` omits the collapse. The former bundled
 `yank-collapse-normal-mode` and `yank-line-collapse-normal-mode` actions now
 report their replacement programs.
@@ -1094,7 +1142,7 @@ keys:
   bind:
     normal:
       ":": open-command-palette
-      i: [{action: mode-enter, arg: insert}, collapse-selection-start]
+      i: [{action: mode-enter, arg: insert}, selection-collapse-start]
       h: move-left
       l: move-right
     select:
@@ -1161,7 +1209,7 @@ the commented built-in examples, since none are underneath.
 A list runs its actions directly, one after another. It never types keys or
 triggers other bindings.
 
-**Selection and mode steps.** `select-all`, `collapse-selection`, `toggle-case`
+**Selection and mode steps.** `select-all`, `selection-collapse`, `toggle-case`
 and `replace-char` preserve the current mode. Their default keys (`%`, `;`,
 `~` and `r`) include a separate mode step, so the keys behave as
 before. `fit-selection-for-normal-mode` fits the selection without changing
@@ -1195,7 +1243,7 @@ The supported key-program arguments are:
 | `search`, `search-regex` | Nonempty document search pattern; a successful search enters Select |
 | `terminal-search`, `terminal-search-regex` | Nonempty terminal review pattern; preserves the mode and document query |
 | `directory-tree-search` | Nonempty regular expression over visible tree entries |
-| `keep-matching-selections`, `remove-matching-selections` | Nonempty regular expression |
+| `selections-keep-matching`, `selections-remove-matching` | Nonempty regular expression |
 | `join-selections` | Literal delimiter; an empty string joins directly |
 | `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
 | `search-workspace`, `search-workspace-regex` | Nonempty pattern; remains last-only because the search runs in the background |
@@ -1235,9 +1283,9 @@ chooser also owns input and remains last-only.
 
 Previously rejected lists such as `[{action: mode-enter, arg: insert}, move-right,
 {action: mode-enter, arg: normal}]`, `[find-next-char, yank]`, `[surround-replace, yank]`,
-`[focus-window-right, move-left]`, and `[show-help, move-file-end]` are now
+`[pane-focus-right, move-left]`, and `[show-help, move-file-end]` are now
 accepted. Colon commands with only synchronous effects can also continue.
-Mixed-effect actions such as `split-vertical` and `split-horizontal` remain
+Mixed-effect actions such as `pane-split-vertical` and `pane-split-horizontal` remain
 last-only because their path-taking forms can prompt or start background work.
 Each step must be admitted in every mode that can reach it. Use explicit
 `mode-enter` steps to establish the mode required by later actions.
@@ -1573,10 +1621,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `find-previous-char` | normal, select | can be followed by another action | Find previous character |
 | `find-till-next-char` | normal, select | can be followed by another action | Find before next character |
 | `find-till-previous-char` | normal, select | can be followed by another action | Find after previous character |
-| `page-up` | normal, select, insert, replace | can be followed by another action | Move one page up |
-| `page-down` | normal, select, insert, replace | can be followed by another action | Move one page down |
-| `half-page-up` | normal, select | can be followed by another action | Move half a page up |
-| `half-page-down` | normal, select | can be followed by another action | Move half a page down |
+| `view-page-up` | normal, select, insert, replace | can be followed by another action | Move one page up |
+| `view-page-down` | normal, select, insert, replace | can be followed by another action | Move one page down |
+| `view-page-up-half` | normal, select | can be followed by another action | Move half a page up |
+| `view-page-down-half` | normal, select | can be followed by another action | Move half a page down |
 | `goto-window-top` | normal, select | can be followed by another action | Move to the top of the view |
 | `goto-window-center` | normal, select | can be followed by another action | Move to the center of the view |
 | `goto-window-bottom` | normal, select | can be followed by another action | Move to the bottom of the view |
@@ -1598,10 +1646,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `extend-line-below` | normal, select | can be followed by another action | Extend whole lines below |
 | `select-line-up` | normal, select | can be followed by another action | Select the current line, then extend upward |
 | `select-all` | normal, select | can be followed by another action | Select all text |
-| `collapse-selection-start` | normal, select, insert, replace | can be followed by another action | Collapse each range to its raw start offset |
-| `collapse-selection-head` | normal, select, insert, replace | can be followed by another action | Collapse to the raw head without converting half-open endpoints |
-| `collapse-selection` | normal, select | can be followed by another action | Collapse selection to the cursor |
-| `flip-selection` | normal, select | can be followed by another action | Flip the selection anchor and cursor |
+| `selection-collapse-start` | normal, select, insert, replace | can be followed by another action | Collapse each range to its raw start offset |
+| `selection-collapse-head` | normal, select, insert, replace | can be followed by another action | Collapse to the raw head without converting half-open endpoints |
+| `selection-collapse` | normal, select | can be followed by another action | Collapse selection to the cursor |
+| `selection-flip` | normal, select | can be followed by another action | Flip the selection anchor and cursor |
 | `select-around-parentheses` | normal, select | can be followed by another action | Select around parentheses |
 | `select-inside-parentheses` | normal, select | can be followed by another action | Select inside parentheses |
 | `select-around-square-brackets` | normal, select | can be followed by another action | Select around square brackets |
@@ -1624,28 +1672,28 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-around-paragraph` | normal, select | can be followed by another action | Select the paragraph's lines and the blank lines beside them |
 | `select-around-closest-delimiter` | normal, select | can be followed by another action | Select around the closest delimiter pair |
 | `select-inside-closest-delimiter` | normal, select | can be followed by another action | Select inside the closest delimiter pair |
-| `split-selection-at-line-ends` | normal, select | can be followed by another action | Place a cursor at the end of every selected line |
-| `split-selection-at-line-starts` | normal, select | can be followed by another action | Place a cursor at the start of every selected line |
-| `keep-primary-selection` | normal, select | can be followed by another action | Drop every selection except the primary |
-| `remove-primary-selection` | normal, select | can be followed by another action | Drop the primary selection |
-| `copy-selection-down` | normal, select | can be followed by another action | Add a cursor on the line below |
-| `copy-selection-up` | normal, select | can be followed by another action | Add a cursor on the line above |
-| `copy-selection-down-padded` | normal, select | can be followed by another action | Add a cursor on the line below, padding it when needed |
-| `copy-selection-up-padded` | normal, select | can be followed by another action | Add a cursor on the line above, padding it when needed |
-| `rotate-selection-forward` | normal, select | can be followed by another action | Make the next selection primary |
-| `rotate-selection-backward` | normal, select | can be followed by another action | Make the previous selection primary |
-| `rotate-selection-contents-forward` | normal, select | can be followed by another action | Rotate selected text forward |
-| `rotate-selection-contents-backward` | normal, select | can be followed by another action | Rotate selected text backward |
-| `keep-matching-selections` | normal, select | must be the last action | Keep selections matching a regular expression |
-| `remove-matching-selections` | normal, select | must be the last action | Remove selections matching a regular expression |
-| `align-selections` | normal, select | can be followed by another action | Pad with spaces so every cursor shares the rightmost column |
-| `trim-selections` | normal, select | can be followed by another action | Trim whitespace from every selection |
+| `selection-split-at-line-ends` | normal, select | can be followed by another action | Place a cursor at the end of every selected line |
+| `selection-split-at-line-starts` | normal, select | can be followed by another action | Place a cursor at the start of every selected line |
+| `selection-keep-primary` | normal, select | can be followed by another action | Drop every selection except the primary |
+| `selection-remove-primary` | normal, select | can be followed by another action | Drop the primary selection |
+| `selection-copy-down` | normal, select | can be followed by another action | Add a cursor on the line below |
+| `selection-copy-up` | normal, select | can be followed by another action | Add a cursor on the line above |
+| `selection-copy-down-padded` | normal, select | can be followed by another action | Add a cursor on the line below, padding it when needed |
+| `selection-copy-up-padded` | normal, select | can be followed by another action | Add a cursor on the line above, padding it when needed |
+| `selection-rotate-forward` | normal, select | can be followed by another action | Make the next selection primary |
+| `selection-rotate-backward` | normal, select | can be followed by another action | Make the previous selection primary |
+| `selection-rotate-contents-forward` | normal, select | can be followed by another action | Rotate selected text forward |
+| `selection-rotate-contents-backward` | normal, select | can be followed by another action | Rotate selected text backward |
+| `selections-keep-matching` | normal, select | must be the last action | Keep selections matching a regular expression |
+| `selections-remove-matching` | normal, select | must be the last action | Remove selections matching a regular expression |
+| `selections-align` | normal, select | can be followed by another action | Pad with spaces so every cursor shares the rightmost column |
+| `selections-trim` | normal, select | can be followed by another action | Trim whitespace from every selection |
 
 #### Syntax actions
 
 | Action | Modes | Sequence position | Description |
 | --- | --- | --- | --- |
-| `syntax-expand-selection` | normal, select | can be followed by another action | Expand to the enclosing syntax node |
+| `syntax-extend-selection` | normal, select | can be followed by another action | Expand to the enclosing syntax node |
 | `syntax-shrink-selection` | normal, select | can be followed by another action | Shrink the syntax selection |
 | `select-syntax-parent` | normal, select | can be followed by another action | Select the enclosing syntax node |
 | `select-syntax-child` | normal, select | can be followed by another action | Select the first child syntax node |
@@ -1687,12 +1735,12 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | Sequence position | Description |
 | --- | --- | --- | --- |
-| `align-view-center` | normal, select | can be followed by another action | Center the cursor line in the view |
-| `align-view-top` | normal, select | can be followed by another action | Align the cursor line at the top |
-| `align-view-bottom` | normal, select | can be followed by another action | Align the cursor line at the bottom |
-| `align-view-middle` | normal, select | can be followed by another action | Center the cursor column in the view |
-| `scroll-view-down` | normal, select | can be followed by another action | Scroll the view down |
-| `scroll-view-up` | normal, select | can be followed by another action | Scroll the view up |
+| `view-align-center` | normal, select | can be followed by another action | Center the cursor line in the view |
+| `view-align-top` | normal, select | can be followed by another action | Align the cursor line at the top |
+| `view-align-bottom` | normal, select | can be followed by another action | Align the cursor line at the bottom |
+| `view-align-middle` | normal, select | can be followed by another action | Center the cursor column in the view |
+| `view-scroll-down` | normal, select | can be followed by another action | Scroll the view down |
+| `view-scroll-up` | normal, select | can be followed by another action | Scroll the view up |
 | `toggle-soft-wrap` | normal, select | can be followed by another action | Toggle soft wrapping |
 | `toggle-whitespace` | normal, select | can be followed by another action | Toggle whitespace markers |
 | `toggle-zen` | normal, select | can be followed by another action | Toggle the centred, maximized writing view |
@@ -1737,21 +1785,21 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | Sequence position | Description |
 | --- | --- | --- | --- |
-| `split-vertical` | normal, select | must be the last action | Create a side-by-side split |
-| `split-horizontal` | normal, select | must be the last action | Create a stacked split |
-| `focus-window-left` | normal, select, insert, replace | can be followed by another action | Focus the pane to the left |
-| `focus-window-down` | normal, select, insert, replace | can be followed by another action | Focus the pane below |
-| `focus-window-up` | normal, select, insert, replace | can be followed by another action | Focus the pane above |
-| `focus-window-right` | normal, select, insert, replace | can be followed by another action | Focus the pane to the right |
-| `next-window` | normal, select, insert, replace | can be followed by another action | Focus the next pane |
-| `swap-window` | normal, select, insert, replace | can be followed by another action | Swap this pane's content with the previously focused pane |
-| `move-window-left` | normal, select, insert, replace | can be followed by another action | Move pane to the left edge, full height |
-| `move-window-down` | normal, select, insert, replace | can be followed by another action | Move pane to the bottom edge, full width |
-| `move-window-up` | normal, select, insert, replace | can be followed by another action | Move pane to the top edge, full width |
-| `move-window-right` | normal, select, insert, replace | can be followed by another action | Move pane to the right edge, full height |
-| `close-window` | normal, select | can be followed by another action | Close the active pane |
-| `only-window` | normal, select | can be followed by another action | Close every pane except the active pane |
-| `equalize-windows` | normal, select | can be followed by another action | Equalize pane widths, then pane heights within each column |
+| `pane-split-vertical` | normal, select | must be the last action | Create a side-by-side split |
+| `pane-split-horizontal` | normal, select | must be the last action | Create a stacked split |
+| `pane-focus-left` | normal, select, insert, replace | can be followed by another action | Focus the pane to the left |
+| `pane-focus-down` | normal, select, insert, replace | can be followed by another action | Focus the pane below |
+| `pane-focus-up` | normal, select, insert, replace | can be followed by another action | Focus the pane above |
+| `pane-focus-right` | normal, select, insert, replace | can be followed by another action | Focus the pane to the right |
+| `pane-next` | normal, select, insert, replace | can be followed by another action | Focus the next pane |
+| `pane-swap` | normal, select, insert, replace | can be followed by another action | Swap this pane's content with the previously focused pane |
+| `pane-move-left` | normal, select, insert, replace | can be followed by another action | Move pane to the left edge, full height |
+| `pane-move-down` | normal, select, insert, replace | can be followed by another action | Move pane to the bottom edge, full width |
+| `pane-move-up` | normal, select, insert, replace | can be followed by another action | Move pane to the top edge, full width |
+| `pane-move-right` | normal, select, insert, replace | can be followed by another action | Move pane to the right edge, full height |
+| `pane-close` | normal, select | can be followed by another action | Close the active pane |
+| `pane-only` | normal, select | can be followed by another action | Close every pane except the active pane |
+| `pane-equalize` | normal, select | can be followed by another action | Equalize pane widths, then pane heights within each column |
 
 #### Language actions
 
@@ -2096,8 +2144,8 @@ indicated buffer owner; raw UI input remains under `keys.ui`.
 
 ##### terminal
 
-- `split-horizontal`: insert
-- `split-vertical`: insert
+- `pane-split-horizontal`: insert
+- `pane-split-vertical`: insert
 - `terminal-clipboard-paste-text`: normal, select
 - `terminal-enter-input`: normal, select
 - `terminal-paste`: normal, select
@@ -2188,10 +2236,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `find-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
-| `page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
-| `page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
-| `half-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
-| `half-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `view-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
+| `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
+| `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `append-after` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-start` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-end` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
@@ -2224,11 +2272,11 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `extend-line-below` | selection | repeats | false | false | none | none | palette argument, if any | terminal: Select or extend captured output with whole-line extent, preserving mode | atomic operation |
 | `select-line-up` | selection | repeats | false | false | none | none | palette argument, if any | terminal: Select or extend captured output with whole-line extent, preserving mode | atomic operation |
 | `select-all` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Select all captured terminal output | atomic operation |
-| `collapse-selection-start` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `collapse-selection-head` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `collapse-selection` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Collapse the review selection; media: Retain the native media selection; this surface has no document caret to collapse | atomic operation |
-| `flip-selection` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `syntax-expand-selection` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-collapse-start` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-collapse-head` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-collapse` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Collapse the review selection; media: Retain the native media selection; this surface has no document caret to collapse | atomic operation |
+| `selection-flip` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `syntax-extend-selection` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `syntax-shrink-selection` | selection, mode | repeats | false | false | none | none | palette argument, if any |  | decision: Restores selection and mode from expansion history that is not visible between program steps. |
 | `select-syntax-parent` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-syntax-child` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -2272,22 +2320,22 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `syntax-toggle-fold` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `syntax-fold-all` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `syntax-unfold-all` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `split-selection-at-line-ends` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `split-selection-at-line-starts` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `keep-primary-selection` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Keep only the primary review selection | atomic operation |
-| `remove-primary-selection` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `copy-selection-down` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the review cursor to the adjacent captured output line | atomic operation |
-| `copy-selection-up` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the review cursor to the adjacent captured output line | atomic operation |
-| `copy-selection-down-padded` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `copy-selection-up-padded` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `rotate-selection-forward` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `rotate-selection-backward` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `rotate-selection-contents-forward` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `rotate-selection-contents-backward` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `keep-matching-selections` | prompt, selection | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | atomic operation |
-| `remove-matching-selections` | prompt, selection | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | atomic operation |
-| `align-selections` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `trim-selections` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-split-at-line-ends` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-split-at-line-starts` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-keep-primary` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Keep only the primary review selection | atomic operation |
+| `selection-remove-primary` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-copy-down` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the review cursor to the adjacent captured output line | atomic operation |
+| `selection-copy-up` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the review cursor to the adjacent captured output line | atomic operation |
+| `selection-copy-down-padded` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-copy-up-padded` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-rotate-forward` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-rotate-backward` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-rotate-contents-forward` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selection-rotate-contents-backward` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selections-keep-matching` | prompt, selection | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | atomic operation |
+| `selections-remove-matching` | prompt, selection | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | atomic operation |
+| `selections-align` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `selections-trim` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `trim-trailing-whitespace` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `hard-wrap` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `reflow` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -2315,12 +2363,12 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `media-copy-selection` | register | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; authoritative native state chooses the branch (decision 31). |
 | `media-select-all` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `align-view-center` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
-| `align-view-top` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `align-view-bottom` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `align-view-middle` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
-| `scroll-view-down` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
-| `scroll-view-up` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
+| `view-align-center` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
+| `view-align-top` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `view-align-bottom` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `view-align-middle` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
+| `view-scroll-down` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
+| `view-scroll-up` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
 | `goto-window-top` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
 | `goto-window-center` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
 | `goto-window-bottom` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
@@ -2431,26 +2479,26 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `activate-setting` | prompt, configuration | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `open-settings` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `open-theme-settings` | configuration, presentation | not accepted | false | false | none | theme [name] | palette argument, if any |  | atomic operation |
-| `split-vertical` | pane, mode, file, prompt, background work | not accepted | false | false | none | vsplit [path] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `split-horizontal` | pane, mode, file, prompt, background work | not accepted | false | false | none | hsplit [path] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-split-vertical` | pane, mode, file, prompt, background work | not accepted | false | false | none | vsplit [path] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-split-horizontal` | pane, mode, file, prompt, background work | not accepted | false | false | none | hsplit [path] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `save` | file, text, prompt, background work | not accepted | false | false | none | write [path] | palette argument, if any | directory: Review and apply edits to the directory listing as filesystem operations; commit-message: Review staged changes and submit the commit message | atomic operation |
 | `force-save` | file, text, prompt, background work | not accepted | false | false | none | write! [path] | palette argument, if any | directory: Review and apply edits to the directory listing as filesystem operations; commit-message: Review staged changes and submit the commit message | atomic operation |
 | `show-help` | presentation, mode | not accepted | false | false | none | help [topic] | palette argument, if any | directory-tree: Open directory-tree help | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `show-about` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `show-tutorial` | presentation, pane, mode | not accepted | false | false | none | tutorial [reset&#124;sessions&#124;next] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `focus-window-left` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `focus-window-down` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `focus-window-up` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `focus-window-right` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `next-window` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `swap-window` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `move-window-left` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `move-window-down` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `move-window-up` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `move-window-right` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `close-window` | pane, mode | not accepted | false | false | none | none | palette argument, if any | directory-tree: Close the directory tree and restore pane focus | decision: Activates or restores a destination and its mode as one guarded workflow. |
-| `only-window` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `equalize-windows` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-focus-left` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-focus-down` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-focus-up` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-focus-right` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-next` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-swap` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-move-left` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-move-down` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-move-up` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-move-right` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-close` | pane, mode | not accepted | false | false | none | none | palette argument, if any | directory-tree: Close the directory tree and restore pane focus | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-only` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `pane-equalize` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `terminal-undo-paste` | terminal input | repeats | false | false | none | none | palette argument, if any | terminal: Ask the child to erase the last text Runyte sent, if it has not been submitted | atomic operation |
 | `terminal-enter-input` | mode, presentation | not accepted | false | false | none | none | palette argument, if any | terminal: Return to live output and send subsequent input to the child | mode action |
 | `terminal-paste` | terminal input | interpreted as an address or extent | true | false | none | none | palette argument, if any | terminal: Send register text to the child without changing mode | atomic operation |

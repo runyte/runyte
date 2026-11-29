@@ -1192,7 +1192,7 @@ mod tests {
         assert_eq!(terminal("Ctrl-s"), None);
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["window"] = Value::String("Ctrl-s".into());
-        value["bind"]["insert"]["Window l"] = Value::String("focus-window-right".into());
+        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
         let compiled = compile(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(
@@ -1209,7 +1209,7 @@ mod tests {
         value["leader"] = Value::String("x".into());
         value["window"] = Value::String("Ctrl-a".into());
         value["bind"]["normal"]["Leader h"] = Value::String("move-down".into());
-        value["bind"]["insert"]["Window l"] = Value::String("focus-window-right".into());
+        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
         let compiled = compile(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(standalone(&compiled), "{:?}", compiled.errors);

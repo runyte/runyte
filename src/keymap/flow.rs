@@ -1259,7 +1259,7 @@ mod tests {
         for source in [
             "[move-right, yank]",
             "[insert-newline]",
-            "[focus-window-right, yank]",
+            "[pane-focus-right, yank]",
             "[selection-undo, insert-newline]",
             "[{if: {mode: select}, then: [yank], else: [insert-newline]}]",
         ] {
@@ -1327,7 +1327,7 @@ mod tests {
     fn preview_fixture_preserves_preset_reachability() {
         use super::*;
         let config = serde_yaml::from_str(
-            "editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: focus-window-left\n      Ctrl-Right: focus-window-right\n      Ctrl-Up: focus-window-up\n      Ctrl-Down: focus-window-down\n",
+            "editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ).unwrap();
         for fast in [false, true] {
             let preset = super::super::keymap_for(fast);

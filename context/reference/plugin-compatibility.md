@@ -134,12 +134,37 @@ These tests exercise real pinned plugin processes, not a 0.5 host workload. The 
 plugin profile remains: rejection-only cells cannot certify release compatibility.
 A new external ru-time revision admitting 0.5 requires separate maintainer
 authorization, followed by an additional immutable inventory entry. Existing
-pins, client/schema bytes and hashes are unchanged. Stage 8a3 will add that accepting pin and switch the CI candidate to 0.5.0
-together. Until then, 0.4 native acceptance remains required and green; no 0.5
-release acceptance is claimed.
+pins, client/schema bytes and hashes are unchanged. Stage 8a3 adds that accepting pin and switches the CI candidate to 0.5.0
+together, as recorded below. This does not claim exact 0.5 release acceptance.
 
 Stage 8b must run the required native cells against the exact versioned release
 commit. A `<0.5.0` declaration continues to reject 0.5; protocol compatibility
 does not override a plugin's acknowledged range. The
 [release runbook](releasing.md) remains the publication gate. This statement
 records the assessed contract and its evidence limits, not a completed release.
+
+
+### Stage 8a3 candidate acceptance
+
+The authorized external update is merged in
+[ru-time PR #1](https://github.com/runyte/ru-time/pull/1) at `76b12172b6675679ea01cff1ca685429d4db4700`.
+Its [required CI run](https://github.com/runyte/ru-time/actions/runs/46244619021)
+passed the standard-library suites on Python 3.10 and 3.14 on Linux and macOS;
+its required native tests passed for the immutable 0.4.0 floor and the 0.5.0
+candidate at Runyte `4dc2cd0e71442530a94f30039fdcaf0dc15c4186` on both platforms.
+The floor also runs native acceptance under both Python endpoints. As part of
+stage 8b after publication, ru-time must re-pin its newest host to the exact
+0.5.0 release commit in `exact` mode and pass its native matrix again.
+
+`python-v1-05` and `ru-time-v1-05` append this acceptance line with
+`>=0.4.0, <0.6.0`. Every earlier inventory row and frozen artifact remains
+unchanged; the SDK and schema hashes match the existing profiles. All three CI
+candidate jobs now stage 0.5.0 together with this accepting pin. Both retained
+older plugins reject the actual candidate version before registration; the new
+pin runs its full native workload. The accepting-profile guard remains required.
+The supplementary synthetic-hello CI flag from 8a2 is no longer needed because
+the retained rejection checks now use the actual 0.5 candidate version.
+
+This is candidate evidence, not exact-release acceptance or authorization to
+publish. Stage 8b remains on hold for the maintainer's explicit release decision.
+No package version, tag or publication changes are part of 8a3.

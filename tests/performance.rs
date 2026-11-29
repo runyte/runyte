@@ -1217,7 +1217,7 @@ fn embedded_preset_phase_fixture() {
 fn configured_reload_stays_responsive() {
     let root = runyte::test_support::OwnedTempDir::new().unwrap();
     let path = root.path().join("config.yaml");
-    let keys = "keys:\n  bind:\n    normal:\n      Ctrl-Left: focus-window-left\n      Ctrl-Right: focus-window-right\n      Ctrl-Up: focus-window-up\n      Ctrl-Down: focus-window-down\n";
+    let keys = "keys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n";
     let mut app = App::new(isolated_startup_config(Config::default()), None).unwrap();
     app.note_loaded_config(&path);
     let mut sample = 0;

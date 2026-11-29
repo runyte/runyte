@@ -565,7 +565,7 @@ fn alt_underscore_shrinks_each_selection_past_its_whitespace() {
     assert_eq!(
         text(&app),
         "  hello  \nnext",
-        "trim-selections is not an edit"
+        "selections-trim is not an edit"
     );
 }
 
