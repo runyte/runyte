@@ -64,7 +64,7 @@ def main():
     parser.add_argument("package", type=Path)
     parser.add_argument("--window", action="store_true", help="run preview acceptance on an isolated X11 display")
     parser.add_argument("--output", type=Path, help="retain native-window failure diagnostics")
-    parser.add_argument("--debug-readiness", action="store_true", help="require debug-build mux readiness witnesses")
+    parser.add_argument("--debug-readiness", action="store_true", help="require mux debug witnesses (auto-detected by default)")
     args = parser.parse_args()
     directory = args.package.resolve()
     repository = Path(__file__).resolve().parents[2]
