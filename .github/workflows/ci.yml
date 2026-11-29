@@ -325,9 +325,9 @@ jobs:
       - name: Test compatibility gate tools
         run: python3 -m unittest discover -s docs/plugins/compatibility -p 'test_*.py' -v
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - name: Install Linux example backends
         if: runner.os == 'Linux'
@@ -447,9 +447,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -524,9 +524,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.plugin.repository }}
@@ -550,7 +550,7 @@ jobs:
       - name: Verify frozen schemas, SDK and real editor behavior
         working-directory: ${{ steps.candidate.outputs.source }}
         run: |
-          "$RUNNER_TEMP/frozen-schema/bin/python" docs/plugins/compatibility/check_frozen.py --checkout "$GITHUB_WORKSPACE/frozen-plugin" --plugin '${{ matrix.plugin.id }}' --probe-rejected-version 0.5.0 --host-bin "$CARGO_TARGET_DIR/debug/runyte" --host-version '${{ steps.candidate.outputs.host_version }}'
+          "$RUNNER_TEMP/frozen-schema/bin/python" docs/plugins/compatibility/check_frozen.py --checkout "$GITHUB_WORKSPACE/frozen-plugin" --plugin '${{ matrix.plugin.id }}' --host-bin "$CARGO_TARGET_DIR/debug/runyte" --host-version '${{ steps.candidate.outputs.host_version }}'
 
   macos:
     # A failed source resolver must fail required checks, not skip them green.

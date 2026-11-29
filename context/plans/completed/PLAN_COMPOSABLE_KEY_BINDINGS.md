@@ -1569,3 +1569,11 @@ hello. After separately authorized ru-time work, stage 8a3 adds an immutable
 0.5-accepting pin and switches the CI candidate to 0.5.0 together. Existing pins
 and frozen SDK/schema hashes remain unchanged. Stage 8b still requires explicit
 release authorization and exact-release native evidence.
+
+
+Stage 8a3 implementation: the authorized ru-time update landed through its PR
+#1 with Python endpoint and oldest/newest-host native CI on Linux and macOS.
+The accepting `python-v1-05`/`ru-time-v1-05` rows and the 0.5.0 CI candidate floor
+land together, preserving every earlier row and SDK/schema hash. The current
+compatibility register owns the exact external revision and evidence. Stage 8b
+remains on hold; this implementation does not authorize a release.
