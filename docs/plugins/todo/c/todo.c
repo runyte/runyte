@@ -36,7 +36,7 @@ static double deadline;
 
 // Fixed release-line check for this example, not a general range parser.
 static bool supported_host(const char *version) {
-    if (strlen(version) > 256 || (strncmp(version, "0.3.", 4) && strncmp(version, "0.4.", 4))) return false;
+    if (strlen(version) > 256 || (strncmp(version, "0.3.", 4) && strncmp(version, "0.4.", 4) && strncmp(version, "0.5.", 4))) return false;
     const char *patch = version + 4;
     if (*patch < '0' || *patch > '9' || (*patch == '0' && patch[1] >= '0' && patch[1] <= '9')) return false;
     uint64_t value = 0;

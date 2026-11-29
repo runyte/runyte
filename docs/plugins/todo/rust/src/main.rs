@@ -22,7 +22,7 @@ fn supported_host(version: &str) -> bool {
     }) {
         return false;
     }
-    ["0.3.", "0.4."]
+    ["0.3.", "0.4.", "0.5."]
         .iter()
         .find_map(|prefix| core.strip_prefix(prefix))
         .is_some_and(|patch| {
