@@ -739,55 +739,55 @@ Choose a topic below; existing fragment links remain as migration links.
 [limits-and-errors](user-guide/custom-key-bindings.md#limits-and-errors)
 
 <a id="bindable-action-reference"></a>
-[bindable-action-reference](user-guide/custom-key-bindings.md#bindable-action-reference)
+[bindable-action-reference](user-guide/actions-reference.md#bindable-action-reference)
 
 <a id="mode-and-page-actions"></a>
-[mode-and-page-actions](user-guide/custom-key-bindings.md#mode-and-page-actions)
+[mode-and-page-actions](user-guide/actions-reference.md#mode-and-page-actions)
 
 <a id="movement-actions"></a>
-[movement-actions](user-guide/custom-key-bindings.md#movement-actions)
+[movement-actions](user-guide/actions-reference.md#movement-actions)
 
 <a id="editing-actions"></a>
-[editing-actions](user-guide/custom-key-bindings.md#editing-actions)
+[editing-actions](user-guide/actions-reference.md#editing-actions)
 
 <a id="insert-and-replace-mode-actions"></a>
-[insert-and-replace-mode-actions](user-guide/custom-key-bindings.md#insert-and-replace-mode-actions)
+[insert-and-replace-mode-actions](user-guide/actions-reference.md#insert-and-replace-mode-actions)
 
 <a id="selection-actions"></a>
-[selection-actions](user-guide/custom-key-bindings.md#selection-actions)
+[selection-actions](user-guide/actions-reference.md#selection-actions)
 
 <a id="text-object-actions"></a>
-[text-object-actions](user-guide/custom-key-bindings.md#text-object-actions)
+[text-object-actions](user-guide/actions-reference.md#text-object-actions)
 
 <a id="syntax-tree-actions"></a>
-[syntax-tree-actions](user-guide/custom-key-bindings.md#syntax-tree-actions)
+[syntax-tree-actions](user-guide/actions-reference.md#syntax-tree-actions)
 
 <a id="search-actions"></a>
-[search-actions](user-guide/custom-key-bindings.md#search-actions)
+[search-actions](user-guide/actions-reference.md#search-actions)
 
 <a id="view-actions"></a>
-[view-actions](user-guide/custom-key-bindings.md#view-actions)
+[view-actions](user-guide/actions-reference.md#view-actions)
 
 <a id="file-buffer-and-destination-actions"></a>
-[file-buffer-and-destination-actions](user-guide/custom-key-bindings.md#file-buffer-and-destination-actions)
+[file-buffer-and-destination-actions](user-guide/actions-reference.md#file-buffer-and-destination-actions)
 
 <a id="pane-actions"></a>
-[pane-actions](user-guide/custom-key-bindings.md#pane-actions)
+[pane-actions](user-guide/actions-reference.md#pane-actions)
 
 <a id="terminal-actions"></a>
-[terminal-actions](user-guide/custom-key-bindings.md#terminal-actions)
+[terminal-actions](user-guide/actions-reference.md#terminal-actions)
 
 <a id="persistent-session-actions"></a>
-[persistent-session-actions](user-guide/custom-key-bindings.md#persistent-session-actions)
+[persistent-session-actions](user-guide/actions-reference.md#persistent-session-actions)
 
 <a id="language-server-actions"></a>
-[language-server-actions](user-guide/custom-key-bindings.md#language-server-actions)
+[language-server-actions](user-guide/actions-reference.md#language-server-actions)
 
 <a id="clipboard-register-and-macro-actions"></a>
-[clipboard-register-and-macro-actions](user-guide/custom-key-bindings.md#clipboard-register-and-macro-actions)
+[clipboard-register-and-macro-actions](user-guide/actions-reference.md#clipboard-register-and-macro-actions)
 
 <a id="colon-commands"></a>
-[colon-commands](user-guide/custom-key-bindings.md#colon-commands)
+[colon-commands](user-guide/actions-reference.md#colon-commands)
 
 <a id="themes"></a>
 [themes](user-guide/themes.md#themes)

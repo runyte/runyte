@@ -45,7 +45,27 @@ pub fn operands(value: OperandArity) -> &'static str {
     }
 }
 pub fn continuation(descriptor: crate::command::descriptor::ActionDescriptor) -> &'static str {
-    if descriptor.policy.effects.contains(&ActionEffect::Prompt)
+    if argument_releases_last(descriptor) {
+        "last unless an argument supplies the prompt input"
+    } else {
+        position(descriptor.can_continue(&crate::command::InvocationParameters::None))
+    }
+}
+/// [`continuation`] in the few words a reference table column has room for.
+pub fn continuation_brief(
+    descriptor: crate::command::descriptor::ActionDescriptor,
+) -> &'static str {
+    if argument_releases_last(descriptor) {
+        "last unless `arg`"
+    } else if descriptor.can_continue(&crate::command::InvocationParameters::None) {
+        "any"
+    } else {
+        "last"
+    }
+}
+/// A prompt the action's argument replaces is the only reason it must be last.
+fn argument_releases_last(descriptor: crate::command::descriptor::ActionDescriptor) -> bool {
+    descriptor.policy.effects.contains(&ActionEffect::Prompt)
         && !descriptor
             .policy
             .effects
@@ -53,11 +73,6 @@ pub fn continuation(descriptor: crate::command::descriptor::ActionDescriptor) ->
         && descriptor
             .argument()
             .is_some_and(|arg| arg.delivery == ArgumentDelivery::ReplacesPrompt)
-    {
-        "last unless an argument supplies the prompt input"
-    } else {
-        position(descriptor.can_continue(&crate::command::InvocationParameters::None))
-    }
 }
 pub fn position(value: bool) -> &'static str {
     match value {

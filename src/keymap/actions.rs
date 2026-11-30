@@ -1079,11 +1079,44 @@ fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
         .map(KeySequence::new)
 }
 
+/// What each optional step field accepts for `command`, in the order `count`,
+/// `register`, `extend`, `arg`, read from the descriptor policy that
+/// [`super::program::StepOptions::validate`] and [`parse_rule`] enforce.
+fn step_fields(command: EditorCommand) -> [&'static str; 4] {
+    use command::descriptor::CountBehavior;
+    let descriptor = command.descriptor();
+    let count = match descriptor.policy.count {
+        CountBehavior::Reject => "—",
+        CountBehavior::Repeat => "repeats",
+        CountBehavior::Interpret => "address or extent",
+    };
+    let flag = |value: bool| if value { "yes" } else { "—" };
+    let arg = match command.supplied_argument() {
+        // The step grammar reads mode-enter's argument as a mode name.
+        None if command == EditorCommand::ModeEnter => "required mode name",
+        Some(command::supplied::SuppliedArgument::Character) => "one character",
+        Some(command::supplied::SuppliedArgument::CharacterPair) => "two characters",
+        Some(command::supplied::SuppliedArgument::Pattern) => "pattern",
+        Some(command::supplied::SuppliedArgument::Literal) => "required text",
+        Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
+        None => descriptor
+            .argument()
+            .map(|argument| crate::command::discovery::display::arguments(argument.syntax))
+            .unwrap_or("—"),
+    };
+    [
+        count,
+        flag(descriptor.uses_register),
+        flag(descriptor.supports_extend),
+        arg,
+    ]
+}
+
 /// Generated from the same mode admission and continuation policy as compilation.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Sequence position says whether\nan action may be followed by another action. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL
@@ -1096,7 +1129,7 @@ pub fn reference() -> String {
         }
         let _ = writeln!(
             out,
-            "\n## {} actions\n\n| Action | Modes | Sequence position | Description |\n| --- | --- | --- | --- |",
+            "\n## {} actions\n\n| Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |\n| --- | --- | --- | --- | --- | --- | --- | --- |",
             category.label()
         );
         for command in commands {
@@ -1106,16 +1139,21 @@ pub fn reference() -> String {
             }
             let descriptor = command.descriptor();
             let metadata = descriptor.metadata;
+            let fields = step_fields(command);
             let _ = writeln!(
                 out,
-                "| `{}` | {} | {} | {} |",
+                "| `{}` | {} | {} | {} | {} | {} | {} | {} |",
                 metadata.name,
                 modes
                     .into_iter()
                     .map(mode_name)
                     .collect::<Vec<_>>()
                     .join(", "),
-                crate::command::discovery::display::continuation(descriptor),
+                fields[0],
+                fields[1],
+                fields[2],
+                fields[3],
+                crate::command::discovery::display::continuation_brief(descriptor),
                 metadata.description
             );
         }
@@ -1322,11 +1360,11 @@ mod tests {
     fn user_guide_action_reference_matches_the_registry() {
         let guide = crate::manual::USER_GUIDE;
         let section = guide
-            .split_once("### Bindable action reference")
+            .split_once("\n## Bindable action reference\n")
             .expect("user guide has a bindable action reference")
             .1
             .split_once("\n## ")
-            .expect("the action reference ends at the next top-level section")
+            .expect("the action reference ends at the next chapter")
             .0;
         let documented = first_cells(section);
         let registered = first_cells(&reference());

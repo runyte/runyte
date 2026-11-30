@@ -117,7 +117,7 @@ fn rejected_scoped_overrides_and_rebinds_never_claim_builtin_provenance() {
 
 #[test]
 fn generated_guide_contracts_match_the_shared_renderer() {
-    let guide = include_str!("../docs/user-guide/custom-key-bindings.md").replace("\r\n", "\n");
+    let guide = include_str!("../docs/user-guide/actions-reference.md").replace("\r\n", "\n");
     let block = guide
         .split_once("<!-- action-reference:start -->\n")
         .unwrap()

@@ -233,4 +233,4 @@ waive that gate. The
 record what has been verified.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Themes](themes.md)
+[Contents](README.md) · [Previous: Bindable action reference](actions-reference.md) · [Next: Themes](themes.md)
