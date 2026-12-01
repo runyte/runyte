@@ -1358,7 +1358,8 @@ mod tests {
     /// colon commands the registry offers, no more and no fewer.
     #[test]
     fn user_guide_action_reference_matches_the_registry() {
-        let guide = crate::manual::USER_GUIDE;
+        // Windows checkouts may carry CRLF chapters into the assembled guide.
+        let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
             .split_once("\n## Bindable action reference\n")
             .expect("user guide has a bindable action reference")
@@ -1366,6 +1367,11 @@ mod tests {
             .split_once("\n## ")
             .expect("the action reference ends at the next chapter")
             .0;
+        // Skip the field legend, whose rows name step fields rather than actions.
+        let section = section
+            .split_once("\n### ")
+            .expect("the action reference has category tables")
+            .1;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();
