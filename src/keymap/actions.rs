@@ -1101,7 +1101,21 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
         Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
         None => descriptor
             .argument()
-            .map(|argument| crate::command::discovery::display::arguments(argument.syntax))
+            .map(|argument| {
+                use command::{ArgumentKind, CommandArguments, descriptor::ArgumentDelivery};
+                match (argument.delivery, argument.syntax) {
+                    // Without an argument the action opens the prompt it would replace.
+                    (
+                        ArgumentDelivery::ReplacesPrompt,
+                        CommandArguments::Required(ArgumentKind::FreeText),
+                    ) => "optional text",
+                    (
+                        ArgumentDelivery::ReplacesPrompt,
+                        CommandArguments::Required(ArgumentKind::Path),
+                    ) => "optional path",
+                    (_, syntax) => crate::command::discovery::display::arguments(syntax),
+                }
+            })
             .unwrap_or("—"),
     };
     [
@@ -1164,7 +1178,10 @@ pub fn reference() -> String {
             let _ = writeln!(
                 out,
                 "| `{}` | `{}` | {} |",
-                spec.name, spec.usage, spec.description
+                spec.name,
+                // Markdown tables split on `|` even inside backticks.
+                spec.usage.replace('|', "&#124;"),
+                spec.description.replace('|', "&#124;")
             );
         }
     }
@@ -1379,6 +1396,45 @@ mod tests {
         assert!(
             missing.is_empty() && stale.is_empty(),
             "docs/user-guide/ action reference is missing {missing:?} and lists unknown {stale:?}"
+        );
+    }
+
+    /// The reference's Position and `arg` cells agree with what the step
+    /// compiler accepts for actions whose argument replaces their prompt.
+    #[test]
+    fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
+        let source: serde_yaml::Value = serde_yaml::from_str(
+            "bind:\n  normal:\n    F5: terminal-rename\n    F6: [{ action: search, arg: foo }, yank]\n    F7: [{ action: join-selections, arg: ',' }, yank]\n",
+        )
+        .unwrap();
+        let compiled = configured::compile(&source, &crate::keymap::keymap_for(false));
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+
+        let reference = reference();
+        let row = |name: &str| {
+            reference
+                .lines()
+                .find(|line| line.starts_with(&format!("| `{name}` |")))
+                .unwrap_or_else(|| panic!("no reference row for {name}"))
+                .to_owned()
+        };
+        for name in [
+            "search",
+            "search-regex",
+            "join-selections",
+            "selections-keep-matching",
+        ] {
+            assert!(row(name).contains("| last unless `arg` |"), "{}", row(name));
+        }
+        assert!(
+            row("terminal-rename").contains("| optional text |"),
+            "{}",
+            row("terminal-rename")
+        );
+        assert!(
+            !row("copy-macro").contains("[name | "),
+            "{}",
+            row("copy-macro")
         );
     }
 }

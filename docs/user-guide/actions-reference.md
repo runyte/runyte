@@ -16,6 +16,11 @@ configuration loads:
 | `extend` | `extend: true` or `false` | `yes` is a motion that can extend from the anchor or move a caret for this step; `—` cannot. |
 | `arg` | `{action: name, arg: text}` | What the argument supplies: one or two operand characters, a search pattern, literal text, a delimiter, a path, a mode name, or palette text. `—` takes no argument. |
 
+The `extend` column describes ordinary text buffers. Bindings under
+`directory-tree` and `session-manager` reject `extend`, and `media` accepts it
+only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
+`media-move-up` and `media-move-down`).
+
 `keep-count` and `keep-register` apply only to `mode-enter`. See
 [Per-step count, register and extension](custom-key-bindings.md#per-step-count-register-and-extension)
 for how a step consumes or reuses the pending prefix, and the
@@ -79,7 +84,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `hard-wrap` | normal, select | — | — | — | — | any | Hard-wrap the selection |
 | `reflow` | normal, select | — | — | — | — | any | Reflow paragraphs in the selection |
 | `insert-text` | normal, select, insert, replace | — | — | — | required text | any | Insert literal text at each caret |
-| `join-selections` | normal, select | — | — | — | delimiter | last | Join the selected lines with a typed delimiter |
+| `join-selections` | normal, select | — | — | — | delimiter | last unless `arg` | Join the selected lines with a typed delimiter |
 | `join-lines` | normal, select | — | — | — | — | any | Join the selected lines, or the line below, with a space |
 | `format-table` | normal, select | — | — | — | — | any | Align the columns of the selected table |
 | `delete-word-backward` | insert, replace | — | — | — | — | any | Delete the previous word |
@@ -181,8 +186,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `selection-rotate-backward` | normal, select | — | — | — | — | any | Make the previous selection primary |
 | `selection-rotate-contents-forward` | normal, select | — | — | — | — | any | Rotate selected text forward |
 | `selection-rotate-contents-backward` | normal, select | — | — | — | — | any | Rotate selected text backward |
-| `selections-keep-matching` | normal, select | — | — | — | pattern | last | Keep selections matching a regular expression |
-| `selections-remove-matching` | normal, select | — | — | — | pattern | last | Remove selections matching a regular expression |
+| `selections-keep-matching` | normal, select | — | — | — | pattern | last unless `arg` | Keep selections matching a regular expression |
+| `selections-remove-matching` | normal, select | — | — | — | pattern | last unless `arg` | Remove selections matching a regular expression |
 | `selections-align` | normal, select | — | — | — | — | any | Pad with spaces so every cursor shares the rightmost column |
 | `selections-trim` | normal, select | — | — | — | — | any | Trim whitespace from every selection |
 
@@ -217,8 +222,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `search` | normal, select | — | — | — | pattern | last | Search for text, ignoring case |
-| `search-regex` | normal, select | — | — | — | pattern | last | Search with a regular expression |
+| `search` | normal, select | — | — | — | pattern | last unless `arg` | Search for text, ignoring case |
+| `search-regex` | normal, select | — | — | — | pattern | last unless `arg` | Search with a regular expression |
 | `search-next` | normal, select | — | — | — | — | any | Select only the next search match |
 | `search-previous` | normal, select | — | — | — | — | any | Select only the previous search match |
 | `search-extend-next` | normal, select | — | — | — | — | any | Add the next search match as the primary selection |
@@ -351,7 +356,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `terminal-open` | normal, select | — | — | — | optional text | last | Start a terminal in this pane |
 | `terminal-open-list` | normal, select | — | — | — | — | any | Show the running terminals |
-| `terminal-rename` | normal, select | — | — | — | required text | last unless `arg` | Name the active terminal session |
+| `terminal-rename` | normal, select | — | — | — | optional text | last unless `arg` | Name the active terminal session |
 | `terminal-leave` | normal, select | — | — | — | — | any | Show this pane's buffer again |
 | `terminal-copy-output` | normal, select | — | — | — | — | any | Open this terminal's output as a buffer |
 | `terminal-send` | normal, select | — | — | — | optional text | any | Send the selection to a terminal |
@@ -393,7 +398,7 @@ Select modes. Prompt and background effects must end a sequence; supplying promp
 | `plugin-stop` | `plugin-stop <configured-id>` | Stop a plugin or cancel its pending restart |
 | `plugin-restart` | `plugin-restart <configured-id>` | Restart a configured plugin after cleanup |
 | `config-reload` | `config-reload` | Re-read the loaded configuration file without restarting |
-| `copy-macro` | `copy-macro [name | @register [name]]` | Copy a configured or recorded macro as YAML |
+| `copy-macro` | `copy-macro [name &#124; @register [name]]` | Copy a configured or recorded macro as YAML |
 | `macro-save` | `macro-save <name> [@register]` | Save a recorded macro to a new macros.d file |
 | `keymap-export` | `keymap-export [path]` | Export the effective keymap to a new YAML configuration fragment |
 | `write-config` | `write-config [path]` | Write the effective configuration to a new file |
