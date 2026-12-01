@@ -230,11 +230,16 @@ keys:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
     delete-pending:
       d: select-line
+      i: null
       i w: select-inside-word
 ```
 
-Here `3d2w` deletes six words, `dd` deletes a line, `d3d` deletes three lines,
+Here `3d2w` deletes six words, `dd` deletes a line, `diw` deletes the word
+under the cursor, `d3d` deletes three lines,
 and `"add` deletes a line into register `a`. `d` then Escape changes nothing.
+`i: null` removes, in this submode only, the `i` inherited from Normal: a key
+that runs an action cannot also begin a longer sequence such as `i w` (see
+[How bindings are resolved](#how-bindings-are-resolved)).
 The boolean `keep-count` and `keep-register` options belong only on `mode-enter`.
 They reserve still-pending prefixes for the very next binding, including its
 hook; later steps in the current binding cannot consume them. The next binding

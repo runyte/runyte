@@ -660,3 +660,30 @@ keys:
     assert!(app.path_popup.is_some());
     assert_eq!(app.active().selection.primary().head, 1);
 }
+
+#[test]
+fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
+    // A Windows checkout may convert the guide to CRLF.
+    let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
+    let example = guide
+        .split("```yaml\n")
+        .skip(1)
+        .filter_map(|block| block.split_once("```").map(|(yaml, _)| yaml))
+        .find(|yaml| yaml.contains("  delete-pending:\n    inherits: normal"))
+        .expect("the user guide documents the delete-pending submode");
+    let mut config: Config = serde_yaml::from_str(example).unwrap();
+    config.editor.scratch_markdown = false;
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("one two three\n");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(5));
+    press(&mut app, "d i w");
+    assert_eq!(app.active_buffer().text().to_string(), "one  three\n");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    // The submode's null leaves Normal's own `i` alone.
+    press(&mut app, "i");
+    assert_eq!(app.mode, Mode::Insert);
+}
