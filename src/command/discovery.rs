@@ -448,7 +448,7 @@ pub fn guide_reference() -> String {
         .skip(1)
         .map(|line| {
             if line.starts_with('#') {
-                format!("##{line}\n")
+                format!("#{line}\n")
             } else {
                 format!("{line}\n")
             }

@@ -27,6 +27,7 @@ or find [files](files-and-buffers.md), [terminal sessions](terminals.md), and [s
 - [Diagnostics and logging — The diagnostic log](diagnostics-and-logging.md)
 - [Configuration — The configuration file and every setting](configuration.md)
 - [Custom key bindings — Remapping keys and binding actions](custom-key-bindings.md)
+- [Bindable action reference — Every bindable action and the step fields it takes](actions-reference.md)
 - [Migrating to 0.5 — Configuration changes and compatibility](migrating-to-0.5.md)
 - [Themes — Built-in and custom themes](themes.md)
 - [Project layout](project-layout.md)
