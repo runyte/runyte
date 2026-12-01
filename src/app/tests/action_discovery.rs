@@ -192,6 +192,64 @@ fn plugin_binding_is_identified_without_claiming_builtin_source_or_yaml() {
 }
 
 #[test]
+fn binding_yaml_accepts_a_key_bound_in_a_view_scoped_plugin_layer() {
+    use crate::keymap::{Binding, BindingScope, BindingTarget};
+    let mut app = app();
+    // A view-scoped plugin binding is expanded into one copy per owner mode.
+    // Recompiling the copied YAML over that layer used to panic the host.
+    let mut binding = Binding::implemented(
+        &[Mode::Normal, Mode::Select],
+        KeySequence::parse("Enter").unwrap(),
+        BindingTarget::Plugin(42),
+    );
+    binding.scope = BindingScope::Plugin(1);
+    app.keymap = std::sync::Arc::new(app.keymap.with_plugin_bindings(vec![binding]).unwrap());
+    inspect(&mut app, &['r']);
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Copy with :"), "{text}");
+    assert!(
+        app.described_binding
+            .as_deref()
+            .is_some_and(|yaml| yaml.contains("replace")),
+        "{:?}",
+        app.described_binding
+    );
+}
+
+#[test]
+fn binding_yaml_accepts_a_key_bound_in_a_mode_and_its_custom_child() {
+    // A custom mode rebinding a key its parent binds gives two bindings that
+    // differ only in their owner mode. Copying either used to panic.
+    let mut config = Config {
+        modes: Some(
+            serde_yaml::from_str(
+                "delete-pending:\n  inherits: normal\n  motions: extend\n  after-each: [cut-selection, {action: mode-enter, arg: normal}]\n",
+            )
+            .unwrap(),
+        ),
+        keys: Some(
+            serde_yaml::from_str(
+                "bind:\n  normal:\n    d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}\n  delete-pending:\n    d: select-line\n",
+            )
+            .unwrap(),
+        ),
+        ..Config::default()
+    };
+    config.editor.scratch_markdown = false;
+    let mut app = App::new(config, None).unwrap();
+    inspect(&mut app, &['d']);
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Copy with :"), "{text}");
+    assert!(
+        app.described_binding
+            .as_deref()
+            .is_some_and(|yaml| yaml.contains("delete-pending")),
+        "{:?}",
+        app.described_binding
+    );
+}
+
+#[test]
 fn default_help_keys_start_discovery_without_executing_inspected_input() {
     let mut app = app();
     seed(&mut app, "abc");

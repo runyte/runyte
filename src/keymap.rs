@@ -931,12 +931,19 @@ impl Keymap {
         bindings: Vec<Binding>,
         overrides: effective::Overrides,
     ) -> Result<Self, DuplicateBinding> {
+        // Under a mode graph, bindings are looked up per owner mode, so two
+        // owners may bind the same keys: a custom mode and its parent, or the
+        // per-owner copies of one plugin binding. The graph-aware validator
+        // has already ruled on those (at load for configured keys, in the
+        // preset tests for the embedded preset); this only rejects a repeat
+        // within one owner.
         for (index, binding) in bindings.iter().enumerate() {
             for mode in binding.modes {
                 if bindings[..index].iter().any(|other| {
                     other.is_active_in(*mode)
                         && other.scope == binding.scope
                         && other.sequence == binding.sequence
+                        && other.binding_mode == binding.binding_mode
                 }) {
                     return Err(DuplicateBinding {
                         mode: *mode,
