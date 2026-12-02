@@ -26,6 +26,31 @@ pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
 /// Whether `command` does anything in `scope`. Every scope not listed here
 /// shows its buffer as text, where every command has its ordinary meaning.
 pub fn admits_command(scope: BindingScope, command: C) -> bool {
+    if matches!(
+        command,
+        C::TerminalUndoPaste
+            | C::TerminalEnterInput
+            | C::TerminalPaste
+            | C::TerminalClipboardPasteText
+            | C::TerminalSearch
+            | C::TerminalSearchRegex
+            | C::TerminalSearchNext
+            | C::TerminalSearchPrevious
+    ) {
+        return scope == BindingScope::Terminal;
+    }
+    if command == C::DirectoryPaste {
+        return scope == BindingScope::Directory;
+    }
+    if matches!(
+        command,
+        C::DirectoryTreeSearch | C::DirectoryTreeSearchNext | C::DirectoryTreeSearchPrevious
+    ) {
+        return scope == BindingScope::DirectoryTree;
+    }
+    if command == C::FitSelectionForNormalMode {
+        return scope != BindingScope::DirectoryTree;
+    }
     match scope {
         BindingScope::Media => {
             !(addresses_text(command) && !MEDIA.contains(&command))
@@ -52,8 +77,10 @@ fn addresses_text(command: C) -> bool {
             | C::SearchRegex
             | C::SearchNext
             | C::SearchPrevious
-            | C::SearchSelection
-            | C::SetSearchFromSelection
+            | C::SearchExtendNext
+            | C::SearchExtendPrevious
+            | C::SearchSelectAllMatches
+            | C::SearchSetFromSelection
     ) || matches!(
         command.category(),
         CommandCategory::Editing
@@ -72,7 +99,7 @@ fn addresses_text(command: C) -> bool {
 /// which is how a count before `g g` reaches a page. The jump list and macros
 /// work across buffers rather than inside this one.
 const MEDIA: &[C] = &[
-    C::EnterSelectMode,
+    C::CollapseSelection,
     C::ClipboardYank,
     C::MoveLeft,
     C::MoveRight,
@@ -111,8 +138,10 @@ const TREE: &[C] = &[
     C::FocusDirectoryTree,
     C::DirectoryTreeUp,
     C::DirectoryTreeDown,
-    C::DirectoryTreeLeft,
-    C::DirectoryTreeRight,
+    C::DirectoryTreeCollapse,
+    C::DirectoryTreeSelectParent,
+    C::DirectoryTreeExpand,
+    C::DirectoryTreeSelectFirstChild,
     C::DirectoryTreeFirst,
     C::DirectoryTreeLast,
     C::DirectoryTreePageUp,
@@ -144,9 +173,9 @@ const TREE: &[C] = &[
     C::GotoWindowCenter,
     C::GotoWindowBottom,
     C::ToggleHiddenFiles,
-    C::SearchRegex,
-    C::SearchNext,
-    C::SearchPrevious,
+    C::DirectoryTreeSearch,
+    C::DirectoryTreeSearchNext,
+    C::DirectoryTreeSearchPrevious,
     C::ShowHelp,
 ];
 
@@ -166,20 +195,14 @@ pub(crate) const TREE_PASSES: &[C] = &[
 
 /// Text commands terminal review answers to, on its captured snapshot. The
 /// character-taking ones are resolved before the terminal handler sees them;
-/// insert-mode entries send input to the child. Macros record and replay keys
+/// dedicated terminal actions own child input. Macros record and replay keys
 /// rather than text, so the whole set works here: a recording started in a
 /// terminal must be one the same pane can stop.
 const TERMINAL: &[C] = &[
-    C::AppendAfter,
-    C::ClipboardPasteAfter,
-    C::ClipboardPasteBefore,
     C::ClipboardYank,
     C::CollapseSelection,
     C::CopySelectionDown,
     C::CopySelectionUp,
-    C::EnterInsertMode,
-    C::EnterReplaceMode,
-    C::EnterSelectMode,
     C::ExtendLineAbove,
     C::ExtendLineBelow,
     C::FindNextChar,
@@ -195,8 +218,6 @@ const TERMINAL: &[C] = &[
     C::GotoWord,
     C::HalfPageDown,
     C::HalfPageUp,
-    C::InsertLineEnd,
-    C::InsertLineStart,
     C::JumpBackward,
     C::JumpBackwardBuffer,
     C::JumpForward,
@@ -218,25 +239,14 @@ const TERMINAL: &[C] = &[
     C::MoveWordBackward,
     C::MoveWordEnd,
     C::MoveWordForward,
-    C::OpenLineAbove,
-    C::OpenLineBelow,
     C::PageDown,
     C::PageUp,
-    C::PasteAfterOrReplace,
-    C::PasteAfter,
-    C::PasteBefore,
     C::RecordDefaultMacro,
     C::RecordMacro,
     C::ReplayDefaultMacro,
     C::ReplayMacro,
-    C::RotateSelectionBackward,
-    C::RotateSelectionForward,
     C::ScrollViewDown,
     C::ScrollViewUp,
-    C::Search,
-    C::SearchNext,
-    C::SearchPrevious,
-    C::SearchRegex,
     C::SelectAll,
     C::SelectLine,
     C::SelectLineUp,
@@ -244,7 +254,6 @@ const TERMINAL: &[C] = &[
     C::SelectionRedo,
     C::SelectionUndo,
     C::StopMacroRecording,
-    C::Undo,
     C::Yank,
-    C::YankCollapseNormalMode,
+    C::YankLine,
 ];

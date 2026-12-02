@@ -1,15 +1,29 @@
 ## Key bindings
 
+Upgrading an existing configuration? See [Migrating to 0.5](migrating-to-0.5.md).
+
 The spellings in this guide are Runyte's defaults. The `keys` configuration
 section can move the application and window prefixes, their descendants, and
 advertised aliases. See [Custom key
 bindings](custom-key-bindings.md#custom-key-bindings). Live help, hints, About,
 tutorials, and action messages always show the effective spelling.
 
-Other sections document the keys of their own views: [Files and
+Other sections document the keys of their own buffer types: [Files and
 buffers](files-and-buffers.md#files-and-buffers), [Panes](panes.md#panes), [Terminals](terminals.md#terminals),
 [Git](git.md#git), [Language support](language-support.md#language-support), and [Workspaces and
 persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions).
+
+### Help and discovery
+
+| Key | Action |
+| --- | --- |
+| `Space ?` | Open contextual help |
+| `Space h k` | Describe a key sequence without executing it (`:describe-key`) |
+| `Space h a` | Browse action descriptions and contracts (`:browse-actions`) |
+| `Space h m` | Inspect the active mode’s properties and their sources (`:describe-mode`) |
+
+`Space h` is the Help prefix. Use `:copy-key-binding` after inspecting a binding
+to copy its YAML configuration.
 
 ### Editing
 
@@ -36,7 +50,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `i` / `a` / `I` / `A` | Insert before/after cursor or at line boundary |
 | `o` / `O` | Open line below / above |
 | `r` / `R` / `~` | Replace once / enter Replace mode / toggle case |
-| `v` | Enter Select mode |
+| `v` | Toggle Select mode |
 | `x` / `X` | Grow whole lines below / above, never shrinking |
 | `%` | Select the entire buffer |
 | `C` / `Alt-C` | Add a cursor on the nearest line below / above holding a character at the cursor's column, skipping the ones too short |
@@ -49,13 +63,14 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `_` | Delete trailing whitespace from every selected line; `%` then `_` strips the buffer |
 | `Alt-_` | Shrink every selection past the whitespace at its ends, without changing the text |
 | `Space p .` | Toggle dim `·`, `→`, and `¬` markers for spaces, tabs, and line endings |
-| `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `change-selection` do the same without yanking and have no default key |
+| `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `delete-selection-for-change` do the same without yanking and have no default key |
 | `y` / `p` / `P` | Yank selection or cursor character, leaving a caret / replace the selection, or paste after a bare caret / paste before |
 | `Y` | Yank every line the selection touches, as whole lines, leaving a caret |
 | `>` / `<` | Indent / unindent |
 | `J` | Join the selected lines with a space, or pull the line below up to a single-line selection or caret |
 | `Ctrl-c` | Comment or uncomment every line the selection touches, using the buffer language's line comment; also bound in Insert mode |
 | `u` / `U` | Undo / redo |
+| `.` | Repeat the last text change at the current selections |
 | `Alt-u` / `Alt-U`; `Space s u` / `Space s U` | Undo / redo selection changes, back to the last text edit |
 | `s` / `/` | Search with an escaped literal, ignoring case / with a regular expression |
 | `n` / `N` | Step to the next / previous match |
@@ -93,7 +108,34 @@ count separately. In Select mode the selection anchor stays fixed.
 | — | `select-line-up` | The former upward edge-walking behavior, for custom bindings |
 
 For example, `x x X` adds the line above the two selected lines. All four
-support counts and multiple selections.
+support counts and multiple selections. These actions mark the selection as
+linewise and preserve the current mode. The default `x` and `X` programs also
+enter Select temporarily; the next non-line gesture restores the invoking mode.
+Whole-line extent stays with the selection through pure mode changes, selection
+history and text-coordinate mapping. A motion or collapse makes it characterwise
+again. The paragraph actions use the same extent; their default keys add the same
+temporary Select step. Copying a linewise selection to the system clipboard
+includes each selected row’s terminating newline, just like a linewise register.
+For example, on a row containing `alpha`, `x` then `Space c y` copies
+`"alpha\n"`; previously the clipboard received `"alpha"` after the temporary
+Select mode ended.
+
+#### Repeating a change
+
+`.` repeats the last text-changing key gesture through the current keymap, at
+the current selections. A gesture starts in Normal and runs until the next idle
+Normal state, including Visual/Select selection building, submodes and operands,
+and Insert or Replace sessions through Escape. A count before `.` replaces
+the original leading count; without one, the original count is reused. A new
+register prefix overrides the recorded register. The replay is one undo step.
+The last change is shared across panes for the editor session.
+
+Motions and other gestures that do not change text keep the previous change.
+Command, search and picker prompts, mouse input, platform clipboard paste, and
+undo/redo do not become repeatable changes. A macro's last inner change does;
+repeating a change never replaces its own recording. Replay uses the same work
+and recursion limits as macros. Directory buffers and the directory tree retain
+`.` for hidden files.
 
 #### Selection history
 
@@ -141,13 +183,16 @@ text they cross, as in Helix:
   `one two`, as in Helix, whether or not `editor.selecting_motions` is on.
 
 Set `editor.selecting_motions: false` to make these motions move a caret too.
+An explicit `modes.normal.motions` takes priority over this shorthand; see
+[Mode properties](custom-key-bindings.md#mode-properties).
 A word is then selected with `v` first: `v e d` deletes to the end of the word.
 
 #### Yank and paste
 
 **Yank ends the gesture.** `y` and `Y` return to Normal mode and collapse each
 range to a caret on the last character copied, one caret per selection. Their
-actions are `yank-collapse-normal-mode` and `yank-line-collapse-normal-mode`.
+programs run `yank` or `yank-line`, then `selection-collapse` and `mode-enter
+normal`. The primitive actions themselves preserve the selection and mode.
 
 - That makes `y` then `p` a duplicate: the caret pastes past the text just
   yanked. A range that outlived the yank would be invisible in Normal mode
@@ -166,7 +211,7 @@ actions are `yank-collapse-normal-mode` and `yank-line-collapse-normal-mode`.
 | A range holding text | Replace that text |
 | A bare caret, linewise register (from `x y` or `Y`) | Paste whole lines |
 | A characterwise selection, linewise register | Replace exactly the span, with the register's final line ending removed; inner line breaks stay |
-| An `x`/`X` or Vim line selection, linewise register | Replace whole lines |
+| An `x`/`X` selection or a custom linewise mode, linewise register | Replace whole lines |
 
 - The register is not used up and the replacement stays selected, so the same
   content can be pasted over one range after another.
@@ -174,17 +219,25 @@ actions are `yank-collapse-normal-mode` and `yank-line-collapse-normal-mode`.
 - `P` never replaces. It is the way to paste at the start of a selection
   without giving it up.
 - `Space c p` and `Space c P` follow the same rules from the system clipboard.
-- `p` runs `paste-after-or-replace`. Its two halves are separate actions for
+- `p` runs `paste-after-or-replace` and enters Normal after pasting. A count
+  inserts that many copies in one transaction and selects the entire replacement.
+  Its two halves are separate actions for
   custom bindings, with no default key, and both leave the mode alone:
   `paste-after` always pastes after the caret or range, and
   `replace-with-register` always replaces it, taking a bare caret as the
   character under it, as `d` does. In a terminal `p` sends the register and
-  enters Insert mode; `paste-after` sends it and stays in the current mode.
+  enters Insert mode; `terminal-paste` sends it and stays in the current mode.
 
 #### Pasting images
 
 `Ctrl-v` and `Alt-v` paste from the system clipboard in Normal, Select,
-Insert, and Replace modes. When the clipboard holds an image:
+Insert, and Replace modes. Both text and image paste keep Insert/Replace;
+Normal/Select bindings return to Normal after success. Previously, pasting text
+with `Ctrl-v` in Insert returned to Normal; now you can continue typing immediately,
+just as after pasting an image. Native clipboard paste follows the same policy.
+The `clipboard-paste` action itself preserves mode; the bindings supply the tail.
+
+When the clipboard holds an image:
 
 1. The image is stored under `.runyte/cache/images/` in the workspace, named
    by the hash of its content.
@@ -432,9 +485,10 @@ all of them.
 | An edit after `n` / `N` | Changes only the match you reached |
 | A selection motion such as `e` | Turns the results into ordinary selections, with their Select-coloured endpoint cursors, and shows the selection count |
 
-`set-search-from-selection` takes the pattern `*` would, the word or selection
-under the caret, without selecting anything. It has no default key; bound as
-`[set-search-from-selection, search-next]`, it steps to the next occurrence of
+`search-set-from-selection` takes the pattern `*` would, the word or selection
+under the caret, without selecting anything. The default `*` follows it with
+`search-select-all-matches` and Select mode entry. Bound as
+`[search-set-from-selection, search-next]`, it steps to the next occurrence of
 the word under the caret instead of selecting all of them.
 
 #### Preview while typing
@@ -515,7 +569,7 @@ commits. `Space / a` and `Space / p` open that Finder over a wider scope.
 | `Space f` or `Space / f` | Open the Finder over files, buffers, and terminals by name or content; `Tab` switches modes and `Ctrl-t` toggles preview |
 | `Space / a` | The same Finder over every file, ignore files not consulted |
 | `Space / p` | The same unfiltered Finder rooted at a typed path, inside the workspace or outside it |
-| `Tab f` in a directory | The same Finder rooted at the directory the explorer shows (`:open-explorer-finder`) |
+| `Tab f` in a directory | The same Finder rooted at the directory the explorer shows (`:directory-open-finder`) |
 | `Space s c` | Keep only the primary selection in any multi-selection |
 | `Space s e` / `Space s b` | Put a cursor at the end / start of every selected line |
 | `Space s a` or `&` | Pad with spaces until every cursor shares the rightmost display column |
@@ -849,7 +903,9 @@ pairs.
 
 ### Macros
 
-Macros live in the `Space m` namespace.
+Recorded macros live in the `Space m` namespace.
+[Configured macros](custom-key-bindings.md#configured-macros) use named or inline
+key sequences and can be bound in any program-executing mode.
 
 | Key | Action |
 | --- | --- |

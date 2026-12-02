@@ -18,7 +18,7 @@ fn send(app: &mut App, spelling: &str) {
 #[test]
 fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
     let (mut app, terminal) = terminal_app(
-        "scopes: {terminal: {insert: {F6: enter-normal-mode, 'Ctrl-4': null, 'Ctrl-\\': null}}}",
+        "bind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    Ctrl-4: null\n    Ctrl-\\: null\n",
     );
     for spelling in ["Ctrl-4", "Ctrl-\\", "Esc", "a", "Shift-F6"] {
         let before = app.terminals.get(terminal).unwrap().input_generation();
@@ -41,7 +41,7 @@ fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
 
 #[test]
 fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
-    let (mut app, terminal) = terminal_app("scopes: {terminal: {insert: {'F7 z': toggle-zen}}}");
+    let (mut app, terminal) = terminal_app("bind:\n  terminal-insert:\n    F7 z: toggle-zen\n");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F7");
     assert!(!app.grammar.pending_sequence().is_empty());
@@ -71,7 +71,7 @@ fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
 #[cfg(any(unix, windows))]
 fn explicit_session_action_in_standalone_reports_unavailable_without_child_input() {
     let (mut app, terminal) =
-        terminal_app("scopes: {terminal: {insert: {F8: next-running-session}}}");
+        terminal_app("bind:\n  terminal-insert:\n    F8: session-next-running\n");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F8");
     assert_eq!(app.status, "session navigation needs mux mode");
@@ -97,7 +97,7 @@ fn terminal_review_refuses_exactly_what_help_leaves_out() {
         app.status.clear();
         app.panes.get_mut(&app.active_pane).unwrap().terminal = Some(terminal);
         assert_eq!(app.key_binding_scope(), BindingScope::Terminal);
-        let consumed = app.execute_terminal_command(terminal, command, false);
+        let consumed = app.execute_terminal_command_count(terminal, command, false, 1);
         let refusal = app.status.contains("needs a buffer");
         if admits_command(BindingScope::Terminal, command) {
             if refusal {
@@ -154,7 +154,8 @@ fn terminal_keys_help_leaves_out_are_refused_when_pressed() {
         }
         // A command missing its syntax tree or language server is refused
         // before the terminal is asked.
-        let refused = app.status.contains("needs a buffer")
+        let refused = app.status.contains("needs an editable buffer")
+            || app.status.contains("needs a buffer")
             || app.status.contains("is unavailable for this buffer")
             || app.status.contains("is unsupported");
         if !refused {
@@ -423,4 +424,709 @@ fn selection_history_keeps_terminal_search_steps_in_step() {
     assert_eq!(anchor(&app), 1);
     send(&mut app, "N");
     assert_eq!(anchor(&app), 0);
+}
+
+#[test]
+fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
+    let (mut app, terminal) = terminal_app("{}");
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"foo bar foo".to_vec(),
+    });
+    app.mode = Mode::Select;
+    app.terminals
+        .get_mut(terminal)
+        .unwrap()
+        .search_review("foo", false)
+        .unwrap();
+    let selected = app
+        .terminals
+        .get_mut(terminal)
+        .unwrap()
+        .review_selection_text();
+    send(&mut app, "y");
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .review_selection_text(),
+        selected
+    );
+    for key in ["n", "N"] {
+        send(&mut app, key);
+        assert_eq!(app.mode, Mode::Normal);
+    }
+    app.registers.insert(
+        '"',
+        Register {
+            text: "x".into(),
+            linewise: false,
+            directory: None,
+        },
+    );
+    for key in ["p", "P"] {
+        app.mode = Mode::Select;
+        send(&mut app, "3");
+        send(&mut app, key);
+        assert_eq!(app.mode, Mode::Select);
+        assert!(app.status.contains("terminal input queue"));
+    }
+    app.set_system_clipboard(Box::new(MemoryClipboard(Arc::new(Mutex::new("x".into())))));
+    for key in ["p", "P"] {
+        app.mode = Mode::Select;
+        for key in ["3", "Space", "c", key] {
+            send(&mut app, key);
+        }
+        assert_eq!(app.mode, Mode::Select);
+    }
+}
+
+#[test]
+fn configured_modal_terminal_binding_replaces_the_default() {
+    for mode in ["normal", "select"] {
+        let owner = if mode == "normal" {
+            "terminal"
+        } else {
+            "terminal-select"
+        };
+        let (mut app, terminal) = terminal_app(&format!("bind: {{{owner}: {{p: yank}}}}"));
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"foo".to_vec(),
+        });
+        app.mode = if mode == "normal" {
+            Mode::Normal
+        } else {
+            Mode::Select
+        };
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .search_review("foo", false)
+            .unwrap();
+        let before = app.terminals.get(terminal).unwrap().input_generation();
+        send(&mut app, "p");
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            before
+        );
+        assert_eq!(app.registers[&'"'].text, "foo");
+        assert_eq!(
+            app.mode,
+            if mode == "normal" {
+                Mode::Normal
+            } else {
+                Mode::Select
+            }
+        );
+    }
+}
+
+#[test]
+fn terminal_actions_do_not_fall_through_to_the_hidden_document() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    let before = app.active().selection.clone();
+    for command in [
+        EditorCommand::TerminalUndoPaste,
+        EditorCommand::TerminalEnterInput,
+        EditorCommand::TerminalPaste,
+        EditorCommand::TerminalClipboardPasteText,
+        EditorCommand::TerminalSearch,
+        EditorCommand::TerminalSearchRegex,
+        EditorCommand::TerminalSearchNext,
+        EditorCommand::TerminalSearchPrevious,
+    ] {
+        app.execute_editor_command(command).unwrap();
+        assert!(app.status_error, "{command:?}: {}", app.status);
+        assert_eq!(app.status, "this action needs a terminal");
+        assert_eq!(app.active().selection, before);
+        assert_eq!(app.mode, Mode::Normal);
+    }
+}
+
+#[test]
+fn terminal_review_search_actions_preserve_mode_and_document_query() {
+    let (mut app, terminal) = terminal_app("{}");
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"foo bar foo".to_vec(),
+    });
+    app.search.pattern = "document query".into();
+    app.terminals
+        .get_mut(terminal)
+        .unwrap()
+        .search_review("foo", false)
+        .unwrap();
+    for mode in [Mode::Normal, Mode::Select] {
+        app.set_editing_role(mode);
+        for command in [
+            EditorCommand::TerminalSearchNext,
+            EditorCommand::TerminalSearchPrevious,
+        ] {
+            app.execute_editor_command(command).unwrap();
+            assert!(!app.status_error, "{}", app.status);
+            assert_eq!(app.mode, mode);
+            assert_eq!(app.search.pattern, "document query");
+        }
+    }
+}
+
+/// Independent dispatch inventory: a new terminal branch needs a meaning audit.
+#[test]
+fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
+    use EditorCommand as C;
+    use std::collections::BTreeSet;
+    let terminal = [
+        C::TerminalUndoPaste,
+        C::TerminalEnterInput,
+        C::TerminalClipboardPasteText,
+        C::TerminalPaste,
+        C::TerminalSearch,
+        C::TerminalSearchNext,
+        C::TerminalSearchPrevious,
+        C::TerminalSearchRegex,
+    ];
+    let shared = [
+        C::ClipboardYank,
+        C::CollapseSelection,
+        C::CopySelectionDown,
+        C::CopySelectionUp,
+        C::ExtendLineAbove,
+        C::ExtendLineBelow,
+        C::FitSelectionForNormalMode,
+        C::GotoFile,
+        C::GotoNextParagraph,
+        C::GotoPreviousParagraph,
+        C::GotoWindowBottom,
+        C::GotoWindowCenter,
+        C::GotoWindowTop,
+        C::GotoWord,
+        C::HalfPageDown,
+        C::HalfPageUp,
+        C::JumpBackward,
+        C::JumpBackwardBuffer,
+        C::JumpForward,
+        C::JumpForwardBuffer,
+        C::KeepPrimarySelection,
+        C::MoveDown,
+        C::MoveFileEnd,
+        C::MoveFileStart,
+        C::MoveFirstNonWhitespace,
+        C::MoveLeft,
+        C::MoveLineEnd,
+        C::MoveLineStart,
+        C::MoveLongWordBackward,
+        C::MoveLongWordEnd,
+        C::MoveLongWordForward,
+        C::MoveRight,
+        C::MoveUp,
+        C::MoveWordBackward,
+        C::MoveWordEnd,
+        C::MoveWordForward,
+        C::PageDown,
+        C::PageUp,
+        C::ScrollViewDown,
+        C::ScrollViewUp,
+        C::SelectAll,
+        C::SelectLine,
+        C::SelectLineUp,
+        C::SelectionRedo,
+        C::SelectionUndo,
+        C::Yank,
+        C::YankLine,
+    ];
+    let pending_4c2: [C; 0] = [];
+    let expected = terminal
+        .iter()
+        .chain(&shared)
+        .chain(&pending_4c2)
+        .map(|command| format!("{command:?}"))
+        .collect::<BTreeSet<_>>();
+    let source = include_str!("../terminal_workflows.rs").replace("\r\n", "\n");
+    for source in [source.clone(), source.replace("\n", "\r\n")] {
+        let source = source.replace("\r\n", "\n");
+        let source = source
+            .split_once("pub(super) fn execute_terminal_command_count(")
+            .expect("terminal workflow source must contain the counted command dispatcher")
+            .1
+            .split_once("\n    }\n")
+            .expect("terminal command dispatcher must end with an indented closing brace")
+            .0;
+        let actual = source
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim().strip_prefix("| ").unwrap_or(line.trim());
+                line.starts_with("Command::")
+                    .then_some(line.split("=>").next().unwrap())
+            })
+            .flat_map(|pattern| {
+                pattern.split("Command::").skip(1).map(|command| {
+                    command
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect::<String>()
+                })
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            actual, expected,
+            "audit new terminal meanings before adding dispatch branches"
+        );
+    }
+    for command in shared {
+        assert!(
+            command
+                .descriptor()
+                .view_overrides
+                .iter()
+                .any(|view| view.scope == BindingScope::Terminal),
+            "{command:?} needs terminal view prose"
+        );
+    }
+    for command in terminal {
+        assert!(command.metadata().name.starts_with("terminal-"));
+    }
+}
+
+#[test]
+fn terminal_yank_line_preserves_review_until_default_y_collapses_it() {
+    let (mut app, terminal) = terminal_app("{}");
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"alpha beta\r\ngamma".to_vec(),
+    });
+    app.terminals
+        .get_mut(terminal)
+        .unwrap()
+        .search_review("beta", false)
+        .unwrap();
+    app.set_editing_role(Mode::Select);
+    let before = app
+        .terminals
+        .get_mut(terminal)
+        .unwrap()
+        .review_selection_text();
+    app.execute_editor_command(EditorCommand::YankLine).unwrap();
+    assert_eq!(app.registers[&'"'].text, "alpha beta\n");
+    assert!(app.registers[&'"'].linewise);
+    assert_eq!(app.mode, Mode::Select);
+    assert_eq!(
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .review_selection_text(),
+        before
+    );
+    send(&mut app, "Y");
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(app.registers[&'"'].text, "alpha beta\n");
+    assert!(
+        app.terminals
+            .get(terminal)
+            .unwrap()
+            .review_selection_state()
+            .unwrap()
+            .1
+            .primary()
+            .is_empty()
+    );
+}
+
+#[test]
+fn terminal_yank_line_deduplicates_rows_touched_by_disjoint_ranges() {
+    let (mut app, terminal) = terminal_app("{}");
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"alpha beta\r\ngamma delta".to_vec(),
+    });
+    let session = app.terminals.get_mut(terminal).unwrap();
+    session.begin_review();
+    let generation = session.review_selection_state().unwrap().0;
+    let selection = Selection::new(
+        vec![Range::point(0), Range::new(6, 13), Range::point(18)],
+        1,
+    );
+    assert!(session.restore_review_selection(generation, selection.clone()));
+    assert_eq!(
+        session.review_selected_lines_text(),
+        "alpha beta\ngamma delta\n"
+    );
+    assert_eq!(session.review_selection_state().unwrap().1, &selection);
+}
+
+#[test]
+fn terminal_input_keys_resume_the_child_without_editing_the_hidden_document() {
+    for spelling in ["i", "a", "I", "A", "o", "O"] {
+        let (mut app, terminal) = terminal_app("{}");
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"review output".to_vec(),
+        });
+        app.terminals.get_mut(terminal).unwrap().select_all_review();
+        app.set_editing_role(Mode::Select);
+        let text = app.active_buffer().text().to_string();
+        let selection = app.active().selection.clone();
+        let generation = app.terminals.get(terminal).unwrap().input_generation();
+        send(&mut app, spelling);
+        assert!(!app.status_error, "{spelling}: {}", app.status);
+        assert_eq!(app.mode, Mode::Insert, "{spelling}");
+        assert!(!app.terminals.get(terminal).unwrap().reviewing());
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            generation
+        );
+        assert_eq!(app.active_buffer().text().to_string(), text);
+        assert_eq!(app.active().selection, selection);
+    }
+}
+
+#[test]
+fn document_editing_actions_are_not_terminal_input_aliases() {
+    let (mut app, terminal) = terminal_app("{}");
+    for command in [
+        EditorCommand::Undo,
+        EditorCommand::AppendAfter,
+        EditorCommand::InsertLineStart,
+        EditorCommand::InsertLineEnd,
+        EditorCommand::OpenLineAbove,
+        EditorCommand::OpenLineBelow,
+    ] {
+        app.terminals.get_mut(terminal).unwrap().begin_review();
+        app.set_editing_role(Mode::Normal);
+        let generation = app.terminals.get(terminal).unwrap().input_generation();
+        app.execute_editor_command(command).unwrap();
+        assert!(app.status_error, "{command:?}: {}", app.status);
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(app.terminals.get(terminal).unwrap().reviewing());
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            generation
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_undo_paste_is_separate_from_document_undo_and_preserves_mode() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_terminal(Some("/bin/cat".into()));
+    let terminal = app.active_terminal().unwrap();
+    assert!(app.terminals.get_mut(terminal).unwrap().send_text("paste"));
+    app.set_editing_role(Mode::Normal);
+    send(&mut app, "u");
+    assert!(!app.status_error, "{}", app.status);
+    assert!(app.status.contains("erase 5 pasted characters"));
+    assert_eq!(app.mode, Mode::Normal);
+    app.execute_editor_command(EditorCommand::TerminalUndoPaste)
+        .unwrap();
+    assert!(!app.status_error);
+    assert!(app.status.contains("nothing Runyte sent"));
+    assert!(
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .send_text("already run\n")
+    );
+    app.execute_editor_command(EditorCommand::TerminalUndoPaste)
+        .unwrap();
+    assert!(app.status_error);
+    assert!(app.status.contains("already run"));
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn whole_row_yank_handles_trimmed_blank_review_rows() {
+    let (mut app, terminal) = terminal_app("{}");
+    let session = app.terminals.get_mut(terminal).unwrap();
+    session.begin_review();
+    session.move_review(crate::terminal::ReviewMotion::HalfPageDown, false);
+    assert_eq!(
+        session.review_selection_state().unwrap().1.primary().head,
+        12
+    );
+    assert_eq!(session.review_selected_lines_text(), "\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn counted_terminal_undo_consumes_line_gesture_without_restoring_mode() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_terminal(Some("/bin/cat".into()));
+    let terminal = app.active_terminal().unwrap();
+    assert!(app.terminals.get_mut(terminal).unwrap().send_text("one"));
+    app.set_editing_role(Mode::Normal);
+    send(&mut app, "x");
+    assert_eq!(app.mode, Mode::Select);
+    send(&mut app, "2");
+    send(&mut app, "u");
+    assert_eq!(app.mode, Mode::Select);
+    assert!(!app.status_error, "{}", app.status);
+    assert!(app.status.contains("nothing Runyte sent"));
+    send(&mut app, "x");
+    app.execute_editor_command(EditorCommand::TerminalUndoPaste)
+        .unwrap();
+    assert_eq!(app.mode, Mode::Select);
+    assert!(!app.status_error);
+}
+
+#[test]
+fn terminal_input_refuses_missing_insert_role_before_discarding_review() {
+    let config: Config = serde_yaml::from_str(
+        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+    ).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    let terminal = app.terminals.insert_test_session(80, 24);
+    app.panes.get_mut(&app.active_pane).unwrap().terminal = Some(terminal);
+    app.set_editing_role(Mode::Normal);
+    app.terminals.get_mut(terminal).unwrap().select_all_review();
+    let before = app
+        .terminals
+        .get(terminal)
+        .unwrap()
+        .review_selection_state()
+        .map(|(generation, selection)| (generation, selection.clone()));
+    app.execute_editor_command(EditorCommand::TerminalEnterInput)
+        .unwrap();
+    assert!(app.status_error);
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(app.terminals.get(terminal).unwrap().reviewing());
+    assert_eq!(
+        app.terminals
+            .get(terminal)
+            .unwrap()
+            .review_selection_state()
+            .map(|(generation, selection)| (generation, selection.clone())),
+        before
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_undo_paste_replays_against_only_the_latest_child_input() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_terminal(Some("/bin/cat".into()));
+    let terminal = app.active_terminal().unwrap();
+    app.set_editing_role(Mode::Normal);
+    assert!(app.terminals.get_mut(terminal).unwrap().send_text("first"));
+    for spelling in ["Space", "m", "m", "u", "Space", "m", "m"] {
+        send(&mut app, spelling);
+    }
+    assert!(app.recording_macro.is_none());
+    assert!(app.terminals.get_mut(terminal).unwrap().send_text("second"));
+    for spelling in ["Space", "m", "r"] {
+        send(&mut app, spelling);
+    }
+    finish_macro_replay(&mut app);
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(matches!(
+        app.terminals.get_mut(terminal).unwrap().undo_sent_text(),
+        SentTextUndo::NothingSent
+    ));
+}
+
+#[test]
+fn terminal_configuration_rejects_document_editing_identities() {
+    for name in [
+        "undo",
+        "enter-insert-mode",
+        "append-after",
+        "insert-line-start",
+        "insert-line-end",
+        "open-line-above",
+        "open-line-below",
+        "enter-replace-mode",
+    ] {
+        let mut config = Config::default();
+        config
+            .merge_keys_source(&format!("bind:\n  terminal:\n    F6: {name}\n"))
+            .unwrap();
+        let result = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(!result.errors.is_empty(), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_undo_refusal_stops_its_program_before_leaving_the_terminal() {
+    let mut config = Config::default();
+    config
+        .merge_keys_source("bind: {terminal: {F6: [terminal-undo-paste, terminal-leave]}}")
+        .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.open_terminal(Some("/bin/cat".into()));
+    let terminal = app.active_terminal().unwrap();
+    assert!(
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .send_text("submitted\n")
+    );
+    app.set_editing_role(Mode::Normal);
+    send(&mut app, "F6");
+    assert!(app.status_error);
+    assert_eq!(app.active_terminal(), Some(terminal));
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn switching_terminal_sessions_discards_a_temporary_mode() {
+    let (mut app, first) = terminal_app("{}");
+    let second = app.terminals.insert_test_session(80, 24);
+    app.set_editing_role(Mode::Normal);
+    send(&mut app, "x");
+    assert!(app.line_select.is_some());
+    app.show_terminal(second);
+    assert_ne!(app.active_terminal(), Some(first));
+    assert!(app.line_select.is_none());
+}
+
+#[test]
+fn supplied_terminal_search_continues_only_after_a_match() {
+    for (pattern, found) in [("foo", true), ("absent", false), ("[", false)] {
+        let (mut app, terminal) = terminal_app(&format!(
+            "bind: {{terminal: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}"
+        ));
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"foo bar foo".to_vec(),
+        });
+        app.search.pattern = "document query".into();
+        app.set_editing_role(Mode::Normal);
+        send(&mut app, "F6");
+        assert_eq!(app.mode, Mode::Normal);
+        assert_eq!(app.maximized.is_some(), found);
+        assert_eq!(app.search.pattern, "document query");
+    }
+}
+
+#[test]
+fn step_extension_and_register_overrides_apply_to_terminal_review() {
+    let (mut app, terminal) = terminal_app(
+        "bind: {terminal: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}",
+    );
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"abcdef".to_vec(),
+    });
+    app.set_editing_role(Mode::Normal);
+    app.terminals
+        .get_mut(terminal)
+        .unwrap()
+        .search_review("a", false)
+        .unwrap();
+    send(&mut app, "F6");
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(app.registers[&'a'].text, "abc");
+    send(&mut app, "F7");
+    let selection = app
+        .terminals
+        .get(terminal)
+        .unwrap()
+        .review_selection_state()
+        .unwrap()
+        .1;
+    assert!(selection.primary().is_empty());
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn conditions_read_terminal_review_instead_of_the_backing_buffer() {
+    for (condition, ranges, expected) in [
+        ("selection-has-text", vec![Range::point(0)], false),
+        ("selection-has-text", vec![Range::new(0, 2)], true),
+        (
+            "multiple-selections",
+            vec![Range::point(0), Range::point(4)],
+            true,
+        ),
+        ("read-only", vec![Range::point(0)], true),
+        ("{buffer-type: terminal}", vec![Range::point(0)], true),
+    ] {
+        let (mut app, terminal) = terminal_app(&format!(
+            "bind: {{terminal: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}"
+        ));
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"abcdef".to_vec(),
+        });
+        app.set_editing_role(Mode::Normal);
+        let session = app.terminals.get_mut(terminal).unwrap();
+        session.begin_review();
+        let generation = session.review_selection_state().unwrap().0;
+        assert!(session.restore_review_selection(generation, Selection::new(ranges, 0)));
+        send(&mut app, "F6");
+        assert_eq!(
+            app.registers.contains_key(&'"'),
+            expected,
+            "{condition}: {}",
+            app.status
+        );
+    }
+}
+
+#[test]
+fn mode_entry_captures_and_focuses_terminal_review_without_editing_hidden_buffer() {
+    for temporary in [false, true] {
+        let (mut app, terminal) = terminal_app("{}");
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: (0..60)
+                .map(|i| format!("line {i}\r\n"))
+                .collect::<String>()
+                .into_bytes(),
+        });
+        app.terminals.get_mut(terminal).unwrap().begin_review();
+        let generation = app
+            .terminals
+            .get(terminal)
+            .unwrap()
+            .review_selection_state()
+            .unwrap()
+            .0;
+        app.terminals
+            .get_mut(terminal)
+            .unwrap()
+            .restore_review_selection(generation, Selection::point(0));
+        let before = app.active().selection.clone();
+        let text = app.active_buffer().text().to_string();
+        let invocation = if temporary {
+            CommandInvocation::from_parts(
+                crate::command::CommandId::Editor(EditorCommand::ModeEnter),
+                crate::command::InvocationParameters::TemporaryMode("select".into()),
+                Default::default(),
+            )
+            .unwrap()
+        } else {
+            CommandInvocation::mode_entry(Mode::Select)
+        };
+        app.execute(invocation).unwrap();
+        assert_eq!(app.mode, Mode::Select);
+        assert!(app.terminals.get(terminal).unwrap().reviewing());
+        assert!(app.terminals.get(terminal).unwrap().scroll() > 0);
+        assert_eq!(app.active().selection, before);
+        assert_eq!(app.active_buffer().text().to_string(), text);
+        assert_eq!(app.line_select.is_some(), temporary);
+    }
+}
+
+#[test]
+fn configured_terminal_macro_replays_into_the_live_pty_route() {
+    let (mut app, terminal) =
+        terminal_app("bind: {terminal-insert: {F6: {macro-keys: 'hello<Enter>'}}}");
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "F6");
+    finish_macro_replay(&mut app);
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 6
+    );
+    assert_eq!(app.mode, Mode::Insert);
 }

@@ -489,7 +489,7 @@ fn document_outline_direct_colon_and_key_paths_share_identity_and_jump_unicode()
 
     app.list = None;
     app.list_actions.clear();
-    for spelling in ["outline", "document-outline"] {
+    for spelling in ["outline", "syntax-document-outline"] {
         let parsed = parse_colon_command(spelling).unwrap();
         assert_eq!(
             parsed.id(),
@@ -1011,7 +1011,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     let macos_bindings = if cfg!(target_os = "macos") { 3 } else { 0 };
     assert_eq!(
         bindings.len(),
-        709 + macos_bindings,
+        739 + macos_bindings,
         "current binding inventory changed"
     );
 
@@ -1037,7 +1037,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     }
     assert_eq!(
         rows.len(),
-        1208 + 2 * macos_bindings,
+        1256 + 2 * macos_bindings,
         "mode-expanded binding inventory changed"
     );
 
@@ -1060,7 +1060,10 @@ fn command_inventory_classifies_every_command_and_current_binding() {
         } else if shared_colon.contains(command) {
             CommandExposure::SharedColon
         } else if bindings.iter().any(|binding| {
-            binding.target == BindingTarget::Editor(*command)
+            binding
+                .program
+                .iter()
+                .any(|action| action.target() == BindingTarget::Editor(*command))
                 && binding.availability == BindingAvailability::Implemented
         }) || crate::keymap::default_keymap()
             .all_context_actions()
@@ -3110,7 +3113,7 @@ fn completed_actions_keep_specific_success_details() {
 }
 
 #[test]
-fn counted_colon_binding_echoes_failure_and_retains_its_info_notification() {
+fn counted_colon_binding_runs_and_echoes_the_actions_actual_failure() {
     let mut app = App::new(Config::default(), None).unwrap();
 
     press(&mut app, '2');
@@ -3118,17 +3121,13 @@ fn counted_colon_binding_echoes_failure_and_retains_its_info_notification() {
     press(&mut app, 'r');
 
     assert!(app.status_error);
-    assert_eq!(
-        app.status,
-        "Reload the active view does not support a count"
-    );
+    assert_eq!(app.status, "buffer is not a file");
     assert_eq!(
         app.displayed_status_message(),
-        "2 Space r (Reload the active view · failed: Reload the active view does not \
-             support a count)"
+        "2 Space r (Reload the active buffer · failed: buffer is not a file)"
     );
     assert!(app.displayed_status_message_is_error());
-    assert_eq!(app.unread_notification_counts().infos, 1);
+    assert_eq!(app.unread_notification_counts().errors, 1);
 }
 
 #[test]

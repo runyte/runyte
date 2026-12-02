@@ -17,6 +17,8 @@ import tempfile
 import time
 import zlib
 
+from native_readiness import has_debug_witness, painted_host, wait_until
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=pathlib.Path, default=pathlib.Path("target/debug/runyte-desktop"))
 parser.add_argument("--output", type=pathlib.Path)
@@ -37,10 +39,16 @@ parser.add_argument("--max-idle-wakeups", type=float, help="with --latency, fail
 parser.add_argument("--input-burst", action="store_true", help="verify a rapid ordered key burst is saved without loss")
 parser.add_argument("--paint-styles", action="store_true", help="capture styled terminal cells, including wide glyphs and decorated emoji")
 parser.add_argument("--paint-reference", type=pathlib.Path, help="compare styled-cell pixels against an earlier --paint-styles output directory")
+parser.add_argument("--debug-readiness", action="store_true", help="require debug witnesses (automatically enabled when compiled into the binary)")
 args = parser.parse_args()
+if args.debug_readiness and not (args.document_preview and args.mux):
+    parser.error("--debug-readiness requires --document-preview --mux")
 if args.configured_mode and (not args.mux or args.graphical_launch or args.startup_failure):
     parser.error('--configured-mode requires --mux and excludes --graphical-launch and --startup-failure')
 binary = args.binary.resolve()
+debug_readiness = args.debug_readiness or has_debug_witness(binary)
+print('Host readiness: ' + ('painted debug witness' if debug_readiness else
+      'release compatibility pauses; no production paint witness'), flush=True)
 fixture = tempfile.TemporaryDirectory(prefix="runyte-native-window-")
 storage = pathlib.Path(fixture.name)
 root = storage / "project"
@@ -109,6 +117,10 @@ xt.XTestFakeMotionEvent.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_int,C.c_ulong]
 xt.XTestFakeButtonEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
 x.XCreateSimpleWindow.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_uint,C.c_ulong,C.c_ulong]
 x.XCreateSimpleWindow.restype=C.c_ulong
+x.XGetSelectionOwner.argtypes=[C.c_void_p,C.c_ulong]
+x.XGetSelectionOwner.restype=C.c_ulong
+x.XSetSelectionOwner.argtypes=[C.c_void_p,C.c_ulong,C.c_ulong,C.c_ulong]
+x.XSync.argtypes=[C.c_void_p,C.c_int]
 x.XConvertSelection.argtypes=[C.c_void_p,C.c_ulong,C.c_ulong,C.c_ulong,C.c_ulong,C.c_ulong]
 x.XPending.argtypes=[C.c_void_p]
 x.XNextEvent.argtypes=[C.c_void_p,C.c_void_p]
@@ -126,8 +138,12 @@ class ClientData(C.Union):
     _fields_ = [("b", C.c_char * 20), ("s", C.c_short * 10), ("l", C.c_long * 5)]
 class ClientMessage(C.Structure):
     _fields_ = [("type", C.c_int), ("serial", C.c_ulong), ("send_event", C.c_int), ("display", C.c_void_p), ("window", C.c_ulong), ("message_type", C.c_ulong), ("format", C.c_int), ("data", ClientData)]
+class SelectionEvent(C.Structure):
+    _fields_ = [("type", C.c_int), ("serial", C.c_ulong), ("send_event", C.c_int),
+                ("display", C.c_void_p), ("requestor", C.c_ulong), ("selection", C.c_ulong),
+                ("target", C.c_ulong), ("property", C.c_ulong), ("time", C.c_ulong)]
 class XEvent(C.Union):
-    _fields_ = [("client", ClientMessage), ("padding", C.c_long * 24)]
+    _fields_ = [("client", ClientMessage), ("selection", SelectionEvent), ("padding", C.c_long * 24)]
 x.XInternAtom.argtypes = [C.c_void_p, C.c_char_p, C.c_int]
 x.XInternAtom.restype = C.c_ulong
 x.XSendEvent.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.c_long, C.POINTER(XEvent)]
@@ -156,7 +172,10 @@ existing=set(children(x.XDefaultRootWindow(d)))
 env=os.environ.copy();env.pop('WAYLAND_DISPLAY',None)
 # A harness started from a Runyte terminal must not hand its parent context to the fixture.
 for inherited in [key for key in env if key.startswith('RUNYTE_') and key != 'RUNYTE_NATIVE_PAINT_TIMING']:env.pop(inherited)
-env['RUNYTE_INPUT_TRACE']=str(storage/'input.log')
+env['RUNYTE_INPUT_TRACE']=str(storage/'input-{pid}.log')
+if args.mux and debug_readiness:
+    (storage/'native-state').mkdir()
+    env['RUNYTE_NATIVE_TEST_STATE']=str(storage/'native-state')
 env['HOME']=str(storage/'home')
 env['XDG_STATE_HOME']=str(storage/'state')
 env['RUNYTE_TEST_STATE_HOME']=str(storage/'state/runyte')
@@ -174,7 +193,7 @@ if args.no_system_fonts:
     env['FONTCONFIG_FILE'] = str(fontconfig)
 if args.document_preview:
     with (storage / 'config/config.yaml').open('a') as config:
-        config.write('editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: focus-window-left\n      Ctrl-Right: focus-window-right\n      Ctrl-Up: focus-window-up\n      Ctrl-Down: focus-window-down\n')
+        config.write('editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n')
     import shutil
     fixtures = pathlib.Path(__file__).resolve().parents[1] / 'crates/runyte-preview/fixtures'
     for source in fixtures.iterdir():
@@ -264,7 +283,9 @@ try:
         for c in s:
             sym,shift=specials.get(c,(c.lower(),c.isupper()))
             key(sym,shift,delay=delay)
-    def command(s,burst=False):text(':'+s,delay=0 if burst else .025);key('Return');time.sleep(.7)
+    def command(s,burst=False,pause=True):
+        text(':'+s,delay=0 if burst else .025);key('Return')
+        if pause:time.sleep(.7)
     def close_window():
         event = XEvent()
         event.client.type = 33
@@ -295,15 +316,31 @@ try:
         button(number,True);button(number,False)
         if ctrl:xt.XTestFakeKeyEvent(d,code,0,0)
         x.XFlush(d);time.sleep(.3)
+    def reset_clipboard():
+        # This fixture owns an isolated X server. Remove the previous selection
+        # so even a repeated copy must publish anew before it can be read.
+        x.XSetSelectionOwner(d,x.XInternAtom(d,b'CLIPBOARD',0),0,0)
+        x.XSync(d,0)
+    def copy_key(sym='c', shift=True, ctrl=True):
+        reset_clipboard()
+        key(sym,shift=shift,ctrl=ctrl)
     def clipboard(mime):
+        selection=x.XInternAtom(d,b'CLIPBOARD',0)
+        wait_until(lambda:x.XGetSelectionOwner(d,selection),
+                   'editor did not publish clipboard ownership',
+                   timeout=5,alive=lambda:p.poll() is None)
+
         requestor=x.XCreateSimpleWindow(d,x.XDefaultRootWindow(d),0,0,1,1,0,0,0)
         prop=x.XInternAtom(d,b'RUNYTE_TEST_CLIPBOARD',0)
-        x.XConvertSelection(d,x.XInternAtom(d,b'CLIPBOARD',0),x.XInternAtom(d,mime,0),prop,requestor,0);x.XFlush(d)
+        target=x.XInternAtom(d,mime,0)
+        x.XConvertSelection(d,selection,target,prop,requestor,0);x.XFlush(d)
         result=None
         for _ in range(100):
             while x.XPending(d):
                 event=XEvent();x.XNextEvent(d,C.byref(event))
-                if event.client.type==31:
+                if (event.client.type==31 and event.selection.requestor==requestor
+                        and event.selection.selection==selection and event.selection.target==target):
+                    assert event.selection.property==prop, 'clipboard refused requested target'
                     actual=C.c_ulong();fmt=C.c_int();count=C.c_ulong();after=C.c_ulong();data=C.POINTER(C.c_ubyte)()
                     x.XGetWindowProperty(d,requestor,prop,0,4*1024*1024,1,0,C.byref(actual),C.byref(fmt),C.byref(count),C.byref(after),C.byref(data))
                     if data:
@@ -343,7 +380,7 @@ try:
         assert p.poll() is None, 'refusal disappeared before close'
         assert (root/'notes.txt').read_text().startswith('Runyte native window')
         assert not list(storage.rglob('context.lock')), 'refusal started context services'
-        assert not (storage/'input.log').exists(), 'refusal constructed editor input handling'
+        assert not list(storage.glob('input-*.log')), 'refusal constructed editor input handling'
         assert not (root/'.runyte').exists(), 'refusal started workspace storage'
         assert not (storage/'config/state').exists(), 'refusal created rejected state storage'
         close_window(); p.wait(timeout=15)
@@ -387,13 +424,59 @@ try:
         empty=pixel(600,400)
         assert pixel(1083,400)==empty and pixel(600,803)==empty, ('margin differs from theme background', hex(empty), hex(pixel(1083,400)), hex(pixel(600,803)))
         x.XResizeWindow(d,win,geometry.width,geometry.height);x.XFlush(d);time.sleep(1)
+    def native_states():
+        states = []
+        for path in sorted((storage/'native-state').glob('host-*.json')):
+            try:states.append(json.loads(path.read_text()))
+            except (OSError, ValueError):pass
+        return states
+    def wait_host(project, predicate, message, previous_attachment=None):
+        if not debug_readiness:
+            # Release builds have no paint witness. Preserve existing acceptance
+            # timing until production exposes attachment/input readiness (#184).
+            time.sleep(1)
+            return None
+        state = wait_until(lambda:painted_host(native_states(),project,predicate,previous_attachment),
+                           message,alive=lambda:p.poll() is None)
+        if args.output:
+            with (args.output/'readiness.jsonl').open('a') as output:
+                output.write(json.dumps({'check':message,'state':state})+'\n')
+        return state
+    def attachment(project):
+        return next((state['attachment'] for state in native_states()
+                     if state['workspace']==str(project)), None)
+    def switch_workspace(project, command_text=None):
+        previous = attachment(project)
+        if command_text is None:
+            key('w',ctrl=True);key('a')
+        else:
+            command(command_text,pause=False)
+        wait_host(project,lambda state:state['mode']=='Normal',
+                  'workspace attachment was not painted in Normal mode',previous)
+    def active_state(state):
+        return next((pane for pane in state['panes'] if pane['id'] == state['active_pane']), {})
+    def open_preview(project, filename):
+        if not debug_readiness:
+            command('open '+filename);command('preview');time.sleep(1)
+            return
+        command('open '+filename,pause=False)
+        wait_host(project, lambda state: state['mode']=='Normal' and
+                  active_state(state).get('path')==str(project/filename),
+                  'open did not reach the expected file in Normal mode')
+        command('preview',pause=False)
+        wait_host(project, lambda state: state['mode']=='Normal' and
+                  active_state(state).get('path')==str(project/filename) and
+                  active_state(state).get('preview') is not None,
+                  'preview did not publish a capture for the active file')
+    if args.mux:
+        wait_host(root, lambda state: state['mode']=='Normal', 'initial host frame was not ready')
     if args.document_preview and args.mux:
         source_background = pixel(600,400)
         destination = storage/'other'
         destination.mkdir()
         subprocess.run(['git','init','-q',str(destination)],check=True,env=env)
         (destination/'other.html').write_text('<body style="margin:0"><div style="height:2000px;background:#ee00ee">Other workspace</div></body>')
-        command('open selection.html');command('preview');time.sleep(1)
+        open_preview(root,'selection.html')
         wait_pixel(600,400,0x0099aa,'source workspace did not preview')
         # Burst input must wait for host routing state, without consuming h/s
         # as preview navigation or dismissing the retained capture.
@@ -405,19 +488,21 @@ try:
         wait_pixel(600,400,0x0099aa,'closing the plain pane did not restore the preview')
         key('q')
         wait_pixel(600,400,source_background,'source preview did not dismiss before workspace attach')
-        command('session-attach '+str(destination));time.sleep(1)
-        command('open other.html');command('preview');time.sleep(1)
+        switch_workspace(destination,'session-attach '+str(destination))
+        open_preview(destination,'other.html')
         wait_pixel(600,400,0xee00ee,'destination workspace did not preview')
-        key('w',ctrl=True);key('a');time.sleep(1)
+        switch_workspace(root)
         wait_pixel(600,400,source_background,'dismissed preview revived after workspace return')
-        key('w',ctrl=True);key('a');time.sleep(1)
+        switch_workspace(destination)
         wait_pixel(600,400,0xee00ee,'dismissal affected another workspace capture')
-        key('q');key('w',ctrl=True);key('a');time.sleep(1)
-        command('preview');time.sleep(1)
+        key('q');switch_workspace(root)
+        command('preview',pause=False)
+        wait_host(root, lambda state: active_state(state).get('preview') is not None,
+                  'explicit preview did not publish a capture')
         wait_pixel(600,400,0x0099aa,'explicit preview could not reopen after dismissal')
-        key('Escape');key('w',ctrl=True);key('a');time.sleep(1)
+        key('Escape');switch_workspace(destination)
         wait_pixel(600,400,source_background,'destination dismissal was not retained')
-        key('w',ctrl=True);key('a');time.sleep(1)
+        switch_workspace(root)
         wait_pixel(600,400,source_background,'Escape dismissal revived after workspace return')
         print('Persistent preview dismissal survives workspace visits; other captures and explicit reopen remain intact', flush=True)
         raise SystemExit(0)
@@ -439,14 +524,14 @@ try:
         x.XResizeWindow(d,win,3000,1700);x.XFlush(d);time.sleep(1.5)
         screenshot('preview-selection-ready')
         drag((10,32),(250,32)); time.sleep(1.2)
-        key('c',shift=True,ctrl=True)
+        copy_key()
         copied = clipboard(b'UTF8_STRING')
         assert b'Selectable text' in copied, ('preview selection did not reach system clipboard',copied)
         screenshot('preview-selected')
         x.XResizeWindow(d,win,1080,800);x.XFlush(d);time.sleep(1.2)
         key('space');time.sleep(.5)
         drag((30,32),(90,32));key('Escape');time.sleep(.4)
-        key('c',shift=True,ctrl=True)
+        copy_key()
         assert clipboard(b'UTF8_STRING') == copied, 'overlay allowed hidden preview selection to change'
         mouse(40,61);button(1,True);button(1,False);time.sleep(1)
         screenshot('preview-link-hit')
@@ -568,7 +653,7 @@ try:
         command('preview');time.sleep(1)
         screenshot('preview-section')
         drag((35,90),(190,90));time.sleep(1)
-        key('c',shift=True,ctrl=True)
+        copy_key()
         assert b'Second' in clipboard(b'UTF8_STRING'), 'selected preview lost its final character'
         key('Escape')
         command('write')
@@ -738,7 +823,7 @@ try:
         key('percent',shift=True);time.sleep(.2)
         frozen=sample()
         assert len(frozen)==1,'selection did not pause playback'
-        key('y');time.sleep(.2);copied=clipboard(b'image/png')
+        copy_key('y',shift=False,ctrl=False);time.sleep(.2);copied=clipboard(b'image/png')
         assert copied.startswith(b'\x89PNG')
         # PNG's first scanline/first pixel has zero left/upper predictors for
         # every filter. Check the copied color, not only stability across copies.
@@ -754,7 +839,7 @@ try:
         # identifies the underlying solid frame without copying that tint.
         expected=b'\xff\0\0' if (selected_color >> 16) > (selected_color & 255) else b'\0\0\xff'
         assert first==expected,'copy used a different animation frame'
-        time.sleep(.4);key('y');time.sleep(.2)
+        time.sleep(.4);copy_key('y',shift=False,ctrl=False);time.sleep(.2)
         assert clipboard(b'image/png')==copied,'copy did not retain the selected frame'
         paused=idle('selected animation')
         key('q');time.sleep(.2)
@@ -774,24 +859,25 @@ try:
         raise SystemExit(0)
     if args.window_controls:
         command('open notes.txt')
-        key('percent', shift=True); key('c', shift=True, ctrl=True); time.sleep(.3)
+        key('percent', shift=True); copy_key(); time.sleep(.3)
         copied = clipboard(b'UTF8_STRING').decode()
         assert copied == (root/'notes.txt').read_text(), 'Ctrl+Shift+C did not publish editor selection'
         command('open pasted.txt'); key('i'); key('v', shift=True, ctrl=True); key('Escape'); command('write')
         assert (root/'pasted.txt').read_text() == copied, 'Ctrl+Shift+V did not paste copied text'
-        key('percent', shift=True); text(' cy'); time.sleep(.3)
+        key('percent', shift=True); reset_clipboard(); text(' cy'); time.sleep(.3)
         assert clipboard(b'UTF8_STRING').decode() == copied, 'Space c y did not publish text'
         # Plain Ctrl-v must use the same native owner, including image probing.
         command('open pasted-again.txt'); key('i'); key('v', ctrl=True); key('Escape'); command('write')
         assert (root/'pasted-again.txt').read_text() == copied, 'Ctrl-v could not read Space c y clipboard'
         command('open gradient.png'); time.sleep(1)
-        drag((200,200),(400,350),shift=True); key('c',shift=True,ctrl=True); time.sleep(.3)
+        drag((200,200),(400,350),shift=True); copy_key(); time.sleep(.3)
         assert clipboard(b'image/png').startswith(b'\x89PNG'), 'Ctrl+Shift+C did not copy image region'
         command('open image-paste.md'); key('i'); key('v',ctrl=True); key('Escape'); command('write')
         assert '[Image 1](' in (root/'image-paste.md').read_text(), 'native clipboard image did not paste as a reference'
         assert list((root/'.runyte/cache/images').glob('*.png')), 'image paste did not retain PNG bytes'
         (root/'paste-command.txt').write_text('touch clipboard-terminal-ok')
-        command('open paste-command.txt'); key('percent', shift=True); text(' cy')
+        command('open paste-command.txt'); key('percent', shift=True); reset_clipboard(); text(' cy')
+        assert clipboard(b'UTF8_STRING').decode() == 'touch clipboard-terminal-ok'
         command('terminal'); time.sleep(.4); key('v', shift=True, ctrl=True); key('Return'); time.sleep(.4)
         assert (root/'clipboard-terminal-ok').exists(), 'clipboard paste did not reach terminal child'
         # A known first-row selection exercises native right-click routing into
@@ -800,7 +886,7 @@ try:
         text('cat right-click.txt'); key('Return'); time.sleep(.4)
         key('backslash',ctrl=True); key('backslash',ctrl=True); time.sleep(.2)
         drag((15,30),(95,30)); time.sleep(.2)
-        mouse(40,30); button(3,True); button(3,False); time.sleep(.3)
+        reset_clipboard(); mouse(40,30); button(3,True); button(3,False); time.sleep(.3)
         screenshot('terminal-right-click')
         terminal_copied = clipboard(b'UTF8_STRING').decode()
         assert terminal_copied == 'RIGHTCLICK', repr(terminal_copied)
@@ -829,6 +915,7 @@ try:
         # A bare configured launch must keep selecting mux to reach the existing host.
         (storage/'config/config.yaml').write_text('mode: ' + ('mux' if args.configured_mode else 'ide') + '\nlsp:\n  enable: false\neditor:\n  font_size: 21\n')
         existing=set(children(x.XDefaultRootWindow(d)))
+        previous_attachment=attachment(root) if args.mux else None
         p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
         win=None
         for _ in range(150):
@@ -840,7 +927,12 @@ try:
             assert p.poll() is None,(root/'window.log').read_text()[-3000:]
             time.sleep(.1)
         assert win, 'restart did not create a window'
-        x.XSetInputFocus(d,win,1,0);x.XFlush(d);time.sleep(1)
+        x.XSetInputFocus(d,win,1,0);x.XFlush(d)
+        if args.mux:
+            wait_host(root,lambda state:state['mode']=='Normal',
+                      'reattached host was not painted',previous_attachment)
+        else:
+            time.sleep(1)
         command('terminal'); time.sleep(.4)
         configured=terminal_size('font-configured')
         screenshot('font-configured')
@@ -861,7 +953,7 @@ try:
     drag((500,350),(650,420),number=2);panned,_=screenshot('02b-image-pan');assert panned != zoomed,'middle-drag did not pan image'
     mouse(500,350);wheel(4,ctrl=True);wheel_pixels,_=screenshot('02c-pointer-zoom');assert wheel_pixels != panned,'Ctrl-wheel did not zoom'
     key('z');key('f');time.sleep(.5)
-    drag((200,200),(400,350),shift=True);key('y');time.sleep(.5)
+    drag((200,200),(400,350),shift=True);copy_key('y',shift=False,ctrl=False);time.sleep(.5)
     region=clipboard(b'image/png');assert region.startswith(b'\x89PNG'),'region clipboard is not a PNG'
     assert 1 < struct.unpack('!I',region[16:20])[0] < width,'copied region did not crop image'
     screenshot('02d-region-selection')
@@ -869,14 +961,14 @@ try:
     key('g');time.sleep(.4);hint_image,_=screenshot('02e-image-hints');assert len(set(hint_image)) > 100, 'hints hid image'
     key('Escape');time.sleep(.2)
     key('Escape');time.sleep(.2)  # Fit before clearing the selected region.
-    key('y');time.sleep(.2)
+    copy_key('y',shift=False,ctrl=False);time.sleep(.2)
     assert clipboard(b'image/png') == region, 'image fit Escape cleared its region selection'
     key('Escape');time.sleep(.2)  # Clear the selected region.
     key('Escape');time.sleep(.3);screenshot('02f-image-explorer')
     key('Return');time.sleep(.4);_,reopened_image=screenshot('02g-image-reopened')
     command('open pages.pdf');time.sleep(2);first_page,first_color=screenshot('03-pdf-first');assert first_color[2] > first_color[0] + 100, first_color
     # Left-drag across the first line selects real PDF words, not page markers.
-    drag((130,155),(500,155));key('y');time.sleep(.3)
+    drag((130,155),(500,155));copy_key('y',shift=False,ctrl=False);time.sleep(.3)
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte','PDF selection did not copy real text'
     screenshot('03a-pdf-selection')
     key('equal');time.sleep(.3);zoomed_pdf,_=screenshot('03b-pdf-zoom')
@@ -890,9 +982,9 @@ try:
     key('Escape');time.sleep(.3);_,fitted_color=screenshot('03e-pdf-fit-with-selection')
     assert fitted_color[2] > fitted_color[0] + 100, 'zoom Escape left the PDF'
     # The first Escape fitted the page without clearing the selected words.
-    key('y');time.sleep(.2)
+    copy_key('y',shift=False,ctrl=False);time.sleep(.2)
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte', 'fit Escape cleared the PDF selection'
-    key('Escape');key('v');key('l');key('y');time.sleep(.3)
+    key('Escape');key('v');key('l');copy_key('y',shift=False,ctrl=False);time.sleep(.3)
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte','keyboard PDF selection failed'
     key('Escape');key('j');time.sleep(.15);second_page,second_color=screenshot('04-pdf-second');assert second_color[0] > second_color[2] + 100, second_color
     key('equal')
@@ -928,10 +1020,11 @@ try:
         destination = storage / 'other'
         destination.mkdir()
         subprocess.run(['git','init','-q',str(destination)],check=True,env=env)
-        command('session-attach '+str(destination))
-        key('w',ctrl=True);key('a');time.sleep(.8)  # Return to the protected source.
-        key('w',ctrl=True);key('a');time.sleep(.8)  # Back to the clean destination.
-        command('quit-all');assert p.poll() is None, 'quit did not reuse the window for the source session'
+        switch_workspace(destination,'session-attach '+str(destination))
+        switch_workspace(root)  # Return to the protected source.
+        switch_workspace(destination)  # Back to the clean destination.
+        switch_workspace(root,'quit-all')
+        assert p.poll() is None, 'quit did not reuse the window for the source session'
         close_window();p.wait(timeout=15);assert p.returncode == 0
         assert not (root/'notes.txt').read_text().startswith('Unsaved ')
         # A real terminal client takes over without a second attachment loop.
@@ -950,6 +1043,7 @@ try:
             if terminal.poll() is None:terminal.terminate();terminal.wait(timeout=15)
             os.close(master)
         existing=set(children(x.XDefaultRootWindow(d)))
+        previous_attachment=attachment(root) if args.mux else None
         p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
         win=None
         for _ in range(150):
@@ -961,7 +1055,12 @@ try:
             assert p.poll() is None,(root/'window.log').read_text()[-3000:]
             time.sleep(.1)
         assert win,'reattachment did not create a window'
-        x.XSetInputFocus(d,win,1,0);x.XFlush(d);time.sleep(1)
+        x.XSetInputFocus(d,win,1,0);x.XFlush(d)
+        if args.mux:
+            wait_host(root,lambda state:state['mode']=='Normal',
+                      'reattached host was not painted',previous_attachment)
+        else:
+            time.sleep(1)
         screenshot('08-reattached');command('write')
         assert (root/'notes.txt').read_text().startswith('Unsaved Native edit '), 'handoff lost unsaved text or quit fallback selected the wrong session'
         close_window();p.wait(timeout=15);assert p.returncode==0
@@ -981,16 +1080,25 @@ except Exception:
     # Only fixture-owned logs are read; keep CI failure output bounded.
     log.flush()
     print('Native acceptance failed; editor exit status:', p.poll(), flush=True)
+    if args.output:
+        try:
+            screenshot('failure')
+            (args.output/'host-state.json').write_text(json.dumps(native_states(),indent=2))
+        except Exception as error:
+            print('Could not capture failure state:', error, flush=True)
     diagnostics = [root/'window.log'] + [path for path in sorted(storage.rglob('*.log'))
                                        if path != root/'window.log']
     for diagnostic in diagnostics[:8]:
         try:
             with diagnostic.open('rb') as stream:
                 stream.seek(0, os.SEEK_END)
-                limit = 131072 if diagnostic.name == 'input.log' else 32768
+                limit = 131072 if diagnostic.name.startswith('input-') else 32768
                 stream.seek(max(0, stream.tell() - limit))
                 tail = stream.read(limit).decode(errors='replace')
             print('Fixture log:', diagnostic.relative_to(storage), '\n' + tail, flush=True)
+            if args.output:
+                name = '__'.join(diagnostic.relative_to(storage).parts)
+                (args.output/name).write_text(tail)
         except OSError as error:
             print('Could not read fixture log:', error, flush=True)
     raise

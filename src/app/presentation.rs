@@ -1169,7 +1169,11 @@ impl App {
     fn document_preview_help(&self) -> String {
         let scope = self.key_binding_scope();
         if self.document_previews.contains_key(&self.active_pane) {
-            return self.keymap().native_preview_help(self.mode, scope);
+            return self.keymap().native_preview_help_named(
+                self.mode,
+                scope,
+                self.current_binding_mode(),
+            );
         }
         if matches!(
             scope,
@@ -1216,6 +1220,28 @@ impl App {
             |target| self.plugin_binding_description(target).map(str::to_owned),
         );
         let mut text = document.text().to_owned();
+        if let Some(id) = self.current_binding_mode()
+            && Some(id)
+                != self
+                    .keymap
+                    .named_mode_for(self.mode, self.key_binding_scope())
+        {
+            let name = self
+                .keymap
+                .mode_graph()
+                .and_then(|graph| graph.get(id))
+                .expect("active mode")
+                .name();
+            text.push_str(&format!("\nActive binding mode: {name}\n\n"));
+            for binding in self.keymap.bindings_for_named_mode(id) {
+                if binding.admitted_in(self.key_binding_scope()) {
+                    text.push_str(&format!(
+                        "  {}  {}\n",
+                        binding.sequence, binding.description
+                    ));
+                }
+            }
+        }
         if self.native_media {
             text.push_str(&self.native_window_bindings().help());
             text.push_str(&self.document_preview_help());
@@ -1244,7 +1270,7 @@ impl App {
         pane.scroll_row = 0;
         pane.scroll_wrap = 0;
         pane.scroll_col = 0;
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
     }
 
     /// The semantic spans a generated page such as help was rendered with.
@@ -1262,6 +1288,10 @@ impl App {
     /// the top of the active pane. It is a different reusable buffer from
     /// contextual view help, so consulting one never overwrites the other.
     pub(super) fn open_manual(&mut self, requested: Option<&str>) {
+        if requested == Some("macros") {
+            self.open_macro_list();
+            return;
+        }
         let topic = match requested.map(crate::manual::ManualTopic::resolve) {
             Some(Some(topic)) => Some(topic),
             Some(None) => {
@@ -1339,7 +1369,10 @@ impl App {
             .operative_spans()
             .into_iter()
             .zip(self.active().selection.ranges())
-            .filter_map(|(span, range)| (!range.is_empty()).then_some(span))
+            .filter_map(|(span, range)| {
+                (!range.is_empty() || self.active().selection.mode_imposed_linewise())
+                    .then_some(span)
+            })
             .collect::<Vec<_>>();
         let (text, selection_only) =
             match crate::document_preview::capture(&self.buffers[source], &spans) {
@@ -1673,7 +1706,8 @@ impl App {
     /// The terminal event loop uses the same boundary as `handle_key` so a key
     /// that closes an overlay cannot also produce a normal-mode key hint.
     pub fn has_input_overlay(&self) -> bool {
-        self.pane_resize.is_some()
+        self.describe_key.is_some()
+            || self.pane_resize.is_some()
             || self.plugins.input.is_some()
             || self.has_native_input_overlay()
     }

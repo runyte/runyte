@@ -95,6 +95,40 @@ impl HeadlessEditor {
         })
     }
 
+    /// Creates an isolated editor with caller-supplied configuration. No user
+    /// configuration is loaded; fixture-owned storage reservations replace any
+    /// supplied startup reservations.
+    pub fn configured_in(root: impl AsRef<Path>, config: crate::config::Config) -> Result<Self> {
+        Ok(Self {
+            app: App::new_configured_in_isolated_project(
+                root,
+                HostPorts::isolated(Box::new(InertClipboard)),
+                false,
+                config,
+            )?,
+        })
+    }
+
+    /// Dispatches frontend-independent input and finishes bounded cooperative
+    /// macro/repeat playback before returning to the test.
+    pub fn handle_input(&mut self, input: crate::input::InputEvent) -> Result<()> {
+        self.app.handle_input(input)?;
+        while self.app.macro_replay_pending() {
+            self.app.advance_macro_replay()?;
+        }
+        Ok(())
+    }
+
+    /// The active mode's configured display label.
+    pub fn mode_display_name(&self) -> &str {
+        self.app.mode_display_name()
+    }
+
+    /// The latest editor feedback, including non-fatal binding errors.
+    pub fn status(&self) -> &str {
+        &self.app.status
+    }
+
     /// Holds initial syntax until a background worker is explicitly attached.
     /// Useful for proving document readiness without timing a real parser.
     pub fn new_deferred_in(root: impl AsRef<Path>) -> Result<Self> {

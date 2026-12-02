@@ -82,6 +82,39 @@ has passed. The floor is deliberately below
 the observed baseline because conditional Linux and macOS code changes both the
 instrumented denominator and the paths available to a run on one platform.
 
+## 2026-11-27 — composable bindings, stage 4a
+
+Measured on `x86_64-unknown-linux-gnu` with the canonical
+`cargo llvm-cov --locked --package runyte` and four test threads. The full
+instrumented suite passed with named-mode inheritance, buffer-type role maps,
+preset migration and runtime identity for [#132](https://github.com/runyte/runyte/issues/132).
+
+| Measure | Covered | Total | Coverage |
+| --- | ---: | ---: | ---: |
+| Lines | 171,964 | 185,433 | 92.74% |
+| Functions | 15,501 | 16,787 | 92.34% |
+| Regions | 262,799 | 285,181 | 92.15% |
+
+The enforced 89% floor remains unchanged. This Linux measurement does not
+establish a native macOS or Windows baseline or desktop rendering coverage.
+
+## 2026-11-26 — composable bindings, stage 1
+
+Measured on `x86_64-unknown-linux-gnu` with Rust 1.97.1 and cargo-llvm-cov
+0.9.0 using `cargo llvm-cov --locked --package runyte` with four test threads.
+The instrumented suite passed after introducing built-in action descriptors
+for [#132](https://github.com/runyte/runyte/issues/132), including the frozen
+legacy policy contract and descriptor completeness tests.
+
+| Measure | Covered | Total | Coverage |
+| --- | ---: | ---: | ---: |
+| Lines | 169,021 | 182,214 | 92.76% |
+| Functions | 15,147 | 16,400 | 92.36% |
+| Regions | 258,349 | 280,270 | 92.18% |
+
+The root 89% floor remains unchanged. This Linux measurement does not establish
+a new macOS or Windows baseline or measure desktop rendering coverage.
+
 ## 2026-11-26 — composable bindings, stage 0
 
 Measured on `x86_64-unknown-linux-gnu` with Rust 1.97.1 and cargo-llvm-cov

@@ -189,7 +189,7 @@ impl HelpTopic {
                 "COMMAND owns the interaction-line prompt. Type to edit a command, or use its prompt controls listed below; it returns to editing when submitted or cancelled.",
                 "Search selects every match at once, and highlights them while the pattern is still being typed. With two or more characters selected, s and / search only inside the selection, leaving a cursor on every match; n and N then select only one result and step through them.",
                 "Press {prefix:Space} and pause to explore command groups without memorising the full keymap.",
-                "{key:swap-window} exchanges this pane's complete content with the previously focused pane and follows it to its new position; {key:swap-window:compatibility} is the compatibility spelling.",
+                "{key:pane-swap} exchanges this pane's complete content with the previously focused pane and follows it to its new position; {key:pane-swap:compatibility} is the compatibility spelling.",
                 "{binding:Space n} opens Navigator over open buffers and running terminals. Enter focuses a visible destination; Tab offers actions including bringing it into this pane. {binding:Ctrl-w p} returns to this pane's previous destination.",
                 "An ordinary file changed outside Runyte keeps its in-memory text and gains [STALE]. {binding:Space b d} compares a fresh disk snapshot without discarding edits; {binding:Space r} reloads, asking first whenever the buffer is dirty.",
                 "Below the editor area, the global status line reports editor state and unread notification counts. The interaction line below it is reserved for active prompts and the last action echo; :notifications or :not opens complete retained feedback.",
@@ -591,7 +591,7 @@ pub(crate) fn render_document_with_descriptions(
                 (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
             )
         })
-        .filter(|binding| crate::keymap::admission::admits(scope, binding.target))
+        .filter(|binding| binding.admitted_in(scope))
         .collect::<Vec<_>>();
     if scope.is_merge_review() {
         use crate::keymap::ui::{Action, Owner};
@@ -625,9 +625,7 @@ pub(crate) fn render_document_with_descriptions(
         let _ = writeln!(out, "Buffer keys");
         let _ = writeln!(out, "  Only this view answers to these.\n");
         for binding in &scoped {
-            let label = binding
-                .actions
-                .is_empty()
+            let label = (!binding.configured_actions && binding.is_plain_action())
                 .then(|| description(binding.target))
                 .flatten();
             let detail = platform_description(
@@ -636,8 +634,9 @@ pub(crate) fn render_document_with_descriptions(
             );
             // A plugin wrote this description, and Runyte validates it for
             // length and control characters, not for braces.
-            let plugin =
-                matches!(binding.target, BindingTarget::Plugin(_)) || !binding.actions.is_empty();
+            let plugin = matches!(binding.target, BindingTarget::Plugin(_))
+                || binding.configured_actions
+                || !binding.is_plain_action();
             let detail = if plugin {
                 std::borrow::Cow::Owned(crate::key_spelling::escape_markers(&detail))
             } else {
@@ -682,7 +681,7 @@ pub(crate) fn render_document_with_descriptions(
             keymap.bindings_for_scope(mode, scope).any(|binding| {
                 binding.sequence.len() > 1
                     && binding.sequence.as_slice()[0] == entry.key
-                    && crate::keymap::admission::admits(scope, binding.target)
+                    && binding.admitted_in(scope)
             })
         })
         .collect::<Vec<_>>();
@@ -709,7 +708,7 @@ pub(crate) fn render_document_with_descriptions(
         .filter(
             |entry| match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                    crate::keymap::admission::admits(scope, binding.target)
+                    binding.admitted_in(scope)
                 }
                 _ => true,
             },
@@ -740,7 +739,8 @@ pub(crate) fn render_document_with_descriptions(
                         Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => (
                             platform_description(binding.target, entry.description),
                             matches!(binding.target, BindingTarget::Plugin(_))
-                                || !binding.actions.is_empty(),
+                                || binding.configured_actions
+                                || !binding.is_plain_action(),
                         ),
                         _ => (std::borrow::Cow::Borrowed(entry.description), false),
                     };
@@ -796,6 +796,7 @@ pub(crate) fn render_document_with_descriptions(
             let same = |left: &&crate::keymap::Binding, right: &&crate::keymap::Binding| {
                 left.sequence == right.sequence
                     && left.target == right.target
+                    && left.macro_binding == right.macro_binding
                     && left.description == right.description
             };
             let shared = insert
@@ -1111,9 +1112,7 @@ fn write_mode_bindings(
         } else {
             binding.sequence.to_string()
         };
-        let configured = binding
-            .actions
-            .is_empty()
+        let configured = (!binding.configured_actions && binding.is_plain_action())
             .then(|| description(binding.target))
             .flatten();
         let detail = platform_description(
@@ -1122,8 +1121,9 @@ fn write_mode_bindings(
                 .as_deref()
                 .unwrap_or(binding.description.as_ref()),
         );
-        let plugin =
-            matches!(binding.target, BindingTarget::Plugin(_)) || !binding.actions.is_empty();
+        let plugin = matches!(binding.target, BindingTarget::Plugin(_))
+            || binding.configured_actions
+            || !binding.is_plain_action();
         let detail = if plugin {
             std::borrow::Cow::Owned(crate::key_spelling::escape_markers(&detail))
         } else {
@@ -1263,8 +1263,7 @@ mod tests {
     #[test]
     fn direct_configured_action_descriptions_remain_literal_prose() {
         let argument = "echo {key:nope} {binding:Space e} `literal`";
-        let source =
-            format!("bind: {{normal: {{F12: {{command: pipe, argument: '{argument}'}}}}}}");
+        let source = format!("bind: {{normal: {{F12: {{action: pipe, arg: '{argument}'}}}}}}");
         let compiled = crate::keymap::configured::compile(
             &serde_yaml::from_str(&source).unwrap(),
             default_keymap(),
@@ -1389,9 +1388,7 @@ mod tests {
                     }
                     // Refused in this view; `help_lists_no_key_its_view_refuses`
                     // checks that it is absent.
-                    if matches!(mode, Mode::Normal | Mode::Select)
-                        && !crate::keymap::admission::admits(scope, binding.target)
-                    {
+                    if matches!(mode, Mode::Normal | Mode::Select) && !binding.admitted_in(scope) {
                         continue;
                     }
                     let label = if matches!(mode, Mode::Normal | Mode::Select)

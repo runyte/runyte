@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: MPL-2.0
+# Acceptance fixture only; this is not an embedded or supported Vim preset.
+editor: {scratch_markdown: false, tab_width: 2}
+buffer-types:
+  text: {normal: vim-normal, select: visual, insert: vim-insert}
+modes:
+  vim-normal: {motions: move, display-name: NORMAL}
+  vim-insert: {unbound-keys: pass-to-buffer, display-name: INSERT}
+  operator-motions: {motions: extend}
+  visual: {inherits: operator-motions, display-name: VISUAL}
+  visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}
+  delete-pending:
+    inherits: operator-motions
+    after-each: [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
+  change-pending:
+    inherits: operator-motions
+    after-each: [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
+  yank-pending:
+    inherits: operator-motions
+    after-each: [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
+  indent-pending:
+    inherits: operator-motions
+    after-each: [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+  unindent-pending:
+    inherits: operator-motions
+    after-each: [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+keys:
+  defaults: false
+  bind:
+    vim-normal:
+      ":": open-command-palette
+      h: move-left
+      j: move-down
+      k: move-up
+      l: move-right
+      w: move-word-forward
+      b: move-word-backward
+      $: move-line-end
+      '0': move-line-start
+      i: [{action: mode-enter, arg: vim-insert}, selection-collapse-start]
+      v: {action: mode-enter, arg: visual}
+      V: {action: mode-enter, arg: visual-line}
+      '.': repeat-last-change
+      u: undo
+      p: paste-after
+      P: paste-before
+      '"': register-select
+      'd': {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+      'c': {action: mode-enter, arg: change-pending, keep-count: true, keep-register: true}
+      'y': {action: mode-enter, arg: yank-pending, keep-count: true, keep-register: true}
+      '>': {action: mode-enter, arg: indent-pending, keep-count: true, keep-register: true}
+      '<': {action: mode-enter, arg: unindent-pending, keep-count: true, keep-register: true}
+    operator-motions:
+      h: move-left
+      j: move-down
+      k: move-up
+      l: move-right
+      w: move-word-forward
+      b: move-word-backward
+      $: move-line-end
+      i w: select-inside-word
+      i (: select-inside-parentheses
+      a p: select-around-paragraph
+    visual:
+      Esc: [selection-collapse, {action: mode-enter, arg: vim-normal}]
+      'd': [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      'c': [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
+      'y': [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      '>': [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+      '<': [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    delete-pending:
+      'd': select-line
+    change-pending:
+      'c': select-line
+    yank-pending:
+      'y': select-line
+    indent-pending:
+      '>': select-line
+    unindent-pending:
+      '<': select-line
+    vim-insert:
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: vim-normal}]
+      Enter: insert-newline
+      Backspace: delete-char-backward

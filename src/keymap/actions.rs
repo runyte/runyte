@@ -10,12 +10,10 @@ use crate::command::{self, CommandId, CommandInvocation, EditorCommand, Mode};
 use crate::input::KeyCode;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::LazyLock;
 
 /// Bound the work and storage of configured assignments across all mode files.
 pub const MAX_BINDINGS: usize = 65_536;
-const MAX_ACTIONS: usize = 16;
-const MAX_ARGUMENT_BYTES: usize = 4096;
+const MAX_ACTIONS: usize = super::program::MAX_STEPS;
 
 #[cfg(test)]
 thread_local! {
@@ -26,7 +24,7 @@ thread_local! {
 /// with [`with_max_bindings`], so the boundary is checked without compiling
 /// tens of thousands of assignments; release builds always use
 /// [`MAX_BINDINGS`].
-fn max_bindings() -> usize {
+pub(super) fn max_bindings() -> usize {
     #[cfg(test)]
     if let Some(limit) = TEST_MAX_BINDINGS.get() {
         return limit;
@@ -56,149 +54,42 @@ pub enum Action {
     /// The grammar supplies a count or a subsequent character, as for a default key.
     Editor(EditorCommand),
     Invocation(CommandInvocation),
+    /// Unparameterized colon or plugin target, resolved when the key executes.
+    Target(BindingTarget),
 }
 
 impl Action {
+    pub fn can_continue(&self) -> bool {
+        let parameters = match self {
+            Self::Invocation(invocation) => invocation.parameters(),
+            _ => &command::InvocationParameters::None,
+        };
+        self.target()
+            .id()
+            .descriptor()
+            .is_some_and(|d| d.can_continue(parameters))
+    }
+
     pub fn target(&self) -> BindingTarget {
         match self {
+            Self::Target(target) => *target,
             Self::Editor(command) => BindingTarget::Editor(*command),
             Self::Invocation(invocation) => match invocation.id() {
                 CommandId::Editor(command) => BindingTarget::Editor(command),
                 CommandId::Colon(command) => BindingTarget::Colon(command),
-                CommandId::Plugin(_) => unreachable!("configured built-in actions exclude plugins"),
+                CommandId::Plugin(id) => BindingTarget::Plugin(id),
             },
         }
     }
 }
 
 pub fn editor_modes(command: EditorCommand) -> Vec<Mode> {
-    // Scanned once: configuration compiles ask this for every admitted rule
-    // and, without the defaults, for every built-in binding in every mode.
-    static MODES: LazyLock<HashMap<EditorCommand, Vec<Mode>>> = LazyLock::new(|| {
-        EditorCommand::ALL
-            .iter()
-            .map(|&command| (command, scan_editor_modes(command)))
-            .collect()
-    });
-    MODES.get(&command).cloned().unwrap_or_default()
+    command.action_policy().global_binding_modes.to_vec()
 }
 
-fn scan_editor_modes(command: EditorCommand) -> Vec<Mode> {
-    if command::INTERNAL_EDITOR_COMMANDS.contains(&command) || command == EditorCommand::ShellPipe {
-        return Vec::new();
-    }
-    let map = super::default_keymap();
-    let target = BindingTarget::Editor(command);
-    BIND_MODES
-        .into_iter()
-        .filter(|mode| {
-            map.bindings().iter().any(|binding| {
-                binding.scope == BindingScope::Global
-                    && binding.target == target
-                    && binding.is_active_in(*mode)
-                    && binding.availability == BindingAvailability::Implemented
-            }) || (matches!(mode, Mode::Normal | Mode::Select)
-                && matches!(
-                    command,
-                    EditorCommand::ExtendLineAbove
-                        | EditorCommand::ExtendLineBelow
-                        | EditorCommand::SelectLineUp
-                        | EditorCommand::GotoNextParagraph
-                        | EditorCommand::GotoPreviousParagraph
-                        | EditorCommand::DeleteSelection
-                        | EditorCommand::ChangeSelection
-                        | EditorCommand::Yank
-                        | EditorCommand::YankLine
-                        | EditorCommand::PasteAfter
-                        | EditorCommand::ReplaceWithRegister
-                        | EditorCommand::SetSearchFromSelection
-                ))
-        })
-        .collect()
-}
-
-/// Commands whose completed synchronous effect can feed the next action.
-/// Everything else is available only as the final action. Extend deliberately.
+/// Unparameterized continuation, shared with discovery.
 pub fn can_continue(target: BindingTarget) -> bool {
-    use EditorCommand as C;
-    matches!(
-        target,
-        BindingTarget::Editor(
-            C::MoveLeft
-                | C::MoveRight
-                | C::MoveUp
-                | C::MoveDown
-                | C::MoveLineStart
-                | C::MoveLineEnd
-                | C::MoveFirstNonWhitespace
-                | C::MoveFileStart
-                | C::MoveFileEnd
-                | C::MoveWordForward
-                | C::MoveWordBackward
-                | C::MoveWordEnd
-                | C::MoveLongWordForward
-                | C::MoveLongWordBackward
-                | C::MoveLongWordEnd
-                | C::GotoNextParagraph
-                | C::GotoPreviousParagraph
-                | C::PageUp
-                | C::PageDown
-                | C::HalfPageUp
-                | C::HalfPageDown
-                | C::GotoWindowTop
-                | C::GotoWindowCenter
-                | C::GotoWindowBottom
-                | C::SelectLine
-                | C::SelectLineUp
-                | C::ExtendLineAbove
-                | C::ExtendLineBelow
-                | C::SelectAll
-                | C::CollapseSelection
-                | C::FlipSelection
-                | C::KeepPrimarySelection
-                | C::RemovePrimarySelection
-                | C::CopySelectionDown
-                | C::CopySelectionUp
-                | C::CopySelectionDownPadded
-                | C::CopySelectionUpPadded
-                | C::RotateSelectionForward
-                | C::RotateSelectionBackward
-                | C::AlignSelections
-                | C::TrimSelections
-                | C::SplitSelectionAtLineEnds
-                | C::SplitSelectionAtLineStarts
-                | C::Yank
-                | C::YankLine
-                | C::YankCollapseNormalMode
-                | C::YankLineCollapseNormalMode
-                | C::YankDeleteSelection
-                | C::DeleteSelection
-                | C::Indent
-                | C::Unindent
-                | C::ToggleCase
-                | C::ToggleComments
-                | C::PasteAfterOrReplace
-                | C::PasteAfter
-                | C::ReplaceWithRegister
-                | C::PasteBefore
-                | C::SearchNext
-                | C::SearchPrevious
-                | C::SetSearchFromSelection
-                | C::Undo
-                | C::Redo
-                | C::SelectionUndo
-                | C::SelectionRedo
-                | C::DeleteWordBackward
-                | C::DeleteWordForward
-                | C::DeleteToLineStart
-                | C::DeleteToLineEnd
-                | C::DeleteCharBackward
-                | C::DeleteCharForward
-                | C::InsertNewline
-                | C::InsertTab
-                | C::InsertLiteralTab
-        )
-    )
+    Action::Target(target).can_continue()
 }
 
 pub fn mode_name(mode: Mode) -> &'static str {
@@ -223,48 +114,91 @@ pub(super) fn mode_slice(mode: Mode) -> &'static [Mode] {
     }
 }
 
-fn parse_action(value: &Value, mode: Mode) -> Result<(Action, String), String> {
-    let (name, argument) = match value {
-        Value::String(name) => (name.as_str(), None),
-        Value::Mapping(mapping)
-            if mapping.len() <= 2
-                && mapping
-                    .keys()
-                    .all(|key| matches!(key.as_str(), Some("command" | "argument"))) =>
-        {
-            let name = mapping
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or("command must be a string")?;
-            let argument = mapping
-                .get("argument")
-                .map(|value| value.as_str().ok_or("argument must be a string"))
-                .transpose()?;
-            (name, argument)
-        }
-        _ => return Err("expected an action name or { command, argument }".into()),
-    };
-    if name.len() > 128
-        || argument.is_some_and(|argument| {
-            argument.len() > MAX_ARGUMENT_BYTES || argument.chars().any(char::is_control)
-        })
+pub(super) fn parse_action(
+    value: &Value,
+    mode: Mode,
+    bypass_global_admission: bool,
+) -> Result<(Action, String), String> {
+    if value
+        .as_mapping()
+        .is_some_and(|m| m.contains_key("command") || m.contains_key("argument"))
     {
-        return Err(
-            "action name or argument exceeds its bound or contains control characters".into(),
-        );
+        return Err(super::step::SYNTAX_HINT.into());
     }
+    let step: super::step::StepDef = serde_yaml::from_value(value.clone())
+        .map_err(|error| format!("{error}; {}", super::step::SYNTAX_HINT))?;
+    match step {
+        super::step::StepDef::Name(name) => {
+            resolve_action(&name, None, mode, bypass_global_admission)
+        }
+        super::step::StepDef::Action(step) => resolve_action(
+            &step.action,
+            step.arg.as_deref(),
+            mode,
+            bypass_global_admission,
+        ),
+        super::step::StepDef::Conditional(_) => {
+            Err("expected one action, not a conditional program".into())
+        }
+    }
+}
+
+pub(super) fn resolve_action(
+    name: &str,
+    argument: Option<&str>,
+    mode: Mode,
+    bypass_global_admission: bool,
+) -> Result<(Action, String), String> {
+    super::step::validate_action(name, argument).map_err(str::to_owned)?;
     let editor = EditorCommand::ALL
         .iter()
         .copied()
         .find(|command| command.metadata().name == name);
     let action = if let Some(command) = editor {
-        if !editor_modes(command).contains(&mode) {
+        if !bypass_global_admission && !editor_modes(command).contains(&mode) {
             return Err(format!(
                 "{name} is not a configurable {} action",
                 mode_name(mode)
             ));
         }
-        if let Some(argument) = argument {
+        if let Some(argument) = argument.filter(|_| command.takes_character()) {
+            let mut characters = argument.chars();
+            let first = characters.next().ok_or("argument requires a character")?;
+            let second = command
+                .takes_second_character()
+                .then(|| characters.next())
+                .flatten();
+            if characters.next().is_some() || (command.takes_second_character() && second.is_none())
+            {
+                return Err(if command.takes_second_character() {
+                    "argument requires exactly two Unicode scalars (old, new)"
+                } else {
+                    "argument requires exactly one Unicode scalar"
+                }
+                .into());
+            }
+            let mut execution = command::CommandExecutionContext::default().with_character(first);
+            if let Some(second) = second {
+                execution = execution.with_second_character(second);
+            }
+            Action::Invocation(
+                CommandInvocation::editor(command, execution).map_err(|e| e.to_string())?,
+            )
+        } else if let Some(argument) = argument.filter(|_| command.supplied_argument().is_some()) {
+            command
+                .supplied_argument()
+                .unwrap()
+                .validate(argument)
+                .map_err(str::to_owned)?;
+            Action::Invocation(
+                CommandInvocation::from_parts(
+                    CommandId::Editor(command),
+                    command::InvocationParameters::OptionalText(Some(argument.into())),
+                    command::CommandExecutionContext::default(),
+                )
+                .map_err(|error| error.to_string())?,
+            )
+        } else if let Some(argument) = argument {
             let spec = command::COMMANDS
                 .iter()
                 .find(|spec| spec.id == CommandId::Editor(command))
@@ -273,6 +207,8 @@ fn parse_action(value: &Value, mode: Mode) -> Result<(Action, String), String> {
                 command::parse_named_command(spec.name, Some(argument))
                     .map_err(|error| error.to_string())?,
             )
+        } else if command == EditorCommand::InsertText {
+            return Err("insert-text requires action/arg".into());
         } else {
             Action::Editor(command)
         }
@@ -280,31 +216,41 @@ fn parse_action(value: &Value, mode: Mode) -> Result<(Action, String), String> {
         let invocation =
             command::parse_named_command(name, argument).map_err(|error| error.to_string())?;
         if let CommandId::Editor(command) = invocation.id() {
-            if !editor_modes(command).contains(&mode) {
+            if !bypass_global_admission && !editor_modes(command).contains(&mode) {
                 return Err(format!(
                     "{name} is not a configurable {} action",
                     mode_name(mode)
                 ));
             }
-        } else if !matches!(mode, Mode::Normal | Mode::Select) {
+        } else if let CommandId::Colon(command) = invocation.id()
+            && !bypass_global_admission
+            && !command.action_policy().global_binding_modes.contains(&mode)
+        {
             return Err("colon-only commands require normal or select mode".into());
         }
         Action::Invocation(invocation)
     };
     let label = match argument {
-        Some(argument) => format!("{name} {argument}"),
+        Some(argument) => format!(
+            "{name} {}",
+            argument
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+                .replace('\t', "\\t")
+        ),
         None => name.to_owned(),
     };
     Ok((action, label))
 }
 
 #[derive(Clone)]
-struct Rule {
-    mode: Mode,
-    sequence: KeySequence,
-    source: String,
-    actions: Vec<Action>,
-    description: String,
+pub(super) struct Rule {
+    pub mode: Mode,
+    pub sequence: KeySequence,
+    pub source: String,
+    pub program: super::program::Program,
+    pub macro_binding: Option<super::macros::Binding>,
+    pub description: String,
 }
 
 /// Keeps each namespace only in the modes where some binding still continues
@@ -354,6 +300,7 @@ fn drop_stale_aliases(bindings: &mut [Binding]) -> Vec<Binding> {
                         other.sequence == *alias
                             && other.visible_in(*mode, binding.scope)
                             && other.target == binding.target
+                            && other.macro_binding == binding.macro_binding
                             && other.is_plain_action()
                             && (other.scope == binding.scope || other.scope == BindingScope::Global)
                     })
@@ -400,6 +347,16 @@ fn terminal_copies(
         .map(|&mode| {
             let mut terminal = binding.clone();
             terminal.scope = BindingScope::Terminal;
+            if terminal.binding_mode.is_some() {
+                terminal.binding_mode = Some(
+                    if mode == Mode::Insert {
+                        "terminal-insert"
+                    } else {
+                        "terminal-replace"
+                    }
+                    .into(),
+                );
+            }
             terminal.modes = mode_slice(mode);
             terminal.alias = None;
             terminal.alias_modes = None;
@@ -411,6 +368,10 @@ fn terminal_copies(
 /// Whether `keys.bind` can recreate `binding` in `mode`: an implemented
 /// built-in action, on a key the grammar does not keep for itself.
 fn is_expressible(binding: &Binding, mode: Mode) -> bool {
+    binding.is_plain_action() && has_configurable_target(binding, mode)
+}
+
+fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
     binding.availability == BindingAvailability::Implemented
         && binding.sequence.len() <= 8
         && !is_reserved(mode, &binding.sequence)
@@ -420,7 +381,7 @@ fn is_expressible(binding: &Binding, mode: Mode) -> bool {
             // without searching the command inventory for it.
             BindingTarget::Editor(command) => editor_modes(command).contains(&mode),
             BindingTarget::Colon(_) => {
-                parse_action(&Value::String(binding.target.name().into()), mode).is_ok()
+                parse_action(&Value::String(binding.target.name().into()), mode, false).is_ok()
             }
         }
 }
@@ -432,16 +393,36 @@ fn is_expressible(binding: &Binding, mode: Mode) -> bool {
 /// nothing else could supply, and the two a person chose elsewhere or could
 /// not get back without: the terminal escape `Ctrl-\`, which `Esc` cannot be
 /// inside a terminal, and the fast pane keys `editor.fast_pane_keys` turned on.
+fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
+    // A conditional leaf or an intermediate Normal entry is not an escape:
+    // it may never execute, or a later step may immediately leave Normal.
+    fn ends_normal(program: &super::program::Program, is_normal: &dyn Fn(&str) -> bool) -> bool {
+        use super::program::Step;
+        match program.steps().last() {
+            Some(Step::Action(action) | Step::ActionWithOptions { action, .. }) => matches!(action,
+                Action::Invocation(invocation)
+                    if invocation.id() == CommandId::Editor(EditorCommand::ModeEnter)
+                        && matches!(invocation.parameters(), command::InvocationParameters::OptionalText(Some(name)) if is_normal(name))
+            ),
+            Some(Step::If {
+                then, otherwise, ..
+            }) => ends_normal(then, is_normal) && ends_normal(otherwise, is_normal),
+            None => false,
+        }
+    }
+    ends_normal(&binding.program, &is_normal)
+}
+
 fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
     let single = |test: fn(Key) -> bool| matches!(binding.sequence.as_slice(), [key] if test(*key));
-    let terminal_escape = binding.target == BindingTarget::Editor(EditorCommand::EnterNormalMode)
-        && single(super::is_terminal_normal_key);
+    let terminal_escape =
+        enters_normal(binding, |name| name == "normal") && single(super::is_terminal_normal_key);
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
         && !(fast_pane_keys && single(super::is_fast_pane_key))
         && !terminal_escape
         && if binding.availability == BindingAvailability::Implemented {
-            is_expressible(binding, mode)
+            has_configurable_target(binding, mode)
         } else {
             !matches!(binding.target, BindingTarget::Plugin(_))
                 && !is_reserved(mode, &binding.sequence)
@@ -587,22 +568,41 @@ fn reaches_terminal_input(binding: &Binding) -> bool {
 pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
     let reaches = |mode, command| {
         let target = BindingTarget::Editor(command);
-        keymap.bindings_for_mode(mode).any(|binding| {
-            binding.availability == BindingAvailability::Implemented
-                && (binding.target == target
-                    || binding
-                        .actions
-                        .iter()
-                        .any(|action| action.target() == target))
-        })
+        keymap
+            .bindings_for_scope(mode, BindingScope::Global)
+            .any(|binding| {
+                binding.availability == BindingAvailability::Implemented
+                    && (binding.target == target
+                        || binding
+                            .program
+                            .iter()
+                            .any(|action| action.target() == target))
+            })
     };
     let mut missing = Vec::new();
     if !reaches(Mode::Normal, EditorCommand::OpenCommandPalette) {
         missing.push("open-command-palette in normal".to_owned());
     }
     for mode in [Mode::Select, Mode::Insert, Mode::Replace] {
-        if !reaches(mode, EditorCommand::EnterNormalMode) {
-            missing.push(format!("enter-normal-mode in {}", mode_name(mode)));
+        if keymap.mode_graph().is_some()
+            && keymap.named_mode_for(mode, BindingScope::Global).is_none()
+        {
+            continue;
+        }
+        if !keymap
+            .bindings_for_scope(mode, BindingScope::Global)
+            .any(|binding| {
+                binding.availability == BindingAvailability::Implemented
+                    && enters_normal(binding, |name| {
+                        keymap.mode_graph().map_or(name == "normal", |graph| {
+                            graph
+                                .entry_mode("text", name)
+                                .is_some_and(|target| Some(target) == graph.starting_mode("text"))
+                        })
+                    })
+            })
+        {
+            missing.push(format!("mode-enter normal in {}", mode_name(mode)));
         }
     }
     (!missing.is_empty()).then(|| missing.join(", "))
@@ -620,6 +620,40 @@ fn is_reserved(mode: Mode, sequence: &KeySequence) -> bool {
 }
 
 fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<Rule, String> {
+    parse_rule_in(mode, source, value, base, None)
+}
+
+pub(super) fn validate_list_binding(value: &Value, owner: &str) -> Result<(), String> {
+    if !value.is_null() {
+        let plain = value.is_string()
+            || value.as_mapping().is_some_and(|fields| {
+                fields.len() == 1
+                    && fields
+                        .get(Value::String("action".into()))
+                        .is_some_and(Value::is_string)
+            });
+        if !plain {
+            return Err(format!("bindings in {owner} take a single action in 0.5"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn parse_rule_in(
+    mode: Mode,
+    source: &str,
+    value: &Value,
+    base: &Keymap,
+    scope: Option<BindingScope>,
+) -> Result<Rule, String> {
+    if mode == Mode::List || scope.is_some_and(BindingScope::is_merge_review) {
+        validate_list_binding(
+            value,
+            scope
+                .filter(|scope| scope.is_merge_review() || *scope == BindingScope::SessionManager)
+                .map_or("list", BindingScope::name),
+        )?;
+    }
     let tokens: Vec<_> = source.split_whitespace().collect();
     if tokens.is_empty() || tokens.len() > 8 {
         return Err("expected 1 through 8 keys".into());
@@ -634,30 +668,103 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
             })
             .collect::<Result<Vec<_>, _>>()?,
     );
-    if sequence.as_slice().iter().enumerate().any(|(index, key)| {
-        (index == 0
-            && matches!(mode, Mode::Normal | Mode::Select)
-            && key.modifiers.is_empty()
-            && (matches!(key.code, KeyCode::Char('1'..='9'))
-                || (key.code == KeyCode::Tab
-                    && base
-                        .ui()
-                        .lookup(super::ui::Owner::ContextLauncher, *key)
-                        .is_some())))
-            || (!value.is_null()
-                && index > 0
-                && if matches!(mode, Mode::Normal | Mode::Select) {
-                    base.ui()
-                        .lookup(super::ui::Owner::GrammarPrefix, *key)
-                        .is_some()
-                } else {
-                    matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
-                })
-    }) {
+    if let Some(scope) = scope {
+        super::scopes::validate_keys(scope, mode, &sequence, value, base)?;
+    }
+    if scope.is_none()
+        && sequence.as_slice().iter().enumerate().any(|(index, key)| {
+            (index == 0
+                && matches!(mode, Mode::Normal | Mode::Select)
+                && key.modifiers.is_empty()
+                && (matches!(key.code, KeyCode::Char('1'..='9'))
+                    || (key.code == KeyCode::Tab
+                        && base
+                            .ui()
+                            .lookup(super::ui::Owner::ContextLauncher, *key)
+                            .is_some())))
+                || (!value.is_null()
+                    && index > 0
+                    && if matches!(mode, Mode::Normal | Mode::Select) {
+                        base.ui()
+                            .lookup(super::ui::Owner::GrammarPrefix, *key)
+                            .is_some()
+                    } else {
+                        matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
+                    })
+        })
+    {
         return Err(
             "sequence uses a reserved count, context-action, or prefix-cancellation key".into(),
         );
     }
+    if value.get("macro").is_some() || value.get("macro-keys").is_some() {
+        let map = value
+            .as_mapping()
+            .ok_or("macro binding must be a mapping")?;
+        if map.len() != 1 {
+            return Err("macro binding takes exactly one of macro or macro-keys, and cannot be a program step".into());
+        }
+        let (macro_binding, description) = if let Some(name) = value.get("macro") {
+            let name = name.as_str().ok_or("macro name must be a string")?;
+            let definition = base
+                .macros
+                .get(name)
+                .ok_or_else(|| format!("unknown macro {name:?}"))?;
+            (
+                super::macros::Binding::Named(name.into()),
+                definition
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| format!("Replay macro {name}")),
+            )
+        } else {
+            let source = value
+                .get("macro-keys")
+                .and_then(Value::as_str)
+                .ok_or("macro-keys must be a string")?;
+            (
+                super::macros::Binding::Inline(super::macros::parse(source)?),
+                "Replay inline macro".into(),
+            )
+        };
+        return Ok(Rule {
+            mode,
+            sequence,
+            source: source.into(),
+            program: super::program::Program::single(BindingTarget::Editor(
+                EditorCommand::ReplayDefaultMacro,
+            )),
+            macro_binding: Some(macro_binding),
+            description,
+        });
+    }
+    let authored_description = if value.get("steps").is_some() {
+        let map = value.as_mapping().unwrap();
+        if !value.get("steps").is_some_and(Value::is_sequence) {
+            return Err("steps must be a nonempty action sequence".into());
+        }
+        if map
+            .keys()
+            .any(|key| !matches!(key.as_str(), Some("steps" | "description")))
+        {
+            return Err("binding metadata is reserved for embedded presets".into());
+        }
+        value
+            .get("description")
+            .map(|v| {
+                let label = v.as_str().ok_or("description must be a string")?;
+                if label.len() > 1024 || label.chars().any(char::is_control) {
+                    return Err(
+                        "description must be at most 1024 bytes without control characters",
+                    );
+                }
+                Ok(label)
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let value = value.get("steps").unwrap_or(value);
     let values: Vec<&Value> = match value {
         Value::Null => Vec::new(),
         Value::Sequence(values) if !values.is_empty() && values.len() <= MAX_ACTIONS => {
@@ -668,28 +775,58 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
         }
         _ => vec![value],
     };
-    let parsed = values
-        .into_iter()
-        .map(|value| parse_action(value, mode))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (action, _) in parsed.iter().take(parsed.len().saturating_sub(1)) {
-        if !can_continue(action.target()) {
-            return Err(format!(
-                "{} must be the last action",
-                action.target().name()
-            ));
+    // Legacy Keymap::new callers have no graph on which to run mode-flow
+    // analysis. Preserve their starting-mode contract and reject graph syntax.
+    if base.mode_graph().is_none() {
+        for value in &values {
+            if value.get("action").and_then(Value::as_str) == Some("mode-enter")
+                || value.get("if").is_some()
+                || value.as_str() == Some("mode-enter")
+            {
+                return Err(
+                    "mode-entry and conditional programs require a named mode graph".into(),
+                );
+            }
+            let scoped = scope.filter(|scope| *scope != BindingScope::Global || mode == Mode::List);
+            let (action, _) = parse_action(value, mode, scoped.is_some())?;
+            if let Some(scope) = scoped
+                && super::scopes::admit(scope, mode, action.target().name()).is_none()
+            {
+                return Err(format!(
+                    "{} is unavailable in {} {}",
+                    action.target().name(),
+                    scope.name(),
+                    mode_name(mode)
+                ));
+            }
         }
     }
-    let description = parsed
-        .iter()
-        .map(|(_, label)| label.as_str())
-        .collect::<Vec<_>>()
-        .join(" → ");
+    let steps = values
+        .into_iter()
+        .map(|value| {
+            serde_yaml::from_value::<super::step::StepDef>(value.clone())
+                .map_err(|error| format!("{error}; {}", super::step::SYNTAX_HINT))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let program = super::step::compile(&steps, 0, false)?;
+    if !program.is_empty() {
+        if program.iter().next().is_none() {
+            return Err("binding program must contain an action".into());
+        }
+        program.validate_structure().map_err(str::to_owned)?;
+        if let Some(graph) = base.mode_graph() {
+            super::presets::validate_entry_targets(&program, graph)?;
+        }
+    }
+    let description = authored_description
+        .map(str::to_owned)
+        .unwrap_or_else(|| super::step::description(&program));
     Ok(Rule {
         mode,
         sequence,
         source: source.into(),
-        actions: parsed.into_iter().map(|(action, _)| action).collect(),
+        program,
+        macro_binding: None,
         description,
     })
 }
@@ -806,13 +943,20 @@ pub(super) fn apply(
             })
             .collect();
         for (rule, _) in rules.iter().zip(&active).filter(|(_, enabled)| **enabled) {
-            if let Some(first) = rule.actions.first() {
+            if let Some(first) = rule.program.iter().next() {
                 let mut binding = Binding::implemented(
                     mode_slice(rule.mode),
                     rule.sequence.clone(),
                     first.target(),
                 );
-                binding.actions = rule.actions.clone();
+                binding.source_paths = vec![vec![
+                    "bind".into(),
+                    mode_name(rule.mode).into(),
+                    rule.source.clone(),
+                ]];
+                binding.program = rule.program.clone();
+                binding.macro_binding = rule.macro_binding.clone();
+                binding.configured_actions = true;
                 binding.description = rule.description.clone().into();
                 candidate.bindings.push(binding);
             }
@@ -902,7 +1046,7 @@ pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str
         let mut entries = BTreeMap::new();
         for binding in keymap.bindings_for_mode(mode) {
             let sequence = &binding.sequence;
-            if binding.actions.is_empty()
+            if !binding.configured_actions
                 && !claimed.contains(sequence)
                 && !matches!(sequence.as_slice(), [key] if super::is_fast_pane_key(*key))
                 && is_expressible(binding, mode)
@@ -935,46 +1079,114 @@ fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
         .map(KeySequence::new)
 }
 
+/// What each optional step field accepts for `command`, in the order `count`,
+/// `register`, `extend`, `arg`, read from the descriptor policy that
+/// [`super::program::StepOptions::validate`] and [`parse_rule`] enforce.
+fn step_fields(command: EditorCommand) -> [&'static str; 4] {
+    use command::descriptor::CountBehavior;
+    let descriptor = command.descriptor();
+    let count = match descriptor.policy.count {
+        CountBehavior::Reject => "—",
+        CountBehavior::Repeat => "repeats",
+        CountBehavior::Interpret => "address or extent",
+    };
+    let flag = |value: bool| if value { "yes" } else { "—" };
+    let arg = match command.supplied_argument() {
+        // The step grammar reads mode-enter's argument as a mode name.
+        None if command == EditorCommand::ModeEnter => "required mode name",
+        Some(command::supplied::SuppliedArgument::Character) => "one character",
+        Some(command::supplied::SuppliedArgument::CharacterPair) => "two characters",
+        Some(command::supplied::SuppliedArgument::Pattern) => "pattern",
+        Some(command::supplied::SuppliedArgument::Literal) => "required text",
+        Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
+        None => descriptor
+            .argument()
+            .map(|argument| {
+                use command::{ArgumentKind, CommandArguments, descriptor::ArgumentDelivery};
+                match (argument.delivery, argument.syntax) {
+                    // Without an argument the action opens the prompt it would replace.
+                    (
+                        ArgumentDelivery::ReplacesPrompt,
+                        CommandArguments::Required(ArgumentKind::FreeText),
+                    ) => "optional text",
+                    (
+                        ArgumentDelivery::ReplacesPrompt,
+                        CommandArguments::Required(ArgumentKind::Path),
+                    ) => "optional path",
+                    (_, syntax) => crate::command::discovery::display::arguments(syntax),
+                }
+            })
+            .unwrap_or("—"),
+    };
+    [
+        count,
+        flag(descriptor.uses_register),
+        flag(descriptor.supports_extend),
+        arg,
+    ]
+}
+
 /// Generated from the same mode admission and continuation policy as compilation.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Actions marked `last`\nmust end a sequence; `continue` actions may precede another action. Counts\non multi-action bindings are rejected. Plugin bindings use `plugins[].bindings`.\n\n| Action | Modes | Sequence position | Description |\n| --- | --- | --- | --- |\n",
+        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
     );
-    for &command in EditorCommand::ALL {
-        let modes = editor_modes(command);
-        if modes.is_empty() {
+    for &category in command::CommandCategory::ALL {
+        let commands = EditorCommand::ALL
+            .iter()
+            .copied()
+            .filter(|c| c.descriptor().category == category && !editor_modes(*c).is_empty())
+            .collect::<Vec<_>>();
+        if commands.is_empty() {
             continue;
         }
-        let metadata = command.metadata();
         let _ = writeln!(
             out,
-            "| `{}` | {} | {} | {} |",
-            metadata.name,
-            modes
-                .into_iter()
-                .map(mode_name)
-                .collect::<Vec<_>>()
-                .join(", "),
-            if can_continue(BindingTarget::Editor(command)) {
-                "continue"
-            } else {
-                "last"
-            },
-            metadata.description
+            "\n## {} actions\n\n| Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |\n| --- | --- | --- | --- | --- | --- | --- | --- |",
+            category.label()
         );
+        for command in commands {
+            let modes = editor_modes(command);
+            if modes.is_empty() {
+                continue;
+            }
+            let descriptor = command.descriptor();
+            let metadata = descriptor.metadata;
+            let fields = step_fields(command);
+            let _ = writeln!(
+                out,
+                "| `{}` | {} | {} | {} | {} | {} | {} | {} |",
+                metadata.name,
+                modes
+                    .into_iter()
+                    .map(mode_name)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                fields[0],
+                fields[1],
+                fields[2],
+                fields[3],
+                crate::command::discovery::display::continuation_brief(descriptor),
+                metadata.description
+            );
+        }
     }
-    out.push_str("\n## Colon commands\n\nThese accept the same arguments as the command palette, supplied separately\nas `{ command: name, argument: text }`. They are available in Normal and\nSelect modes and must end a sequence. Required arguments must be supplied.\n\n| Command | Usage | Description |\n| --- | --- | --- |\n");
+    out.push_str("\n## Colon commands\n\nThese accept the same arguments as the command palette, supplied separately\nas `{ action: name, arg: text }`. They are available in Normal and\nSelect modes. Prompt and background effects must end a sequence; supplying prompt input removes only that prompt. Required arguments must be supplied.\n\n| Command | Usage | Description |\n| --- | --- | --- |\n");
     for spec in command::COMMANDS {
         if matches!(spec.id, CommandId::Colon(_)) {
             let _ = writeln!(
                 out,
                 "| `{}` | `{}` | {} |",
-                spec.name, spec.usage, spec.description
+                spec.name,
+                // Markdown tables split on `|` even inside backticks.
+                spec.usage.replace('|', "&#124;"),
+                spec.description.replace('|', "&#124;")
             );
         }
     }
     out.push_str(&super::scopes::reference());
+    out.push_str(&crate::command::discovery::descriptor_reference());
     out
 }
 
@@ -990,7 +1202,7 @@ mod tests {
         if binding.is_plain_action() {
             format!("{:?}", binding.target)
         } else {
-            format!("{:?}", binding.actions)
+            format!("{:?}", binding.program)
         }
     }
 
@@ -1070,10 +1282,10 @@ mod tests {
         let sections = [
             None,
             Some(
-                "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { command: pipe, argument: sort }\n  insert:\n    Ctrl-s: save\n",
+                "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { action: pipe, arg: sort }\n  insert:\n    Ctrl-s: save\n",
             ),
             Some(
-                "defaults: false\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: enter-normal-mode\n  insert:\n    Esc: enter-normal-mode\n  replace:\n    Esc: enter-normal-mode\n",
+                "defaults: false\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1128,19 +1340,55 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn internal_mode_programs_are_removed_but_never_exported_as_bare_actions() {
+        use super::{BindingScope, Key, KeySequence, Mode, Value, default_bindings};
+        let defaults = default_bindings(None);
+        for mode in ["normal", "select"] {
+            for key in ["%", ";", "~", "r"] {
+                assert!(!defaults[mode].contains_key(Value::String(key.into())));
+            }
+        }
+        let source: Value = serde_yaml::from_str("defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        for mode in [Mode::Normal, Mode::Select] {
+            for key in [
+                Key::char('%'),
+                Key::char(';'),
+                Key::char('~'),
+                Key::char('r'),
+            ] {
+                assert!(
+                    !compiled
+                        .keymap
+                        .bindings_for_mode(mode)
+                        .any(|binding| binding.scope == BindingScope::Global
+                            && binding.sequence == KeySequence::from(key))
+                );
+            }
+        }
+    }
+
     /// The user guide groups the `:help key-actions` inventory by topic, so it
     /// cannot be generated verbatim. It must still name exactly the actions and
     /// colon commands the registry offers, no more and no fewer.
     #[test]
     fn user_guide_action_reference_matches_the_registry() {
-        let guide = crate::manual::USER_GUIDE;
+        // Windows checkouts may carry CRLF chapters into the assembled guide.
+        let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
-            .split_once("### Bindable action reference")
+            .split_once("\n## Bindable action reference\n")
             .expect("user guide has a bindable action reference")
             .1
             .split_once("\n## ")
-            .expect("the action reference ends at the next top-level section")
+            .expect("the action reference ends at the next chapter")
             .0;
+        // Skip the field legend, whose rows name step fields rather than actions.
+        let section = section
+            .split_once("\n### ")
+            .expect("the action reference has category tables")
+            .1;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();
@@ -1148,6 +1396,45 @@ mod tests {
         assert!(
             missing.is_empty() && stale.is_empty(),
             "docs/user-guide/ action reference is missing {missing:?} and lists unknown {stale:?}"
+        );
+    }
+
+    /// The reference's Position and `arg` cells agree with what the step
+    /// compiler accepts for actions whose argument replaces their prompt.
+    #[test]
+    fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
+        let source: serde_yaml::Value = serde_yaml::from_str(
+            "bind:\n  normal:\n    F5: terminal-rename\n    F6: [{ action: search, arg: foo }, yank]\n    F7: [{ action: join-selections, arg: ',' }, yank]\n",
+        )
+        .unwrap();
+        let compiled = configured::compile(&source, &crate::keymap::keymap_for(false));
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+
+        let reference = reference();
+        let row = |name: &str| {
+            reference
+                .lines()
+                .find(|line| line.starts_with(&format!("| `{name}` |")))
+                .unwrap_or_else(|| panic!("no reference row for {name}"))
+                .to_owned()
+        };
+        for name in [
+            "search",
+            "search-regex",
+            "join-selections",
+            "selections-keep-matching",
+        ] {
+            assert!(row(name).contains("| last unless `arg` |"), "{}", row(name));
+        }
+        assert!(
+            row("terminal-rename").contains("| optional text |"),
+            "{}",
+            row("terminal-rename")
+        );
+        assert!(
+            !row("copy-macro").contains("[name | "),
+            "{}",
+            row("copy-macro")
         );
     }
 }

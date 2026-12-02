@@ -292,15 +292,10 @@ fn invalid_transactions_are_rejected_atomically_without_history() {
 
 #[test]
 fn facade_source_does_not_import_frontends_runtimes_or_optional_services() {
+    // Platform-neutral input is intentional for preset acceptance tests;
+    // frontend adapters, runtimes and service backends remain forbidden.
     let source = include_str!("../src/headless.rs");
-    for forbidden in [
-        "ratatui",
-        "crossterm",
-        "tokio",
-        "crate::lsp",
-        "crate::input",
-        "KeyStroke",
-    ] {
+    for forbidden in ["ratatui", "crossterm", "tokio", "crate::lsp"] {
         assert!(
             !source.contains(forbidden),
             "headless facade contains forbidden dependency {forbidden}"
@@ -950,7 +945,14 @@ fn syntax_object_navigation_supports_modes_counts_and_each_object_kind() {
     assert_eq!(editor.active_selection(), Selection::point(first_fn));
 
     editor
-        .execute(editor_invocation(EditorCommand::EnterSelectMode))
+        .execute(
+            CommandInvocation::from_parts(
+                runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+                runyte::command::InvocationParameters::OptionalText(Some("select".into())),
+                Default::default(),
+            )
+            .unwrap(),
+        )
         .unwrap();
     editor
         .execute(editor_invocation(EditorCommand::GotoNextSyntaxFunction))
@@ -961,7 +963,14 @@ fn syntax_object_navigation_supports_modes_counts_and_each_object_kind() {
     );
 
     editor
-        .execute(editor_invocation(EditorCommand::EnterNormalMode))
+        .execute(
+            CommandInvocation::from_parts(
+                runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+                runyte::command::InvocationParameters::OptionalText(Some("normal".into())),
+                Default::default(),
+            )
+            .unwrap(),
+        )
         .unwrap();
     editor.set_active_selection(Selection::point(char_offset(source, "struct First")));
     editor

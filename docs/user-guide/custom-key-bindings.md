@@ -1,9 +1,12 @@
 ## Custom key bindings
 
+Upgrading an existing configuration? See [Migrating to 0.5](migrating-to-0.5.md).
+
 The `keys` section configures keyboard actions and pane gestures:
 
 | Key | What it does |
 | --- | --- |
+| `keys.preset` | Selects an embedded semantic preset; currently `runyte` (the default). |
 | `keys.leader` | Replaces `Space` as the leader prefix. |
 | `keys.window` | Replaces `Ctrl-w` as the window prefix. |
 | `keys.rebind` | Moves bindings Runyte already ships to other keys. |
@@ -11,7 +14,8 @@ The `keys` section configures keyboard actions and pane gestures:
 | `keys.defaults` | `false` starts `bind` from an empty keyboard instead of Runyte's. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
 | `keys.pointer` | Replaces editor, pane, media, and preview pointer gestures. |
 | `keys.ui` | Replaces actions in prompts, menus, overlays, confirmations, and native controls. |
-| `keys.scopes` | Assigns or removes actions in individual editor views and result lists. |
+| `modes` | Declares inheritance, input and motion properties, and status labels. |
+| `buffer-types` | Maps each buffer type to its starting mode and editing roles. |
 
 - `keys` is read from the configuration file and from
   [`keybinds.d/`](configuration.md#themes-and-key-bindings-in-their-own-files) beside it. The
@@ -19,7 +23,7 @@ The `keys` section configures keyboard actions and pane gestures:
 - Plugin commands are bound separately, with `plugins[].bindings` in the
   [plugin guide](../plugins.md).
 - `:help key-actions` lists every bindable action inside the editor. The same
-  list is in [Bindable action reference](custom-key-bindings.md#bindable-action-reference).
+  list is in [Bindable action reference](actions-reference.md#bindable-action-reference).
 
 ### Quick examples
 
@@ -61,6 +65,22 @@ keys:
     normal:
       F9: git-status
 ```
+
+Bindings may also provide an authored discovery description:
+
+```yaml
+keys:
+  preset: runyte
+  bind:
+    normal:
+      F6:
+        steps: [select-all, yank]
+        description: Copy the whole document
+```
+
+Unknown preset names report a configuration error and keep the Runyte base.
+Preset names never identify files. The same mode-entry and conditional step
+syntax is available in embedded presets and configured bindings.
 
 ### Changing the leader and window keys
 
@@ -126,110 +146,378 @@ keys:
 - bind a command that has no default key,
 - move most direct single-key editing bindings.
 
-### View and list bindings
+### Mode properties
 
-`keys.scopes.<scope>.<mode>` assigns one supported action name to a key, or
-`null` to suppress that exact binding in that view. Other views and modes keep
-their bindings. Suppression also hides inherited bindings. It does not reveal
-the global action underneath, and does not remove longer sequences beginning
-with the same key.
+The Runyte preset declares Normal, Select, Insert and Replace using the same
+properties as other named modes. `:help modes` shows this schema in the editor.
+`Space h m` (`:describe-mode`) shows the active mode’s effective values,
+inheritance chain and the source of each value. `Space h k` identifies the mode
+that supplies an inspected binding.
+
+<!-- mode-schema:start -->
+| Property | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
+| `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
+| `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
+| `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
+| `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
+| `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
+<!-- mode-schema:end -->
+
+The preset uses `motions: select` for Normal, `extend` for Select, and `move`
+for Insert and Replace. `select` starts a fresh crossed selection for word
+and character-find motions (`w b e W B E f t F T`); other motions move carets.
+`extend` retains the anchor for every motion. A program step’s `extend: true`
+or `extend: false` takes priority for that step.
+
+`selection-extent: linewise` makes the selected rows operative while preserving
+raw anchor and caret positions: extending down and then up reverses naturally.
+It is independent of `motions` and per-step `extend`. Children inherit the
+property unless they explicitly choose `characterwise`, which resumes the
+ordinary action-defined extent; it does not discard an existing explicit line
+selection. The Runyte preset
+keeps the characterwise default and its existing explicit line-selection keys.
+
+In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
+preset modes declared with `motions: select`, including Normal and specialized
+Normal text buffer types such as Help and Git pages. True means `select`, false means
+`move`; terminal input and review are unaffected. User-defined modes and explicit
+`motions` properties are never overwritten. Children inherit their parent’s
+resulting value unless they declare their own.
+
+An explicit property takes priority. If an explicitly authored shorthand
+(configuration file or saved live setting) disagrees with explicit properties,
+one non-fatal diagnostic names both. The default shorthand never conflicts, so
+an exported keymap reloads without that diagnostic.
+
+```yaml
+modes:
+  normal:
+    motions: move
+    display-name: NAV
+  select:
+    motions: extend
+    display-name: SELECT
+```
+
+### Submodes and completion programs
+
+A mode outside the current buffer type's role roots is a submode. Entry records
+its source mode; entering a role root clears that return point. The status line
+shows its display name. Escape first cancels any pending key or character input;
+a later Escape returns to the source mode without changing the selection or
+running a hook. A binding authored directly on the submode for Escape takes
+priority over this engine cancellation rule.
+
+An `after-each` program runs once after a successful complete binding that
+started and ended in the mode, including after character operands arrive.
+Leaving the mode skips its hook: inherited `a` enters Insert without deleting. It shares that
+binding's count, register, undo group and execution bounds. It does not run
+between steps, recursively for its own steps, or for macro wrappers. Replayed
+bindings run their hooks. Failed, no-op and unbound input skips the hook and
+leaves the submode active. Prompt and background actions end execution.
+
+```yaml
+modes:
+  delete-pending:
+    inherits: normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+keys:
+  bind:
+    normal:
+      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+    delete-pending:
+      d: select-line
+      i: null
+      i w: select-inside-word
+```
+
+Here `3d2w` deletes six words, `dd` deletes a line, `diw` deletes the word
+under the cursor, `d3d` deletes three lines,
+and `"add` deletes a line into register `a`. `d` then Escape changes nothing.
+`i: null` removes, in this submode only, the `i` inherited from Normal: a key
+that runs an action cannot also begin a longer sequence such as `i w` (see
+[How bindings are resolved](#how-bindings-are-resolved)).
+The boolean `keep-count` and `keep-register` options belong only on `mode-enter`.
+They reserve still-pending prefixes for the very next binding, including its
+hook; later steps in the current binding cannot consume them. The next binding
+consumes the carried prefixes even when unused. A carried count multiplies a
+newly typed count; a product above 999999 fails before any action. Escape,
+failed or unbound input, focus or buffer changes, and reload clear the carry.
+Without these options, prefixes expire at the binding boundary.
+
+### Named modes and buffer types
+
+A binding lives in `keys.bind.<mode>`. Lookup starts in the active named mode,
+then follows its single `inherits` parent until a binding is found. There is no
+second global or buffer-type lookup. A binding table implicitly declares its mode,
+even when the table is empty. The Runyte preset exposes three stable shared-mode
+names:
+
+- `common`: the parent shared by editing and specialized buffer-type modes, including
+  Insert and Replace. An action here must be valid in every inheriting mode.
+- `modal-keys`: shared by the preset's Normal/Select families and modal buffer types.
+  Use it for former global Normal bindings; it does not supply text-entry keys.
+- `insert-keys`: shared by the preset's Insert/Replace families, including
+  terminal input modes. Actions must be valid in all those destinations.
+
+They are ordinary inherited modes: a child may override or remove a key, and a
+custom mode only receives their bindings if its inheritance reaches them.
+For example:
 
 ```yaml
 keys:
-  scopes:
-    markdown:
-      normal:
-        j: move-up
-        k: null
-    global:
-      list:
-        F9: list-next
-        Ctrl-n: null
+  bind:
+    common:
+      Ctrl-s: save
+    modal-keys:
+      F6: yank
+    insert-keys:
+      Alt-Left: move-left
+```
+
+Use a narrower named mode when an action is not valid everywhere that inherits
+the shared table. For example, `insert-newline` belongs in a text Insert mode,
+not `common` or the terminal's input table.
+
+```yaml
+modes:
+  writing:
+    inherits: normal
+    unbound-keys: report
+buffer-types:
+  markdown:
+    normal: writing
+    select: markdown-select
+    insert: insert
+    replace: replace
+keys:
+  bind:
+    common:
+      Ctrl-s: save
+    writing:
+      j: move-up
+      k: null
+    list:
+      F9: list-next
+      Ctrl-n: null
     session-manager:
-      list:
-        F8: list-previous
+      F8: list-previous
 ```
 
-Editor scope names are `markdown`, `directory`, `directory-tree`, `settings`,
-`media`, `pdf-pages`, `help`, `commit-message`, `diff`, `workspace-search`,
-`terminal`, and the Git scopes: `git-status`, `git-branches`, `git-conflicts`,
-`git-conflict-file`, `git-conflict-markdown`, `git-merge-review`,
-`git-merge-detail`, `git-merge-input`, `git-worktrees`, `git-comparison`,
-`git-revision-diff`, `git-log`, `git-network`, `git-blame`, and `git-stash`.
-Ordinary editor scopes support `normal`, `select`, `insert`, and `replace`.
-The merge review scopes currently dispatch `normal` only. Terminal `replace`
-is unavailable. Terminal `insert` admits terminal-safe mode, pane, clipboard,
-and persistent-session actions. For example:
+An exact `null` suppresses that key throughout the inherited chain. It does
+not reveal the parent binding or remove longer sequences beginning with the
+same key. A child binding replaces the inherited key and its longer sequences.
+Only one parent is supported; cycles, unknown parents and unknown role targets
+are rejected. The effective graph has at most 256 modes, names have at most
+64 ASCII letters, digits, hyphens or underscores, and inheritance has at most
+64 levels.
+
+`buffer-types` entries map `normal`, `select`, `insert` and `replace` roles to
+named modes. The `normal` role supplies the starting mode. The scalar shorthand
+`markdown: writing` supplies that normal role and uses shared `select`, `insert`
+and `replace` modes when they exist. An explicit mapping supplies exactly the
+listed roles. Entering an omitted role is unavailable and stops the binding.
+Internal mode-entry steps resolve role names through this mapping; other declared
+names enter that mode directly. Roles still determine action admission and
+temporary restoration; input, overwrite, motion and selection behavior read
+the named mode’s properties. Terminal activation preserves live input or review.
+
+`unbound-keys` accepts `report`, `pass-to-buffer` and `overwrite`. It defaults
+to `report`; the built-in Insert and Replace modes declare the corresponding
+text-input policies. The `motions` property inherits; `unbound-keys` and
+`display-name` belong to the mode itself.
+Mode declarations merge property by property with the preset, while a supplied
+buffer-type role mapping replaces that type's entire mapping. Reload retains a
+submode by name only while its editing role stays the same; otherwise it returns
+to the current buffer type's mapped role. If focus, reload or restoration carries
+a role the destination omits, it falls back to Normal. The UI-owned `list` and
+`session-manager` tables cannot be editing-role targets or parents of editor
+modes. A shared table may contain an action
+available in only some inheriting roles; execution still checks availability
+in the active role before that action runs.
+
+The preset's `normal` inherits shared modal keys, and `select` inherits `normal`.
+Markdown inherits `normal`; other specialized buffer types have their own named modes.
+For example, `keys.bind.markdown` changes Markdown normal and its inheriting
+Select mode, while `keys.bind.markdown-select` changes Select alone. Terminal
+input uses `keys.bind.terminal-insert`:
 
 ```yaml
 keys:
-  scopes:
-    terminal:
-      insert:
-        F6: enter-normal-mode
-        Ctrl-4: null
-        'Ctrl-\': null
-        'F7 h': focus-window-left
+  bind:
+    terminal-insert:
+      F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+      Ctrl-4: null
+      'Ctrl-\': null
+      'F7 h': pane-focus-left
 ```
 
-Ordinary keys still reach the child. An assigned action claims its first key
-and any following sequence. An explicit persistent-session action also claims
-its key outside a persistent session and tells you when it is unavailable. A
-`null` removes only the exact binding and its legacy capture policy. Longer
-surviving bindings still claim their prefix. Removing `Ctrl-w` alone therefore
-does not remove the window namespace. Unmodified Escape still reaches the child
-unless explicitly assigned. Global custom text-editing bindings remain excluded
-from Terminal Insert.
+Ordinary terminal keys still reach the child. An assigned action claims its
+first key and following sequence. A null removes the exact binding; surviving
+longer bindings retain their prefix. Terminal input uses its own mode bindings. Terminal review and specialized buffer types still
+apply their runtime action availability checks.
 
-Use `global.list` for ordinary result-list bindings and `session-manager.list`
-for overrides in the session manager. List bindings contain one key. List
-navigation actions are `list-next`, `list-previous`, `list-page-down`,
-`list-page-up`, `list-first`, `list-last`, `list-toggle-preview`,
-`list-clear-filter`, `list-close-target`, and `list-close`. Use `list-accept` to activate a row and
-`list-backspace` to delete the last filter character. `list-open-actions` opens
-a row's actions. When no action menu applies, it cycles tags or moves to the
-next row. These three actions do nothing in reports. Their inherited Enter, Tab
-and Backspace bindings accept every modifier combination, preserving the
-original behavior. Scoped overrides replace or remove only the exact spelling.
-For example, `Enter: null` leaves `Shift-Enter` available. Empty-filter leader
-input follows the effective Escape action, including its removal. Nested action
-menus own their input separately. Numbered session choices remain structural
-input.
+Result lists use `keys.bind.list`; session-manager overrides use
+`keys.bind.session-manager`. List bindings have one key and support `list-next`,
+`list-previous`, `list-page-down`, `list-page-up`, `list-first`, `list-last`,
+`list-toggle-preview`, `list-clear-filter`, `list-close-target`, `list-close`,
+`list-accept`, `list-backspace` and `list-open-actions`. Exact modifier spellings
+are independent. Numbered session choices and nested action menus retain their
+own input ownership. `keys.ui.list-close` configures close confirmations.
 
-`Delete` (`Fn-Delete` on a compact Mac keyboard) invokes `list-close-target`
-in buffer, terminal and persistent-session lists. It closes the selected resource,
-whereas `list-close` dismisses the list. Backspace only edits the filter, including
-when it is empty. `list-clear-filter` has no default key; bind it if desired:
+Bindings accept action names, action lists, argument mappings, mode entry,
+and conditional branches.
+Prefixes have at most eight keys. Prompt, menu, overlay and native controls
+remain under `keys.ui`; they are not named editor modes.
 
-```yaml
-keys:
-  scopes:
-    global:
-      list:
-        Delete: null
-        F8: list-close-target
-        F9: list-clear-filter
-```
+### Upgrading to 0.5
 
-Close confirmations start on Cancel. Their selection, acceptance and cancellation
-keys are configurable under `keys.ui.list-close` (`next`, `previous`, `accept`,
-`cancel`). Repeated input cannot accept a close confirmation.
+`keys.scopes` has been removed and produces a diagnostic. Move each buffer-type table
+to its named mode under `keys.bind`: for example, `scopes.markdown.normal`
+becomes `bind.markdown`, `scopes.terminal.insert` becomes `bind.terminal-insert`,
+`scopes.global.list` becomes `bind.list`, and `scopes.session-manager.list`
+becomes `bind.session-manager`.
 
-`:help key-actions` includes the scoped action names and their modes.
-Actions must be supported by the selected view and mode. Scoped assignments
-currently take one action name, without arguments or action lists. Editor
-sequences may contain up to eight keys, including `Leader` and `Window`.
-Context-action Tab, overlay leader dismissal,
-and merge acknowledgment editing still belong to their existing input owners;
-assignments or removals that those handlers would bypass are rejected.
+Existing `keys.bind.normal` syntax remains valid with new semantics: it changes
+text Normal and modes that explicitly inherit it, including Markdown. It no
+longer overlays every specialized buffer type. Move former 0.4 global Normal bindings to
+`keys.bind.modal-keys`. Use `keys.bind.common` only for actions valid in every
+inheriting mode, including Insert and Replace. Check Select inheritance when translating old separate
+Normal and Select tables. `copy-key-binding` emits the named table that supplies
+the inspected key. Use `:keymap-export` to write the effective bindings as a configuration fragment.
 
-Assignments apply simultaneously. Invalid scoped configuration rolls back the
-**whole `scopes` section**, while `bind`, `ui`, and `pointer` remain
-independent. A child override wins over inherited parents. If both Markdown and
-conflict-file scopes override the same key, `git-conflict-markdown` must decide
-explicitly, including by assigning `null`. Configuration fragments merge by
-scope, mode, and key. Existing scoped defaults remain with
-`keys.defaults: false`. That option still controls only global editor defaults.
+### Action name migration
+
+In 0.5, actions belonging to a subject family use subject-first names.
+Replace old names in key bindings, sequences and `{ action: ... }` entries
+using this table. Old names report their replacement; they are not aliases.
+The same change applies to colon commands whose spelling matches a row.
+Other colon spellings, such as `:terminal` and `:terminal-file-directory`,
+remain available. Default keys and action behavior do not change.
+
+Core text operations and syntax text objects keep their names. Viewport,
+existing-selection and pane operations use `view-`, `selection-`/`selections-`
+and `pane-` names; syntax selection growth uses `syntax-extend-selection`.
+`Ctrl-w`, `keys.window`, UI actions and pointer action names stay unchanged. The four `enter-*-mode` actions are removed; use the
+[replacement programs](#removed-bundled-mode-actions).
+
+| Old action | Replacement |
+| --- | --- |
+| `select-register` | `register-select` |
+| `record-macro` | `macro-record` |
+| `record-default-macro` | `macro-record-default` |
+| `stop-macro-recording` | `macro-stop-recording` |
+| `replay-macro` | `macro-replay` |
+| `replay-default-macro` | `macro-replay-default` |
+| `list-macros` | `macro-list` |
+| `global-search` | `search-workspace` |
+| `global-search-regex` | `search-workspace-regex` |
+| `open-workspace-search-result` | `search-open-workspace-result` |
+| `open-fuzzy-grep` | `search-open-fuzzy-grep` |
+| `expand-syntax-selection` | `syntax-extend-selection` |
+| `shrink-syntax-selection` | `syntax-shrink-selection` |
+| `document-outline` | `syntax-document-outline` |
+| `toggle-syntax-fold` | `syntax-toggle-fold` |
+| `fold-all-syntax` | `syntax-fold-all` |
+| `unfold-all-syntax` | `syntax-unfold-all` |
+| `open-explorer` | `directory-open` |
+| `open-working-directory-explorer` | `directory-open-working-directory` |
+| `open-directory-file-picker` | `directory-open-file-picker` |
+| `open-directory-fuzzy-grep` | `directory-open-fuzzy-grep` |
+| `open-directory-entry` | `directory-open-entry` |
+| `open-parent-directory` | `directory-open-parent` |
+| `refresh-directory` | `directory-refresh` |
+| `toggle-hidden-files` | `directory-toggle-hidden-files` |
+| `toggle-directory-details` | `directory-toggle-details` |
+| `choose-explorer-order` | `directory-choose-order` |
+| `open-explorer-system` | `directory-open-system` |
+| `open-explorer-finder` | `directory-open-finder` |
+| `open-explorer-workspace` | `directory-open-workspace` |
+| `toggle-directory-tree` | `directory-tree-toggle` |
+| `focus-directory-tree` | `directory-tree-focus` |
+| `open-changed-file` | `git-open-changed-file` |
+| `stage-all-changed-files` | `git-stage-all-changed-files` |
+| `checkout-branch` | `git-checkout-branch` |
+| `create-branch` | `git-create-branch` |
+| `delete-branch` | `git-delete-branch` |
+| `open-git-conflict` | `git-open-conflict` |
+| `pull-branch` | `git-pull-branch` |
+| `push-branch` | `git-push-branch` |
+| `open-worktree` | `git-open-worktree` |
+| `create-worktree` | `git-create-worktree` |
+| `create-new-worktree` | `git-create-new-worktree` |
+| `remove-worktree` | `git-remove-worktree` |
+| `next-git-network-page` | `git-network-next-page` |
+| `previous-git-network-page` | `git-network-previous-page` |
+| `next-git-log-page` | `git-log-next-page` |
+| `previous-git-log-page` | `git-log-previous-page` |
+| `open-git-commit` | `git-open-commit` |
+| `open-terminal` | `terminal-open` |
+| `open-terminal-file-directory` | `terminal-open-file-directory` |
+| `open-terminal-directory-root` | `terminal-open-directory-root` |
+| `open-terminal-selected-directory` | `terminal-open-selected-directory` |
+| `open-terminal-session-directory` | `terminal-open-session-directory` |
+| `open-terminal-list` | `terminal-open-list` |
+| `show-terminal` | `terminal-show` |
+| `rename-terminal` | `terminal-rename` |
+| `leave-terminal` | `terminal-leave` |
+| `copy-terminal-output` | `terminal-copy-output` |
+| `send-to-terminal` | `terminal-send` |
+| `previous-session` | `session-previous` |
+| `next-running-session` | `session-next-running` |
+| `previous-running-session` | `session-previous-running` |
+| `open-session-directory` | `session-open-directory` |
+| `open-explorer-session` | `session-open-explorer` |
+| `open-session-destinations` | `session-open-destinations` |
+| `page-up` | `view-page-up` |
+| `half-page-up` | `view-page-up-half` |
+| `scroll-view-up` | `view-scroll-up` |
+| `page-down` | `view-page-down` |
+| `half-page-down` | `view-page-down-half` |
+| `scroll-view-down` | `view-scroll-down` |
+| `align-view-center` | `view-align-center` |
+| `align-view-top` | `view-align-top` |
+| `align-view-bottom` | `view-align-bottom` |
+| `align-view-middle` | `view-align-middle` |
+| `collapse-selection` | `selection-collapse` |
+| `flip-selection` | `selection-flip` |
+| `keep-primary-selection` | `selection-keep-primary` |
+| `remove-primary-selection` | `selection-remove-primary` |
+| `collapse-selection-start` | `selection-collapse-start` |
+| `collapse-selection-head` | `selection-collapse-head` |
+| `split-selection-at-line-ends` | `selection-split-at-line-ends` |
+| `split-selection-at-line-starts` | `selection-split-at-line-starts` |
+| `copy-selection-down` | `selection-copy-down` |
+| `copy-selection-down-padded` | `selection-copy-down-padded` |
+| `copy-selection-up` | `selection-copy-up` |
+| `copy-selection-up-padded` | `selection-copy-up-padded` |
+| `rotate-selection-forward` | `selection-rotate-forward` |
+| `rotate-selection-contents-forward` | `selection-rotate-contents-forward` |
+| `rotate-selection-backward` | `selection-rotate-backward` |
+| `rotate-selection-contents-backward` | `selection-rotate-contents-backward` |
+| `keep-matching-selections` | `selections-keep-matching` |
+| `remove-matching-selections` | `selections-remove-matching` |
+| `align-selections` | `selections-align` |
+| `trim-selections` | `selections-trim` |
+| `split-vertical` | `pane-split-vertical` |
+| `split-horizontal` | `pane-split-horizontal` |
+| `focus-window-left` | `pane-focus-left` |
+| `move-window-left` | `pane-move-left` |
+| `focus-window-down` | `pane-focus-down` |
+| `move-window-down` | `pane-move-down` |
+| `focus-window-up` | `pane-focus-up` |
+| `move-window-up` | `pane-move-up` |
+| `focus-window-right` | `pane-focus-right` |
+| `move-window-right` | `pane-move-right` |
+| `next-window` | `pane-next` |
+| `swap-window` | `pane-swap` |
+| `close-window` | `pane-close` |
+| `only-window` | `pane-only` |
+| `equalize-windows` | `pane-equalize` |
+| `syntax-expand-selection` | `syntax-extend-selection` |
 
 ### Binding actions
 
@@ -291,11 +579,11 @@ applies.
 The `plugin-manager-actions` owner provides a transparent `cancel` action that
 returns from the plugin action list to the manager, preserving its filter and
 selection. Escape, Ctrl-c, and the empty-filter leader are its defaults. Other
-input continues through `global.list`. This return action takes precedence over
+input continues through `keys.bind.list`. This return action takes precedence over
 scoped bindings in that list. Hints and acceptance authority use the same
 order. Replacing or removing return bindings exposes any scoped action
 underneath. For example, removing this owner's cancel makes Escape run
-`list-close`, unless you also change Escape in `global.list`. Removing its
+`list-close`, unless you also change Escape in `keys.bind.list`. Removing its
 inherited leader restores literal filter input without an implicit Escape
 translation.
 
@@ -335,7 +623,7 @@ Configured cancellation matches its exact authored modifiers. Neither tree
 owner adds a Ctrl-c alias. Both preserve conditional leader cancellation and
 captured targets.
 
-Merge-review controls use `keys.scopes.git-merge-review`, `git-merge-detail`,
+Merge-review controls use `keys.bind.git-merge-review`, `git-merge-detail`,
 and `git-merge-input`. Acknowledgment editing uses `ui.merge-acknowledgment`
 with `backspace`, `delete`, `move-left`, and `move-right`. Literal text remains
 structural. Editing preserves the pending scoped key sequence and the existing
@@ -397,7 +685,7 @@ acceptance still requires fresh physical input and a fully presented review.
 
 
 The `session-directory` and `session-inventory` owners handle direct session
-navigation independently of `global.list`. They support `next`, `previous`,
+navigation independently of `keys.bind.list`. They support `next`, `previous`,
 `page-up`, `page-down`, `first`, `last`, `accept`, `cancel`, and `backspace`.
 Directory navigation also supports `enter-directory`: Tab browses into the
 selected directory, while Enter opens it as a workspace. Inventory Tab has no
@@ -493,6 +781,117 @@ keys:
       split-horizontal: [Ctrl-F8]
       split-vertical: [Alt-F8]
 ```
+
+`ui.macro-replay.cancel` stops cooperative macro replay. It defaults to Escape
+with any modifiers and exact Ctrl-c. While replay is running, other physical
+input remains ignored. Replacing this action removes both default aliases;
+`[]` disables keyboard cancellation. The leader does not add a cancellation
+alias. The progress message shows the effective keys.
+
+`ui.hover.accept` opens the full documentation buffer from a long hover popup
+(default: plain Enter). Short hovers and other keys keep dismissal followed
+by normal input handling. Command prompts, completion and pending key sequences
+keep precedence. Character operands and plain count digits remain structural.
+Hover hints show only reachable aliases. The hover owner adds no leader alias. `[]` removes the expansion shortcut.
+
+`ui.character-input.cancel` cancels a pending character operand, such as the
+character after `f` or either operand of `m r`. It defaults to Escape with any
+modifiers. Character keys, including modified characters, remain operands and
+cannot be assigned to cancellation. Named keys and function keys are available.
+Other non-character keys keep their existing “expected a character” result.
+Removing cancellation does not make them valid operands. The owner adds no
+leader alias.
+
+`ui.grammar-prefix` supports `cancel` (Escape) and `back` (Backspace) while a
+Normal/Select key sequence is pending. Cancellation clears its count. Backtracking
+keeps it. Both default keys accept all modifiers. The same key can still start a
+sequence when nothing is pending. Insert/Replace keep their existing prefix
+fallback behavior. Character operands use their separate owner above.
+
+`ui.key-hints` supports `next` and `previous`, defaulting to exact Ctrl-n/Ctrl-p
+and plain Down/Up. Default arrows yield to registered continuations. Explicitly
+configured arrows own pending hint input. Window-prefix hints in Insert/Replace
+also support configured scrolling. Both frontends show effective scroll keys.
+
+Prefix controls and hint scrolling are validated together against the final
+binding map. Null removals can release conflicting bindings. Released control
+keys can then appear inside configured sequences. If the final map still has a
+collision, both of these UI owners return to defaults and binding edits are
+compiled again against that policy. Other UI owners keep their configuration.
+A key cannot belong to both prefix control and hint scrolling. Merge reviews
+keep their separate scoped controls and do not pass through hint scrolling.
+
+`ui.context-launcher.open-actions` replaces the Normal/Select action-menu shortcut
+(default: plain Tab). Pending key sequences, character operands and the directory
+tree keep precedence. Plain count digits remain structural. Replacing or
+removing the shortcut releases Tab for `keys.bind` and scoped assignments.
+Menu mnemonic letters keep their existing structural role.
+
+When no native action is available, the launcher falls back. Without a ready
+language server it reports that no actions are available. With one, it passes
+the pressed key and count to the editor keymap. For a remapped launcher, assign
+the desired editor fallback to that same key. It does not synthesize Tab. Help
+prose and action tables show the effective key.
+
+`ui.native-window` supports `font-increase`, `font-decrease`, and `paste-text`.
+These actions run in the desktop window and use the same effective bindings as
+its help. Defaults remain Ctrl-+/Ctrl-=, Ctrl--, and Ctrl-Shift-v (also Super-v
+on macOS). For example:
+
+```yaml
+keys:
+  ui:
+    native-window:
+      font-increase: [F8]
+      font-decrease: [F7]
+      paste-text: [Alt-v]
+```
+
+Plain text characters cannot be window shortcuts. Authored character chords yield
+to structural operands and text owned by an active prompt or menu. Factory
+shortcuts keep their historical precedence. Queued input keeps the bindings
+from the frame where it was captured. Structural ownership is checked after
+preceding editor input has been processed. Document previews still receive
+navigation before window shortcuts, and pasting keeps its existing preview
+dismissal behavior.
+
+Native document previews use part of your `keys.bind.media` bindings:
+movement and scrolling, pages and half-pages, document start/end, zoom, reset
+zoom, copy, and return to source. Only a single implemented semantic action
+executes locally. Action chains, plugin commands, and other commands continue
+through the source buffer's actual mode and scope. A Media-only unsupported
+command has no local preview meaning and is omitted from preview hints.
+
+`ui.native-preview` exposes `back`, `copy`, `keep-open-and-continue`, and
+`forward-pane`. Back defaults to Escape. Copy also accepts the existing
+Ctrl/Super C variants. Keep-open keeps the existing Space, colon, and Ctrl-w
+forwarding behavior. Forward-pane controls the compatibility Ctrl-arrow and
+fast-pane-key bypasses. Effective source pane commands remain host-owned even
+with `forward-pane: []`. Plain count digits remain structural.
+
+Replacing Back or Copy removes its inherited Media aliases as well as its
+native compatibility aliases. Explicit Media assignments for that action
+remain. An explicit UI alias overrides local navigation at that key. A
+host-owned pane or prefix family takes precedence, and help omits masked
+aliases. If a source command shares a first key with preview navigation,
+pressing that key returns to source, so the complete command reaches the
+editor.
+
+Queued preview input keeps the painted map and document identity. Returning to
+source preserves subsequent queued typing in that same pane and source. Input
+for an unrelated replacement preview is discarded. A configured keep-open action
+that enters Insert/Replace or starts a character operand hands subsequent input
+to that editor interaction until it finishes. The preview map is limited to 512
+local/forwarding entries and 512 compatibility aliases. If it exceeds those
+limits, the preview reports this and input returns to source. It never installs
+a partial map.
+
+`ui.pane-resize` owns keyboard layout previews. Its actions are `next` / `previous`
+(Tab / Shift-Tab), `move-left/right/up/down` (h/l/k/j and arrows),
+`extend-left/right/up/down` (H/L/K/J and Shift+arrows), `back` (u, undo),
+`accept` (Enter), and `cancel` (Esc). The legend uses the effective bindings.
+This owner inherits no leader alias. The `resize` command opens the preview;
+previous directional resize command bindings must be updated to it.
 
 Pane drag gestures can be changed independently of keyboard bindings:
 
@@ -603,18 +1002,135 @@ the effective pointer bindings, including removed actions as `unbound`.
 `Ctrl-Alt-LeftDrag` avoids terminals that reserve Shift for native selection.
 The terminal or window manager still needs to deliver the configured gesture.
 
-`keys.bind` has one map per mode: `normal`, `select`, `insert`, and
-`replace`. Each maps a key sequence to one of four values:
+`keys.bind` has a map for each named mode, including user-defined modes.
+The basic assignment forms are:
 
 | Value | Meaning | Example |
 | --- | --- | --- |
 | action name | Run one action. | `X: extend-line-above` |
 | list | Run several actions in order. | `F6: [select-all, yank]` |
-| `{ command, argument }` | Run a command with an argument. | `F7: { command: pipe, argument: sort }` |
+| `{ action, arg }` | Run a command with an argument. | `F7: { action: pipe, arg: sort }` |
 | `null` | Remove the binding in this mode. | `F8: null` |
 
+The mapping form also accepts `{ action: yank }` without an argument. `arg`
+must be a string; quote numeric or boolean text. Omission and an empty string
+retain each command's existing argument semantics. Unknown fields, `null`
+arguments and `{ name: arg }` shorthand are rejected. Replace the old
+`{ command: pipe, argument: sort }` syntax with
+`{ action: pipe, arg: sort }`; the old form is no longer accepted.
+### Per-step count, register and extension
+
+Action mappings accept these optional fields:
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `count` | `inherit`, `none`, or an integer from 1 to 999999 | Reuse the binding-entry count, run without a count, or use a fixed count. Requires a count-accepting action. |
+| `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
+| `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
+
+Without a field, the first eligible executed step consumes that pending prefix.
+Later eligible steps run without a count or use the unnamed register. Fixed,
+`none`, and `inherit` overrides leave the pending prefix available; skipped
+branches consume nothing. `register-select` explicitly updates the pending
+register, while `register: inherit` still refers to the binding-entry prefix.
+An operand wait preserves both captured and pending values. Any unused entry
+prefix is discarded with its binding; it cannot affect the next key binding.
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6:
+        - {action: move-right, count: 2, extend: true}
+        - {action: yank, register: a}
+        - {action: move-right, count: inherit, extend: false}
+```
+
+Without `extend`, the motion uses its normal selection policy. With the field,
+that policy is overridden for this step, including in a preset without Select.
+The action browser and generated reference list count, register, and extension
+support; describe-key and copy-key-binding retain the authored options.
+
+UI owners (`list`, `session-manager`, `git-merge-review`,
+`git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,
+as a name or `{action: <name>}`. They reject step lists, conditionals, arguments
+and step options; `null` still removes a binding. Conditions below apply only
+where editor programs execute.
+
+### Removed bundled mode actions
+
+The four `enter-*-mode` actions are removed in 0.5. Configuration using them
+is rejected with a complete replacement program:
+
+| Removed action | Replacement program |
+| --- | --- |
+| `enter-normal-mode` | `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]` |
+| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, selection-collapse-start]` |
+| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, selection-collapse-head]` |
+| `enter-select-mode` | `[{action: mode-enter, arg: select}]` |
+
+Mode entry comes first for Insert and Replace, so refusal on a read-only buffer
+does not change its selection. The raw start and head collapses produce point
+selections without converting half-open endpoints. Ordinary `selection-collapse`
+first converts a half-open selection to inclusive coordinates; its cursor can
+therefore differ from the raw head used by Replace.
+
+### Mode entry and conditional programs
+
+`mode-enter` preserves the selection and changes the active named mode. Its
+`arg` names a declared editor mode or one of the buffer type's `normal`,
+`select`, `insert`, and `replace` roles. A missing role is a configuration error. Entering Select initializes the native
+media selection or captures and focuses terminal review output as appropriate.
+
+```yaml
+modes:
+  composing: {inherits: normal}
+buffer-types:
+  text: {normal: composing, select: select, insert: insert, replace: replace}
+keys:
+  bind:
+    composing:
+      F6:
+        - {action: mode-enter, arg: insert}
+        - insert-newline
+      F7:
+        if: {mode: select}
+        then: [yank]
+        else: [select-all, yank]
+```
+
+Both `then` and `else` must be lists; either may be empty. A mode condition
+using a role name tests editing-role membership, including inherited submodes.
+Other names test the exact active named mode. The [condition contracts](actions-reference.md#condition-contracts) list every predicate and its
+applicable buffer types. `selection-has-text` tests for a nonempty range, not
+the grapheme a caret would yank. `register-empty` tests the pending register
+until consumed, then the unnamed register. `{buffer-type: text}` tests an exact
+buffer-type key; like mode guards, it narrows reachable branches during load
+validation. A tree condition must only be reached in the directory tree.
+Programs contain at most 16 steps in total and four levels of conditional
+nesting. A program must contain an action, even when some branches are empty.
+
+`{action: mode-enter, arg: select, temporary: true}` saves the current mode as
+the return mode for a temporary selection gesture. Ordinary non-selection
+actions restore that mode before running; selection operations can continue
+or consume the gesture. A later explicit `mode-enter` without `temporary: true`
+clears the return mode. Changing pane focus, buffer, terminal session, or buffer
+type ends the gesture; its return mode never follows you into another buffer type.
+A condition at the beginning of the next key program
+restores the previous gesture first; a condition later in a program observes
+the mode reached by preceding steps.
+
+Configuration checks every reachable step after inheritance and removals have
+been applied. Each branch contributes its possible resulting modes to the
+tail. Selection undo/redo and syntax shrink can restore historical modes;
+insert an explicit `mode-enter` before a tail that needs one particular mode.
+Diagnostics identify the buffer type, named mode, key and failing step. A bad
+binding is rejected independently. Invalid graph changes restore the preset
+graph while retaining valid key edits. Read-only buffers, terminal state and
+unavailable language services remain runtime refusals and stop the program.
+
 Action names are the hyphenated names in the
-[reference](custom-key-bindings.md#bindable-action-reference). An action does not need a default key
+[reference](actions-reference.md#bindable-action-reference). An action does not need a default key
 to be bindable. Any action or colon command can also be named the way the
 command palette names it, such as `theme` for `open-theme-settings` or `help`
 for `show-help`.
@@ -634,7 +1150,7 @@ keys:
       X: extend-line-above
       Alt-x: select-line-up
       F6: [select-all, yank]
-      F7: { command: pipe, argument: sort }
+      F7: { action: pipe, arg: sort }
       F8: null
     select:
       X: extend-line-above
@@ -664,8 +1180,10 @@ keys:
 ```
 
 `yank` leaves the selection and mode alone, so the buffer stays selected
-afterwards. Use `yank-collapse-normal-mode`, what `y` runs, to end on a caret
-in Normal mode instead.
+afterwards. The default `y` program adds `selection-collapse` and `mode-enter
+normal`; terminal `y` omits the collapse. The former bundled
+`yank-collapse-normal-mode` and `yank-line-collapse-normal-mode` actions now
+report their replacement programs.
 
 **Sort the selected lines:**
 
@@ -673,9 +1191,9 @@ in Normal mode instead.
 keys:
   bind:
     normal:
-      Alt-s: { command: pipe, argument: sort }
+      Alt-s: { action: pipe, arg: sort }
     select:
-      Alt-s: { command: pipe, argument: sort }
+      Alt-s: { action: pipe, arg: sort }
 ```
 
 **Switch to a particular theme** (`theme` is the palette name of
@@ -685,7 +1203,7 @@ keys:
 keys:
   bind:
     normal:
-      F10: { command: theme, argument: mocha }
+      F10: { action: theme, arg: mocha }
 ```
 
 **Open a file:**
@@ -694,7 +1212,7 @@ keys:
 keys:
   bind:
     normal:
-      F11: { command: open, argument: README.md }
+      F11: { action: open, arg: README.md }
 ```
 
 **Select a line and start typing at its end:**
@@ -725,7 +1243,7 @@ keys:
 keys:
   bind:
     normal:
-      F2: { command: help, argument: key-actions }
+      F2: { action: help, arg: key-actions }
 ```
 
 ### Without the built-in keys
@@ -740,17 +1258,17 @@ keys:
   bind:
     normal:
       ":": open-command-palette
-      i: enter-insert-mode
+      i: [{action: mode-enter, arg: insert}, selection-collapse-start]
       h: move-left
       l: move-right
     select:
-      Esc: enter-normal-mode
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
     insert:
-      Esc: enter-normal-mode
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Enter: insert-newline
       Backspace: delete-char-backward
     replace:
-      Esc: enter-normal-mode
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 ```
 
 - **What goes:** every built-in key in Normal, Select, Insert, and Replace
@@ -760,12 +1278,10 @@ keys:
   keys. Printable characters still type, but `Enter`, `Backspace`, `Delete`,
   `Tab`, the arrows, `Home`, `End`, and the page keys do nothing until `bind`
   assigns them.
-- **What stays:** keys that are not yours to assign. Special buffers such as
-  the explorer, Git views, and help keep their own keys. So do lists, prompts,
-  and terminals. Terminals keep answering to the built-in Insert keys, such as
-  `Ctrl-C` to copy and the window menu, as they do whenever `bind` replaces
-  one. `Tab`, which runs a code action, and the count digits stay too, because
-  `bind` cannot use them.
+- **What stays:** specialized buffer, list and terminal defaults are retained;
+  replace them through their named `keys.bind` maps. Separate prompt/UI-owner
+  controls stay too. Structural context-menu and count input remain reserved.
+  Unclaimed terminal input continues to reach the child.
 - **Two exits stay too, unless `bind` reassigns them.** `Ctrl-\` (`Ctrl-4` on
   legacy terminals) still returns to Normal mode. Inside a terminal, `Esc`
   belongs to the program, and `Ctrl-\` is the only way out of its input. With
@@ -775,12 +1291,12 @@ keys:
   built-in binding left to move. `leader` and `window` still set what `Leader`
   and `Window` mean in `bind`, and may be keys that only a built-in binding
   used.
-- **A way out is required.** The keyboard must reach `open-command-palette` in
-  Normal mode and `enter-normal-mode` in Select, Insert, and Replace modes,
-  directly or as one of a sequence of actions. `Ctrl-\` covers the second
-  unless you reassign both of its spellings. Without them you couldn't leave a
-  mode or reach the configuration to fix it. In that case Runyte reports what
-  is missing and keeps the built-in keys underneath your `bind`.
+- **A way out is required.** The text buffer type's declared Normal-role mode
+  must reach `open-command-palette`. Each other declared editing role needs
+  an exit program whose every reachable branch ends by entering that Normal
+  role, using its role alias or named mode. Omitted roles need no exit.
+  `Ctrl-\` supplies an exit unless reassigned. If an exit is missing, Runyte
+  reports it and keeps the built-in keys underneath your `bind`.
 
 `:write-config` keeps `defaults: false` and writes only your own keys, without
 the commented built-in examples, since none are underneath.
@@ -790,8 +1306,9 @@ the commented built-in examples, since none are underneath.
 - **After remapping.** `keys.bind` sees the keyboard as `keys.rebind` and the
   prefixes left it. Left sides are final key sequences, and `Leader` and
   `Window` expand to the configured prefixes.
-- **Exact replacement.** Assigning a key replaces whatever global action it
-  had in that mode.
+- **Exact replacement.** Assigning a key replaces its effective binding in
+  that named mode. Lookup follows one inheritance chain; buffer types choose
+  modes through their role maps.
 - **No actions on prefixes.** Assigning an action to a prefix that still has
   keys under it is an error.
 - **Reserved keys.** In Normal and Select, a leading `1`–`9` is still a count
@@ -799,49 +1316,196 @@ the commented built-in examples, since none are underneath.
   inside a sequence. Named prefixes and `keys.rebind` must respect these
   reservations too. Unreachable remappings are rejected and keep their
   working defaults.
-- **Scoped input wins.** Buffer-specific keys, prompts, lists, native
-  confirmations, and terminal input keep handling their own keys.
+- **Input ownership.** Prompts, lists and native confirmations retain their
+  separate input owners. Terminal input uses its named mode before passing
+  unclaimed keys to the child.
 
 ### Action sequences
 
 A list runs its actions directly, one after another. It never types keys or
 triggers other bindings.
 
-**Order.** Each action in the reference is marked `continue` or `last`.
+**Selection and mode steps.** `select-all`, `selection-collapse`, `toggle-case`
+and `replace-char` preserve the current mode. Their default keys (`%`, `;`,
+`~` and `r`) include a separate mode step, so the keys behave as
+before. `fit-selection-for-normal-mode` fits the selection without changing
+mode: it collapses ranges and applies the existing Insert-exit caret rules.
+Escape runs that action followed by a Normal `mode-enter` step. The removed bundled mode actions are replaced by the programs below. The default `v` key toggles
+through a conditional: from Select it collapses and enters Normal;
+otherwise it enters Select. Half-open mouse and syntax selections convert to
+inclusive endpoints before collapse, so the resulting caret may be one
+character before the old endpoint. On native media, leaving Select retains the
+media selection for copying and does not move the hidden document caret.
 
-- A `continue` action can be followed by another action.
-- A `last` action must end the list. These are actions that open a prompt,
-  wait for a character, change mode, or start background work.
-- So a list can end with `find-next-char`, which then waits for a character,
-  or with `enter-insert-mode`, which then accepts typing.
-- Nothing continues automatically after a prompt or background operation.
+The default macro-recording key also uses a conditional.
+`macro-record-default` starts recording and refuses an existing recording;
+`Space m m` stops any active recording, or starts the default one.
+Directory-tree `h`/Left, `l`/Right, Enter, `v` and `s` use tree conditions with
+`directory-tree-collapse`, `directory-tree-select-parent`,
+`directory-tree-expand`, `directory-tree-select-first-child` and file-opening
+actions. The old `directory-tree-left` and `directory-tree-right` names report
+migration advice. Directory file-opening actions no longer toggle directories.
+
+Conditional and pure mode steps use the public syntax described above and can
+be copied as configuration. `defaults: false` removes their default keys.
+
+**Supplied operands and prompts.** `arg` is a string, with a 4096-byte limit.
+The supported key-program arguments are:
+
+| Actions | Argument |
+| --- | --- |
+| `find-next-char`, `find-previous-char`, `find-till-next-char`, `find-till-previous-char`, `replace-char`, `surround-add`, `surround-delete`, `register-select`, `macro-record`, `macro-replay` | Exactly one Unicode scalar, not a key spelling |
+| `surround-replace` | Exactly two Unicode scalars: the old delimiter, then the new delimiter |
+| `search`, `search-regex` | Nonempty document search pattern; a successful search enters Select |
+| `terminal-search`, `terminal-search-regex` | Nonempty terminal review pattern; preserves the mode and document query |
+| `directory-tree-search` | Nonempty regular expression over visible tree entries |
+| `selections-keep-matching`, `selections-remove-matching` | Nonempty regular expression |
+| `join-selections` | Literal delimiter; an empty string joins directly |
+| `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
+| `search-workspace`, `search-workspace-regex` | Nonempty pattern; remains last-only because the search runs in the background |
+
+`insert-text` preserves the document's selected text: it inserts at each range's
+head, then leaves a caret after the insertion. It works in every editing role
+without changing modes, automatic indentation or pairing. Use an explicit
+`delete-selection` or `delete-selection-for-change` step first for replacement.
+All insertions form one transaction under the program's undo checkpoint;
+read-only buffers refuse the edit. Empty strings are rejected at load.
+
+Existing palette arguments remain available. Omitting an optional argument keeps
+the interactive operand or prompt. Supplied arguments do not answer confirmations
+or multi-step prompts, and do not resume a program after an interactive prompt.
+An invalid pattern or a search with no matches stops the remaining steps.
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [{action: find-next-char, arg: ":"}, move-right]
+      F7: [{action: search-regex, arg: "TODO|FIXME"}, yank]
+      F8: [{action: surround-replace, arg: '(]'}, yank]
+```
+
+**Order.** Continuation follows each action's effects, including effects in
+specialized buffer types. Selection, text, mode, presentation, pane and other synchronous
+effects can continue. A character operand pauses the list; after it arrives,
+the next step runs. Escape cancels the remaining steps.
+
+Prompt and background effects must end the list. A supplied argument that
+replaces a prompt removes that prompt requirement, but does not remove background
+work. For example, `{ action: terminal-rename, arg: build }` can continue;
+`file-picker-path` still starts a scan and `pipe` still starts a worker, even
+with arguments. Plugin commands and queued macro replay must be last. The `goto-word` label
+chooser also owns input and remains last-only.
+
+Previously rejected lists such as `[{action: mode-enter, arg: insert}, move-right,
+{action: mode-enter, arg: normal}]`, `[find-next-char, yank]`, `[surround-replace, yank]`,
+`[pane-focus-right, move-left]`, and `[show-help, move-file-end]` are now
+accepted. Colon commands with only synchronous effects can also continue.
+Mixed-effect actions such as `pane-split-vertical` and `pane-split-horizontal` remain
+last-only because their path-taking forms can prompt or start background work.
+Each step must be admitted in every mode that can reach it. Use explicit
+`mode-enter` steps to establish the mode required by later actions.
+
+Nothing resumes a list after a prompt, confirmation, or background operation.
+If an earlier step opens a list or popup, a subsequent character-operand action
+is unavailable while that surface owns input; the program stops without leaving
+a pending operand behind.
 
 **Failure.** An error or unavailable action stops the list. So does
 `search-next` or `search-previous` finding no match, so the actions after it
-never run against a selection the search did not choose.
+never run against a selection the search did not choose. Mode-preserving word,
+delimiter, syntax-object and syntax-relation actions likewise stop any configured
+list when they produce no selection. For example, `[select-inside-parentheses,
+move-right]` leaves the cursor in place when no enclosing pair exists.
 
 - Actions that already ran stay applied.
 - A list is not rolled back. A saved file stays saved.
 
-**Counts.** A single action keeps its usual count behavior. A count before a
-multi-action binding is rejected before anything runs.
+**Counts.** Every binding follows the same rule: a count goes to the first
+action whose descriptor accepts one; later actions run once. If no action
+accepts a count, the count is dropped silently and the binding runs. This
+applies to built-in and configured bindings, including single actions,
+parameterized actions, colon commands and plugin commands. For example, `3`
+before `[yank, move-right, move-right]` yanks once and moves right four times.
+During macro replay, an accepted repetition count in a multi-action binding
+is subject to the existing 128-repetition atomic limit; exceeding that limit
+stops replay before any step runs. Dropped counts consume no repetition work.
+Singleton counted commands retain their cooperative replay scheduling.
+
+Paste actions interpret a count as N copies in one transaction, deciding once
+whether each range is replaced or receives an insertion. The existing
+`p`, `P`, `Space c p` and `Space c P` actions still enter Normal after
+successful document paste. A counted paste selects the entire replacement.
+For example, Select mode on `a` in `abc`, register `x`, and `3p` produces
+`xxxbc` with `xxx` selected. Earlier versions left a caret after repeated
+invocations; longer registers could repeatedly replace the same range instead
+of inserting all copies. Expanded paste payloads are limited to 64 MiB across
+all selections (1 MiB for terminal input).
+
+Removed action names report their replacements: `yank-delete-selection`
+and `yank-change-selection` become
+`cut-selection` and `cut-selection-for-change` followed by Normal or Insert.
+`change-selection` becomes `delete-selection-for-change` followed by Insert.
+Both no-yank delete actions preserve mode: `delete-selection` clamps the caret
+and honors transient whole rows; `delete-selection-for-change` preserves the
+insertion seam and deletes operative spans. Neither writes a register.
+`set-search-from-selection` is now `search-set-from-selection`.
+`search-selection` becomes query setup, `search-select-all-matches`, and pure
+Select entry with `{action: mode-enter, arg: select}`. These programs use the
+public binding format. The additive
+`search-extend-next`/`search-extend-previous` actions preserve mode;
+the default `n` and `N` bindings add a Select entry after `search-next` or
+`search-previous` in documents. Extension retains existing ranges and makes the added
+match primary, wrapping through the query's matches.
+
+Word and delimiter objects, syntax objects, expansion and relation selections, flipping a
+selection, and splitting at line edges preserve the current mode. Their default
+keys explicitly enter Select (Normal for line-edge splits). If a selection
+command finds no result, its program stops with an informational status; a
+counted command that selected successfully before reaching a boundary still
+continues to its mode step. These actions retire transient `x`/`X` mode restoration.
+Syntax shrink restores the selection, coordinate semantics and mode saved by
+expansion. Each expansion records the mode in which it runs; explicit mode
+steps do not invalidate that history. In Normal, `2 Space x e` records Normal
+for both repetitions before the explicit Select step; the first shrink therefore
+returns to Normal. The old bundled repeat recorded Select in its later frames.
+Two separate `Space x e` presses still shrink through Select back to Normal.
+Paragraph objects preserve mode and set whole-row selection extent. Their
+default programs enter temporary Select explicitly.
 
 **Undo.**
 
 - A list of selection-only actions is one selection-history step.
-- Text undo follows each action's own checkpoints and Insert-mode grouping. A
-  list is not one undoable change.
+- A binding's text edits form one undo step in each buffer it edits, including
+  edits separated by character operands. Cancellation or failure keeps edits
+  already made together; later unrelated edits start a separate step.
+- A program ending in Insert or Replace keeps its group open for typing until
+  that mode is left. For example, `[delete-selection, {action: mode-enter, arg: insert}]` and
+  the text typed afterward undo together.
+- Explicit `undo`, `redo` and `commit-undo-checkpoint` actions retain their
+  history boundaries. A save's whitespace cleanup belongs to the program.
+  Separate bindings replayed by a macro
+  remain separate steps, while a counted binding remains one step.
+  `repeat-last-change` has an outer undo group covering all replayed bindings
+  and typing; explicit checkpoints inside that replay also stay in its group.
 
 Paste stays literal, and macros record the physical keys you press, as before.
 
 ### Limits and errors
+
+Mode-entry role targets are checked against every buffer type that can reach
+the binding. A missing role reports the buffer type, mode, key and role, and
+restores the preset role graph. Remove or replace inherited bindings that enter
+a role before omitting that role. Effective overrides and exact removals apply
+before this check; both conditional branches are checked.
 
 | Limit | Value |
 | --- | --- |
 | Assignments in `keys.bind`, across all files | 65,536 |
 | Keys per sequence | 8 |
 | Actions per binding | 16 |
-| Argument length | 4,096 bytes, no control characters |
+| Argument length | 4,096 bytes; `insert-text` permits LF, CR and tab, other arguments forbid controls |
+| Conditional nesting | 4 levels |
 
 - An empty list is rejected. Use `null` to remove a binding.
 - Problems in `keys` never stop Runyte from starting. Malformed sections,
@@ -858,523 +1522,122 @@ arguments. Key hints show the same descriptions, shortened to fit. A key you
 removed or overwrote is no longer advertised. Teaching text shows another
 binding for the action, or says it is unbound.
 
-### Bindable action reference
+### Discovering actions and bindings
 
-This is the list `:help key-actions` shows, grouped by topic.
+`Space h` is the Help prefix: `Space h k` runs `:describe-key`, and `Space h a`
+runs `:browse-actions`; `Space h m` runs `:describe-mode`. `Space ?` still opens contextual help. The companion
+`:copy-key-binding` command has no default key.
+Describe key captures a sequence in the current buffer type and mode without running
+it. Escape cancels. The result reports the accepted configuration source and
+line when available, action steps, and YAML that the current compiler accepts.
+Runtime plugin bindings use their plugin configuration instead. The copy command
+copies the most recently inspected copyable binding.
 
-- **Modes:** N normal, S select, I insert, R replace.
-- **Position:** `continue` can be followed by another action in a list.
-  `last` must end it. See [Action sequences](custom-key-bindings.md#action-sequences).
+The action browser opens a searchable picker. Enter inspects an action; Tab
+filters to the current buffer type and mode. Details distinguish plain effective keys
+from membership in composed bindings, and show descriptor contracts and runtime
+capability gates. Document state and action-specific guards can still prevent an
+action from running.
 
-#### Mode and page actions
+`:keymap-export [path]` writes the effective bindings, descriptions, mode graph,
+configured macros, and UI/pointer overrides as a YAML configuration fragment. It has no default
+key. Without a path it writes `keymap.yaml` beside the per-user configuration
+file, like `:write-config`; relative paths use the working directory. Existing
+files are never replaced. Choose another path to export again.
 
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `enter-normal-mode` | N S I R | last | Return to normal mode |
-| `open-command-palette` | N S | last | Open the command palette |
-| `enter-insert-mode` | N S | last | Insert before the selection |
-| `enter-replace-mode` | N S | last | Replace text from each selection head |
-| `append-after` | N S | last | Insert after the selection |
-| `insert-line-start` | N S | last | Insert at line start |
-| `insert-line-end` | N S | last | Insert at line end |
-| `open-line-below` | N S | last | Open a line below |
-| `open-line-above` | N S | last | Open a line above |
-| `enter-select-mode` | N S | last | Toggle select mode |
-| `show-help` | N S | last | Open general or contextual Runyte help |
-| `open-settings` | N S | last | Open editor settings |
-| `open-theme-settings` | N S | last | Choose and save the editor theme |
+Load the fragment on top of the same preset, platform and fast-pane-key setting.
+It contains root `modes`, `buffer-types` and `keys` sections: merge those sections
+into your configuration, or use the fragment as a configuration file. Remappings
+are resolved to explicit keys and exact removals. Export, load and export again
+produces identical YAML and executable bindings. Planned/unsupported bindings,
+representative targets and alias teaching metadata are omitted. Unchanged list
+and structural UI-owned bindings remain supplied by the preset; plugin
+registrations and bindings remain in `plugins[].bindings`.
+The export refuses a result above 65,536 assignments before writing a file.
+Generated descriptions use canonical action names and arguments, escape control
+characters, and are limited to 1024 UTF-8 bytes; explicit descriptions are
+preserved. The post-0.5 list executor will allow full export of list-owner rows.
 
-#### Movement actions
+### Configured macros
 
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `move-left` | N S I R | continue | Move left |
-| `move-right` | N S I R | continue | Move right |
-| `move-up` | N S I R | continue | Move up |
-| `move-down` | N S I R | continue | Move down |
-| `move-line-start` | N S I R | continue | Move to line start |
-| `move-line-end` | N S I R | continue | Move to line end |
-| `move-first-non-whitespace` | N S | continue | Move to first non-whitespace character |
-| `move-file-start` | N S | continue | Move to file start |
-| `move-file-end` | N S | continue | Move to file end |
-| `move-word-forward` | N S | continue | Move to next word start |
-| `move-word-backward` | N S | continue | Move to previous word start |
-| `move-word-end` | N S | continue | Move to next word end |
-| `move-long-word-forward` | N S | continue | Move to next WORD start |
-| `move-long-word-backward` | N S | continue | Move to previous WORD start |
-| `move-long-word-end` | N S | continue | Move to next WORD end |
-| `goto-next-paragraph` | N S | continue | Go to the next paragraph |
-| `goto-previous-paragraph` | N S | continue | Go to the previous paragraph |
-| `find-next-char` | N S | last | Find next character |
-| `find-previous-char` | N S | last | Find previous character |
-| `find-till-next-char` | N S | last | Find before next character |
-| `find-till-previous-char` | N S | last | Find after previous character |
-| `page-up` | N S I R | continue | Move one page up |
-| `page-down` | N S I R | continue | Move one page down |
-| `half-page-up` | N S | continue | Move half a page up |
-| `half-page-down` | N S | continue | Move half a page down |
-| `goto-window-top` | N S | continue | Move to the top of the view |
-| `goto-window-center` | N S | continue | Move to the center of the view |
-| `goto-window-bottom` | N S | continue | Move to the bottom of the view |
-| `goto-word` | N S | last | Label visible words by proximity and jump to one |
-| `match-bracket` | N S | last | Go to the matching syntax bracket |
-| `jump-backward` | N S | last | Jump to the previous position |
-| `jump-forward` | N S | last | Jump to the next position |
-| `jump-backward-buffer` | N S | last | Jump to the previous buffer or terminal surface |
-| `jump-forward-buffer` | N S | last | Jump to the next buffer or terminal surface |
-
-#### Editing actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `replace-char` | N S | last | Replace selection with a character |
-| `surround-add` | N S | last | Surround selections with a pair |
-| `surround-replace` | N S | last | Replace the surrounding pair |
-| `surround-delete` | N S | last | Delete the surrounding pair |
-| `toggle-case` | N S | continue | Switch case of the selection |
-| `undo` | N S | continue | Undo the last change |
-| `redo` | N S | continue | Redo the last change |
-| `yank` | N S | continue | Yank the selection or character |
-| `yank-line` | N S | continue | Yank the lines the selection touches |
-| `yank-collapse-normal-mode` | N S | continue | Yank, then leave a caret in normal mode |
-| `yank-line-collapse-normal-mode` | N S | continue | Yank lines, then leave a normal-mode caret |
-| `paste-after-or-replace` | N S | continue | Replace the selection, or paste after the caret |
-| `paste-after` | N S | continue | Paste after the selection or caret |
-| `replace-with-register` | N S | continue | Replace the selection or character |
-| `paste-before` | N S | continue | Paste before the selection |
-| `indent` | N S | continue | Indent the selected lines |
-| `unindent` | N S | continue | Unindent the selected lines |
-| `toggle-comments` | N S I R | continue | Comment or uncomment the selected lines |
-| `yank-delete-selection` | N S | continue | Yank, then delete the selection or character |
-| `yank-change-selection` | N S | last | Yank, then change the selection or character |
-| `delete-selection` | N S | continue | Delete the selection or character without yanking |
-| `change-selection` | N S | last | Change the selection or character without yanking |
-| `rotate-selection-contents-forward` | N S | last | Rotate selected text forward |
-| `rotate-selection-contents-backward` | N S | last | Rotate selected text backward |
-| `trim-trailing-whitespace` | N S | last | Delete trailing whitespace from every selected line |
-| `hard-wrap` | N S | last | Hard-wrap the selection |
-| `reflow` | N S | last | Reflow paragraphs in the selection |
-| `join-selections` | N S | last | Join the selected lines with a typed delimiter |
-| `join-lines` | N S | last | Join the selected lines, or the line below, with a space |
-| `format-table` | N S | last | Align the columns of the selected table |
-
-#### Insert and Replace mode actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `delete-word-backward` | I R | continue | Delete the previous word |
-| `delete-word-forward` | I R | continue | Delete the next word |
-| `delete-to-line-start` | I R | continue | Delete to the start of the line |
-| `delete-to-line-end` | I R | continue | Delete to the end of the line |
-| `delete-char-backward` | I R | continue | Delete the previous character |
-| `delete-char-forward` | I R | continue | Delete the next character |
-| `insert-newline` | I R | continue | Insert a new line |
-| `insert-indent` | I R | continue | Insert configured indentation |
-| `insert-other-indent` | I R | continue | Insert the other indentation style |
-
-#### Selection actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `selection-undo` | N S | continue | Undo the last selection change |
-| `selection-redo` | N S | continue | Redo the last selection change |
-| `select-line` | N S | continue | Select the current line, then extend downward |
-| `extend-line-above` | N S | continue | Extend whole lines above |
-| `extend-line-below` | N S | continue | Extend whole lines below |
-| `select-line-up` | N S | continue | Select the current line, then extend upward |
-| `select-all` | N S | continue | Select all text |
-| `collapse-selection` | N S | continue | Collapse selection to the cursor |
-| `flip-selection` | N S | continue | Flip the selection anchor and cursor |
-| `split-selection-at-line-ends` | N S | continue | Place a cursor at the end of every selected line |
-| `split-selection-at-line-starts` | N S | continue | Place a cursor at the start of every selected line |
-| `keep-primary-selection` | N S | continue | Drop every selection except the primary |
-| `remove-primary-selection` | N S | continue | Drop the primary selection |
-| `copy-selection-down` | N S | continue | Add a cursor on the line below |
-| `copy-selection-up` | N S | continue | Add a cursor on the line above |
-| `copy-selection-down-padded` | N S | continue | Add a cursor on the line below, padding it when needed |
-| `copy-selection-up-padded` | N S | continue | Add a cursor on the line above, padding it when needed |
-| `rotate-selection-forward` | N S | continue | Make the next selection primary |
-| `rotate-selection-backward` | N S | continue | Make the previous selection primary |
-| `keep-matching-selections` | N S | last | Keep selections matching a regular expression |
-| `remove-matching-selections` | N S | last | Remove selections matching a regular expression |
-| `align-selections` | N S | continue | Pad with spaces so every cursor shares the rightmost column |
-| `trim-selections` | N S | continue | Trim whitespace from every selection |
-
-#### Text object actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `select-around-parentheses` | N S | last | Select around parentheses |
-| `select-inside-parentheses` | N S | last | Select inside parentheses |
-| `select-around-square-brackets` | N S | last | Select around square brackets |
-| `select-inside-square-brackets` | N S | last | Select inside square brackets |
-| `select-around-braces` | N S | last | Select around braces |
-| `select-inside-braces` | N S | last | Select inside braces |
-| `select-around-angle-brackets` | N S | last | Select around angle brackets |
-| `select-inside-angle-brackets` | N S | last | Select inside angle brackets |
-| `select-around-double-quotes` | N S | last | Select around double quotes |
-| `select-inside-double-quotes` | N S | last | Select inside double quotes |
-| `select-around-single-quotes` | N S | last | Select around single quotes |
-| `select-inside-single-quotes` | N S | last | Select inside single quotes |
-| `select-around-backticks` | N S | last | Select around backticks |
-| `select-inside-backticks` | N S | last | Select inside backticks |
-| `select-inside-word` | N S | last | Select the word under the cursor |
-| `select-around-word` | N S | last | Select the word under the cursor and the space beside it |
-| `select-inside-long-word` | N S | last | Select the WORD under the cursor |
-| `select-around-long-word` | N S | last | Select the WORD under the cursor and the space beside it |
-| `select-inside-paragraph` | N S | last | Select the paragraph's lines |
-| `select-around-paragraph` | N S | last | Select the paragraph's lines and the blank lines beside them |
-| `select-around-closest-delimiter` | N S | last | Select around the closest delimiter pair |
-| `select-inside-closest-delimiter` | N S | last | Select inside the closest delimiter pair |
-
-#### Syntax tree actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `expand-syntax-selection` | N S | last | Expand to the enclosing syntax node |
-| `shrink-syntax-selection` | N S | last | Shrink the syntax selection |
-| `select-syntax-parent` | N S | last | Select the enclosing syntax node |
-| `select-syntax-child` | N S | last | Select the first child syntax node |
-| `select-previous-syntax-sibling` | N S | last | Select the previous sibling syntax node |
-| `select-next-syntax-sibling` | N S | last | Select the next sibling syntax node |
-| `select-syntax-function` | N S | last | Select the enclosing function |
-| `select-inside-syntax-function` | N S | last | Select inside the enclosing function |
-| `select-syntax-class` | N S | last | Select the enclosing class-like item |
-| `select-inside-syntax-class` | N S | last | Select inside the enclosing class-like item |
-| `select-syntax-parameter` | N S | last | Select the enclosing parameter |
-| `select-inside-syntax-parameter` | N S | last | Select inside the enclosing parameter |
-| `goto-previous-syntax-function` | N S | last | Go to the previous function |
-| `goto-next-syntax-function` | N S | last | Go to the next function |
-| `goto-previous-syntax-class` | N S | last | Go to the previous class-like item |
-| `goto-next-syntax-class` | N S | last | Go to the next class-like item |
-| `goto-previous-syntax-parameter` | N S | last | Go to the previous parameter |
-| `goto-next-syntax-parameter` | N S | last | Go to the next parameter |
-| `document-outline` | N S | last | Open the document outline |
-| `toggle-syntax-fold` | N S | last | Toggle the syntax fold at the cursor |
-| `fold-all-syntax` | N S | last | Fold every syntax region |
-| `unfold-all-syntax` | N S | last | Unfold every syntax region |
-
-#### Search actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `search` | N S | last | Search for text, ignoring case |
-| `search-regex` | N S | last | Search with a regular expression |
-| `search-next` | N S | continue | Select only the next search match |
-| `search-previous` | N S | continue | Select only the previous search match |
-| `search-selection` | N S | last | Select every match of the selection or word |
-| `set-search-from-selection` | N S | continue | Use the selection or word as the search |
-| `global-search` | N S | last | Search the workspace, ignoring case |
-| `global-search-regex` | N S | last | Search the workspace with a regular expression |
-
-#### View actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `align-view-center` | N S | last | Center the cursor line in the view |
-| `align-view-top` | N S | last | Align the cursor line at the top |
-| `align-view-bottom` | N S | last | Align the cursor line at the bottom |
-| `align-view-middle` | N S | last | Center the cursor column in the view |
-| `scroll-view-down` | N S | last | Scroll the view down |
-| `scroll-view-up` | N S | last | Scroll the view up |
-| `toggle-soft-wrap` | N S | last | Toggle soft wrapping |
-| `toggle-whitespace` | N S | last | Toggle whitespace markers |
-| `toggle-zen` | N S | last | Toggle the centred, maximized writing view |
-| `toggle-fullscreen` | N S | last | Toggle the active pane across the whole editor area |
-
-#### File, buffer, and destination actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `save` | N S I R | last | Write the active buffer |
-| `new-buffer` | N S | last | Open a new scratch buffer |
-| `goto-file` | N S | last | Open the file or web link under the cursor |
-| `open-explorer` | N S | last | Open file explorer in the active buffer's directory |
-| `toggle-directory-tree` | N S | last | Show or hide the directory tree |
-| `focus-directory-tree` | N S | last | Reveal the active file in the directory tree |
-| `open-working-directory-explorer` | N S | last | Open file explorer in the working directory |
-| `git-conflicts` | N S | last | Open unresolved Git conflicts |
-| `open-file-picker` | N S | last | Open the finder over the project's files, buffers, and terminals |
-| `open-all-files-picker` | N S | last | Open the finder over the project, including files Git ignores |
-| `open-path-file-picker` | N S | last | Open the finder in a chosen path, including files Git ignores |
-| `open-buffer-picker` | N S | last | Open the buffer picker |
-| `open-navigator` | N S I R | last | Navigate open buffers and terminals |
-| `previous-destination` | N S I R | last | Return to the previous destination in this pane |
-
-#### Pane actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `split-vertical` | N S | last | Create a side-by-side split |
-| `split-horizontal` | N S | last | Create a stacked split |
-| `focus-window-left` | N S I R | last | Focus the pane to the left |
-| `focus-window-down` | N S I R | last | Focus the pane below |
-| `focus-window-up` | N S I R | last | Focus the pane above |
-| `focus-window-right` | N S I R | last | Focus the pane to the right |
-| `next-window` | N S I R | last | Focus the next pane |
-| `swap-window` | N S I R | last | Swap this pane's content with the previously focused pane |
-| `move-window-left` | N S I R | last | Move pane to the left edge, full height |
-| `move-window-down` | N S I R | last | Move pane to the bottom edge, full width |
-| `move-window-up` | N S I R | last | Move pane to the top edge, full width |
-| `move-window-right` | N S I R | last | Move pane to the right edge, full height |
-| `close-window` | N S | last | Close the active pane |
-| `only-window` | N S | last | Close every pane except the active pane |
-| `equalize-windows` | N S | last | Equalize pane widths, then pane heights within each column |
-
-#### Terminal actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `open-terminal` | N S | last | Start a terminal in this pane |
-| `open-terminal-list` | N S | last | Show the running terminals |
-| `rename-terminal` | N S | last | Name the active terminal session |
-| `leave-terminal` | N S | last | Show this pane's buffer again |
-| `copy-terminal-output` | N S | last | Open this terminal's output as a buffer |
-| `send-to-terminal` | N S | last | Send the selection to a terminal |
-
-#### Persistent session actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `previous-session` | N S I R | last | Return to the previously visited persistent session |
-| `session-1` | N S | last | Attach to persistent session 1 |
-| `session-2` | N S | last | Attach to persistent session 2 |
-| `session-3` | N S | last | Attach to persistent session 3 |
-| `session-4` | N S | last | Attach to persistent session 4 |
-| `session-5` | N S | last | Attach to persistent session 5 |
-| `session-6` | N S | last | Attach to persistent session 6 |
-| `session-7` | N S | last | Attach to persistent session 7 |
-| `session-8` | N S | last | Attach to persistent session 8 |
-| `session-9` | N S | last | Attach to persistent session 9 |
-| `next-running-session` | N S I R | last | Visit the next running persistent session |
-| `previous-running-session` | N S I R | last | Visit the previous running persistent session |
-
-#### Language server actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `goto-definition` | N S | last | Go to definition |
-| `goto-declaration` | N S | last | Go to declaration |
-| `goto-type-definition` | N S | last | Go to type definition |
-| `goto-references` | N S | last | Go to references |
-| `goto-implementation` | N S | last | Go to implementation |
-| `show-documentation` | N S | last | Show documentation |
-| `document-symbols` | N S | last | Open document symbols |
-| `workspace-symbols` | N S | last | Open workspace symbols |
-| `diagnostics` | N S | last | Open diagnostics |
-| `trigger-completion` | N S I R | last | Ask the language server for completions |
-| `rename-symbol` | N S | last | Rename symbol |
-| `code-action` | N S | last | Apply a code action |
-
-#### Clipboard, register, and macro actions
-
-| Action | Modes | Position | Description |
-| --- | --- | --- | --- |
-| `clipboard-yank` | N S | last | Yank to the system clipboard |
-| `clipboard-paste-after` | N S | last | Paste from the system clipboard |
-| `clipboard-paste-before` | N S | last | Paste before from the system clipboard |
-| `clipboard-paste` | N S I R | last | Paste an image or text from the clipboard |
-| `select-register` | N S | last | Select a register |
-| `record-macro` | N S | last | Record a macro named by the next key |
-| `record-default-macro` | N S | last | Record the default macro, or stop recording |
-| `replay-macro` | N S | last | Replay the macro named by the next key |
-| `replay-default-macro` | N S | last | Replay the default macro |
-| `list-macros` | N S | last | List the recorded macros |
-
-#### Colon commands
-
-These run in Normal and Select modes and are always `last`. Pass an argument
-with `{ command: name, argument: text }`.
-
-| Command | Usage | Description |
-| --- | --- | --- |
-| `cd` | `cd [path]` | Change directory, moving to its workspace when it belongs to another |
-| `init` | `init [directory]` | Make a directory a workspace and move to it |
-| `session-attach` | `session-attach <workspace>` | Attach to another workspace's persistent session |
-| `session-list` | `session-list` | Session manager and native controls |
-| `session-stop` | `session-stop [workspace]` | Stop a clean persistent session |
-| `session-rename` | `session-rename <workspace> <name>` | Rename a persistent session |
-| `session-clean` | `session-clean` | Clean verified stopped session history |
-| `diff-disk` | `diff-disk` | Compare the active file buffer with a fresh disk observation |
-| `diff-remote` | `diff-remote` | Compare the active provider document with a fresh read-only remote snapshot |
-| `diff-this` | `diff-this` | Compare this buffer with the next one marked |
-| `diff-off` | `diff-off` | Close the comparison this buffer is part of |
-| `format` | `format` | Format the active buffer with its language server |
-| `grammar` | `grammar [runyte]` | Report the active Runyte editing grammar |
-| `pipe` | `pipe <shell-command>` | Pipe each selection through a shell command |
-| `pipe-cancel` | `pipe-cancel` | Cancel the workspace shell pipe |
-| `plugins` | `plugins` | Inspect configured plugins and their state |
-| `plugin-stop` | `plugin-stop <configured-id>` | Stop a plugin or cancel its pending restart |
-| `plugin-restart` | `plugin-restart <configured-id>` | Restart a configured plugin after cleanup |
-| `config-reload` | `config-reload` | Re-read the loaded configuration file without restarting |
-| `write-config` | `write-config [path]` | Write the effective configuration to a new file |
-| `write-config!` | `write-config! [path]` | Write the effective configuration, replacing any existing file |
-| `service-health` | `service-health` | Inspect optional editor service health |
-| `log-open` | `log-open` | Open this process's diagnostic log |
-| `notifications` | `notifications` | Open the retained notification history |
-| `path` | `path` | Show the active buffer's absolute path |
-| `close` | `close` | Close the active buffer without changing the pane layout |
-| `close!` | `close!` | Close the active buffer and discard its unsaved text |
-| `git-compare` | `git-compare` | Compare with this branch or worktree |
-| `git-branches` | `git-branches` | Open the local and remote branch list |
-| `git-log` | `git-log` | Open the Git log, or refresh it from its first page |
-| `git-network` | `git-network` | Open or refresh the cached commit network |
-| `git-network-head` | `git-network-head` | Restrict the commit network to HEAD |
-| `git-network-all` | `git-network-all` | Show all cached refs and HEAD |
-| `git-network-choose-ref` | `git-network-choose-ref` | Choose a captured exact ref |
-| `git-network-ref` | `git-network-ref <full-ref>` | Restrict the commit network to an exact full ref |
-| `git-search-commits` | `git-search-commits` | Fuzzy-search commits reachable from HEAD by message, object ID, author, or date |
-| `git-blame` | `git-blame` | Show attribution for the primary line using live buffer text |
-| `git-blame-file` | `git-blame-file` | Open full-file attribution using live buffer text |
-| `git-worktrees` | `git-worktrees` | Open or refresh the repository worktree list |
-| `git-commit` | `git-commit` | Write a message and commit what is staged |
-| `git-diff` | `git-diff` | Show the active file's unstaged diff |
-| `git-diff-side-by-side` | `git-diff-side-by-side` | Compare the two complete versions of the active file |
-| `git-discard` | `git-discard` | Throw away a file's uncommitted changes, after a confirmation |
-| `git-index` | `git-index` | Review everything staged for the next commit |
-| `git-cancel` | `git-cancel` | Stop the active Git operation and reconcile uncertain mutations |
-| `git-status` | `git-status` | Open the changed-file list |
-| `git-stashes` | `git-stashes` | Open or refresh the bounded stash list |
-| `git-stash-tracked` | `git-stash-tracked <name>` | Confirm a tracked-worktree snapshot while keeping the index applied |
-| `git-stash-all` | `git-stash-all <name>` | Confirm a named stash of tracked worktree and index changes |
-| `git-stash-untracked` | `git-stash-untracked <name>` | Confirm a named stash including untracked files |
-| `git-stash-apply` | `git-stash-apply` | Confirm applying the selected stash without dropping it |
-| `git-stash-drop` | `git-stash-drop` | Confirm dropping the selected stash |
-| `git-stage-hunk` | `git-stage-hunk` | Stage the exact hunk under the cursor |
-| `git-unstage-hunk` | `git-unstage-hunk` | Unstage the exact hunk under the cursor |
-| `git-stage-lines` | `git-stage-lines` | Stage the supported saved source-line selection |
-| `git-stage` | `git-stage` | Stage the active file |
-| `git-unstage` | `git-unstage` | Unstage the active file |
-| `git-refresh` | `git-refresh` | Refresh Git state or retry failed repository discovery |
-| `lsp-trust` | `lsp-trust` | Choose LSP permission for this workspace |
-| `mcp` | `mcp [identity]` | Review workspace agent permissions |
-| `agent-channel` | `agent-channel` | Show this workspace's agent channel |
-| `lsp-restart` | `lsp-restart [language]` | Restart stopped language servers |
-| `lsp-status` | `lsp-status` | Report language server state |
-| `open` | `open <path>` | Open a file or directory in the active pane |
-| `detach` | `detach` | Detach the TUI from its persistent session |
-| `quit` | `quit` | Close the active pane and its unique buffer, or quit from the last pane |
-| `quit!` | `quit!` | Discard a unique buffer and close its pane, or force quit from the last pane |
-| `quit-all` | `quit-all` | Quit if all buffers are saved and no terminal is running |
-| `quit-all!` | `quit-all!` | Quit and discard unsaved buffers, but never terminate terminals |
-| `quit-all!!` | `quit-all!!` | Discard unsaved buffers, terminate this workspace’s terminals and quit |
-| `quit-here` | `quit-here` | Quit and hand the active directory to the shell wrapper |
-| `quit-here!` | `quit-here!` | Discard changes, quit, and hand the active directory to the shell wrapper |
-| `reload` | `reload` | Reload the active view |
-| `resize` | `resize` | Preview pane resizing and extension; Enter applies, Escape cancels |
-| `write-quit` | `write-quit` | Write the active buffer, then close its pane or quit if it is the last pane |
-| `write-buffer-close` | `write-buffer-close` | Write and close the active buffer without changing the pane layout |
-
-<!-- navigation -->
-[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Themes](themes.md)
-
-`ui.macro-replay.cancel` stops cooperative macro replay. It defaults to Escape
-with any modifiers and exact Ctrl-c. While replay is running, other physical
-input remains ignored. Replacing this action removes both default aliases;
-`[]` disables keyboard cancellation. The leader does not add a cancellation
-alias. The progress message shows the effective keys.
-
-`ui.hover.accept` opens the full documentation buffer from a long hover popup
-(default: plain Enter). Short hovers and other keys keep dismissal followed
-by normal input handling. Command prompts, completion and pending key sequences
-keep precedence. Character operands and plain count digits remain structural.
-Hover hints show only reachable aliases. The hover owner adds no leader alias. `[]` removes the expansion shortcut.
-
-`ui.character-input.cancel` cancels a pending character operand, such as the
-character after `f` or either operand of `m r`. It defaults to Escape with any
-modifiers. Character keys, including modified characters, remain operands and
-cannot be assigned to cancellation. Named keys and function keys are available.
-Other non-character keys keep their existing “expected a character” result.
-Removing cancellation does not make them valid operands. The owner adds no
-leader alias.
-
-`ui.grammar-prefix` supports `cancel` (Escape) and `back` (Backspace) while a
-Normal/Select key sequence is pending. Cancellation clears its count. Backtracking
-keeps it. Both default keys accept all modifiers. The same key can still start a
-sequence when nothing is pending. Insert/Replace keep their existing prefix
-fallback behavior. Character operands use their separate owner above.
-
-`ui.key-hints` supports `next` and `previous`, defaulting to exact Ctrl-n/Ctrl-p
-and plain Down/Up. Default arrows yield to registered continuations. Explicitly
-configured arrows own pending hint input. Window-prefix hints in Insert/Replace
-also support configured scrolling. Both frontends show effective scroll keys.
-
-Prefix controls and hint scrolling are validated together against the final
-binding map. Null removals can release conflicting bindings. Released control
-keys can then appear inside configured sequences. If the final map still has a
-collision, both of these UI owners return to defaults and binding edits are
-compiled again against that policy. Other UI owners keep their configuration.
-A key cannot belong to both prefix control and hint scrolling. Merge reviews
-keep their separate scoped controls and do not pass through hint scrolling.
-
-`ui.context-launcher.open-actions` replaces the Normal/Select action-menu shortcut
-(default: plain Tab). Pending key sequences, character operands and the directory
-tree keep precedence. Plain count digits remain structural. Replacing or
-removing the shortcut releases Tab for `keys.bind` and scoped assignments.
-Menu mnemonic letters keep their existing structural role.
-
-When no native action is available, the launcher falls back. Without a ready
-language server it reports that no actions are available. With one, it passes
-the pressed key and count to the editor keymap. For a remapped launcher, assign
-the desired editor fallback to that same key. It does not synthesize Tab. Help
-prose and action tables show the effective key.
-
-`ui.native-window` supports `font-increase`, `font-decrease`, and `paste-text`.
-These actions run in the desktop window and use the same effective bindings as
-its help. Defaults remain Ctrl-+/Ctrl-=, Ctrl--, and Ctrl-Shift-v (also Super-v
-on macOS). For example:
+Macros replay keys through the live keymap, starting in the current mode and
+pane. Define a name under `keys.macros`, then bind it with `{ macro: name }`:
 
 ```yaml
 keys:
-  ui:
-    native-window:
-      font-increase: [F8]
-      font-decrease: [F7]
-      paste-text: [Alt-v]
+  macros:
+    greeting:
+      keys: "ihello<Esc>"
+      description: Insert a greeting
+    next-word: "w"
+  bind:
+    normal:
+      F6: { macro: greeting }
+      F7: { macro: next-word }
+    insert:
+      Ctrl-j: { macro-keys: "<Esc>o" }
 ```
 
-Plain text characters cannot be window shortcuts. Authored character chords yield
-to structural operands and text owned by an active prompt or menu. Factory
-shortcuts keep their historical precedence. Queued input keeps the bindings
-from the frame where it was captured. Structural ownership is checked after
-preceding editor input has been processed. Document previews still receive
-navigation before window shortcuts, and pasting keeps its existing preview
-dismissal behavior.
+`{ macro: name }` always refers to a defined name; an unknown name is an error.
+Use `{ macro-keys: "keys" }` for an inline recording. Macro bindings work in
+all modes and buffer types that execute programs, including terminal Insert,
+where ordinary replayed keys reach the child process. UI/list owners still take
+one action in 0.5. A macro cannot be a program step, though a program may end
+with the existing `macro-replay` action to replay a recorded register.
 
-Native document previews use part of your `scopes.media.normal` bindings:
-movement and scrolling, pages and half-pages, document start/end, zoom, reset
-zoom, copy, and return to source. Only a single implemented semantic action
-executes locally. Action chains, plugin commands, and other commands continue
-through the source buffer's actual mode and scope. A Media-only unsupported
-command has no local preview meaning and is omitted from preview hints.
+Plain characters are keys. Angle brackets name special keys: `<Esc>`, `<Enter>`,
+`<Space>`, `<lt>` for `<`, and `<gt>` for `>`. Modifier forms accept short
+`C-`, `A-`, `S-`, `D-` or the ordinary `Ctrl-`, `Alt-`, `Shift-`, `Super-`
+spellings, for example `<C-w>` and `<Shift-Left>`. Write shifted characters
+literally, rather than `<S-a>`. Control characters must use named key spellings.
 
-`ui.native-preview` exposes `back`, `copy`, `keep-open-and-continue`, and
-`forward-pane`. Back defaults to Escape. Copy also accepts the existing
-Ctrl/Super C variants. Keep-open keeps the existing Space, colon, and Ctrl-w
-forwarding behavior. Forward-pane controls the compatibility Ctrl-arrow and
-fast-pane-key bypasses. Effective source pane commands remain host-owned even
-with `forward-pane: []`. Plain count digits remain structural.
+A file `macros.d/greeting.yaml` beside the configuration defines `greeting`:
 
-Replacing Back or Copy removes its inherited Media aliases as well as its
-native compatibility aliases. Explicit Media assignments for that action
-remain. An explicit UI alias overrides local navigation at that key. A
-host-owned pane or prefix family takes precedence, and help omits masked
-aliases. If a source command shares a first key with preview navigation,
-pressing that key returns to source, so the complete command reaches the
-editor.
+```yaml
+keys: "ihello<Esc>"
+description: Insert a greeting
+```
 
-Queued preview input keeps the painted map and document identity. Returning to
-source preserves subsequent queued typing in that same pane and source. Input
-for an unrelated replacement preview is discarded. A configured keep-open action
-that enters Insert/Replace or starts a character operand hands subsequent input
-to that editor interaction until it finishes. The preview map is limited to 512
-local/forwarding entries and 512 compatibility aliases. If it exceeds those
-limits, the preview reports this and input returns to source. It never installs
-a partial map.
+Definitions may be repeated only when their parsed keys and descriptions are
+identical. A conflict rejects that name and its referencing bindings, with both
+sources in the diagnostics. Other valid names remain available. Configuration
+reload rereads these files. Names use 1–128 ASCII letters, digits, dots, hyphens
+or underscores and cannot begin with a dot. Limits are 256 named macros,
+10,000 keys per macro, 1,024 UTF-8 bytes per control-free description, and
+256 files of at most 1 MiB each in `macros.d`.
 
-`ui.pane-resize` owns keyboard layout previews. Its actions are `next` / `previous`
-(Tab / Shift-Tab), `move-left/right/up/down` (h/l/k/j and arrows),
-`extend-left/right/up/down` (H/L/K/J and Shift+arrows), `back` (u, undo),
-`accept` (Enter), and `cancel` (Esc). The legend uses the effective bindings.
-This owner inherits no leader alias. The `resize` command opens the preview;
-previous directional resize command bindings must be updated to it.
+Counts repeat a macro, and the invoking register prefix does not leak into its
+keys or the next binding. Replay shares recorded macros' recursion, nesting,
+work and cancellation limits. `:keymap-export` includes every effective named
+macro under `keys.macros`, plus named and inline macro bindings. Its identical
+definitions can be loaded beside the same `macros.d` directory.
+
+Save the last completed recording with `:macro-save <name>`, or choose a
+recorded register with `:macro-save <name> @<register>`. Spell the space register
+as `@<Space>` and a less-than sign as `@<lt>`. The command writes
+`macros.d/<name>.yaml` beside the loaded configuration (or the default
+configuration when none is loaded), and refuses to overwrite an existing file.
+Run `:config-reload` afterward to make the saved definition available. Saving
+does not add a binding; assign one with `{ macro: name }`.
+
+Only recordings represented exactly by compact key notation can be saved.
+Mouse events, literal text/paste events, empty recordings, unfinished recordings
+and keys that cannot round-trip are refused with a reason.
+
+Copy a configured definition with `:copy-macro <name>`. Unknown names are
+errors. Copy a recording with `:copy-macro @<register> [name]`, or use
+`:copy-macro` without arguments for the last completed recording. The clipboard
+receives a complete `keys.macros` YAML entry, preserving keys and description.
+Recorded entries default to `macro-<register>`; registers unsuitable for a
+portable name use `macro-u<hex-codepoint>` (for example `macro-u0040` for
+the default `@` register). An explicit name overrides this default.
+
+`Space m l` and `:help macros` open the same list of recorded and configured
+macros. Each entry shows compact keys, description and source; unrepresentable
+recordings show the refusal reason. Enter replays the selected macro. The list's
+actions menu offers YAML copy, and recorded entries also offer save with an
+editable name in the command palette. Contextual help continues to show macro
+bindings in its normal key table.
+
+<!-- navigation -->
+[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Bindable action reference](actions-reference.md)

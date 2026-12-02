@@ -53,8 +53,9 @@ impl KeyHintRow {
             grouped_keys: None,
             alias: binding.alias.clone(),
             alias_modes: binding.alias_modes,
-            target: binding.actions.is_empty().then_some(binding.target),
-            description: binding.description.clone(),
+            target: (!binding.configured_actions && binding.is_plain_action())
+                .then_some(binding.target),
+            description: binding.discovery_description(),
             availability: binding.availability,
             capability: binding.action_capability(),
             unavailable_reason: None,
@@ -462,6 +463,7 @@ pub struct KeyHintState {
     scroll_offset: usize,
     scroll_limit: Cell<Option<usize>>,
     counting: bool,
+    binding_mode: Option<crate::keymap::mode_graph::ModeId>,
 }
 
 impl Default for KeyHintState {
@@ -480,7 +482,53 @@ impl KeyHintState {
             scroll_offset: 0,
             scroll_limit: Cell::new(None),
             counting: false,
+            binding_mode: None,
         }
+    }
+
+    fn literal_input(&self, mode: Mode, scope: BindingScope, keymap: &Keymap) -> bool {
+        self.binding_mode
+            .or_else(|| keymap.named_mode_for(mode, scope))
+            .and_then(|id| keymap.mode_graph()?.get(id))
+            .map(|mode| mode.unbound_keys() != crate::keymap::mode_graph::UnboundKeys::Report)
+            .unwrap_or(matches!(mode, Mode::Insert | Mode::Replace))
+    }
+
+    fn lookup<'a>(
+        &self,
+        keymap: &'a Keymap,
+        mode: Mode,
+        scope: BindingScope,
+        sequence: &KeySequence,
+    ) -> Lookup<'a> {
+        match self.binding_mode {
+            Some(id) => keymap.lookup_named(id, sequence),
+            None => keymap.lookup_in(mode, scope, sequence),
+        }
+    }
+
+    pub fn observe_named(
+        &mut self,
+        key: impl Into<KeyStroke>,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<crate::keymap::mode_graph::ModeId>,
+        keymap: &Keymap,
+    ) -> HintEventResult {
+        self.observe_at_named(key, mode, scope, named, keymap, Instant::now())
+    }
+
+    pub fn rows_named(
+        &self,
+        keymap: &Keymap,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<crate::keymap::mode_graph::ModeId>,
+    ) -> Vec<KeyHintRow> {
+        if self.binding_mode.is_some() && self.binding_mode != named {
+            return Vec::new();
+        }
+        self.rows_for(keymap, mode, scope, named)
     }
 
     pub fn pending(&self) -> &KeySequence {
@@ -527,7 +575,8 @@ impl KeyHintState {
         keymap: &Keymap,
     ) -> bool {
         if !self.is_pending()
-            || !matches!(mode, Mode::Normal | Mode::Select)
+            || matches!(mode, Mode::Command | Mode::List)
+            || self.literal_input(mode, scope, keymap)
             || !matches!(code, KeyCode::Up | KeyCode::Down)
         {
             return false;
@@ -535,7 +584,10 @@ impl KeyHintState {
 
         let mut candidate = self.pending.clone();
         candidate.push(KeyStroke::plain(code));
-        matches!(keymap.lookup_in(mode, scope, &candidate), Lookup::NoMatch)
+        matches!(
+            self.lookup(keymap, mode, scope, &candidate),
+            Lookup::NoMatch
+        )
     }
 
     fn scroll_action(
@@ -558,7 +610,7 @@ impl KeyHintState {
     }
 
     pub(crate) fn cancel_key_label(&self, mode: Mode, keymap: &Keymap) -> String {
-        if matches!(mode, Mode::Normal | Mode::Select) {
+        if !self.literal_input(mode, BindingScope::Global, keymap) {
             keymap.ui().label(
                 crate::keymap::ui::Owner::GrammarPrefix,
                 crate::keymap::ui::Action::Cancel,
@@ -664,9 +716,32 @@ impl KeyHintState {
         keymap: &Keymap,
         now: Instant,
     ) -> HintEventResult {
+        self.observe_at_named(
+            key,
+            mode,
+            scope,
+            keymap.named_mode_for(mode, scope),
+            keymap,
+            now,
+        )
+    }
+
+    fn observe_at_named(
+        &mut self,
+        key: impl Into<KeyStroke>,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<crate::keymap::mode_graph::ModeId>,
+        keymap: &Keymap,
+        now: Instant,
+    ) -> HintEventResult {
+        if self.binding_mode.is_some() && self.binding_mode != named {
+            self.clear();
+        }
+        self.binding_mode = named;
         let key = key.into();
         self.expire_at(now);
-        if matches!(mode, Mode::Insert | Mode::Replace)
+        if self.literal_input(mode, scope, keymap)
             && !self.is_pending()
             && key.canonical_for_binding() != keymap.window_prefix()
         {
@@ -689,7 +764,7 @@ impl KeyHintState {
             return HintEventResult::Consumed;
         }
 
-        let prefix_action = if matches!(mode, Mode::Normal | Mode::Select) {
+        let prefix_action = if !self.literal_input(mode, scope, keymap) {
             self.is_pending()
                 .then(|| {
                     keymap
@@ -732,7 +807,7 @@ impl KeyHintState {
         let inside_prefix = !self.pending.is_empty();
         let mut candidate = self.pending.clone();
         candidate.push(key);
-        match keymap.lookup_in(mode, scope, &candidate) {
+        match self.lookup(keymap, mode, scope, &candidate) {
             Lookup::NoMatch => {
                 self.pending.clear();
                 self.reset_scroll();
@@ -763,6 +838,20 @@ impl KeyHintState {
     }
 
     pub fn rows_in(&self, keymap: &Keymap, mode: Mode, scope: BindingScope) -> Vec<KeyHintRow> {
+        self.rows_for(keymap, mode, scope, keymap.named_mode_for(mode, scope))
+    }
+    fn rows_for(
+        &self,
+        keymap: &Keymap,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<crate::keymap::mode_graph::ModeId>,
+    ) -> Vec<KeyHintRow> {
+        let mut context = self.clone();
+        context.binding_mode = named;
+        context.build_rows_in(keymap, mode, scope)
+    }
+    fn build_rows_in(&self, keymap: &Keymap, mode: Mode, scope: BindingScope) -> Vec<KeyHintRow> {
         if self.pending.is_empty() {
             return Vec::new();
         }
@@ -774,14 +863,18 @@ impl KeyHintState {
             })
             // A group is offered only when something in it works in this view,
             // by the rule dispatch refuses by and help lists by.
-            .filter(|namespace| {
-                keymap.bindings_for_scope(mode, scope).any(|binding| {
-                    binding.sequence.starts_with(&namespace.sequence)
-                        && crate::keymap::admission::admits(scope, binding.target)
-                })
-            })
+            .filter(
+                |namespace| match self.lookup(keymap, mode, scope, &namespace.sequence) {
+                    Lookup::NoMatch => false,
+                    Lookup::Exact(binding) => binding.admitted_in(scope),
+                    Lookup::Prefix(bindings) => {
+                        bindings.iter().any(|binding| binding.admitted_in(scope))
+                    }
+                    Lookup::ExactAndPrefix { .. } => true,
+                },
+            )
             .collect::<Vec<_>>();
-        let (exact, continuations) = match keymap.lookup_in(mode, scope, &self.pending) {
+        let (exact, continuations) = match self.lookup(keymap, mode, scope, &self.pending) {
             Lookup::NoMatch => (None, Vec::new()),
             Lookup::Exact(binding) => (Some(binding), Vec::new()),
             Lookup::Prefix(bindings) => (None, bindings),
@@ -790,10 +883,10 @@ impl KeyHintState {
                 continuations,
             } => (Some(exact), continuations),
         };
-        let exact = exact.filter(|binding| crate::keymap::admission::admits(scope, binding.target));
+        let exact = exact.filter(|binding| binding.admitted_in(scope));
         let continuations = continuations
             .into_iter()
-            .filter(|binding| crate::keymap::admission::admits(scope, binding.target))
+            .filter(|binding| binding.admitted_in(scope))
             .filter(|binding| {
                 binding.sequence.len() == self.pending.len() + 1
                     || !namespaces
@@ -816,7 +909,7 @@ impl KeyHintState {
                     .unwrap_or(std::slice::from_ref(&mode))
                     .iter()
                     .all(|&alias_mode| {
-                        matches!(keymap.lookup_in(alias_mode, scope, alias), Lookup::Exact(binding)
+                        matches!(if alias_mode == mode { self.lookup(keymap, mode, scope, alias) } else { keymap.lookup_in(alias_mode, scope, alias) }, Lookup::Exact(binding)
                         if Some(binding.target) == row.target && binding.is_plain_action())
                     });
                 if !valid {
@@ -987,7 +1080,7 @@ mod tests {
                 CommandId::Editor(_) | CommandId::Plugin(_) => None,
             }))
             .collect::<Vec<_>>();
-        assert_eq!(targets.len(), 441, "the command inventory changed");
+        assert_eq!(targets.len(), 464, "the command inventory changed");
         for target in targets {
             let mut row = KeyHintRow {
                 sequence: KeySequence::default(),
@@ -1060,7 +1153,7 @@ mod tests {
             .into_iter()
             .find(|row| row.target == Some(BindingTarget::Colon(ColonCommand::Reload)))
             .expect("the Space namespace lists reload");
-        assert_eq!(reload.description, "Reload the active view");
+        assert_eq!(reload.description, "Reload the active buffer");
     }
 
     #[test]
@@ -1395,7 +1488,13 @@ mod tests {
     fn unavailable_rows_preserve_registry_status() {
         const NORMAL: &[Mode] = &[Mode::Normal];
         let unavailable = Binding {
-            actions: Vec::new(),
+            binding_mode: None,
+            program: crate::keymap::program::Program::single(BindingTarget::Editor(
+                EditorCommand::SelectLine,
+            )),
+            macro_binding: None,
+            configured_actions: false,
+            source_paths: Vec::new(),
             modes: NORMAL,
             scope: BindingScope::Global,
             sequence: [Key::char('x'), Key::char('y')].into(),

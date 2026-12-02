@@ -67,6 +67,7 @@ Two directories beside the configuration file add to it:
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
+| `macros.d/` | One named macro per file, with `keys` and optional `description`; see [configured macros](custom-key-bindings.md#configured-macros). |
 
 ```yaml
 # keybinds.d/normal.yaml
@@ -278,7 +279,7 @@ was.
 - A file rewritten in place can be caught half-written. That fails as invalid
   YAML. Reload again once the write finishes.
 - A path that never had a file is not treated as deleted. The reload reads
-  `themes.d` and `keybinds.d` beside it, so editing a key file there takes
+  `themes.d`, `keybinds.d` and `macros.d` beside it, so editing a key file there takes
   effect without a configuration file. Create the file and reload to start
   using it mid-session.
 
@@ -361,7 +362,7 @@ are on the page.
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
 | `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | `w/b/e/W/B/E` and `f/t/F/T` select what they cross, as in Helix. `false` moves a caret instead. |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins; see [Mode properties](custom-key-bindings.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.preview_theme_colors` | `true` | boolean | Paint `:preview` Markdown, data and source pages in the active theme's colours. `false` keeps the light page. Applies immediately to open previews. |
@@ -508,7 +509,7 @@ the terminal repeats while the key is held, such as the arrow keys and
 
 #### Automatic Git refresh
 
-Git views and tracked-file gutters refresh from filesystem events while they
+Git buffers and tracked-file gutters refresh from filesystem events while they
 are visible. `git.refresh_interval_seconds` bounds this work in both
 directions:
 

@@ -3,7 +3,6 @@
 use super::{
     App, ApplyReport, EditorCommand, EntryKind, FsOperation, Mode, PromptKind, TreePromptAction,
 };
-use crate::input_grammar::InputGrammar;
 use crate::{
     input::{KeyCode, KeyStroke, Modifiers},
     layout::{Axis, Rect},
@@ -28,6 +27,16 @@ impl App {
     /// can interpret them. The ordinary pane remains the file destination.
     pub(super) fn handle_directory_tree_command(&mut self, command: EditorCommand) -> Result<bool> {
         use EditorCommand as Command;
+        if matches!(
+            command,
+            Command::DirectoryTreeSearch
+                | Command::DirectoryTreeSearchNext
+                | Command::DirectoryTreeSearchPrevious
+        ) && !self.directory_tree.focused
+        {
+            self.action_failed("this action needs the directory tree");
+            return Ok(true);
+        }
         let show_hidden = self
             .directory_tree
             .show_hidden(self.config.editor.show_hidden_files);
@@ -67,8 +76,10 @@ impl App {
                     self.directory_tree.selected = self.directory_tree.root.clone();
                 }
                 if !self.directory_tree.focused {
+                    self.line_select = None;
                     self.directory_tree_previous_mode = self.mode;
-                    self.mode = Mode::Normal;
+                    self.directory_tree_previous_binding_mode = self.binding_mode_name();
+                    self.set_editing_role(Mode::Normal);
                     self.directory_tree.focused = true;
                 }
             }
@@ -77,8 +88,10 @@ impl App {
             Command::GotoWord if self.directory_tree.focused => self.label_tree_entries(),
             Command::DirectoryTreeUp => self.directory_tree.select_relative(-1),
             Command::DirectoryTreeDown => self.directory_tree.select_relative(1),
-            Command::DirectoryTreeLeft => self.directory_tree.collapse_or_parent(),
-            Command::DirectoryTreeRight => self.directory_tree.expand_or_child(show_hidden),
+            Command::DirectoryTreeCollapse => self.directory_tree.collapse_selected(),
+            Command::DirectoryTreeSelectParent => self.directory_tree.select_parent(),
+            Command::DirectoryTreeExpand => self.directory_tree.expand_selected(show_hidden),
+            Command::DirectoryTreeSelectFirstChild => self.directory_tree.select_first_child(),
             Command::DirectoryTreeFirst => self.directory_tree.select_first(),
             Command::DirectoryTreeLast => self.directory_tree.select_last(),
             Command::DirectoryTreePageUp => self
@@ -110,13 +123,15 @@ impl App {
                 self.directory_tree
                     .toggle_hidden(self.config.editor.show_hidden_files);
             }
-            Command::SearchRegex if self.directory_tree.focused => {
+            Command::DirectoryTreeSearch if self.directory_tree.focused => {
                 self.open_prompt(PromptKind::DirectoryTreeSearch);
             }
-            Command::SearchNext | Command::SearchPrevious if self.directory_tree.focused => {
+            Command::DirectoryTreeSearchNext | Command::DirectoryTreeSearchPrevious
+                if self.directory_tree.focused =>
+            {
                 let result = self
                     .directory_tree
-                    .search_next(command == Command::SearchNext);
+                    .search_next(command == Command::DirectoryTreeSearchNext);
                 self.report_tree_search(result);
             }
             Command::DirectoryTreeOpen
@@ -125,7 +140,7 @@ impl App {
                 if self.directory_tree.kind(&self.directory_tree.selected)
                     == Some(EntryKind::Directory)
                 {
-                    self.directory_tree.toggle_selected(show_hidden);
+                    self.action_failed("tree file opening requires a file entry");
                 } else {
                     let split = match command {
                         Command::DirectoryTreeVertical => Some(Axis::Horizontal),
@@ -140,7 +155,7 @@ impl App {
                             digits: String::new(),
                             split,
                         });
-                        self.grammar.reset();
+                        self.reset_program_input();
                     } else {
                         self.open_tree_destination(
                             self.directory_tree.selected.clone(),
@@ -220,7 +235,7 @@ impl App {
             Command::ShowHelp if self.directory_tree.focused => {
                 self.open_help();
                 self.leave_directory_tree();
-                self.mode = Mode::Normal;
+                self.set_editing_role(Mode::Normal);
             }
             _ if self.directory_tree.focused => {
                 // Document edits and terminal commands cannot reach the
@@ -308,10 +323,16 @@ impl App {
 
     pub(super) fn enter_directory_tree(&mut self) {
         if !self.directory_tree.focused {
+            self.line_select = None;
             self.directory_tree_previous_mode = self.mode;
-            self.mode = Mode::Normal;
+            self.directory_tree_previous_binding_mode = self.binding_mode_name();
+            self.set_editing_role(Mode::Normal);
             self.directory_tree.focused = true;
-            self.grammar.reset();
+            if self.executing_program {
+                self.grammar.reset_prefix();
+            } else {
+                self.reset_program_input();
+            }
         }
     }
 
@@ -352,7 +373,7 @@ impl App {
         }
         self.directory_tree.focused = false;
         if self.prompt_kind != PromptKind::ExternalProgram {
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
         }
         Ok(())
     }
@@ -524,7 +545,7 @@ impl App {
             (Command::DirectoryTreeHorizontal, "open in h-split"),
             (Command::DirectoryTreeLegend, "legend"),
             (Command::ToggleHiddenFiles, "hidden files"),
-            (Command::SearchRegex, "search"),
+            (Command::DirectoryTreeSearch, "search"),
         ];
         let bindings = self
             .keymap
@@ -585,11 +606,13 @@ impl App {
 
     pub(super) fn leave_directory_tree(&mut self) {
         if self.directory_tree.focused {
+            self.line_select = None;
             self.jump = None;
             self.directory_tree_jump_paths.clear();
             self.directory_tree.focused = false;
             if self.mode != Mode::Command {
-                self.mode = self.directory_tree_previous_mode;
+                let name = self.directory_tree_previous_binding_mode.clone();
+                self.restore_binding_mode(self.directory_tree_previous_mode, name.as_deref());
             }
         }
     }

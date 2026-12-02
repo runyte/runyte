@@ -733,6 +733,7 @@ pub enum TextRole {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StatusSnapshot {
     pub mode: Mode,
+    pub mode_display_name: String,
     /// The digit that reaches this workspace from the session manager, when it
     /// has one. Kept in the snapshot for wire compatibility; the global status
     /// line leaves shortcut presentation to the manager itself.
@@ -951,8 +952,11 @@ impl App {
             .iter()
             .any(|pane| pane.active && pane.preview.is_some())
         {
-            self.keymap()
-                .native_preview(self.mode, self.key_binding_scope())
+            self.keymap().native_preview_named(
+                self.mode,
+                self.key_binding_scope(),
+                self.current_binding_mode(),
+            )
         } else {
             Default::default()
         };
@@ -1032,7 +1036,7 @@ impl App {
             pointer_bindings: self.keymap().pointer().clone(),
             window_bindings: self.native_window_bindings(),
             preview_bindings,
-            preview_structural: matches!(self.mode, Mode::Insert | Mode::Replace)
+            preview_structural: self.accepts_text_input()
                 || self.awaiting_character_command().is_some(),
             preview_terminal: self
                 .active_terminal()
@@ -1043,6 +1047,7 @@ impl App {
                 .then_some((self.active_pane, self.active().buffer)),
             status: StatusSnapshot {
                 mode: self.mode,
+                mode_display_name: self.mode_display_name().to_owned(),
                 workspace_number: self.workspace_number,
                 workspace_directory: if self.is_editor_mode() {
                     self.working_directory.to_string_lossy().into_owned()
@@ -1202,7 +1207,9 @@ impl App {
                 title: PaneTitle {
                     name: terminal_title(
                         session,
-                        (prepared.pane_id == self.active_pane).then_some(self.mode),
+                        prepared.pane_id == self.active_pane
+                            && self.unbound_key_policy()
+                                == crate::keymap::mode_graph::UnboundKeys::PassToBuffer,
                     ),
                     dirty: false,
                     external_file_status: ExternalFileStatus::Synchronized,
@@ -1648,8 +1655,8 @@ impl App {
                 .map(|(_, _, severity)| *severity)
                 .max()
         };
-        let pristine_search =
-            self.mode == Mode::Select && self.pristine_search_selection(prepared.pane_id);
+        let pristine_search = self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+            && self.pristine_search_selection(prepared.pane_id);
         let replacing = self.awaiting_character_command() == Some(EditorCommand::ReplaceChar);
         let preview = self.search_preview_for(prepared.pane_id, prepared.buffer_id);
         let first_offset =
@@ -1664,19 +1671,68 @@ impl App {
             pane.selection.ranges(),
             pane.selection.primary_index(),
             first_offset,
-            self.mode == Mode::Select,
+            self.motion_policy() == crate::keymap::mode_graph::Motions::Extend,
             pristine_search,
             replacing,
             pane.selection_semantics(),
         )
-        .with_lone_range_shown(self.config.editor.selecting_motions);
+        .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move);
+        let linewise_primary = pane.selection.mode_imposed_linewise().then(|| {
+            let range = pane.selection.primary();
+            let last = if pane.selection_semantics()
+                == crate::jumplist::SelectionSemantics::HalfOpen
+                && !range.is_empty()
+            {
+                range.to() - 1
+            } else {
+                range.to()
+            };
+            (
+                buffer.offset_to_row(range.from()),
+                buffer.offset_to_row(last),
+            )
+        });
+        let linewise_row_selected = pane.selection.mode_imposed_linewise()
+            && pane.selection.ranges().iter().any(|range| {
+                let last = if pane.selection_semantics()
+                    == crate::jumplist::SelectionSemantics::HalfOpen
+                    && !range.is_empty()
+                {
+                    range.to() - 1
+                } else {
+                    range.to()
+                };
+                (buffer.offset_to_row(range.from())..=buffer.offset_to_row(last))
+                    .contains(&context.row)
+            });
         let mut role_at = |offset: Offset| {
             let role = if !active {
                 TextRole::Plain
             } else if let Some(preview) = preview {
                 preview.role_at(offset)
             } else {
-                selection_roles.role_at(offset)
+                let raw = selection_roles.role_at(offset);
+                if linewise_row_selected
+                    && offset < buffer.row_end_offset(context.row, true)
+                    && !matches!(
+                        raw,
+                        TextRole::Caret
+                            | TextRole::PrimaryCaret
+                            | TextRole::SecondaryCaret
+                            | TextRole::ReplaceCaret
+                    )
+                {
+                    if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+                        && linewise_primary
+                            .is_some_and(|(first, last)| (first..=last).contains(&context.row))
+                    {
+                        TextRole::PrimarySelected
+                    } else {
+                        TextRole::Selected
+                    }
+                } else {
+                    raw
+                }
             };
             if role == TextRole::Plain {
                 self.network_role_at(pane.buffer, offset).unwrap_or(role)
@@ -2304,9 +2360,9 @@ pub(crate) fn terminal_label(session: &crate::terminal::TerminalSession) -> Stri
 /// reaches the child — and NORMAL is where every other pane already lives, so
 /// spelling it out here would repeat the mode line on the title of the one
 /// pane that has other things to say.
-fn terminal_title(session: &crate::terminal::TerminalSession, active_mode: Option<Mode>) -> String {
+fn terminal_title(session: &crate::terminal::TerminalSession, child_input: bool) -> String {
     let mut name = terminal_label(session);
-    if active_mode == Some(Mode::Insert) {
+    if child_input {
         name.push_str(" [insert]");
     }
     if session.scroll() > 0 {
@@ -2638,6 +2694,28 @@ mod tests {
     }
 
     #[test]
+    fn explicit_line_selection_preserves_plain_terminator_marker() {
+        let mut config = Config::default();
+        config.editor.render_whitespace = true;
+        config.editor.scratch_markdown = false;
+        let mut app = App::new(config, None).unwrap();
+        app.buffers[0].apply(&crate::text::Transaction::insert(0, "abc\nnext\n"));
+        app.handle_key(crate::input::KeyStroke::char('x')).unwrap();
+        let snapshot = prepared_snapshot(&mut app, 80, 24);
+        let SnapshotRow::Text(row) = &snapshot.panes[0].rows[0] else {
+            panic!("text row");
+        };
+        let marker = row.runs.iter().find(|run| run.text == "¬").unwrap();
+        assert!(matches!(
+            marker.kind,
+            TextRunKind::Text {
+                role: TextRole::Plain,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn clipped_rows_do_not_invent_line_endings_or_duplicate_end_carets() {
         let mut config = Config::default();
         config.editor.line_numbers = false;
@@ -2912,6 +2990,7 @@ mod tests {
     /// percentage reads.
     fn progress(row: usize, line_count: usize) -> u8 {
         StatusSnapshot {
+            mode_display_name: "NOR".into(),
             workspace_number: None,
             mode: Mode::Normal,
             workspace_directory: String::new(),

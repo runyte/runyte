@@ -7,7 +7,7 @@
 | `Space f` or `Space / f` | Open the Finder over files, buffers, and terminals by name or content; `Tab` switches modes and `Ctrl-t` toggles preview |
 | `Space / a` | The same Finder over every file, ignore files not consulted |
 | `Space / p` | The same unfiltered Finder rooted at a typed path, inside the workspace or outside it |
-| `Tab f` in a directory | The same Finder rooted at the directory the explorer shows (`:open-explorer-finder`) |
+| `Tab f` in a directory | The same Finder rooted at the directory the explorer shows (`:directory-open-finder`) |
 | `:file-picker-directory` | Fuzzy-find a file or directory below the active file/explorer directory |
 | `:fuzzy-grep-directory` | Fuzzy-search contents below the active file/explorer directory |
 | `Space / /` | Search the workspace with a regular expression; see [Search](key-bindings.md#search) |
@@ -576,6 +576,12 @@ Edit the listing with ordinary modal editing and multiple selections:
 - **Copying within one directory:** rename the pasted row before writing.
 - **Nothing happens until you write.** See [Applying changes](files-and-buffers.md#applying-changes).
 
+The directory `p` binding runs `directory-paste` then enters Normal. The action
+stages copy/move entries after each head row, or uses ordinary per-range paste
+for a text-only register, and preserves mode. `P` retains shared `paste-before`.
+Configured `paste-after-or-replace` refuses directory entry payloads; use
+`directory-paste` for those payloads. Clipboard text carries no entry identity.
+
 **Rows that are not changes:**
 
 - Trailing whitespace and whitespace-only rows are ignored. Writing a listing
@@ -669,8 +675,8 @@ are kept.
 | `:w` or `:write` | Review a filesystem plan before applying edits |
 | `Tab` | Actions, including the ones below and the three display settings |
 | `Tab t` | Open a terminal in this pane, starting in the shown directory |
-| `Tab f` | Open the Finder rooted at the shown directory (`:open-explorer-finder`) |
-| `Tab e` | Open the shown directory in the system file manager (`:open-explorer-system`) |
+| `Tab f` | Open the Finder rooted at the shown directory (`:directory-open-finder`) |
+| `Tab e` | Open the shown directory in the system file manager (`:directory-open-system`) |
 | `Tab c` | Change to this directory's workspace, making one if there is none (see [Changing workspace](workspaces-and-persistent-sessions.md#changing-workspace)) |
 | `Tab s` | Open a persistent session here (see [Session and destination navigation](workspaces-and-persistent-sessions.md#session-and-destination-navigation)) |
 
@@ -883,7 +889,9 @@ override belongs to this workspace's tree and survives hiding it.
 - Collapsed directories are not searched.
 - An empty prompt repeats the previous search, and Escape cancels without
   moving.
-- `Ctrl-n` / `Ctrl-p` repeat it; `n` keeps its create action.
+- `Ctrl-n` repeats forward; `Ctrl-p` and `N` repeat backward. `n` keeps its create action.
+- The tree mode binds `directory-tree-search`, `directory-tree-search-next` and
+  `directory-tree-search-previous`; these preserve mode and tree focus.
 - Tree searches do not affect buffer searches.
 
 **Quitting from the tree.** While the tree is focused, `:q`, `:wc`, and

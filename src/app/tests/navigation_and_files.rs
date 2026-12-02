@@ -1376,7 +1376,7 @@ fn explorer_refuses_to_replace_a_selection_with_directory_entries() {
     let config = Config {
         keys: Some(
             serde_yaml::from_str(
-                "bind:\n  normal:\n    F5: replace-with-register\n  select:\n    F6: paste-after\n",
+                "bind:\n  directory:\n    F5: replace-with-register\n  directory-select:\n    F6: paste-after\n",
             )
             .unwrap(),
         ),
@@ -1414,10 +1414,7 @@ fn explorer_d_records_a_cut_and_delete_selection_records_nothing() {
     fs::write(source.join("other.txt"), "deleted content").unwrap();
     let config = Config {
         keys: Some(
-            serde_yaml::from_str(
-                "bind:\n  normal:\n    F5: delete-selection\n  select:\n    F5: delete-selection\n",
-            )
-            .unwrap(),
+            serde_yaml::from_str("bind:\n  directory:\n    F5: delete-selection\n").unwrap(),
         ),
         ..Config::default()
     };
@@ -3748,7 +3745,7 @@ fn explorer_system_opens_listed_directory_and_preserves_unapplied_edits() {
 
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     press(&mut app, 'e');
-    app.execute_command("open-explorer-system").unwrap();
+    app.execute_command("directory-open-system").unwrap();
 
     assert_eq!(
         *opened.lock().unwrap(),
@@ -3778,7 +3775,7 @@ fn explorer_system_reports_launch_errors_and_refuses_other_buffers() {
     let mut app = App::new_in_isolated_project(&root, ports).unwrap();
     app.open_explorer(Some(root.clone())).unwrap();
     app.ports.directory_opener = Box::new(|_| bail!("test opener unavailable"));
-    app.execute_command("open-explorer-system").unwrap();
+    app.execute_command("directory-open-system").unwrap();
     assert_eq!(app.unread_notification_counts().errors, 1);
     assert!(
         app.status.contains("test opener unavailable"),
@@ -3787,7 +3784,7 @@ fn explorer_system_reports_launch_errors_and_refuses_other_buffers() {
     );
     app.open_file(file).unwrap();
     app.ports.directory_opener = Box::new(|_| panic!("must not open a file buffer"));
-    app.execute_command("open-explorer-system").unwrap();
+    app.execute_command("directory-open-system").unwrap();
     assert!(app.status.contains("not a directory buffer"));
     fs::remove_dir_all(root).unwrap();
 }
@@ -3803,4 +3800,68 @@ fn quoted_path_completion_preserves_apostrophe_and_backslashes() {
             .parameters(),
         &crate::command::InvocationParameters::Path(PathBuf::from(r"C:\Bob's notes.txt"))
     );
+}
+
+#[test]
+fn directory_paste_primitives_preserve_mode_and_transfer_ownership() {
+    for cut in [false, true] {
+        for command in [EditorCommand::DirectoryPaste, EditorCommand::PasteBefore] {
+            let parent = temporary("directory-atomic-paste");
+            let source = parent.join("source");
+            let destination = parent.join("destination");
+            fs::create_dir_all(&source).unwrap();
+            fs::create_dir_all(&destination).unwrap();
+            fs::write(source.join("note.txt"), "payload").unwrap();
+            let mut app = App::new(Config::default(), Some(source.clone())).unwrap();
+            press(&mut app, 'x');
+            press(&mut app, if cut { 'd' } else { 'y' });
+            app.open_file(destination.clone()).unwrap();
+            app.set_editing_role(Mode::Select);
+            app.execute_editor_command(command).unwrap();
+            assert!(!app.status_error, "{}", app.status);
+            assert_eq!(app.mode, Mode::Select);
+            assert_eq!(app.active_buffer().to_string(), "note.txt\n");
+            let plan = app.active_buffer().directory_plan().unwrap();
+            assert!(matches!(plan.operations(), [FsOperation::Move { .. }]) == cut);
+            assert!(matches!(plan.operations(), [FsOperation::Copy { .. }]) == !cut);
+            assert!(source.join("note.txt").exists());
+            assert!(!destination.join("note.txt").exists());
+            app.undo();
+            assert!(app.active_buffer().directory_plan().unwrap().is_empty());
+            fs::remove_dir_all(parent).unwrap();
+        }
+    }
+}
+
+#[test]
+fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
+    let root = temporary("directory-text-paste");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("abc"), "").unwrap();
+    let mut app = App::new(Config::default(), Some(root.clone())).unwrap();
+    app.registers.insert(
+        'a',
+        Register {
+            text: "xy".into(),
+            linewise: false,
+            directory: None,
+        },
+    );
+    app.selected_register = 'a';
+    app.set_editing_role(Mode::Select);
+    app.execute_editor_command(EditorCommand::DirectoryPaste)
+        .unwrap();
+    assert_eq!(app.active_buffer().to_string(), "xybc\n");
+    assert_eq!(app.mode, Mode::Select);
+    assert_eq!(app.selected_register, '"');
+    assert!(matches!(
+        app.active_buffer().directory_plan().unwrap().operations(),
+        [FsOperation::Rename { .. }]
+    ));
+    app.open_file(root.join("abc")).unwrap();
+    app.execute_editor_command(EditorCommand::DirectoryPaste)
+        .unwrap();
+    assert!(app.status_error);
+    assert_eq!(app.active_buffer().to_string(), "");
+    fs::remove_dir_all(root).unwrap();
 }

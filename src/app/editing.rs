@@ -2,6 +2,9 @@
 
 //! Selection-first movement, transactional edits, registers, and syntax actions.
 
+use crate::command::EditorCommand;
+use crate::selection::SelectionExtent;
+
 // Application-module dependencies:
 use super::{
     App, Assoc, BTreeMap, Buffer, Change, DelimiterPair, DirectoryRegister, HashMap, HashSet,
@@ -12,10 +15,10 @@ use super::{
     TextObjectPart, Transaction, TransferMode, WordTarget, buffer_language,
     column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
     is_single_cell, is_word, merged_line_spans, move_offset, move_offset_projected,
-    navigate_text_object, operative_span, outline_item_detail, outline_status,
-    project_visible_rows, select_delimiter, select_text_object, select_word_motion,
-    syntax_object_label, syntax_object_part_label, text_object, trailing_whitespace_changes,
-    transform_selection, visual_column, without_trailing_line_terminator,
+    navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
+    select_delimiter, select_text_object, select_word_motion, syntax_object_label,
+    syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
+    visual_column, without_trailing_line_terminator,
 };
 
 /// Which edit a register paste makes at each range.
@@ -596,7 +599,7 @@ impl App {
             self.action_failed("that position's buffer is gone");
             return;
         };
-        let selection = target.selection.transform(|range| {
+        let selection = target.selection.transform_coordinates(|range| {
             Range::new(
                 buffer.clamp_offset(range.anchor, false),
                 buffer.clamp_offset(range.head, false),
@@ -614,7 +617,7 @@ impl App {
         } else {
             self.refresh_markdown_page(target.buffer);
         }
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         self.status(if backward {
             "jumped back"
         } else {
@@ -622,16 +625,24 @@ impl App {
         });
     }
 
+    pub(super) fn motion_extends(&self) -> bool {
+        self.step_extend
+            .unwrap_or(self.motion_policy() == crate::keymap::mode_graph::Motions::Extend)
+    }
+
     pub(super) fn motion(&mut self, motion: Motion) {
-        self.motion_with_extension(motion, self.mode == Mode::Select);
+        self.motion_with_extension(motion, self.motion_extends());
     }
 
     /// Whether a word or find motion should select what it crosses rather
     /// than move a caret. Only Normal mode changes: Select mode already
     /// extends, and a terminal's review selection has motions of its own.
-    pub(super) fn selecting_motions_apply(&self) -> bool {
-        self.config.editor.selecting_motions
-            && self.mode == Mode::Normal
+    pub(super) fn selecting_motions_apply(&self, command: EditorCommand) -> bool {
+        command
+            .descriptor()
+            .supports_crossed_selection_in(self.key_binding_scope())
+            && self.step_extend.is_none()
+            && self.motion_policy() == crate::keymap::mode_graph::Motions::Select
             && self.active_terminal().is_none()
     }
 
@@ -644,7 +655,7 @@ impl App {
     /// character, and an inclusive range extended there would take it too.
     /// The walk reads inclusive ranges, so a half-open one, such as a syntax
     /// expansion leaves, is converted first and the result is inclusive.
-    pub(super) fn word_motion(&mut self, motion: Motion) {
+    pub(super) fn word_motion(&mut self, motion: Motion, command: EditorCommand) {
         let (target, long) = match motion {
             Motion::WordForward => (WordTarget::NextStart, false),
             Motion::WordEnd => (WordTarget::NextEnd, false),
@@ -654,8 +665,8 @@ impl App {
             Motion::LongWordBack => (WordTarget::PreviousStart, true),
             _ => unreachable!("only word motions select words"),
         };
-        let extend = self.mode == Mode::Select && self.active_terminal().is_none();
-        if !extend && !self.selecting_motions_apply() {
+        let extend = self.motion_extends() && self.active_terminal().is_none();
+        if !extend && !self.selecting_motions_apply(command) {
             self.motion(motion);
             return;
         }
@@ -738,7 +749,7 @@ impl App {
         let buffer = self.active_buffer();
         let row = one_based.saturating_sub(1).min(buffer.last_row());
         let head = buffer.clamp_offset(buffer.line_to_offset(row), false);
-        let selection = if self.mode == Mode::Select {
+        let selection = if self.motion_extends() {
             self.active()
                 .selection
                 .transform(|range| range.extend_to(head))
@@ -1004,8 +1015,9 @@ impl App {
                 } else if let Some(id) = self.active_terminal() {
                     let (_, rows) = self.pane_cells(self.active_pane);
                     let scroll_offset = self.config.editor.scroll_offset;
+                    let extend = self.motion_extends();
                     if let Some(session) = self.terminals.get_mut(id) {
-                        session.goto_review_offset(offset, self.mode == Mode::Select);
+                        session.goto_review_offset(offset, extend);
                         session.focus_review_selection(rows.max(1), scroll_offset);
                     }
                 } else {
@@ -1023,7 +1035,7 @@ impl App {
     /// other motion would.
     fn jump_to_word(&mut self, offset: Offset) {
         let head = self.active_buffer().clamp_offset(offset, false);
-        let selection = if self.mode == Mode::Select {
+        let selection = if self.motion_extends() {
             self.active()
                 .selection
                 .transform(|range| range.extend_to(head))
@@ -1038,7 +1050,8 @@ impl App {
     /// selection through it, so panes sharing a buffer stay consistent.
     pub(crate) fn edit(&mut self, transaction: Transaction) -> bool {
         let buffer_id = self.active().buffer;
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        self.interrupt_program_edit(buffer_id);
+        if self.accepts_text_input() {
             self.buffers[buffer_id].begin_undo_group();
         }
         let buffer = &self.buffers[buffer_id];
@@ -1064,6 +1077,9 @@ impl App {
     /// text consistent — the syntax tree, the servers, and every pane's
     /// selection — happens here and nowhere else.
     pub(crate) fn apply_to_buffer(&mut self, buffer_id: usize, transaction: &Transaction) -> bool {
+        if !transaction.is_empty() && !self.buffers[buffer_id].is_read_only() {
+            self.prepare_program_edit(buffer_id);
+        }
         let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
         // Both the syntax tree and `didChange` need the pre-edit text: one to
         // convert character offsets into tree-sitter's bytes, the other into
@@ -1077,16 +1093,25 @@ impl App {
                 .iter()
                 .any(|session| session.has_buffer(buffer_id));
         let before = watched.then(|| self.buffers[buffer_id].text().clone());
+        let repeat_changed = self.change_unit.is_some()
+            && transaction.changes().iter().any(|change| {
+                self.buffers[buffer_id]
+                    .text()
+                    .rope()
+                    .get_slice(change.from..change.to)
+                    .is_none_or(|before| !before.chars().eq(change.text.chars()))
+            });
         if !self.buffers[buffer_id].apply(transaction) {
             return false;
         }
+        self.note_change_edit(repeat_changed);
         if let Some(before) = before.as_ref() {
             let after = self.buffers[buffer_id].text();
             for session in &mut self.diffs {
                 session.note_transaction(buffer_id, before, after, transaction);
             }
         }
-        if self.mode == Mode::Replace && self.active().buffer == buffer_id {
+        if self.overwrites_text_input() && self.active().buffer == buffer_id {
             // Replace's own overwrites and restorations take the session out
             // around this call. Every other mutation of the active Replace
             // buffer invalidates inverse ranges recorded against older text.
@@ -1136,25 +1161,41 @@ impl App {
     /// character under the caret, because Normal and Select modes draw a block
     /// caret sitting *on* a character rather than between two.
     pub(super) fn operative_spans(&self) -> Vec<(Offset, Offset)> {
-        if matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        ) {
-            return self
-                .active()
-                .selection
-                .ranges()
-                .iter()
-                .map(|range| (range.from(), range.to()))
-                .collect();
-        }
-        let buffer = self.active_buffer();
         self.active()
             .selection
             .ranges()
             .iter()
-            .map(|range| operative_span(buffer, range))
+            .map(|range| self.operative_range(range))
             .collect()
+    }
+
+    pub(super) fn operative_range(&self, range: &Range) -> (Offset, Offset) {
+        super::movement::selection_span(
+            self.active_buffer(),
+            range,
+            self.active().selection_semantics(),
+            self.active().selection.mode_imposed_linewise(),
+        )
+    }
+
+    /// These older consumers intentionally interpret characterwise ranges as
+    /// inclusive even when their source retained half-open pointer semantics.
+    pub(super) fn inclusive_operative_range(&self, range: &Range) -> (Offset, Offset) {
+        if self.active().selection.mode_imposed_linewise() {
+            self.operative_range(range)
+        } else {
+            super::operative_span(self.active_buffer(), range)
+        }
+    }
+
+    /// Projected linewise ranges may overlap even when their raw endpoints do
+    /// not. Edit each union once; retain operative_spans for range-zipped users.
+    pub(super) fn operative_edit_spans(&self) -> Vec<(Offset, Offset)> {
+        let spans = self.operative_spans();
+        if !self.active().selection.mode_imposed_linewise() {
+            return spans;
+        }
+        merge_operative_spans(spans)
     }
 
     pub(super) fn insert_char(&mut self, ch: char) {
@@ -1164,7 +1205,9 @@ impl App {
     }
 
     pub(super) fn insert_typed_character(&mut self, ch: char) {
-        if !self.config.editor.auto_close || self.mode != Mode::Insert {
+        if !self.config.editor.auto_close
+            || self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+        {
             self.insert_char(ch);
             return;
         }
@@ -1227,25 +1270,32 @@ impl App {
         }
     }
 
+    pub(super) fn insert_literal_at_carets(&mut self, text: &str) {
+        let selection = self.active().selection.clone();
+        let transaction = Transaction::new(
+            selection
+                .ranges()
+                .iter()
+                .map(|range| Change::new(range.head, range.head, text.to_owned()))
+                .collect(),
+        );
+        let ranges = selection
+            .ranges()
+            .iter()
+            .map(|range| Range::point(transaction.map_offset(range.head, Assoc::After)))
+            .collect();
+        if self.edit(transaction) {
+            self.active_mut()
+                .replace_selection(Selection::new(ranges, selection.primary_index()));
+            self.active_mut()
+                .mark_selection_semantics(SelectionSemantics::Runyte);
+        }
+    }
+
     pub(super) fn insert_text(&mut self, text: &str) {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(text.to_owned()));
         self.edit(transaction);
-    }
-
-    pub(super) fn enter_replace_mode(&mut self) {
-        let buffer_id = self.active().buffer;
-        let selection = self
-            .active()
-            .selection
-            .transform(|range| Range::point(range.head));
-        self.active_mut().replace_selection(selection);
-        self.buffers[buffer_id].begin_undo_group();
-        self.replace_session = Some(super::ReplaceSession {
-            buffer: buffer_id,
-            steps: Vec::new(),
-        });
-        self.mode = Mode::Replace;
     }
 
     /// Overwrites one character at every Replace caret, appending at line end.
@@ -1598,7 +1648,7 @@ impl App {
                 continue;
             }
             if self.config.editor.auto_close
-                && self.mode == Mode::Insert
+                && self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
                 && buffer.char_at(head - 1).and_then(pair_closer) == buffer.char_at(head)
                 && buffer.char_at(head).is_some()
                 && !(matches!(buffer.char_at(head - 1), Some('\'' | '"'))
@@ -1679,7 +1729,7 @@ impl App {
                     }
                 }
             }
-            if self.mode == Mode::Insert {
+            if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer {
                 let row = buffer.offset_to_row(head);
                 let start = buffer.line_to_offset(row);
                 if let Some(keep) = crate::indentation::backspace_start(
@@ -1944,7 +1994,7 @@ impl App {
         let selection = Selection::new(heads.into_iter().map(Range::point).collect(), 0);
         self.active_mut().replace_selection(selection);
         self.append_insert = None;
-        self.mode = Mode::Insert;
+        self.set_editing_role(Mode::Insert);
     }
 
     /// Walks the moving edge of a line selection up one row per press, for
@@ -1954,9 +2004,14 @@ impl App {
     /// Every press after that moves the head row up by one. `x` and `X` do not
     /// use this: they grow the outer edges through `extend_line`.
     pub(super) fn select_line_up(&mut self) {
+        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+            self.half_open_to_inclusive(self.active().selection.clone())
+        } else {
+            self.active().selection.clone()
+        };
         let buffer = self.active_buffer();
-        let live = self.line_select.is_some();
-        let selection = self.active().selection.transform(|range| {
+        let live = self.active().selection.is_linewise();
+        let selection = original.transform(|range| {
             let anchor_row = buffer.offset_to_row(range.anchor);
             let mut head_row = buffer.offset_to_row(range.head);
             if live {
@@ -1976,18 +2031,22 @@ impl App {
                 )
             }
         });
-        self.active_mut().replace_selection(selection);
-        if self.line_select.is_none() {
-            self.line_select = Some(self.mode);
-            self.mode = Mode::Select;
-        }
+        self.active_mut()
+            .replace_selection(selection.with_extent(SelectionExtent::Linewise));
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     /// Grow at an outer line boundary, never retract the existing selection.
     pub(super) fn extend_line(&mut self, down: bool) {
+        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+            self.half_open_to_inclusive(self.active().selection.clone())
+        } else {
+            self.active().selection.clone()
+        };
         let buffer = self.active_buffer();
-        let live = self.line_select.is_some();
-        let selection = self.active().selection.transform(|range| {
+        let live = self.active().selection.is_linewise();
+        let selection = original.transform(|range| {
             let mut first = buffer.offset_to_row(range.from());
             let mut last = buffer.offset_to_row(range.to());
             let full = (live || !range.is_empty())
@@ -2008,21 +2067,10 @@ impl App {
                 Range::new(end, start)
             }
         });
-        self.active_mut().replace_selection(selection);
-        if self.line_select.is_none() {
-            self.line_select = Some(self.mode);
-            self.mode = Mode::Select;
-        }
-    }
-
-    pub(super) fn toggle_select_mode(&mut self) {
-        if self.mode == Mode::Select {
-            self.mode = Mode::Normal;
-            let selection = self.active().selection.collapse();
-            self.active_mut().replace_selection(selection);
-        } else {
-            self.mode = Mode::Select;
-        }
+        self.active_mut()
+            .replace_selection(selection.with_extent(SelectionExtent::Linewise));
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     pub(super) fn select_all(&mut self) {
@@ -2030,19 +2078,37 @@ impl App {
         let end = buffer.row_end_offset(buffer.last_row(), false);
         self.active_mut()
             .replace_selection(Selection::single(Range::new(0, end)));
-        self.mode = Mode::Select;
+    }
+
+    pub(super) fn collapse_selection_raw(&mut self, start: bool) {
+        self.line_select = None;
+        let selection = self
+            .active()
+            .selection
+            .transform(|range| Range::point(if start { range.from() } else { range.head }));
+        self.active_mut().replace_selection(selection);
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     pub(super) fn collapse_selection(&mut self) {
-        let selection = self.active().selection.collapse();
-        self.active_mut().replace_selection(selection);
-        self.mode = Mode::Normal;
+        // Half-open endpoints sit beyond the last selected grapheme.
+        let selection = if matches!(
+            self.active().selection_semantics(),
+            SelectionSemantics::HalfOpen
+        ) {
+            self.half_open_to_inclusive(self.active().selection.clone())
+        } else {
+            self.active().selection.clone()
+        };
+        self.active_mut().replace_selection(selection.collapse());
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     pub(super) fn flip_selection(&mut self) {
         let selection = self.active().selection.flip();
         self.active_mut().replace_selection(selection);
-        self.mode = Mode::Select;
     }
 
     pub(super) fn expand_syntax_selection(&mut self) -> Result<()> {
@@ -2072,10 +2138,11 @@ impl App {
             self.status("no larger syntax selection");
             return Ok(());
         };
+        let name = self.binding_mode_name();
+        self.active_mut().syntax_history.remember_binding_mode(name);
         self.active_mut().replace_selection(expanded);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::HalfOpen);
-        self.mode = Mode::Select;
         Ok(())
     }
 
@@ -2083,12 +2150,16 @@ impl App {
         let buffer_id = self.active().buffer;
         let pane_id = self.active_pane;
         let selection = self.active().selection.clone();
-        let mode = self.mode;
         let semantics = self.active().selection_semantics();
         let Some(syntax) = self.syntax[buffer_id].as_ref() else {
             self.mark_unavailable("syntax is unavailable for this buffer");
             return Ok(());
         };
+        let binding_mode = self
+            .active()
+            .syntax_history
+            .binding_mode()
+            .map(str::to_owned);
         let result = self
             .panes
             .get_mut(&pane_id)
@@ -2098,7 +2169,6 @@ impl App {
                 syntax,
                 self.buffers[buffer_id].text(),
                 &selection,
-                mode,
                 semantics,
             )?;
         match result {
@@ -2109,7 +2179,7 @@ impl App {
             } => {
                 self.active_mut().replace_selection(selection);
                 self.active_mut().mark_selection_semantics(semantics);
-                self.mode = mode;
+                self.restore_binding_mode(mode, binding_mode.as_deref());
             }
             ShrinkResult::Empty => self.status("no syntax expansion to shrink"),
             ShrinkResult::Reset(HistoryReset::Stale) => {
@@ -2271,12 +2341,9 @@ impl App {
             return;
         }
         let pane = self.active_mut();
-        pane.replace_selection(selection);
+        pane.replace_selection(selection.with_extent(SelectionExtent::Linewise));
         pane.mark_selection_semantics(SelectionSemantics::Runyte);
-        if self.line_select.is_none() {
-            self.line_select = Some(self.mode);
-            self.mode = Mode::Select;
-        }
+        self.grammar.note_binding_effect();
     }
 
     /// The active selection as the half-open spans a text object compares
@@ -2290,7 +2357,7 @@ impl App {
     fn half_open_object_selection(&self) -> Selection {
         self.active()
             .selection
-            .transform(|range| self.half_open_object_range(range))
+            .transform_coordinates(|range| self.half_open_object_range(range))
     }
 
     fn half_open_object_range(&self, range: Range) -> Range {
@@ -2321,7 +2388,10 @@ impl App {
         };
         self.active_mut().replace_selection(selection);
         self.active_mut().mark_selection_semantics(semantics);
-        self.mode = Mode::Select;
+        // Finding an object succeeds even when it is already selected (a
+        // one-character word is represented by the same inclusive point).
+        // Do not confuse that outcome with a boundary motion or failed lookup.
+        self.grammar.note_binding_effect();
     }
 
     pub(super) fn navigate_syntax_object(
@@ -2341,7 +2411,7 @@ impl App {
             &self.active().selection,
             object,
             forward,
-            self.mode,
+            self.motion_extends(),
         );
         let selection = match result {
             Ok(Some(selection)) => selection,
@@ -2606,7 +2676,7 @@ impl App {
             return;
         };
         let text = self.buffers[buffer_id].text();
-        let extend = self.mode == Mode::Select;
+        let extend = self.motion_extends();
         let mut matched = false;
         let selection = self.active().selection.transform(|range| {
             let Some(target) = syntax.matching_bracket(text, range.head) else {
@@ -2674,7 +2744,7 @@ impl App {
 
     /// Rotates the text held by the selections as one transaction.
     pub(super) fn rotate_selection_contents(&mut self, forward: bool) {
-        let spans = self.operative_spans();
+        let spans = self.operative_edit_spans();
         if spans.len() < 2 {
             self.action_failed("rotating contents needs at least two selections");
             return;
@@ -2707,7 +2777,7 @@ impl App {
     pub(super) fn split_selection_at_line_edges(&mut self, at_end: bool) {
         let buffer = self.active_buffer();
         let Some(selection) = self.active().selection.flat_transform(|range| {
-            let (from, to) = operative_span(buffer, &range);
+            let (from, to) = self.inclusive_operative_range(&range);
             if from == to {
                 return vec![range];
             }
@@ -2727,9 +2797,6 @@ impl App {
             return;
         };
         self.active_mut().replace_selection(selection);
-        // Collapsed cursors have nothing to extend, and the point of the
-        // command is to type at them, so it lands in NORMAL rather than SELECT.
-        self.mode = Mode::Normal;
     }
 
     /// Adds a caret on the nearest row above or below every current caret that
@@ -2851,7 +2918,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let filtered = self.active().selection.retain(|range| {
-            let (from, to) = operative_span(buffer, range);
+            let (from, to) = self.inclusive_operative_range(range);
             pattern.is_match(&buffer.slice(from, to)) == keep
         });
         match filtered {
@@ -2868,7 +2935,7 @@ impl App {
     pub(super) fn trim_selections(&mut self) {
         let buffer = self.active_buffer();
         let selection = self.active().selection.transform(|range| {
-            let (from, to) = operative_span(buffer, &range);
+            let (from, to) = self.inclusive_operative_range(&range);
             let mut start = from;
             let mut end = to;
             while start < end && buffer.char_at(start).is_some_and(char::is_whitespace) {
@@ -2932,7 +2999,7 @@ impl App {
     pub(super) fn hard_wrap_selections(&mut self, width: usize) {
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
@@ -2964,7 +3031,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
@@ -3005,14 +3072,23 @@ impl App {
         );
         // `operative_spans` maps the ranges one for one and in order, so the two
         // stay aligned.
-        let changes = self
+        let spans = self
             .active()
             .selection
             .ranges()
             .iter()
             .zip(self.operative_spans())
             .filter(|(range, _)| !range.is_empty())
-            .filter_map(|(_, (from, to))| {
+            .map(|(_, span)| span)
+            .collect();
+        let spans = if self.active().selection.mode_imposed_linewise() {
+            merge_operative_spans(spans)
+        } else {
+            spans
+        };
+        let changes = spans
+            .into_iter()
+            .filter_map(|(from, to)| {
                 let to = if half_open {
                     without_trailing_line_terminator(buffer, from, to)
                 } else {
@@ -3131,7 +3207,7 @@ impl App {
         let tab_width = self.active_indentation().tab_width;
         let formatted = {
             let buffer = self.active_buffer();
-            merged_line_spans(buffer, self.operative_spans())
+            merged_line_spans(buffer, self.operative_edit_spans())
                 .into_iter()
                 .map(|(from, to)| {
                     let original = buffer.slice(from, to);
@@ -3200,7 +3276,7 @@ impl App {
     /// is more than one selection.
     pub(super) fn selection_text(&self) -> String {
         let buffer = self.active_buffer();
-        self.operative_spans()
+        self.operative_edit_spans()
             .into_iter()
             .map(|(from, to)| buffer.slice(from, to))
             .collect::<Vec<_>>()
@@ -3224,7 +3300,7 @@ impl App {
                 }
                 continue;
             }
-            let (from, to) = operative_span(buffer, range);
+            let (from, to) = self.inclusive_operative_range(range);
             let first = buffer.offset_to_row(from);
             let last = buffer.offset_to_row(to.saturating_sub(1));
             if from != buffer.line_to_offset(first)
@@ -3246,20 +3322,18 @@ impl App {
         Ok((!entries.is_empty()).then_some(DirectoryRegister { entries, mode }))
     }
 
-    /// `yank` decides whether the removed text reaches a register first:
-    /// `yank-delete-selection` and `yank-change-selection` pass true, the
-    /// plain `delete-selection` and `change-selection` pass false.
-    pub(super) fn delete_selection_or_char(
-        &mut self,
-        enter_insert: bool,
-        transient_line_selection: bool,
-        yank: bool,
-    ) {
+    /// Delete without writing a register, retaining delete/change caret semantics.
+    pub(super) fn delete_selection_or_char(&mut self, for_change: bool, linewise_extent: bool) {
+        self.delete_selection_inner(for_change, linewise_extent && !for_change, false);
+    }
+
+    pub(super) fn cut_selection(&mut self, for_change: bool, linewise_extent: bool) {
+        self.delete_selection_inner(for_change, linewise_extent && !for_change, true);
+    }
+
+    fn delete_selection_inner(&mut self, for_change: bool, linewise_extent: bool, yank: bool) {
         let buffer_id = self.active().buffer;
-        if enter_insert {
-            self.buffers[buffer_id].begin_undo_group();
-        }
-        let linewise = transient_line_selection;
+        let linewise = linewise_extent;
         if yank {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
@@ -3269,8 +3343,7 @@ impl App {
             // copy whose source the same plan deletes is refused outright.
             // Recording a move instead makes the paste one move owned by the
             // destination, and `pending_move_sources` keeps the source
-            // listing from saving its deletion first. `yank` also collapses
-            // the selection, which would leave the delete only a character.
+            // listing from saving its deletion first.
             let text = if linewise {
                 self.line_register().text
             } else {
@@ -3288,20 +3361,16 @@ impl App {
                 linewise,
                 directory,
             });
-        } else {
-            // A register chosen with `"` applies to the next command only,
-            // whether or not that command writes it.
-            self.selected_register = '"';
         }
         let buffer = self.active_buffer();
-        if !transient_line_selection {
+        if !linewise_extent {
             let changes = self
-                .operative_spans()
+                .operative_edit_spans()
                 .into_iter()
                 .filter(|(from, to)| from < to)
                 .map(|(from, to)| Change::new(from, to, ""))
                 .collect();
-            self.finish_delete(buffer_id, changes, enter_insert);
+            self.finish_delete(buffer_id, changes, for_change);
             return;
         }
         // Rows are read from each range the way `line_register` reads them.
@@ -3360,26 +3429,21 @@ impl App {
                 }
             })
             .collect();
-        self.finish_delete(buffer_id, changes, enter_insert);
+        self.finish_delete(buffer_id, changes, for_change);
     }
 
-    fn finish_delete(&mut self, buffer_id: usize, changes: Vec<Change>, enter_insert: bool) {
+    fn finish_delete(&mut self, buffer_id: usize, changes: Vec<Change>, for_change: bool) {
         self.edit(Transaction::new(changes));
         let selection = self.active().selection.collapse();
         self.active_mut().replace_selection(selection);
-        self.mode = if enter_insert {
-            Mode::Insert
-        } else {
-            Mode::Normal
-        };
-        self.normalize_buffer(buffer_id);
+        self.normalize_buffer_for_insert(buffer_id, for_change);
     }
 
     pub(super) fn replace_with_char(&mut self, replacement: char) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter(|(from, to)| from < to)
             .map(|(from, to)| {
@@ -3399,7 +3463,6 @@ impl App {
             })
             .collect();
         self.edit(Transaction::new(changes));
-        self.mode = Mode::Normal;
         self.normalize_buffer(buffer_id);
     }
 
@@ -3407,7 +3470,7 @@ impl App {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let changes = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .filter(|(from, to)| from < to)
             .map(|(from, to)| {
@@ -3426,7 +3489,6 @@ impl App {
             })
             .collect();
         self.edit(Transaction::new(changes));
-        self.mode = Mode::Normal;
         self.normalize_buffer(buffer_id);
     }
 
@@ -3440,7 +3502,7 @@ impl App {
         let buffer = &self.buffers[buffer_id];
 
         let mut rows: Vec<usize> = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .flat_map(|(from, to)| {
                 buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
@@ -3535,7 +3597,7 @@ impl App {
             && buffer.line_string(0).starts_with("#!");
 
         let mut rows: Vec<usize> = self
-            .operative_spans()
+            .operative_edit_spans()
             .into_iter()
             .flat_map(|(from, to)| {
                 buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
@@ -3596,15 +3658,15 @@ impl App {
     /// selected register and leaves the selection and mode as they were, so
     /// a bound sequence can act on what it just copied. Reports whether the
     /// register was written.
-    pub(super) fn yank(&mut self, transient_line_selection: bool) -> bool {
-        let register = self.yank_value(transient_line_selection);
+    pub(super) fn yank(&mut self, linewise_extent: bool) -> bool {
+        let register = self.yank_value(linewise_extent);
         self.write_yank(register)
     }
 
     /// `yank-line` takes the whole lines rather than the characters, so that
     /// one command covers what `x y` covers without walking the selection
     /// through line mode first. Like `yank` it leaves the selection and mode
-    /// alone; `Y` pairs it with [`Self::collapse_after_yank`].
+    /// alone; `Y` follows it with collapse and Normal mode entry.
     pub(super) fn yank_line(&mut self) -> bool {
         let register = self.line_register();
         self.write_yank(register)
@@ -3623,32 +3685,7 @@ impl App {
         true
     }
 
-    /// The second half of `y` and `Y`.
-    pub(super) fn collapse_after_yank(&mut self) {
-        // Yanking ends the gesture that chose the text, so Select mode hands
-        // back to Normal and every range collapses to a caret at its head. A
-        // range that outlived the yank was invisible in Normal mode, where a
-        // lone Runyte range is not drawn as selected, and `p` reads a range
-        // that holds text as something to replace: `y` then `p` put the
-        // register back over the characters it had just been taken from and
-        // looked like a dead key. On the caret left behind, `p` pastes past
-        // the last character yanked, which is the duplicate the pair reads as.
-        // A half-open range ends one past the last character it copied, so it
-        // becomes inclusive before collapsing, keeping the caret on the last
-        // copied character rather than the following row.
-        let selection = if matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        ) {
-            self.half_open_to_inclusive(self.active().selection.clone())
-        } else {
-            self.active().selection.clone()
-        };
-        self.active_mut().replace_selection(selection.collapse());
-        self.mode = Mode::Normal;
-    }
-
-    pub(super) fn yank_value(&self, transient_line_selection: bool) -> Register {
+    pub(super) fn yank_value(&self, linewise_extent: bool) -> Register {
         // An explorer caret names the entry on its row rather than the
         // character under it, which is how `directory_register` already reads
         // it. Yank the row so the text beside those entries agrees with them.
@@ -3657,7 +3694,7 @@ impl App {
         {
             return self.line_register();
         }
-        let linewise = transient_line_selection;
+        let linewise = linewise_extent;
         if linewise {
             return self.line_register();
         }
@@ -3710,12 +3747,96 @@ impl App {
         }
     }
 
-    pub(super) fn paste(&mut self, paste: Paste, transient_line_selection: bool) {
+    pub(super) fn paste(&mut self, paste: Paste, linewise_extent: bool) {
+        self.paste_count(paste, linewise_extent, 1);
+    }
+
+    pub(super) fn paste_count(&mut self, paste: Paste, linewise_extent: bool, count: usize) {
         let register = self.read_selected_register();
         if register.text.is_empty() {
+            self.sequence_halted = true;
             return;
         }
-        self.paste_register(&register, paste, transient_line_selection);
+        if paste == Paste::AfterOrReplace
+            && self.active_buffer().is_directory()
+            && register.directory.is_some()
+        {
+            self.action_failed("use directory-paste to stage directory entries");
+            return;
+        }
+        let Some(register) = self.counted_register(register, count) else {
+            return;
+        };
+        self.paste_register(&register, paste, linewise_extent);
+    }
+
+    pub(super) fn directory_paste_count(&mut self, linewise_extent: bool, count: usize) {
+        if !self.active_buffer().is_directory() || self.active_terminal().is_some() {
+            self.action_failed("this action needs a directory listing");
+            return;
+        }
+        let register = self.read_selected_register();
+        if register.text.is_empty() {
+            self.sequence_halted = true;
+            return;
+        }
+        let Some(register) = self.counted_register(register, count) else {
+            return;
+        };
+        self.paste_register(&register, Paste::AfterOrReplace, linewise_extent);
+    }
+
+    /// Counted paste expands once, before choosing each range's insertion or
+    /// replacement. Bound the aggregate payload before allocating any copies.
+    pub(super) fn counted_register(
+        &mut self,
+        mut register: Register,
+        count: usize,
+    ) -> Option<Register> {
+        const MAX_PASTE_BYTES: usize = 64 * 1024 * 1024;
+        let terminal = self.active_terminal().is_some();
+        let ranges = if terminal {
+            1
+        } else {
+            self.active().selection.ranges().len()
+        };
+        let directory_bytes = register.directory.as_ref().map_or(0, |d| {
+            d.entries.iter().fold(0usize, |n, e| {
+                n.saturating_add(e.source.as_os_str().len())
+                    .saturating_add(e.label.len())
+                    .saturating_add(std::mem::size_of_val(e))
+            })
+        });
+        let bytes = register
+            .text
+            .len()
+            .saturating_add(directory_bytes)
+            .checked_mul(count)
+            .and_then(|n| n.checked_mul(ranges));
+        let limit = if terminal {
+            1024 * 1024
+        } else {
+            MAX_PASTE_BYTES
+        };
+        if bytes.is_none_or(|bytes| bytes > limit) {
+            self.action_failed(if terminal {
+                "terminal paste exceeds 1 MiB"
+            } else {
+                "counted paste exceeds 64 MiB"
+            });
+            return None;
+        }
+        register.text = register.text.repeat(count);
+        if let Some(directory) = &mut register.directory {
+            directory.entries = directory
+                .entries
+                .iter()
+                .cycle()
+                .take(directory.entries.len() * count)
+                .cloned()
+                .collect();
+        }
+        Some(register)
     }
 
     /// Pastes the register beside every caret, over every selection, or both,
@@ -3733,7 +3854,7 @@ impl App {
         &mut self,
         register: &Register,
         paste: Paste,
-        transient_line_selection: bool,
+        linewise_extent: bool,
     ) {
         let before = paste == Paste::Before;
         if self.active_buffer().is_directory()
@@ -3757,11 +3878,12 @@ impl App {
             self.active().selection_semantics(),
             SelectionSemantics::HalfOpen
         );
-        let line_selection = transient_line_selection;
+        let line_selection = linewise_extent;
         // In Runyte's inclusive grammar a selected single character and a
         // Normal-mode caret both have equal endpoints. Select mode is what
         // distinguishes the former, including one-character search matches.
-        let replace_point_ranges = self.mode == Mode::Select;
+        let replace_point_ranges =
+            self.motion_policy() == crate::keymap::mode_graph::Motions::Extend;
 
         // Spans first, changes after: the replaced ones have to be found again
         // once the text has moved under them, and that needs their widths.
@@ -3778,11 +3900,18 @@ impl App {
                         !range.is_empty()
                             || replace_point_ranges
                             || (line_selection && register.linewise)
+                            || self.active().selection.mode_imposed_linewise()
                     }
                 };
                 if replace {
-                    let (from, to, text) =
-                        replaced_span(buffer, range, register, half_open, line_selection);
+                    let (from, to, text) = replaced_span(
+                        buffer,
+                        range,
+                        register,
+                        half_open,
+                        line_selection,
+                        self.active().selection.mode_imposed_linewise(),
+                    );
                     return (from, to, text, true);
                 }
                 let mut text = clipboard.clone();
@@ -3816,6 +3945,17 @@ impl App {
                             buffer.len_chars()
                         }
                     }
+                } else if self.active().selection.mode_imposed_linewise() {
+                    let last = if half_open && !range.is_empty() {
+                        range.to() - 1
+                    } else {
+                        range.to()
+                    };
+                    if before {
+                        buffer.line_to_offset(buffer.offset_to_row(range.from()))
+                    } else {
+                        buffer.row_end_offset(buffer.offset_to_row(last), true)
+                    }
                 } else if before {
                     range.from()
                 } else if half_open && !range.is_empty() {
@@ -3839,8 +3979,28 @@ impl App {
             .map(|(from, _, _, replace)| replace.then_some(*from))
             .collect();
 
+        // Whole-row projection can overlap raw-disjoint selections. Replace
+        // the union once, while retaining each original start for caret mapping.
+        let mut projected: Vec<(Offset, Offset, String, bool)> = Vec::new();
+        for (from, to, text, replace) in spans {
+            match projected.last_mut() {
+                Some((previous_from, previous_to, previous_text, previous_replace))
+                    if self.active().selection.mode_imposed_linewise()
+                        && replace
+                        && *previous_replace
+                        && (from < *previous_to
+                            || (from, to) == (*previous_from, *previous_to)) =>
+                {
+                    if to > *previous_to {
+                        *previous_to = to;
+                        *previous_text = text;
+                    }
+                }
+                _ => projected.push((from, to, text, replace)),
+            }
+        }
         let transaction = Transaction::new(
-            spans
+            projected
                 .into_iter()
                 .map(|(from, to, text, _)| Change::new(from, to, text))
                 .collect(),
@@ -3868,20 +4028,14 @@ impl App {
                 range.map(&transaction)
             })
             .collect();
-        // Where the replacements land has to come from the transaction rather
-        // than from adding up what each span changed: two line selections
-        // sharing a row can both widen to that whole row, and
-        // `Transaction::new` drops the second as the overlap it is. A running
-        // total cannot know that happened; the transaction can be asked.
+        // Read replacement positions from the normalized transaction: multiple
+        // original selections can belong to one projected replacement union.
         let pasted: Vec<Option<(Offset, usize)>> = replaced
             .into_iter()
             .map(|replaced_from| {
                 replaced_from.and_then(|from| {
-                    // Line-selection widening can make disjoint selections overlap.
-                    // Transaction normalization retains the first replacement
-                    // and drops the later one; every original selection must
-                    // then point at that retained replacement, not at the
-                    // mapped end of it.
+                    // Every original selection in a projected union points at
+                    // that replacement, not at the mapped end of the union.
                     let changes = transaction.changes();
                     let index =
                         changes.partition_point(|change| change.to <= from && change.from < from);
@@ -3912,9 +4066,6 @@ impl App {
                 .collect();
             self.active_mut()
                 .replace_selection(Selection::new(ranges, primary));
-        }
-        if matches!(paste, Paste::Before | Paste::AfterOrReplace) {
-            self.mode = Mode::Normal;
         }
         self.normalize_buffer(buffer_id);
     }
@@ -3981,9 +4132,6 @@ impl App {
                 register.mode,
             )?;
         }
-        if paste != Paste::After {
-            self.mode = Mode::Normal;
-        }
         self.normalize_buffer(buffer_id);
         self.status(format!(
             "pasted {} entr{}; :write to review filesystem changes",
@@ -4003,6 +4151,8 @@ impl App {
             return;
         }
         self.selected_register = name;
+        self.change_register_prefix = Some(name);
+        self.grammar.set_pending_register(name);
         self.status(format!("register {name} selected"));
     }
 
@@ -4043,15 +4193,17 @@ impl App {
 /// place.
 ///
 /// Characterwise content substitutes exactly what `d` would have deleted.
-/// A line selection takes whole lines from a linewise register. Every other
-/// selection keeps its exact span and drops only the register's final line
-/// terminator, retaining any inner line breaks.
+/// Linewise selections project to rows even when their raw endpoints are
+/// carets. A linewise register replaces their final separator too; a
+/// characterwise register preserves it. Other selections keep their exact span
+/// and drop only a linewise register's final terminator.
 fn replaced_span(
     buffer: &Buffer,
     range: &Range,
     register: &Register,
     half_open: bool,
     line_selection: bool,
+    mode_linewise: bool,
 ) -> (Offset, Offset, String) {
     if register.linewise && line_selection {
         let first = buffer.offset_to_row(range.from());
@@ -4073,11 +4225,16 @@ fn replaced_span(
         trim_final_line_terminator(&mut text);
         return (start, buffer.len_chars(), text);
     }
-    let (from, to) = if half_open {
-        (range.from(), range.to())
-    } else {
-        operative_span(buffer, range)
-    };
+    let (from, to) = super::movement::selection_span(
+        buffer,
+        range,
+        if half_open {
+            SelectionSemantics::HalfOpen
+        } else {
+            SelectionSemantics::Runyte
+        },
+        mode_linewise,
+    );
     if !register.linewise {
         return (from, to, register.text.clone());
     }
@@ -4201,4 +4358,19 @@ fn pair_quote_escaped(buffer: &Buffer, offset: Offset) -> bool {
         slashes += 1;
     }
     slashes == 64 || slashes % 2 == 1
+}
+
+/// Merge overlapping projections without joining distinct adjacent selections.
+fn merge_operative_spans(mut spans: Vec<(Offset, Offset)>) -> Vec<(Offset, Offset)> {
+    spans.sort_unstable();
+    let mut merged: Vec<(Offset, Offset)> = Vec::with_capacity(spans.len());
+    for (from, to) in spans {
+        match merged.last_mut() {
+            Some(previous) if from < previous.1 || (from, to) == *previous => {
+                previous.1 = previous.1.max(to)
+            }
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
 }

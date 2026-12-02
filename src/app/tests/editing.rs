@@ -1038,6 +1038,8 @@ fn select_mode_word_motions_extend_a_half_open_syntax_selection() {
         let mut app = App::new(Config::default(), Some(path.clone())).unwrap();
         app.active_mut().replace_selection(Selection::point(caret));
         app.expand_syntax_selection().unwrap();
+        app.execute(CommandInvocation::mode_entry(Mode::Select))
+            .unwrap();
         assert_eq!(
             app.active().selection_semantics(),
             SelectionSemantics::HalfOpen
@@ -1941,7 +1943,7 @@ fn counted_line_selection_takes_that_many_lines() {
 }
 
 #[test]
-fn keyed_and_direct_counted_line_selection_are_equivalent() {
+fn keyed_and_direct_counted_line_selection_share_extent_but_only_default_enters_mode() {
     let mut keyed = App::new(Config::default(), None).unwrap();
     let mut direct = App::new(Config::default(), None).unwrap();
     for app in [&mut keyed, &mut direct] {
@@ -1961,9 +1963,11 @@ fn keyed_and_direct_counted_line_selection_are_equivalent() {
         )
         .unwrap();
 
-    assert_eq!(keyed.mode, direct.mode);
+    assert_eq!(keyed.mode, Mode::Select);
+    assert_eq!(direct.mode, Mode::Normal);
     assert_eq!(keyed.active().selection, direct.active().selection);
-    assert_eq!(keyed.line_select, direct.line_select);
+    assert!(keyed.line_select.is_some());
+    assert!(direct.line_select.is_none());
 }
 
 #[test]
@@ -2753,4 +2757,364 @@ fn a_caret_move_after_append_keeps_escape_where_the_caret_was_put() {
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(text(&app), "abXZcd\n");
     assert_eq!(app.active().selection.primary().head, 3, "on `Z`");
+}
+
+#[test]
+fn mode_properties_control_motion_without_changing_the_editing_role() {
+    for (policy, expected) in [("move", (4, 4)), ("select", (0, 3)), ("extend", (0, 3))] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    motions: {policy}\n"
+        ))
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        seed(&mut app, "one two three");
+        press(&mut app, 'w');
+        assert_eq!(selected(&app), expected, "{policy}");
+        assert_eq!(app.mode, Mode::Normal);
+        press(&mut app, 'l');
+        assert_eq!(
+            selected(&app),
+            if policy == "extend" {
+                (0, 4)
+            } else {
+                (expected.1 + 1, expected.1 + 1)
+            },
+            "{policy}"
+        );
+    }
+}
+
+#[test]
+fn mode_properties_explicit_motion_wins_over_live_shorthand() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false, selecting_motions: false}\nmodes: {normal: {motions: extend}}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc def");
+    press(&mut app, 'l');
+    assert_eq!(selected(&app), (0, 1));
+    app.config.editor.selecting_motions = true;
+    press(&mut app, 'l');
+    assert_eq!(selected(&app), (0, 2));
+}
+
+#[test]
+fn mode_properties_custom_mode_inherits_motions_and_step_extend_overrides_them() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  parent: {inherits: normal, motions: extend}\n  child: {inherits: parent}\nbuffer-types: {text: child}\nkeys:\n  bind:\n    child:\n      F2: {action: move-right, extend: false}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc def");
+    press(&mut app, 'l');
+    assert_eq!(selected(&app), (0, 1));
+    key(&mut app, KeyCode::Function(2), Modifiers::NONE);
+    assert_eq!(selected(&app), (2, 2));
+}
+
+fn property_input_app(policy: &str) -> App {
+    let config: Config = serde_yaml::from_str(&format!(
+        "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    unbound-keys: {policy}\n"
+    ))
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc");
+    app
+}
+
+#[test]
+fn mode_properties_choose_literal_input_and_overwrite_independently_of_role() {
+    for (policy, expected) in [
+        ("pass-to-buffer", "Xabc"),
+        ("overwrite", "Xbc"),
+        ("report", "abc"),
+    ] {
+        let mut app = property_input_app(policy);
+        app.handle_input(InputEvent::Text("X".into())).unwrap();
+        assert_eq!(text(&app), expected, "{policy}");
+        assert_eq!(app.mode, Mode::Normal);
+    }
+}
+
+#[test]
+fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
+    let mut app = property_input_app("overwrite");
+    app.handle_input(InputEvent::Text("X".into())).unwrap();
+    assert!(app.replace_session.is_some());
+    let config: Config =
+        serde_yaml::from_str("modes: {normal: {unbound-keys: pass-to-buffer}}\n").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    assert!(app.replace_session.is_none());
+    app.handle_input(InputEvent::Text("Y".into())).unwrap();
+    let config: Config =
+        serde_yaml::from_str("modes: {normal: {unbound-keys: overwrite}}\n").unwrap();
+    app.set_keymap(
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+            .keymap,
+    );
+    assert!(app.replace_session.is_none());
+    app.undo();
+    assert_eq!(
+        text(&app),
+        "Xbc",
+        "pass-through edit is a separate undo group"
+    );
+    app.undo();
+    assert_eq!(text(&app), "abc");
+}
+
+#[test]
+fn mode_properties_overwrite_focus_preserves_its_source_role() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  insert: {unbound-keys: overwrite}\n  replace: {unbound-keys: pass-to-buffer}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc");
+    app.execute_command("vsplit").unwrap();
+    app.enter_named_binding_mode("insert");
+    let previous = app.active_pane;
+    app.next_window_from_terminal_insert();
+    assert_ne!(app.active_pane, previous);
+    assert_eq!(app.mode, Mode::Insert);
+    assert!(app.overwrites_text_input());
+    app.handle_input(InputEvent::Text("X".into())).unwrap();
+    assert_eq!(text(&app), "Xbc");
+}
+
+#[test]
+fn mode_properties_shorthand_preserves_word_and_find_behavior_for_every_preset_select_mode() {
+    use crate::command::{CommandExecutionContext, CommandInvocation, EditorCommand};
+    use crate::keymap::mode_graph::Motions;
+    let names = crate::keymap::default_keymap()
+        .mode_graph()
+        .unwrap()
+        .modes()
+        .filter(|(_, mode)| mode.authored().motions == Some(Motions::Select))
+        .map(|(_, mode)| mode.name().to_owned())
+        .collect::<Vec<_>>();
+    assert!(names.iter().any(|name| name == "help"));
+    assert!(!names.iter().any(|name| name == "terminal"));
+    // Exercise each preset property table over the same text. View-specific
+    // command admission is covered independently by the descriptor inventory.
+    for enabled in [false, true] {
+        let mut config = Config::default();
+        config.editor.scratch_markdown = false;
+        config.editor.selecting_motions = enabled;
+        let mut app = App::new(config, None).unwrap();
+        seed(&mut app, "one two three");
+        for name in &names {
+            let id = app.keymap.mode_graph().unwrap().id(name).unwrap();
+            app.remember_binding_mode(id);
+            app.active_mut().replace_selection(Selection::point(0));
+            app.execute_editor_command(EditorCommand::MoveWordForward)
+                .unwrap();
+            assert_eq!(
+                selected(&app),
+                if enabled { (0, 3) } else { (4, 4) },
+                "{name}, shorthand={enabled}"
+            );
+            app.active_mut().replace_selection(Selection::point(0));
+            let invocation = CommandInvocation::editor(
+                EditorCommand::FindNextChar,
+                CommandExecutionContext::default().with_character('t'),
+            )
+            .unwrap();
+            app.execute(invocation).unwrap();
+            assert_eq!(
+                selected(&app),
+                if enabled { (0, 4) } else { (4, 4) },
+                "{name}, shorthand={enabled}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes() {
+    for (source, expected) in [
+        ("modes: {normal: {motions: move}}\n", 0),
+        (
+            "editor: {selecting_motions: true}\nmodes: {normal: {motions: move}, help: {motions: extend}}\n",
+            1,
+        ),
+        (
+            "editor: {selecting_motions: false}\nmodes: {custom: {motions: select}}\n",
+            0,
+        ),
+    ] {
+        let config: Config = serde_yaml::from_str(source).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert_eq!(compiled.errors.len(), expected, "{:?}", compiled.errors);
+        if expected == 1 {
+            assert!(compiled.errors[0].contains("modes.normal.motions"));
+            assert!(compiled.errors[0].contains("modes.help.motions"));
+            assert!(compiled.errors[0].contains("editor.selecting_motions"));
+        }
+        if let Some(id) = compiled.keymap.mode_graph().unwrap().id("custom") {
+            assert_eq!(
+                compiled.keymap.mode_graph().unwrap().motions(id),
+                crate::keymap::mode_graph::Motions::Select
+            );
+        }
+    }
+}
+
+#[test]
+fn mode_properties_same_input_mode_reentry_preserves_append_and_undo() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkeys: {bind: {insert: {F6: {action: mode-enter, arg: insert}}}}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc");
+    press(&mut app, 'a');
+    press(&mut app, 'X');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    press(&mut app, 'Y');
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(text(&app), "aXYbc");
+    assert_eq!(app.active().selection.primary().head, 2);
+    app.undo();
+    assert_eq!(text(&app), "abc");
+}
+
+#[test]
+fn mode_properties_read_only_input_policy_still_dispatches_bindings() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {help: {unbound-keys: pass-to-buffer}}\nkeys: {bind: {help: {F6: move-right}}}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.execute_command("help").unwrap();
+    let before = app.active().selection.primary().head;
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(app.active().selection.primary().head, before + 1);
+    let original = text(&app);
+    app.handle_input(InputEvent::Text("X".into())).unwrap();
+    assert_eq!(text(&app), original);
+}
+
+#[test]
+fn mode_properties_graphless_maps_keep_legacy_input_sessions() {
+    let mut config = Config::default();
+    config.editor.scratch_markdown = false;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abc");
+    app.set_keymap(std::sync::Arc::new(
+        crate::keymap::Keymap::new(Vec::new()).unwrap(),
+    ));
+    assert!(app.enter_mode_preserving_selection(Mode::Replace));
+    assert!(app.replace_session.is_some());
+    app.handle_input(InputEvent::Text("X".into())).unwrap();
+    assert_eq!(text(&app), "Xbc");
+    app.enter_normal_mode();
+    app.undo();
+    assert_eq!(text(&app), "abc");
+    app.active_mut().replace_selection(Selection::point(0));
+    app.execute_editor_command(crate::command::EditorCommand::AppendAfter)
+        .unwrap();
+    app.handle_input(InputEvent::Text("Y".into())).unwrap();
+    app.enter_normal_mode();
+    assert_eq!(text(&app), "aYbc");
+    assert_eq!(app.active().selection.primary().head, 1);
+}
+
+#[test]
+fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "aaa\nbbb\nccc\n");
+    app.active_mut()
+        .replace_selection(Selection::single(Range::new(0, 4)).with_mode_linewise());
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::HalfOpen);
+    assert_eq!(app.operative_spans(), vec![(0, 3)]);
+    app.cut_selection(true, false);
+    assert_eq!(text(&app), "\nbbb\nccc\n");
+
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "aaa\nbbb\nccc\n");
+    app.active_mut().replace_selection(
+        Selection::new(vec![Range::new(0, 4), Range::new(6, 8)], 1).with_mode_linewise(),
+    );
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::Runyte);
+    assert_eq!(app.operative_spans(), vec![(0, 7), (4, 11)]);
+    app.replace_with_char('X');
+    assert_eq!(text(&app), "XXX\nXXX\nXXX\n");
+    app.undo();
+    assert_eq!(text(&app), "aaa\nbbb\nccc\n");
+    app.cut_selection(true, false);
+    assert_eq!(text(&app), "\n");
+}
+
+#[test]
+fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
+    let config: Config =
+        serde_yaml::from_str("modes: {normal: {selection-extent: linewise}}\n").unwrap();
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "first word\nsecond\n");
+    app.active_mut()
+        .replace_selection(Selection::point(2).with_mode_linewise());
+    let spans = app.plugin_selection_spans(app.active_pane);
+    assert_eq!((spans[0].from, spans[0].to), (0, 10));
+    let region = app.scoping_region().unwrap();
+    assert_eq!(region_spans(app.active_buffer(), &region), vec![(0, 10)]);
+    app.set_search_from_selection();
+    assert_eq!(app.search.pattern, "first word");
+    app.filter_selections(true, "word");
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.active().selection.primary(), Range::point(2));
+    app.native_media = true;
+    app.preview_document();
+    assert_eq!(app.document_previews[&app.active_pane].text, "first word");
+    assert!(app.document_previews[&app.active_pane].selection_only);
+}
+
+#[test]
+fn explicit_line_points_preserve_dev_character_register_paste_variants() {
+    use super::super::editing::Paste;
+    for (source, point, before_after, replaced) in [
+        ("a\nz\n", 0, ("Ra\nz\n", "aR\nz\n"), "R\nz\n"),
+        ("\nz\n", 0, ("R\nz\n", "R\nz\n"), "Rz\n"),
+        ("a\n", 2, ("a\nR", "a\nR"), "aR"),
+    ] {
+        for (paste, expected) in [
+            (Paste::Before, before_after.0),
+            (Paste::After, before_after.1),
+            (Paste::AfterOrReplace, before_after.1),
+            (Paste::Replace, replaced),
+        ] {
+            let mut app = App::new(Config::default(), None).unwrap();
+            seed(&mut app, source);
+            app.active_mut().replace_selection(Selection::point(point));
+            app.select_line_up();
+            assert!(app.active().selection.is_linewise());
+            app.paste_register(
+                &Register {
+                    text: "R".into(),
+                    linewise: false,
+                    directory: None,
+                },
+                paste,
+                true,
+            );
+            assert_eq!(text(&app), expected, "{source:?} {paste:?}");
+        }
+    }
+}
+
+#[test]
+fn explicit_empty_line_change_preserves_dev_separator_consumption() {
+    for source in ["\nsecond\n", "\r\nsecond\r\n"] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, source);
+        app.active_mut().replace_selection(Selection::point(0));
+        for key in crate::keymap::KeySequence::parse("x c X Esc")
+            .unwrap()
+            .as_slice()
+        {
+            app.handle_key(*key).unwrap();
+        }
+        assert_eq!(
+            text(&app),
+            if source.starts_with("\r") {
+                "Xsecond\r\n"
+            } else {
+                "Xsecond\n"
+            }
+        );
+    }
 }

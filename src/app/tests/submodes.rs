@@ -1,0 +1,689 @@
+// SPDX-License-Identifier: MPL-2.0
+use super::*;
+use crate::{config::Config, input::InputEvent, keymap::KeySequence};
+
+fn app() -> App {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  delete-pending:
+    inherits: normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+keys:
+  bind:
+    normal:
+      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+    delete-pending:
+      d: select-line
+      w: move-word-forward
+      h: move-left
+      f: find-next-char
+      F6: [select-line, extend-line-below]
+      F7: [{if: recording-macro, then: [select-line], else: []}]
+      F8: trim-trailing-whitespace
+      F9: selection-redo
+      F10: pane-focus-left
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("one two three four five six seven eight\nsecond\nthird\nfourth\n");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    app
+}
+fn press(app: &mut App, keys: &str) {
+    for key in KeySequence::parse(keys).unwrap().as_slice() {
+        app.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+#[test]
+fn delete_pending_count_and_escape() {
+    let mut app = app();
+    press(&mut app, "3 d 2 w");
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "seven eight\nsecond\nthird\nfourth\n",
+        "{}",
+        app.status
+    );
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    let mut app = self::app();
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "d Esc");
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+}
+#[test]
+fn delete_pending_lines_and_register() {
+    let mut app = app();
+    press(&mut app, "d 3 d");
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "fourth\n",
+        "{}",
+        app.status
+    );
+    let mut app = self::app();
+    press(&mut app, "\" a d d");
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "second\nthird\nfourth\n",
+        "{}",
+        app.status
+    );
+    press(&mut app, "\" a p");
+    assert!(
+        app.active_buffer()
+            .text()
+            .to_string()
+            .contains("one two three"),
+        "{}",
+        app.status
+    );
+}
+#[test]
+fn submode_noop_prefix_cancel_and_overflow() {
+    for keys in [
+        "d h",
+        "d F7",
+        "d Ctrl-r",
+        "d F8",
+        "d F9",
+        "d F10",
+        "9 9 9 9 9 9 d 2 w",
+    ] {
+        let mut app = app();
+        let before = app.active_buffer().text().to_string();
+        press(&mut app, keys);
+        assert_eq!(
+            app.active_buffer().text().to_string(),
+            before,
+            "{keys}: {}",
+            app.status
+        );
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some("delete-pending"),
+            "{keys}"
+        );
+    }
+    let mut app = app();
+    press(&mut app, "d 3 Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
+    press(&mut app, "Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+}
+#[test]
+fn hook_waits_for_whole_binding_and_operand() {
+    let mut app = app();
+    press(&mut app, "d F6");
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "third\nfourth\n",
+        "{}",
+        app.status
+    );
+    let mut app = self::app();
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "d f");
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    assert!(app.grammar.awaiting_character().is_some());
+    press(&mut app, "t");
+    assert!(app.active_buffer().text().len_chars() < before.chars().count());
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+}
+#[test]
+fn leaving_hook_mode_skips_hook_and_prompt_cancel_preserves_return() {
+    let mut app = app();
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "d a");
+    assert_eq!(app.mode, Mode::Insert);
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    let mut app = self::app();
+    press(&mut app, "d : Esc Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.active_buffer().text().to_string(), before);
+}
+#[test]
+fn hooked_binding_is_one_undo_group_and_replay_runs_each_inner_hook() {
+    let mut app = app();
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "d F6");
+    press(&mut app, "u");
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    app.macros.insert(
+        'q',
+        KeySequence::parse("d d d d")
+            .unwrap()
+            .as_slice()
+            .iter()
+            .map(|key| InputEvent::Key(*key))
+            .collect(),
+    );
+    app.replay_macro('q', 1).unwrap();
+    for _ in 0..100 {
+        if !app.macro_replay_pending() {
+            break;
+        }
+        app.advance_macro_replay().unwrap();
+    }
+    assert!(!app.macro_replay_pending());
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "third\nfourth\n",
+        "{}",
+        app.status
+    );
+}
+
+#[test]
+fn carry_is_cleared_by_unbound_input_reload_and_focus() {
+    for boundary in [0, 1, 2] {
+        let mut app = app();
+        let source = app.active_pane;
+        if boundary == 2 {
+            app.split(crate::layout::Axis::Vertical, None).unwrap();
+            app.activate_pane(source);
+        }
+        press(&mut app, "3 d");
+        match boundary {
+            0 => press(&mut app, "F12"),
+            1 => app.set_keymap(app.keymap.clone()),
+            _ => {
+                let other = *app.panes.keys().find(|&&id| id != source).unwrap();
+                app.activate_pane(other);
+                app.activate_pane(source);
+            }
+        }
+        press(&mut app, "d");
+        assert_eq!(
+            app.active_buffer().text().to_string(),
+            "second\nthird\nfourth\n",
+            "boundary {boundary}: {}",
+            app.status
+        );
+    }
+}
+
+#[test]
+fn hook_inheritance_null_override_direct_escape_and_export() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  parent: {inherits: normal, after-each: [move-right]}
+  child: {inherits: parent}
+  disabled: {inherits: parent, after-each: null}
+keys:
+  defaults: false
+  bind:
+    normal:
+      F5: open-command-palette
+      F6: {action: mode-enter, arg: child}
+      F7: {action: mode-enter, arg: disabled}
+    parent:
+      h: move-right
+    child:
+      Esc: move-left
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let exported = crate::keymap::export::yaml(&compiled.keymap).unwrap();
+    let decoded: Config = serde_yaml::from_str(&exported).unwrap();
+    let roundtrip =
+        crate::keymap::configured::compile_configuration(&decoded, crate::keymap::default_keymap());
+    assert!(roundtrip.errors.is_empty(), "{:?}", roundtrip.errors);
+    let graph = roundtrip.keymap.mode_graph().unwrap();
+    assert!(graph.after_each(graph.id("child").unwrap()).is_some());
+    assert!(graph.after_each(graph.id("disabled").unwrap()).is_none());
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("abcdef");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6 h");
+    assert_eq!(app.active().selection.primary().head, 2);
+    press(&mut app, "Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("child"));
+    assert_eq!(app.active().selection.primary().head, 2);
+    app.enter_named_binding_mode("normal");
+    press(&mut app, "F7 h");
+    assert_eq!(app.active().selection.primary().head, 3);
+}
+
+#[test]
+fn invalid_hook_admission_ui_ownership_and_shared_bounds_are_rejected() {
+    for source in [
+        "modes: {normal: {after-each: [insert-newline]}}",
+        "modes: {list: {after-each: [move-right]}}",
+        "modes: {session-manager: {after-each: [move-right]}}",
+        "modes: {git-merge-review: {after-each: [move-right]}}",
+        "modes: {normal: {after-each: [does-not-exist]}}",
+    ] {
+        let config: Config = serde_yaml::from_str(source).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(!compiled.errors.is_empty(), "{source}");
+    }
+    let body = vec!["move-right"; 16].join(", ");
+    let source = format!(
+        "modes: {{normal: {{after-each: [move-right]}}}}\nkeys: {{bind: {{normal: {{F6: [{body}]}}}}}}"
+    );
+    let config: Config = serde_yaml::from_str(&source).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(!compiled.errors.is_empty());
+}
+
+#[test]
+fn exact_motion_witness_handles_input_eof_and_many_ranges() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  typing: {inherits: insert, unbound-keys: pass-to-buffer, after-each: [insert-newline]}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: typing}
+    typing:
+      F7: move-left
+"#,
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("x");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(1));
+    press(&mut app, "F7");
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "\nx",
+        "{}",
+        app.status
+    );
+    let mut app = self::app();
+    app.insert_text(&"ab ".repeat(4100));
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::new(
+            (0..4097)
+                .map(|n| crate::selection::Range::point(n * 3))
+                .collect(),
+            0,
+        ));
+    press(&mut app, "d w");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+}
+
+#[test]
+fn same_mode_reentry_preserves_return_and_source_hook_preserves_carry() {
+    let config: Config = serde_yaml::from_str(r#"
+editor: {scratch_markdown: false}
+modes:
+  source: {inherits: normal, after-each: [move-left]}
+  target: {inherits: normal, motions: extend, after-each: [cut-selection, {action: mode-enter, arg: normal}]}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: source}
+    source:
+      F7: {action: mode-enter, arg: target, keep-count: true, keep-register: true}
+    target:
+      d: select-line
+"#).unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("one\ntwo\nthree\nfour\n");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6 F6 Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    press(&mut app, "F6 \" a 3 F7 d");
+    assert_eq!(app.active_buffer().text().to_string(), "four\n");
+    assert_eq!(app.registers[&'a'].text, "one\ntwo\nthree\n");
+}
+
+#[test]
+fn terminal_motion_hooks_use_review_selection() {
+    let config: Config = serde_yaml::from_str("modes: {terminal: {after-each: [{action: yank, register: a}]}}\nkeys: {bind: {terminal: {F6: {action: move-right, extend: true}}}}").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    let terminal = app.terminals.insert_test_session(80, 24);
+    app.active_mut().terminal = Some(terminal);
+    app.apply_terminal_output(crate::terminal::TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"abcdef".to_vec(),
+    });
+    app.set_editing_role(Mode::Normal);
+    app.terminals
+        .get_mut(terminal)
+        .unwrap()
+        .search_review("a", false)
+        .unwrap();
+    press(&mut app, "F6");
+    assert_eq!(app.registers[&'a'].text, "ab");
+}
+
+#[test]
+fn replay_reserves_flat_body_before_effects_and_skips_departed_hook_budget() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  carrier: {inherits: normal, after-each: [{action: move-right, count: 129}]}
+  target: {inherits: normal}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: carrier}
+    carrier:
+      F7: {action: mode-enter, arg: normal}
+      F8: [{action: mode-enter, arg: target, keep-count: true}, move-right]
+      F9: [move-right, {action: move-right, count: 129}]
+"#,
+    )
+    .unwrap();
+    for (keys, expected_mode, expected_head) in [
+        ("F7", "normal", 0),
+        ("1 2 9 F8", "target", 1),
+        ("F9", "carrier", 0),
+    ] {
+        let mut app = App::new(config.clone(), None).unwrap();
+        app.insert_text(&"x".repeat(300));
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(0));
+        press(&mut app, "F6");
+        app.macros.insert(
+            'q',
+            KeySequence::parse(keys)
+                .unwrap()
+                .as_slice()
+                .iter()
+                .map(|key| InputEvent::Key(*key))
+                .collect(),
+        );
+        app.replay_macro('q', 1).unwrap();
+        for _ in 0..100 {
+            if !app.macro_replay_pending() {
+                break;
+            }
+            app.advance_macro_replay().unwrap();
+        }
+        assert!(!app.macro_replay_pending());
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some(expected_mode),
+            "{keys}: {}",
+            app.status
+        );
+        assert_eq!(
+            app.active().selection.primary().head,
+            expected_head,
+            "{keys}: {}",
+            app.status
+        );
+    }
+}
+
+#[test]
+fn ui_owner_can_explicitly_disable_inherited_hook() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+modes:
+  shared: {after-each: [move-right]}
+  child: {inherits: shared}
+  list: {inherits: shared, after-each: null}
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+}
+
+#[test]
+fn media_motion_hooks_observe_native_view_requests() {
+    let config: Config = serde_yaml::from_str(
+        "modes: {media: {after-each: [media-zoom-in]}}\nkeys: {bind: {media: {F6: move-right}}}",
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let root = crate::test_support::TestRuntimeRoot::new("submode-media").unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
+    app.native_media = true;
+    let buffer = app.active().buffer;
+    app.buffers[buffer].media_path = Some(root.join("image.png"));
+    app.set_editing_role(Mode::Normal);
+    press(&mut app, "F6");
+    assert_eq!(app.media_requests.len(), 2, "{}", app.status);
+}
+
+#[test]
+fn cancellation_drops_register_and_reload_drops_removed_return() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  source: {inherits: normal}
+  child: {inherits: normal}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: source}
+    source:
+      F7: {action: mode-enter, arg: child}
+"#,
+    )
+    .unwrap();
+    let mut app = App::new(config.clone(), None).unwrap();
+    press(&mut app, "F6 F7 \" a Esc");
+    assert_eq!(app.selected_register, '"');
+    assert_eq!(app.binding_mode_name().as_deref(), Some("source"));
+    press(&mut app, "F7");
+    let updated: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  source: {inherits: normal}
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&updated, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    press(&mut app, "Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+}
+
+#[test]
+fn empty_body_path_does_not_admit_unreachable_hook() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  quiet: {after-each: [insert-newline]}
+buffer-types:
+  text: {normal: quiet, insert: insert}
+keys:
+  defaults: false
+  bind:
+    quiet:
+      F5: open-command-palette
+      F6: [{if: recording-macro, then: [{action: mode-enter, arg: insert}], else: []}]
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+}
+
+#[test]
+fn reload_promoting_submode_to_root_clears_return() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  source: {inherits: normal}
+  child: {inherits: normal}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: source}
+    source:
+      F7: {action: mode-enter, arg: child}
+"#,
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    press(&mut app, "F6 F7");
+    let updated: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  source: {inherits: normal}
+  child: {inherits: normal}
+buffer-types:
+  text: {normal: child, select: select, insert: insert, replace: replace}
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&updated, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    press(&mut app, "Esc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("child"));
+}
+
+#[test]
+fn opening_picker_runs_hook_after_visible_effect() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  child: {inherits: normal, after-each: [move-right]}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: child}
+    child:
+      F7: open-buffer-picker
+"#,
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("abc");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6 F7");
+    assert!(app.list.is_some());
+    assert_eq!(app.active().selection.primary().head, 1);
+}
+
+#[test]
+fn tree_expansion_effect_runs_hook_but_repeated_collapse_does_not() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+modes:
+  directory-tree: {after-each: [directory-tree-legend]}
+keys:
+  bind:
+    directory-tree:
+      F6: directory-tree-collapse
+      F7: directory-tree-expand
+"#,
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let root = crate::test_support::TestRuntimeRoot::new("submode-tree").unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
+    app.directory_tree.show(false);
+    app.directory_tree.legend_visible = false;
+    app.enter_directory_tree();
+    assert!(app.directory_tree.selected_expanded());
+    press(&mut app, "F6");
+    assert!(!app.directory_tree.selected_expanded());
+    assert!(app.directory_tree.legend_visible);
+    press(&mut app, "F6");
+    assert!(app.directory_tree.legend_visible);
+    press(&mut app, "F7");
+    assert!(app.directory_tree.selected_expanded());
+    assert!(!app.directory_tree.legend_visible);
+}
+
+#[test]
+fn opening_path_popup_runs_hook_after_visible_effect() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  child: {inherits: normal, after-each: [move-right]}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: child}
+    child:
+      F7: path
+"#,
+    )
+    .unwrap();
+    let root = crate::test_support::TestRuntimeRoot::new("submode-path").unwrap();
+    let mut app = App::new_in_project(config, None, &*root).unwrap();
+    app.insert_text("abc");
+    let buffer = app.active().buffer;
+    app.buffers[buffer].path = Some(root.join("document.txt"));
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6 F7");
+    assert!(app.path_popup.is_some());
+    assert_eq!(app.active().selection.primary().head, 1);
+}
+
+#[test]
+fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
+    // A Windows checkout may convert the guide to CRLF.
+    let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
+    let example = guide
+        .split("```yaml\n")
+        .skip(1)
+        .filter_map(|block| block.split_once("```").map(|(yaml, _)| yaml))
+        .find(|yaml| yaml.contains("  delete-pending:\n    inherits: normal"))
+        .expect("the user guide documents the delete-pending submode");
+    let mut config: Config = serde_yaml::from_str(example).unwrap();
+    config.editor.scratch_markdown = false;
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("one two three\n");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(5));
+    press(&mut app, "d i w");
+    assert_eq!(app.active_buffer().text().to_string(), "one  three\n");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    // The submode's null leaves Normal's own `i` alone.
+    press(&mut app, "i");
+    assert_eq!(app.mode, Mode::Insert);
+}

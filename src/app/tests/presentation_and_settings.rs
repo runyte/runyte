@@ -771,9 +771,9 @@ fn right_click_uses_viewport_relative_tab_stops_after_horizontal_scroll() {
 
 #[cfg(unix)]
 #[test]
-fn terminal_paste_after_sends_the_register_and_keeps_the_mode_while_p_enters_insert() {
+fn terminal_paste_action_keeps_the_mode_while_default_p_enters_insert() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("bind:\n  normal:\n    F5: paste-after\n").unwrap()),
+        keys: Some(serde_yaml::from_str("bind:\n  terminal:\n    F5: terminal-paste\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -794,6 +794,7 @@ fn terminal_paste_after_sends_the_register_and_keeps_the_mode_while_p_enters_ins
     assert_eq!(app.mode, Mode::Normal);
 
     app.status.clear();
+    press(&mut app, '3');
     press(&mut app, 'p');
     assert_eq!(app.status, "pasted Runyte register to terminal");
     assert_eq!(app.mode, Mode::Insert);
@@ -3028,4 +3029,63 @@ fn inactive_theme_picker_previews_cancels_and_saves_null_without_changing_main_t
     fs::write(&path, "focus: {inactive_theme: missing-theme}\n").unwrap();
     assert!(Config::load(Some(&path)).is_err());
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn terminal_paste_missing_insert_role_is_rejected_at_load() {
+    let config: Config = serde_yaml::from_str(
+        "buffer-types:\n  terminal: {normal: terminal, select: terminal-select}\n",
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(
+        compiled
+            .errors
+            .iter()
+            .any(|error| error.contains("terminal")
+                && error.contains("key \"p\"")
+                && error.contains("insert")),
+        "{:?}",
+        compiled.errors
+    );
+    assert!(
+        compiled
+            .keymap
+            .named_mode_for(Mode::Insert, BindingScope::Terminal)
+            .is_some()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_terminal_paste_does_not_require_insert_role() {
+    let config: Config = serde_yaml::from_str(
+        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = App::new(config, None).unwrap();
+    app.open_terminal(Some("/bin/cat".to_owned()));
+    let terminal = app.active_terminal().unwrap();
+    app.terminals.get_mut(terminal).unwrap().begin_review();
+    app.set_editing_role(Mode::Normal);
+    assert!(!app.role_available(Mode::Insert));
+    app.registers.insert(
+        '"',
+        Register {
+            text: "send".into(),
+            ..Register::default()
+        },
+    );
+    app.execute_editor_command(EditorCommand::TerminalPaste)
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(!matches!(
+        app.terminals.get_mut(terminal).unwrap().undo_sent_text(),
+        crate::terminal::SentTextUndo::NothingSent
+    ));
 }

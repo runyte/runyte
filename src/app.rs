@@ -272,6 +272,7 @@ impl FinderContentSource {
 // modules coordinate the lower-level owners imported above; they do not take
 // over Git processes, LSP transport, terminal emulation, buffer mutation, or
 // snapshot rendering from those existing boundaries.
+mod binding_modes;
 mod command_context;
 mod completion_support;
 mod config_reload;
@@ -282,6 +283,7 @@ mod external_opening;
 mod file_workflows;
 mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
+mod action_discovery;
 pub(crate) mod context_access;
 mod git_comparison;
 mod git_fetch;
@@ -292,12 +294,14 @@ mod git_workflows;
 mod input;
 mod language_workflows;
 mod lsp_trust_workflows;
+mod macro_authoring;
 mod mouse_autoscroll;
 mod movement;
 mod native_input;
 mod navigation_workflows;
 mod pane_drag;
 mod pane_resize;
+mod repeat_change;
 use navigation_workflows::DestinationScope;
 mod context_privacy;
 mod diff_work;
@@ -315,11 +319,13 @@ pub(crate) mod plugin_recovery;
 mod plugin_views;
 pub(crate) mod plugin_workflows;
 mod presentation;
+mod program_history;
 mod prompt_editing;
 mod search_history;
 mod search_preview;
 mod selection_history;
 mod settings_workflows;
+mod supplied_actions;
 mod surround;
 mod syntax_workflows;
 mod terminal_workflows;
@@ -505,8 +511,22 @@ struct MarkdownOrigin {
     page_revision: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ProgramOwner {
+    binding_generation: u64,
+    named_mode: Option<crate::keymap::mode_graph::ModeId>,
+    buffer_revision: u64,
+    selection_revision: u64,
+    mode: Mode,
+    scope: crate::keymap::BindingScope,
+    selection: Option<selection_history::Origin>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pane {
+    /// A paused binding belongs to this pane, never to the next focused view.
+    program_selection_origin: Option<selection_history::Origin>,
+    program_owner: Option<ProgramOwner>,
     pub buffer: usize,
     /// Show the PDF page projection instead of its native preview in this pane.
     pdf_page_list: Option<usize>,
@@ -596,6 +616,8 @@ impl Pane {
         Self {
             buffer,
             pdf_page_list: None,
+            program_selection_origin: None,
+            program_owner: None,
             buffer_history: Vec::new(),
             saved_view_positions: BTreeMap::new(),
             destination_history: Vec::new(),
@@ -1857,6 +1879,7 @@ struct SettingPreview {
     original_theme_name: String,
     original_grammar: ActiveGrammar,
     original_mode: Mode,
+    original_binding_mode: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -2780,29 +2803,54 @@ const MAX_MACRO_REPLAY_ATOMIC_REPETITIONS: usize = MACRO_REPLAY_BATCH_INPUTS;
 /// earlier with their register chain; this still bounds malformed state.
 const MAX_MACRO_REPLAY_DEPTH: usize = 16;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MacroReplayIdentity {
+    Recorded(char),
+    RepeatChange,
+    Configured(crate::keymap::macros::Binding),
+}
+impl std::fmt::Display for MacroReplayIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Recorded(register) => write!(f, "{register}"),
+            Self::RepeatChange => f.write_str("repeat-last-change"),
+            Self::Configured(crate::keymap::macros::Binding::Named(name)) => write!(f, "{name}"),
+            Self::Configured(crate::keymap::macros::Binding::Inline(_)) => {
+                f.write_str("inline macro")
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct MacroReplayFrame {
-    register: char,
+    register: MacroReplayIdentity,
     inputs: Vec<InputEvent>,
     repetitions_remaining: usize,
     next_input: usize,
+    prefix: Option<(Option<usize>, char)>,
 }
 
 #[derive(Clone, Debug)]
 struct MacroReplayCommand {
     invocation: CommandInvocation,
     repetitions_remaining: usize,
+    program_undo: Option<program_history::ProgramUndo>,
 }
 
 #[derive(Clone, Debug)]
 enum MacroReplayAction {
     Input(InputEvent),
-    Command(CommandInvocation),
+    Command(
+        CommandInvocation,
+        Option<program_history::ProgramUndo>,
+        bool,
+    ),
 }
 
 #[derive(Clone, Debug)]
 struct MacroReplay {
-    root_register: char,
+    root_register: MacroReplayIdentity,
     frames: Vec<MacroReplayFrame>,
     commands: Vec<MacroReplayCommand>,
     remaining_work: usize,
@@ -2947,6 +2995,7 @@ pub struct App {
     /// Sidebar focus is independent of the ordinary pane layout.
     pub directory_tree: crate::directory_tree::DirectoryTree,
     directory_tree_previous_mode: Mode,
+    directory_tree_previous_binding_mode: Option<String>,
     directory_tree_geometry: Option<(Rect, Rect)>,
     /// The tree entry the last left press landed on, and when. A second
     /// press on the same entry soon enough opens it as Enter does.
@@ -2967,6 +3016,7 @@ pub struct App {
     /// again, or when the buffer goes away.
     pending_diff: Option<usize>,
     pub mode: Mode,
+    binding_mode: Option<binding_modes::ActiveMode>,
     /// The reversible overwrite trail owned by a live Replace-mode edit.
     replace_session: Option<ReplaceSession>,
     /// The live Insert session `a` opened. Escape then steps each caret back
@@ -3009,6 +3059,7 @@ pub struct App {
     /// from, so a command that needs to describe where the reader came from
     /// has to be told; nothing else can recover it.
     prompt_origin_mode: Mode,
+    prompt_origin_binding_mode: Option<String>,
     prompt_revision: u64,
     pub picker: Option<FilePicker>,
     /// The project finder's merged name/content coordinator. Directory-scoped
@@ -3282,8 +3333,10 @@ pub struct App {
     ports: HostPorts,
     registers: HashMap<char, Register>,
     selected_register: char,
+    step_extend: Option<bool>,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
+    last_recorded_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -3292,16 +3345,28 @@ pub struct App {
     /// moment its sequence completes, in the order it arrived.
     macro_staging: Vec<InputEvent>,
     macro_replay: Option<MacroReplay>,
+    macro_replay_generation: u64,
+    last_change: Option<repeat_change::Change>,
+    change_unit: Option<repeat_change::ChangeUnit>,
+    capturing_change_input: bool,
+    change_register_prefix: Option<char>,
+    repeat_undo: Option<Vec<usize>>,
+    /// Bounded composed-program repetitions already charged to the replay budget.
+    atomic_program_replay: bool,
+    program_undo: Option<program_history::ProgramUndo>,
+    executing_program: bool,
     /// Last successfully invoked command reached through the effective leader
     /// namespace. The semantic invocation is replayed against current state;
     /// window-prefix aliases never enter this history.
     /// Live `goto-word` jump labels, painted over the active pane until two
     /// keystrokes name one or a stray key spends them.
     pub jump: Option<JumpLabels>,
-    /// Live line selection from `x`/`X`, holding the mode to restore when it
-    /// ends. Unlike `v`, a line selection is transient: it survives only
-    /// consecutive `x`/`X` presses, and any other command drops it.
-    line_select: Option<Mode>,
+    /// Temporary mode entry authored by the default line/paragraph programs.
+    /// Holds the editing role and named binding identity to restore when the
+    /// gesture ends. Whole-line extent lives independently on the selection.
+    line_select: Option<binding_modes::TemporaryMode>,
+    submode_return: Option<binding_modes::TemporaryMode>,
+    carried_prefix_owner: Option<binding_modes::TemporaryMode>,
     selection_action_depth: usize,
     selection_history_epoch: u64,
     /// Selection history of each terminal's review, which belongs to the
@@ -3312,9 +3377,13 @@ pub struct App {
     pub(crate) pipe: pipe::State,
     pub(crate) plugins: plugin_workflows::Plugins,
     keymap: Arc<Keymap>,
+    describe_key: Option<action_discovery::Capture>,
+    described_binding: Option<String>,
+    discovery_buffer: Option<usize>,
     /// Precompiled variants indexed by `editor.fast_pane_keys` when the
     /// optional key-remapping section exists.
     configured_keymaps: Option<[Arc<Keymap>; 2]>,
+    keymap_compilation: (KeymapConfiguration, ConfiguredKeymaps),
     grammar: ActiveGrammar,
     /// Cursor and scroll state per directory, keyed by path rather than by
     /// buffer: one explorer buffer now stands for every directory a pane has
@@ -3674,12 +3743,23 @@ impl App {
         ports: HostPorts,
         defer_syntax: bool,
     ) -> Result<Self> {
+        Self::new_configured_in_isolated_project(
+            project_root,
+            ports,
+            defer_syntax,
+            Config::default(),
+        )
+    }
+
+    pub(crate) fn new_configured_in_isolated_project(
+        project_root: impl AsRef<Path>,
+        ports: HostPorts,
+        defer_syntax: bool,
+        mut config: Config,
+    ) -> Result<Self> {
         let project_root = project_root.as_ref().canonicalize()?;
         let mut startup = StartupTrace::new();
-        let config = Config {
-            startup_safety: Some(crate::test_support::fixture_startup_safety(&project_root)),
-            ..Config::default()
-        };
+        config.startup_safety = Some(crate::test_support::fixture_startup_safety(&project_root));
         Self::new_with_boundaries(
             config,
             Vec::new(),
@@ -3783,11 +3863,15 @@ impl App {
         panes.insert(0, Pane::new(0));
         let persisted_config = config.clone();
         let notification_limit = config.notifications.history_limit;
+        let keymap_compilation = (
+            KeymapConfiguration::from(&config),
+            compile_configured_keymaps(&config),
+        );
         let ConfiguredKeymaps {
             keymaps: configured_keymaps,
             errors: key_errors,
             rejected: key_rejection_count,
-        } = compile_configured_keymaps(config.keys.as_ref());
+        } = keymap_compilation.1.clone();
         if !key_errors.is_empty() {
             status.push_str(&format!(
                 " · {} key binding entries rejected",
@@ -3857,10 +3941,12 @@ impl App {
             active_pane: 0,
             directory_tree: crate::directory_tree::DirectoryTree::new(project_root.clone()),
             directory_tree_previous_mode: initial_mode,
+            directory_tree_previous_binding_mode: None,
             directory_tree_geometry: None,
             directory_tree_click: None,
             maximized: None,
             mode: initial_mode,
+            binding_mode: None,
             replace_session: None,
             append_insert: None,
             list_alignments: Vec::new(),
@@ -3941,6 +4027,7 @@ impl App {
             media_requests: Default::default(),
             programs,
             prompt_origin_mode: Mode::Normal,
+            prompt_origin_binding_mode: None,
             prompt_revision: 0,
             project_root,
             state_root,
@@ -4033,12 +4120,25 @@ impl App {
             ports,
             registers: HashMap::new(),
             selected_register: '"',
+            step_extend: None,
             macros: HashMap::new(),
             recording_macro: None,
+            last_recorded_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
+            macro_replay_generation: 0,
+            last_change: None,
+            change_unit: None,
+            capturing_change_input: false,
+            change_register_prefix: None,
+            repeat_undo: None,
+            atomic_program_replay: false,
+            program_undo: None,
+            executing_program: false,
             jump: None,
             line_select: None,
+            submode_return: None,
+            carried_prefix_owner: None,
             selection_action_depth: 0,
             selection_history_epoch: 0,
             terminal_selection_history: BTreeMap::new(),
@@ -4048,6 +4148,10 @@ impl App {
             pipe: Default::default(),
             plugins: Default::default(),
             configured_keymaps,
+            keymap_compilation,
+            describe_key: None,
+            described_binding: None,
+            discovery_buffer: None,
             grammar,
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
@@ -4121,6 +4225,7 @@ impl App {
             app.ask_for_external_program(path);
         }
         app.finish_workspace_startup();
+        app.apply_mode_selection_extent();
         startup.mark(StartupPhase::AppReady);
         Ok(app)
     }
@@ -4182,6 +4287,7 @@ fn outcome_clause(outcome: &str, message: &str) -> String {
 /// What a picker row stands for.
 #[derive(Clone, Debug)]
 enum ListAction {
+    ActionDetails(String),
     PluginEntry(usize),
     PluginLifecycle(crate::plugin::manager::Intent),
     PluginManagerBack,
@@ -4223,6 +4329,10 @@ enum ListAction {
         target: SyntaxSelectionRange,
     },
     Macro(char),
+    ConfiguredMacro(String),
+    CopyMacro(String),
+    SaveMacro(char),
+    MacroListBack,
     GitCommit(String),
     GitNetworkRef(String),
     CheckoutGitBranch(String),
@@ -5301,10 +5411,50 @@ fn parse_buffer(buffer: &Buffer, registry: &Registry) -> Option<DocumentSyntax> 
 /// `fast_pane_keys` selects between them at dispatch time, so both are built
 /// from the same section and an error is attributed to a variant only when it
 /// belongs to just one of them.
+#[derive(Clone)]
 pub(crate) struct ConfiguredKeymaps {
     pub keymaps: Option<[Arc<Keymap>; 2]>,
     pub errors: Vec<String>,
     pub rejected: usize,
+}
+
+#[derive(Clone, PartialEq)]
+struct KeymapConfiguration {
+    mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
+    selecting_motions: bool,
+    selecting_motions_authored: bool,
+    macro_errors: Vec<String>,
+    keys: Option<serde_yaml::Value>,
+    modes: Option<serde_yaml::Value>,
+    buffer_types: Option<serde_yaml::Value>,
+}
+impl From<&Config> for KeymapConfiguration {
+    fn from(config: &Config) -> Self {
+        Self {
+            mode_sources: config
+                .key_sources
+                .0
+                .iter()
+                .filter(|(path, _)| path.first().is_some_and(|part| part == "modes"))
+                .map(|(path, location)| (path.clone(), location.clone()))
+                .collect(),
+            selecting_motions: config.editor.selecting_motions,
+            selecting_motions_authored: config.editor.selecting_motions_authored,
+            macro_errors: config.macro_errors.clone(),
+            keys: config.keys.clone(),
+            modes: config.modes.clone(),
+            buffer_types: config.buffer_types.clone(),
+        }
+    }
+}
+impl App {
+    fn keymaps_for_reload(&mut self, config: &Config) -> ConfiguredKeymaps {
+        let source = KeymapConfiguration::from(config);
+        if self.keymap_compilation.0 != source {
+            self.keymap_compilation = (source, compile_configured_keymaps(config));
+        }
+        self.keymap_compilation.1.clone()
+    }
 }
 
 /// Compiles the `keys` section exactly as startup does.
@@ -5312,14 +5462,19 @@ pub(crate) struct ConfiguredKeymaps {
 /// Startup and configuration reload share this so a binding accepted at one
 /// cannot be refused at the other, which is what keeps dispatch, help, and
 /// key hints reading the same registry after a reload.
-pub(crate) fn compile_configured_keymaps(section: Option<&serde_yaml::Value>) -> ConfiguredKeymaps {
+pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     let mut errors = Vec::new();
     let mut rejected = 0;
-    let keymaps = section.map(|section| {
+    let keymaps = (!config.editor.selecting_motions
+        || config.keys.is_some()
+        || config.modes.is_some()
+        || config.buffer_types.is_some()
+        || !config.macro_errors.is_empty())
+    .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);
-        let normal = crate::keymap::configured::compile(section, &defaults);
-        let fast = crate::keymap::configured::compile(section, &fast);
+        let normal = crate::keymap::configured::compile_configuration(config, &defaults);
+        let fast = crate::keymap::configured::compile_configuration(config, &fast);
         if normal.errors == fast.errors {
             errors.extend(normal.errors.iter().cloned());
         } else {

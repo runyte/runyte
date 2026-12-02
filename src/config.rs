@@ -17,6 +17,8 @@ mod catppuccin;
 mod core_themes;
 mod everforest;
 mod fragments;
+mod key_sources;
+pub use key_sources::{KeySources, Location as KeySourceLocation};
 mod imported;
 mod nightfox;
 mod one_off;
@@ -24,7 +26,7 @@ mod paths;
 mod terminal_palette;
 mod zenbones;
 
-pub use fragments::{KEYBINDS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
+pub use fragments::{KEYBINDS_DIRECTORY, MACROS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
 pub use paths::default_config_root;
 
 /// What [`Config::reload`] read.
@@ -60,6 +62,7 @@ pub struct Config {
     /// [`Config::mode`].
     pub mode: Option<RunMode>,
     pub plugins: Vec<crate::plugin::PluginConfig>,
+    #[serde(deserialize_with = "deserialize_editor_config")]
     pub editor: EditorConfig,
     pub terminal: TerminalConfig,
     pub focus: FocusConfig,
@@ -77,6 +80,25 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub keys: Option<serde_yaml::Value>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub modes: Option<serde_yaml::Value>,
+    #[serde(
+        default,
+        rename = "buffer-types",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub buffer_types: Option<serde_yaml::Value>,
+    #[serde(skip)]
+    pub key_sources: KeySources,
+    #[serde(skip)]
+    pub macro_errors: Vec<String>,
+    #[serde(skip)]
+    pub macro_conflicts: std::collections::BTreeMap<String, String>,
     /// The theme to start in, or `None` to use [`DEFAULT_THEME`].
     ///
     /// Theme choices made inside the editor are persisted back to this field,
@@ -727,6 +749,9 @@ pub struct EditorConfig {
     /// that reading straight after a motion, so `w p` replaces the word `w`
     /// selected. Turned off, these motions move a caret instead.
     pub selecting_motions: bool,
+    /// Presence metadata for non-fatal mode-property conflict diagnostics.
+    #[serde(skip)]
+    pub selecting_motions_authored: bool,
     /// Gray out the text in every pane while a command prompt is open.
     ///
     /// On by default: a prompt takes the keyboard away from the panes, and
@@ -1228,6 +1253,11 @@ impl Default for Config {
             mcp: McpConfig::default(),
             plugins: Vec::new(),
             keys: None,
+            modes: None,
+            buffer_types: None,
+            key_sources: KeySources::default(),
+            macro_errors: Vec::new(),
+            macro_conflicts: Default::default(),
             theme: None,
             themes: built_in_themes(),
         }
@@ -1316,6 +1346,7 @@ impl Default for EditorConfig {
             word_completion_minimum: 3,
             fast_pane_keys: false,
             selecting_motions: true,
+            selecting_motions_authored: false,
             command_mode_dim: true,
             terminal_theme_colors: true,
             preview_theme_colors: true,
@@ -1384,6 +1415,16 @@ impl Default for ThemeDefinition {
             ]),
         }
     }
+}
+
+fn deserialize_editor_config<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<EditorConfig, D::Error> {
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    let authored = value.get("selecting_motions").is_some();
+    let mut editor: EditorConfig = serde_yaml::from_value(value).map_err(D::Error::custom)?;
+    editor.selecting_motions_authored = authored;
+    Ok(editor)
 }
 
 impl Config {
@@ -1498,6 +1539,7 @@ impl Config {
             .with_context(|| format!("failed to read config {}", path.display()))?;
         let mut config: Self = serde_yaml::from_str(&source)
             .with_context(|| format!("invalid YAML in {}", path.display()))?;
+        config.key_sources.merge(&source, path, true);
         config.merge_fragments(path)?;
         config.merge_builtin_defaults();
         config

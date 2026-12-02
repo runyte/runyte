@@ -18,6 +18,747 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-11-28 — Acceptance presets and mode extent (stage 7d)
+
+Stage 7d of [#132](https://github.com/runyte/runyte/issues/132) adds standalone acceptance presets, inherited linewise extent,
+and Normal-to-Normal repeat units for Visual gestures.
+Ten alternating fresh-process pairs after warm-up compare stage 7c with
+implementation `28d1cc07`. The x86 baseline uses saved stage 7c probes from
+the prior measurement record; ARM checks out `37d55975`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/acceptance-presets-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46173649990)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 7c changed ms | 7d changed ms | 7c unchanged ms | 7d unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1014.930 | 1013.223 | 269.476 | 270.440 |
+| x86_64 release | 93.645 | 93.438 | 25.667 | 25.251 |
+| aarch64 debug | 2935.953 | 2904.506 | 777.458 | 771.113 |
+| aarch64 release | 154.918 | 153.041 | 41.121 | 40.444 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 95.137 ms changed and 25.958 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 7c ms | 7d ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.897 | 41.687 | +1.93% |
+| short.lua | 42.056 | 42.602 | +1.30% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 125.333 → 125.144 ms median.
+ARM release preset initialization: 8.977 → 8.945 ms median.
+
+## 2026-11-28 — Repeat last change (stage 7c)
+
+Stage 7c of [#132](https://github.com/runyte/runyte/issues/132) adds recording and bounded replay of complete text change units,
+including submode and Insert/Replace gestures with count/register overrides.
+Ten alternating fresh-process pairs after warm-up compare stage 7b with
+implementation `0cb36c42`. The x86 baseline uses saved stage 7b probes from
+the prior measurement record; ARM checks out `322b842f`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/repeat-last-change-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46161818648)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 7b changed ms | 7c changed ms | 7b unchanged ms | 7c unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1007.350 | 1018.581 | 266.496 | 268.600 |
+| x86_64 release | 93.513 | 92.708 | 25.467 | 25.216 |
+| aarch64 debug | 2944.785 | 2938.710 | 782.788 | 780.886 |
+| aarch64 release | 156.210 | 155.929 | 41.327 | 41.419 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 94.611 ms changed and 25.714 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 7b ms | 7c ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 42.379 | 42.296 | -0.19% |
+| short.lua | 43.315 | 43.244 | -0.16% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 125.097 → 125.418 ms median.
+ARM release preset initialization: 9.101 → 9.018 ms median.
+
+## 2026-11-28 — Submode programs (stage 7b)
+
+Stage 7b of [#132](https://github.com/runyte/runyte/issues/132) adds hooks that
+run after a binding, submode return points, and explicitly carried count/register
+prefixes.
+Ten alternating fresh-process pairs after warm-up compare stage 7a with
+implementation `ef6df386`. The x86 baseline uses saved stage 7a probes from
+the prior measurement record; ARM checks out `58fb1784`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/submode-programs-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46156882978)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 7a changed ms | 7b changed ms | 7a unchanged ms | 7b unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1016.182 | 1006.763 | 269.595 | 266.681 |
+| x86_64 release | 97.259 | 92.332 | 26.662 | 25.185 |
+| aarch64 debug | 2922.577 | 2940.773 | 777.623 | 781.914 |
+| aarch64 release | 155.187 | 154.571 | 41.128 | 40.825 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 94.047 ms changed and 25.512 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 7a ms | 7b ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.604 | 40.719 | +0.28% |
+| short.lua | 41.467 | 41.566 | +0.24% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.445 → 124.759 ms median.
+ARM release preset initialization: 8.875 → 8.963 ms median.
+
+## 2026-11-28 — Preset mode properties (stage 7a)
+
+Stage 7a of [#132](https://github.com/runyte/runyte/issues/132) adds preset-defined motion and input behavior, status labels,
+and effective mode discovery with accepted property provenance.
+Ten alternating fresh-process pairs after warm-up compare stage 6b with
+implementation `b830970f`. The x86 baseline uses saved stage 6b probes from
+the prior measurement record; ARM checks out `d5a8b3f6`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/preset-mode-properties-2026-11-28.json)
+include binary hashes and every reload phase. Later commits through `5ee32848` only correct
+test setup/inventory expectations and generated-document whitespace. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46149972655)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 6b changed ms | 7a changed ms | 6b unchanged ms | 7a unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1021.145 | 1015.996 | 271.363 | 270.714 |
+| x86_64 release | 95.912 | 98.206 | 26.057 | 26.690 |
+| aarch64 debug | 2940.826 | 2930.376 | 780.698 | 779.589 |
+| aarch64 release | 153.654 | 157.318 | 40.777 | 41.605 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 98.698 ms changed and 26.686 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 6b ms | 7a ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 41.715 | 42.385 | +1.61% |
+| short.lua | 43.492 | 43.121 | -0.85% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.420 → 125.204 ms median.
+ARM release preset initialization: 8.904 → 8.989 ms median.
+
+## 2026-11-28 — Macro authoring (stage 6b)
+
+Stage 6b of [#132](https://github.com/runyte/runyte/issues/132) adds macro save and copy, unified macro discovery,
+and retained fragment provenance for source labels.
+Ten alternating fresh-process pairs after warm-up compare stage 6a with
+implementation `3c1fc717`. The x86 baseline uses saved stage 6a probes at
+`9e5a7910`; ARM checks out `7099d28e`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/macro-authoring-2026-11-28.json)
+include binary hashes and every reload phase. Later `420d51bb` adds only documentation and a
+command inventory test count correction. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46143322828)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 6a changed ms | 6b changed ms | 6a unchanged ms | 6b unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1015.401 | 1018.027 | 271.064 | 270.087 |
+| x86_64 release | 94.701 | 95.464 | 25.703 | 25.969 |
+| aarch64 debug | 2940.925 | 2945.585 | 778.909 | 782.632 |
+| aarch64 release | 152.473 | 152.840 | 40.414 | 40.541 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 95.862 ms changed and 26.441 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 6a ms | 6b ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.978 | 40.900 | -0.19% |
+| short.lua | 42.481 | 41.974 | -1.19% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.073 → 124.359 ms median.
+ARM release preset initialization: 8.808 → 8.853 ms median.
+
+## 2026-11-28 — Configured macros (stage 6a)
+
+Stage 6a of [#132](https://github.com/runyte/runyte/issues/132) adds configured
+named and inline macros, bounded macro fragment loading, and export round trips.
+Ten alternating fresh-process pairs after warm-up compare stage 5g with
+implementation `9e5a7910`. The x86 baseline uses saved stage 5g probes at
+`cdd0db3d`; ARM checks out `367b4d9c`, with equivalent production behavior.
+[Raw samples](../../benchmarks/results/configured-macros-2026-11-28.json)
+include binary hashes and every reload phase. Rebased `cdbba94c` changes only
+export inventory test spelling. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46139127964)
+also measures preset initialization and release editing readiness.
+
+| Platform/profile | 5g changed ms | 6a changed ms | 5g unchanged ms | 6a unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1009.710 | 1023.845 | 267.811 | 273.319 |
+| x86_64 release | 97.226 | 94.613 | 26.798 | 25.703 |
+| aarch64 debug | 2912.175 | 2934.851 | 773.723 | 779.762 |
+| aarch64 release | 153.602 | 152.229 | 40.717 | 40.324 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 97.463 ms changed and 26.135 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 5g ms | 6a ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 39.734 | 39.970 | +0.59% |
+| short.lua | 41.191 | 41.366 | +0.42% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 123.787 → 123.785 ms median.
+ARM release preset initialization: 8.755 → 8.773 ms median.
+
+## 2026-11-28 — Effective keymap export (stage 5g)
+
+Stage 5g of [#132](https://github.com/runyte/runyte/issues/132) adds keymap export and
+canonical bounded descriptions generated from typed action arguments. Ten alternating
+fresh-process pairs after warm-up compare stage 5f with implementation `cdd0db3d`.
+Rebased `20cf4d09` has the identical tree.
+The x86 baseline uses the saved stage 5f
+probes at `a972df12`; ARM checks out `74bb9e2c`. These revisions have equivalent
+production behavior. [Raw samples](../../benchmarks/results/keymap-export-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46135110205) also
+measures preset initialization and release editing readiness.
+
+| Platform/profile | 5f changed ms | 5g changed ms | 5f unchanged ms | 5g unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1049.723 | 1006.173 | 277.098 | 267.046 |
+| x86_64 release | 93.706 | 97.164 | 25.555 | 26.456 |
+| aarch64 debug | 2940.754 | 2913.561 | 781.492 | 773.542 |
+| aarch64 release | 153.045 | 154.998 | 40.642 | 41.329 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 97.599 ms changed and 26.512 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 5f ms | 5g ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 41.921 | 42.166 | +0.59% |
+| short.lua | 42.791 | 43.009 | +0.51% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 124.511 → 123.997 ms median.
+ARM release preset initialization: 8.755 → 8.765 ms median.
+
+## 2026-11-28 — Retired bundled mode actions (stage 5f)
+
+Stage 5f of [#132](https://github.com/runyte/runyte/issues/132) replaces bundled
+mode actions with explicit programs and executable migration hints. Ten alternating
+fresh-process pairs after warm-up compare stage 5e with implementation `a972df12`.
+Later commits change tests and prose only. The x86 baseline uses the saved stage 5e
+probes at `7ad0066b`; ARM checks out `201d5196`. The two baseline revisions have equivalent
+production behavior. [Raw samples](../../benchmarks/results/keymap-mode-actions-2026-11-28.json)
+include binary hashes and every reload phase. The
+[ARM comparison](https://github.com/runyte/runyte/actions/runs/46130676744) also
+measures preset initialization and release editing readiness.
+
+| Platform/profile | 5e changed ms | 5f changed ms | 5e unchanged ms | 5f unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1024.701 | 1051.481 | 271.062 | 279.292 |
+| x86_64 release | 97.285 | 95.211 | 26.582 | 25.942 |
+| aarch64 debug | 2934.872 | 2934.685 | 779.592 | 780.538 |
+| aarch64 release | 152.039 | 152.619 | 40.357 | 40.438 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The idle local guard
+measured 94.627 ms changed and 25.942 ms unchanged, below the 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | 5e ms | 5f ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.861 | 41.152 | +0.71% |
+| short.lua | 41.843 | 41.950 | +0.26% |
+
+Both readiness comparisons remain within 5%.
+ARM debug preset initialization: 123.674 → 124.511 ms median.
+ARM release preset initialization: 8.682 → 8.756 ms median.
+
+## 2026-11-28 — Full key-program condition set (stage 5e)
+
+[PR #164](https://github.com/runyte/runyte/pull/164) adds selection, register,
+protection and buffer-type conditions with buffer-type-aware mode-flow validation. Ten alternating fresh-process samples after
+warm-up compare the stage 5d probes on x86-64 and stage 5d head `2dd889e0` on ARM
+with implementation `d86efad0` (rebased as `fdb9de03`). Later commits update
+documentation, display/diagnostic strings and tests only. The x86 current probes
+include those wording changes at `7ad0066b`.
+[Raw samples](../../benchmarks/results/keymap-conditions-2026-11-28.json) include
+local binary hashes, all reload phases and ARM preset/readiness samples.
+The [ARM run](https://github.com/runyte/runyte/actions/runs/46125980240) checks out
+the revisions above.
+
+| Platform/profile | Baseline changed ms | 5e changed ms | Baseline unchanged ms | 5e unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1020.383 | 1017.711 | 270.678 | 271.216 |
+| x86_64 release | 94.390 | 97.030 | 25.826 | 26.453 |
+| aarch64 debug | 2923.895 | 2925.602 | 777.872 | 776.406 |
+| aarch64 release | 154.751 | 153.506 | 41.220 | 40.765 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The local idle release
+guard measured 97.411 ms changed and 26.337 ms unchanged, below its 350/100 ms
+ceilings. Installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | Dev ms | 5e ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 43.532 | 43.808 | +0.63% |
+| short.lua | 44.704 | 44.896 | +0.43% |
+
+Readiness uses ten alternating pairs per fixture; both remain within 5%.
+ARM debug preset initialization: 123.301 → 123.955 ms median.
+ARM release preset initialization: 8.787 → 8.767 ms median.
+
+## 2026-11-28 — Per-step count, register and extension (stage 5d)
+
+[PR #163](https://github.com/runyte/runyte/pull/163) adds per-step options and
+count-aware mode-flow validation. Ten alternating fresh-process samples after
+warm-up compare the stage 5c probes on x86-64 and merged dev `7a9d45ae` on ARM
+with implementation `30243dd6`. Later commits update documentation and test
+expectations only. [Raw samples](../../benchmarks/results/keymap-steps-2026-11-28.json)
+include local binary hashes, all reload phases and ARM preset/readiness samples.
+The [ARM run](https://github.com/runyte/runyte/actions/runs/46120176196) checks out
+the revisions above; its summary text retains labels from an older diagnostic.
+
+| Platform/profile | Baseline changed ms | 5d changed ms | Baseline unchanged ms | 5d unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1033.355 | 1036.259 | 274.315 | 278.515 |
+| x86_64 release | 95.334 | 95.356 | 26.016 | 25.952 |
+| aarch64 debug | 2906.099 | 2907.969 | 771.261 | 772.369 |
+| aarch64 release | 154.769 | 154.199 | 41.208 | 40.954 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The local idle release
+guard measured 100.764 ms changed and 26.967 ms unchanged, below its 350/100 ms
+ceilings. Installed-binding and zero repeated flow-work assertions pass.
+
+| ARM release readiness | Dev ms | 5d ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 41.801 | 42.094 | +0.70% |
+| short.lua | 42.545 | 42.480 | -0.15% |
+
+Readiness uses ten alternating pairs per fixture; both remain within 5%.
+ARM debug preset initialization: 123.739 → 123.172 ms median.
+ARM release preset initialization: 8.967 → 8.869 ms median.
+
+## 2026-11-28 — Supplied arguments and literal insertion (stage 5c)
+
+[PR #162](https://github.com/runyte/runyte/pull/162) adds supplied argument
+validation and literal insertion. The same live native-preview fixture probe
+compares dev `d564c471` with the stage 5c implementation `16afc260` in ten
+alternating fresh-process samples after warm-up. Later corrections affect
+discovery display and test fixtures, not the measured reload or startup paths.
+[Raw samples](../../benchmarks/results/keymap-arguments-2026-11-28.json) retain
+all observations and local probe hashes. The
+[ARM run](https://github.com/runyte/runyte/actions/runs/46116398298) also measures
+cold compilation, preset initialization and stock release readiness.
+
+| Platform/profile | Dev changed ms | 5c changed ms | Dev unchanged ms | 5c unchanged ms |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | 1001.612 | 1024.226 | 987.940 | 270.491 |
+| x86_64 release | 91.193 | 93.828 | 90.555 | 25.587 |
+| aarch64 debug | 2860.936 | 2912.407 | 2858.077 | 774.359 |
+| aarch64 release | 150.381 | 153.629 | 148.848 | 40.780 |
+
+Both release reload comparisons meet the 25%/20 ms gate. The local release
+guard measured 97.361 ms changed and 26.276 ms unchanged, below its 350/100 ms
+ceilings; installed-binding and zero repeated flow-work assertions also pass.
+
+| ARM release readiness | Dev ms | 5c ms | Change |
+| --- | ---: | ---: | ---: |
+| short.txt | 40.870 | 40.888 | +0.04% |
+| short.lua | 42.135 | 42.402 | +0.63% |
+
+Readiness uses ten alternating pairs per fixture; both remain within 5%.
+ARM debug preset initialization: 123.390 → 123.532 ms median.
+ARM release preset initialization: 8.789 → 8.797 ms median.
+
+## 2026-11-28 — configured mode-flow reload regression
+
+PR [#161](https://github.com/runyte/runyte/pull/161) initially took 6.76 s to
+reload the native-preview fixture on ARM in debug, exceeding its 5 s window
+acceptance deadline. Repeating full mode-flow analysis accounted for 3.88 s.
+[The original comparison](https://github.com/runyte/runyte/actions/runs/46111889474)
+measured the failing production revision with timing instrumentation.
+
+The fix caches raw compiled keymaps across unchanged key/mode/buffer-type
+configuration, retains diagnostics, and still checks live plugin collisions.
+Changed bindings reuse immutable admission inventories and preset reachability
+only while every effective preset transition survives. Removed transitions
+fall back to full analysis; stable transfers are memoized within the existing
+work bound. Both pane-key variants have independent preset caches.
+
+Production revisions are dev `d564c471` and fixed `01e02205`. The
+`config_reload` probe uses ten alternating fresh-process samples after a
+discarded warm-up per binary/profile. It measures cold configured compilation,
+then starts the editor with the fixture, adds F6, reloads, and reloads unchanged.
+The empty-key case remains empty. Debug and release use the same profile on
+each side. Tables show median milliseconds;
+[raw samples](../../benchmarks/results/keymap-reload-2026-11-28.json) retain every
+sample. [ARM run](https://github.com/runyte/runyte/actions/runs/46114048517) pairs
+both revisions on one `ubuntu-24.04-arm` runner.
+
+| Platform/profile | Case | Dev reload | Fixed reload | Dev unchanged | Fixed unchanged |
+| --- | --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | empty | 290.974 | 290.869 | 265.525 | 265.128 |
+| x86_64 debug | preview | 986.374 | 1013.589 | 989.842 | 269.106 |
+| x86_64 release | empty | 26.573 | 28.182 | 24.875 | 25.942 |
+| x86_64 release | preview | 91.822 | 96.060 | 91.216 | 26.247 |
+| aarch64 debug | empty | 836.616 | 836.282 | 756.838 | 756.307 |
+| aarch64 debug | preview | 2860.926 | 2901.426 | 2859.351 | 771.397 |
+| aarch64 release | empty | 44.174 | 45.367 | 40.680 | 40.910 |
+| aarch64 release | preview | 150.266 | 154.027 | 148.538 | 40.840 |
+
+| Platform/profile | Case | Dev compile | Fixed compile | Fixed flow | Fixed other work |
+| --- | --- | ---: | ---: | ---: | ---: |
+| x86_64 debug | empty | 201.111 | 160.744 | 0.000 | 160.744 |
+| x86_64 debug | preview | 358.076 | 722.070 | 404.117 | 317.145 |
+| x86_64 release | empty | 27.639 | 17.062 | 0.000 | 17.062 |
+| x86_64 release | preview | 32.010 | 65.338 | 35.959 | 29.333 |
+| aarch64 debug | empty | 575.660 | 455.422 | 0.000 | 455.422 |
+| aarch64 debug | preview | 1037.717 | 2054.777 | 1138.334 | 916.891 |
+| aarch64 release | empty | 32.738 | 25.336 | 0.000 | 25.336 |
+| aarch64 release | preview | 53.141 | 112.722 | 65.832 | 46.890 |
+
+Cold configured compilation remains more expensive than dev because it
+initializes the new flow analysis. The release reload gate is separate:
+changed and unchanged preview reloads must remain within 25% or 20 ms of dev,
+whichever allowance is larger. Both pass. Every fixed unchanged-reload sample
+performs zero mode-flow analysis. The release regression guard also verifies
+installed binding changes and holds changed/unchanged reloads to 350/100 ms.
+
+Stock release editing readiness uses the existing 120×40 PTY harness,
+isolated home/XDG paths, and plain-text/Lua fixtures. Both revisions alternate.
+An initial ten-pair x86 Lua result was +5.94% amid broad variation, so both
+x86 fixtures received forty additional pairs; all fifty pairs are retained.
+ARM uses ten pairs per fixture. Both platforms remain within the 5% readiness
+gate. These are terminal-edition readiness measurements; native repaint is
+covered separately by the passing
+[ARM window acceptance](https://github.com/runyte/runyte/actions/runs/46112216358).
+
+| Platform | Fixture | Dev readiness | Fixed readiness | Change |
+| --- | --- | ---: | ---: | ---: |
+| x86_64 | short.txt | 32.548 | 33.043 | +1.52% |
+| x86_64 | short.lua | 32.486 | 32.311 | -0.54% |
+| aarch64 | short.txt | 41.974 | 41.718 | -0.61% |
+| aarch64 | short.lua | 43.181 | 42.608 | -1.33% |
+
+## 2026-11-28 — Configured reload guard calibration
+
+The release reload guard in [#161](https://github.com/runyte/runyte/pull/161)
+uses 350 ms for changed keys and 100 ms for unchanged source, through the
+existing `budget()` profile scaling. It catches multi-second regressions;
+the separate dev-relative acceptance gate measures smaller performance changes.
+The original 100 ms changed-key ceiling was below ordinary runner cost:
+[CI run 46112216275](https://github.com/runyte/runyte/actions/runs/46112216275)
+measured five-sample medians of 160.315 ms on Linux and 161.287 ms on macOS.
+
+Paired release measurements against dev `d564c471` give a changed-key median
+of 91.822 ms locally on x86 and 149.941 ms on ARM CI. The fixed implementation
+(`01e02205`) measured 96.060 ms and 153.305 ms respectively. The 350 ms ceiling
+provides roughly twice the observed runner cost in headroom. Unchanged reloads
+measured 26.247 ms locally and 40.807 ms on ARM, so their 100 ms ceiling retains
+similar headroom. The test also checks that changed bindings are installed and
+that unchanged source performs no mode-flow validation.
+ARM reload measurements came from
+[run 46112471194](https://github.com/runyte/runyte/actions/runs/46112471194);
+its later readiness phase failed because the Python `pyte` dependency was
+missing, so that run supplies no readiness result.
+
+The local release readiness comparison retained all 50 alternating pairs for
+each fixture: plain text changed from 32.548 to 33.043 ms (+1.52%), and Lua
+from 32.486 to 32.311 ms (−0.54%). Both meet the 5% startup acceptance gate.
+The completed ARM readiness results are recorded in the preceding comparison.
+
+## 2026-11-28 — ARM debug public mode-flow validation
+
+Stage 5b of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against stage 5a with one discarded warm-up per binary and ten alternating
+fresh-process debug-profile `preset_startup` samples on one
+`ubuntu-24.04-arm` runner.
+[Run 46107774562](https://github.com/runyte/runyte/actions/runs/46107774562)
+compares `d564c471` with `4815f4c2`. Later test-only fixture corrections do not
+change the measured production paths.
+
+| Phase | Stage 5a ms | Stage 5b ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 18.550 (18.338–18.674) | 18.689 (18.401–18.808) |
+| Programs and metadata | 7.346 (7.305–7.390) | 7.444 (7.407–7.500) |
+| Construction, lookup index and role validation | 97.519 (97.203–97.816) | 97.340 (97.164–98.047) |
+| Total keymap initialization | 123.337 (123.202–123.583) | 123.503 (123.362–123.981) |
+
+Cells are median (min–max). Total median increases by 0.166 ms (0.13%).
+The shipped preset retains its role-validation fast path; configured mode-flow
+validation is not exercised by this preset-only probe. These component
+measurements do not establish end-to-end desktop readiness, configured-keymap
+loading costs, or release-profile costs. Raw samples are attached to the linked run.
+
+## 2026-11-28 — ARM debug shared typed action syntax
+
+Stage 5a of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against stage 4e with one discarded warm-up per binary and ten alternating
+fresh-process debug-profile `preset_startup` samples on one
+`ubuntu-24.04-arm` runner.
+[Run 46100371965](https://github.com/runyte/runyte/actions/runs/46100371965)
+compares `6a16a798` with `3dbc2185`. Later test-only scope corrections do not
+change the measured production paths.
+
+| Phase | Stage 4e ms | Stage 5a ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.787 (17.663–17.938) | 18.413 (18.204–18.581) |
+| Programs and metadata | 7.347 (7.319–7.382) | 7.285 (7.244–7.324) |
+| Construction, lookup index and role validation | 97.545 (97.200–98.025) | 97.310 (96.937–98.126) |
+| Total keymap initialization | 122.659 (122.457–123.161) | 122.972 (122.728–123.757) |
+
+Cells are median (min–max). Typed parsing increases by 0.626 ms (3.52%);
+total median increases by 0.313 ms (0.26%). The preset remains directly typed,
+without a generic YAML value conversion. These component measurements do not
+establish end-to-end desktop readiness or release-profile costs. Raw samples
+are attached to the linked run.
+
+## 2026-11-28 — ARM debug subject-first action names
+
+Stage 4e of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against stage 4d with one discarded warm-up per binary and ten alternating
+fresh-process debug-profile `preset_startup` samples on one
+`ubuntu-24.04-arm` runner.
+[Run 46097657028](https://github.com/runyte/runyte/actions/runs/46097657028)
+compares `afb5ad1a` with `22792eba`. Later fixture and rendered-hint assertion
+updates do not change the measured production paths.
+
+| Phase | Stage 4d ms | Stage 4e ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.917 (17.788–18.049) | 17.961 (17.745–18.280) |
+| Programs and metadata | 7.379 (7.346–7.433) | 7.369 (7.295–7.657) |
+| Construction, lookup index and role validation | 98.101 (97.560–98.689) | 97.281 (97.100–97.697) |
+| Total keymap initialization | 123.349 (122.900–123.946) | 122.692 (122.387–122.998) |
+
+Cells are median (min–max). Total median decreases by 0.657 ms (0.53%);
+this small difference does not establish a performance improvement.
+These component measurements do not establish end-to-end desktop readiness
+or release-profile costs. Raw samples are attached to the linked run.
+
+## 2026-11-28 — ARM debug directory/tree and clipboard actions
+
+Stage 4d of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against stage 4c2 with one discarded warm-up per binary and ten alternating
+fresh-process debug-profile `preset_startup` samples on one
+`ubuntu-24.04-arm` runner.
+[Run 46094450429](https://github.com/runyte/runyte/actions/runs/46094450429)
+compares `76127923` with `ca751f5b`. Subsequent parent CRLF fixes affect test
+source parsing only and do not change either measured production path.
+
+| Phase | Stage 4c2 ms | Stage 4d ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.813 (17.612–18.084) | 17.926 (17.666–18.088) |
+| Programs and metadata | 7.379 (7.328–7.421) | 7.420 (7.381–7.498) |
+| Construction, lookup index and role validation | 97.729 (97.525–97.899) | 98.152 (97.636–98.493) |
+| Total keymap initialization | 122.905 (122.801–123.025) | 123.387 (123.172–124.022) |
+
+Cells are median (min–max). Total median increases by 0.482 ms (0.39%).
+These component measurements do not establish end-to-end desktop readiness
+or release-profile costs. Raw samples are attached to the linked run.
+
+## 2026-11-28 — ARM debug remaining terminal meanings
+
+Stage 4c2 of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against stage 4c with the same debug-profile `preset_startup` protocol: one
+discarded warm-up per binary and ten alternating fresh-process samples on one
+`ubuntu-24.04-arm` runner.
+[Run 46091408418](https://github.com/runyte/runyte/actions/runs/46091408418)
+compares `6a5b66b7` with `d47e0d1f`. The latter has the same source tree as
+rebased `4c24cd63`; the blank-row yank fix moved to the parent before rebasing.
+
+| Phase | Stage 4c ms | Stage 4c2 ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.735 (17.536–17.818) | 17.833 (17.635–18.057) |
+| Programs and metadata | 7.334 (7.308–7.364) | 7.340 (7.331–7.359) |
+| Construction, lookup index and role validation | 97.223 (96.776–97.547) | 97.543 (97.070–97.807) |
+| Total keymap initialization | 122.279 (121.934–122.657) | 122.701 (122.375–122.969) |
+
+Cells are median (min–max). Total median increases by 0.422 ms (0.34%).
+These component measurements do not establish end-to-end desktop readiness
+or release-profile costs. Raw samples are attached to the linked run.
+
+## 2026-11-28 — ARM debug terminal programs and role validation
+
+Stage 4c of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against its approved stage 4b parent with the same debug-profile
+`preset_startup` protocol: one discarded warm-up per binary and ten alternating
+fresh-process samples on one `ubuntu-24.04-arm` runner.
+[Run 46088600328](https://github.com/runyte/runyte/actions/runs/46088600328)
+compares `a0ad296e` with stage 4c `b197b36d`.
+
+| Phase | Stage 4b ms | Stage 4c ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.514 (17.232–17.591) | 17.631 (17.510–17.801) |
+| Programs and metadata | 7.148 (7.139–7.191) | 7.331 (7.268–7.371) |
+| Construction, lookup index and role validation | 89.532 (89.453–90.499) | 97.421 (96.438–97.680) |
+| Total keymap initialization | 114.214 (114.136–115.045) | 122.365 (121.449–122.634) |
+
+Cells are median (min–max). Total median increases by 8.151 ms (7.14%).
+This includes new load-time role-target validation and the changed default
+programs. These component measurements do not establish end-to-end desktop
+readiness or release-profile costs. Raw samples are attached to the linked run.
+
+The first implementation repeatedly resolved effective tables during validation.
+[Run 46087335770](https://github.com/runyte/runyte/actions/runs/46087335770)
+measured 114.286 ms baseline versus 205.818 ms at `c31dff94` (+80.09%).
+Validation now reuses the execution index's empty-prefix binding list and
+extracts mode-entry targets once per binding before resolving them in each
+reachable buffer-type/mode context. Overrides, removals and conditional branches
+retain their validation semantics. No disk cache is introduced.
+
+## 2026-11-28 — ARM debug whole-line selection extent
+
+Stage 4b of [#132](https://github.com/runyte/runyte/issues/132) was measured
+against its approved stage 4a parent using the same debug-profile
+`preset_startup` protocol below: one discarded warm-up per binary and ten
+alternating fresh-process samples on one `ubuntu-24.04-arm` runner.
+[Run 46083639209](https://github.com/runyte/runyte/actions/runs/46083639209)
+compares `1c8cd16b` with stage 4b `9ebe499e`.
+
+| Phase | Stage 4a ms | Stage 4b ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 17.378 (17.226–17.485) | 17.419 (17.238–17.850) |
+| Programs and metadata | 7.184 (7.162–7.217) | 7.141 (7.111–7.155) |
+| Construction and lookup index | 89.379 (89.120–89.545) | 89.685 (89.264–90.114) |
+| Total keymap initialization | 113.943 (113.647–114.145) | 114.224 (113.856–114.604) |
+
+Cells are median (min–max). Total median increases by 0.281 ms (0.25%).
+These component measurements do not establish end-to-end desktop readiness
+or release-profile costs. Raw samples are attached to the linked run.
+
+## 2026-11-28 — ARM debug named-mode initialization
+
+The repeated ARM native-preview acceptance failure on
+[#153](https://github.com/runyte/runyte/pull/153) prompted a same-runner
+comparison with merged #152 (`5766b8f3`). These are isolated
+`preset_startup` measurements, not end-to-end editor readiness. Both binaries
+use `cargo build --locked --features startup-timing --example preset_startup`
+on GitHub's `ubuntu-24.04-arm` runner. Each comparison discards one warm-up per
+binary, then alternates ten fresh-process samples per binary.
+
+Before the optimization, [run 46079777228](https://github.com/runyte/runyte/actions/runs/46079777228)
+measured 119.718 ms baseline versus 160.124 ms at `5a1bed90`: +40.406 ms
+(+33.75%). Construction/indexing accounted for +36.977 ms. Empty named
+children repeatedly resolved the same inheritance chain before sharing their
+lookup index.
+
+The construction-local cache in `f4613782` skips nodes with neither bindings
+nor tombstones when resolving an effective list. Nodes with either still walk
+the complete raw inheritance chain; descendant tombstones can expose an
+ancestor's longer sequence. Named identity and input policy remain separate.
+No disk cache is introduced.
+
+[Run 46081041091](https://github.com/runyte/runyte/actions/runs/46081041091)
+measured the optimized version against the same baseline:
+
+| Phase | #152 baseline ms | Optimized #153 ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 15.385 (15.243–15.481) | 17.328 (17.118–17.478) |
+| Programs and metadata | 5.953 (5.911–5.993) | 7.153 (7.135–7.182) |
+| Construction and lookup index | 97.650 (96.576–98.132) | 89.420 (89.120–89.701) |
+| Total keymap initialization | 119.034 (117.750–119.404) | 113.935 (113.689–114.130) |
+
+Cells are median (min–max). Total median improves by 5.099 ms (4.28%).
+Debug-profile timings do not establish release or desktop readiness costs.
+The preview fixture now waits for the expected host state and its acknowledged
+painted frame instead of assuming a fixed pause is sufficient.
+
+## 2026-11-27 — named binding modes (stage 4a)
+
+Stage 4a of [#132](https://github.com/runyte/runyte/issues/132), based on
+`5766b8f3` (merged #152). Same Linux host and stock release build command as
+below. The readiness comparison uses `benchmarks/startup.py`'s `measure`
+function, alternating the pre-stage-4a binary and current binary each round,
+with ten measured fresh processes after one discarded warm-up per fixture and
+binary. Home/XDG paths and the 120×40 PTY follow the standard harness.
+
+| Implementation | Plain text readiness ms | Lua readiness ms |
+| --- | ---: | ---: |
+| Pre-stage-4a local release | 32.3 (30.3–36.2) | 32.1 (30.6–39.5) |
+| Named binding modes | 31.8 (30.8–37.6) | 32.6 (31.7–38.7) |
+
+Cells are median (min–max). Median changes are −1.8% and +1.5%, within the
+5% readiness budget. Baseline SHA-256:
+`12a8fe89289b6e8a977fc82312d96785f658c71e272d4834552afce1855799bb`;
+current binary SHA-256:
+`f99e6629eb933c69d7016487ddcfbd12b471e2bd7462abde8772129fea06a44c`.
+These measurements cover the terminal edition on Linux, not desktop, macOS or
+Windows.
+
+The initial named-mode implementation measured 16.765 ms median cold keymap
+initialization, including 13.151 ms in construction/indexing. It built the
+legacy index before replacing it with the named index, and built identical
+inherited lookup tables separately. Construction now starts with the named
+graph and shares immutable indexes when their ordered effective binding
+indices are identical. Named identities and unbound-key policies remain
+separate. Inheritance leaf suppression uses bounded prefix-set lookups.
+No disk cache is introduced.
+
+Final ten-process `preset_startup` phase sample, median (min–max), ms:
+
+| Phase | Time |
+| --- | ---: |
+| Typed YAML parsing | 2.752 (1.812–3.199) |
+| Programs and metadata | 0.800 (0.559–1.018) |
+| Construction and lookup index | 7.835 (6.326–9.718) |
+| Total keymap initialization | 11.419 (8.701–13.303) |
+
+## 2026-11-27 — embedded Runyte semantic preset
+
+Stage 3 of [#132](https://github.com/runyte/runyte/issues/132), based on
+`90dba021` (merged #151). Release builds with `cargo build --release --locked
+--bin runyte`, AMD Ryzen AI 9 365, Linux 7.3.4-arch1-1 x86_64.
+`benchmarks/startup.py --only runyte --runs 10 --fixtures short.txt,short.lua`
+uses isolated home/XDG paths, a 120×40 PTY and one discarded warm-up per cell.
+These are stock terminal-edition readiness measurements; no desktop or
+instrumented file-loaded/syntax-ready result is claimed.
+
+| Implementation | Plain text readiness ms | Lua readiness ms |
+| --- | ---: | ---: |
+| Rust tables (#151) | 30.5 (28.0–33.5) | 31.4 (28.2–33.4) |
+| Initial YAML Value loader | 42.8 (33.3–151.4) | 37.4 (30.1–165.5) |
+| Optimized typed YAML loader | 31.2 (29.9–36.6) | 30.7 (29.3–38.8) |
+
+Cells are median (min–max), ten fresh processes. Baseline SHA-256:
+`9cc144fcf10c204954a3f9d5388201292f4661152dbd3c3e927bfe635bb36e6a`;
+optimized binary SHA-256:
+`11b91e5116da047c03c9f6323ec4a1410cfb9bf198aa6846eaddfcbf4bb313bc`.
+The initial loader had large outliers. Optimized median readiness changes are
++2.3% and −2.2%, within decision 39's deciding 5% readiness budget.
+
+The initial uninstrumented keymap initialization measured 17.31 ms. Phase
+profiling exposed repeated command/descriptor scans, YAML Value conversion,
+and redundant exhaustive cross-scope validation. The optimized loader uses
+indexed immutable command metadata, direct typed shape visitors, shared
+paired-mode programs and omitted redundant YAML metadata. Full cross-scope
+validation remains in every-preset tests; runtime schema and program checks
+remain. The pre-existing index implementation is unchanged.
+
+The retained `preset_startup` probe (see `benchmarks/README.md`) reports this
+final ten-process sample, median (min–max), ms:
+
+| Phase | Time |
+| --- | ---: |
+| Typed YAML parsing | 2.718 (1.814–3.102) |
+| Programs and metadata | 0.769 (0.551–1.238) |
+| YAML + programs per sample | 3.490 (2.365–3.987) |
+| Existing lookup index | 7.143 (5.424–8.683) |
+| Total keymap initialization | 10.635 (8.981–12.349) |
+
+An earlier optimized ten-process sample measured 2.97 ms for YAML + programs;
+CPU variation is visible in the unchanged index as well. The isolated preset
+cost still exceeds the 2 ms target. Following the profiling amendment, no disk
+cache is introduced, by decision: isolated YAML + programs is approximately
+3 ms, above the 2 ms proxy, but readiness stays within 5%. The serial release
+performance job checks a five-cold-process median against a generous 15 ms
+parse + program ceiling (excluding the existing index). These
+measurements do not establish equivalent timing on macOS or Windows.
+
 ## 2026-11-11 — login shell environment in the macOS launcher
 
 [#104](https://github.com/runyte/runyte/issues/104): `Runyte.app` now asks the

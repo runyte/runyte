@@ -4,8 +4,8 @@
 
 // Application-module dependencies:
 use super::{
-    App, HashSet, LanguageId, Mode, Offset, Range, ResolvedFold, Scope, Span, StaleSyntax,
-    SyntaxEvent, SyntaxHandle, Transaction, buffer_language, parse_buffer,
+    App, HashSet, LanguageId, Offset, Range, ResolvedFold, Scope, Span, StaleSyntax, SyntaxEvent,
+    SyntaxHandle, Transaction, buffer_language, parse_buffer,
 };
 
 impl App {
@@ -345,14 +345,17 @@ impl App {
     }
 
     pub(crate) fn normalize_buffer(&mut self, buffer_id: usize) {
+        self.normalize_buffer_for_insert(buffer_id, self.accepts_text_input());
+    }
+
+    pub(crate) fn normalize_buffer_for_insert(&mut self, buffer_id: usize, insert: bool) {
         let buffer = &self.buffers[buffer_id];
-        let insert = matches!(self.mode, Mode::Insert | Mode::Replace);
         for pane in self
             .panes
             .values_mut()
             .filter(|pane| pane.buffer == buffer_id)
         {
-            let selection = pane.selection.transform(|range| {
+            let selection = pane.selection.transform_coordinates(|range| {
                 let head = buffer.clamp_offset(range.head, insert);
                 if range.is_empty() {
                     // Clamping the two ends under different rules would turn a

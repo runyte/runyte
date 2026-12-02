@@ -647,13 +647,23 @@ fn pane_swap_exchanges_complete_contents_follows_the_caret_and_is_its_own_invers
     app.execute(CommandInvocation::editor(EditorCommand::NewBuffer, Default::default()).unwrap())
         .unwrap();
     app.execute(
-        CommandInvocation::editor(EditorCommand::EnterInsertMode, Default::default()).unwrap(),
+        CommandInvocation::from_parts(
+            runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+            runyte::command::InvocationParameters::OptionalText(Some("insert".into())),
+            Default::default(),
+        )
+        .unwrap(),
     )
     .unwrap();
     app.handle_input(InputEvent::Text("second pane".to_owned()))
         .unwrap();
     app.execute(
-        CommandInvocation::editor(EditorCommand::EnterNormalMode, Default::default()).unwrap(),
+        CommandInvocation::from_parts(
+            runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+            runyte::command::InvocationParameters::OptionalText(Some("normal".into())),
+            Default::default(),
+        )
+        .unwrap(),
     )
     .unwrap();
     app.panes.get_mut(&edited_pane).unwrap().scroll_row = 7;
@@ -946,7 +956,7 @@ fn control_backslash_exits_insert_and_control_w_moves_between_panes() {
             default_keymap().lookup(Mode::Insert, &KeySequence::from(key)),
             Lookup::Exact(binding)
                 if binding.target
-                    == BindingTarget::Editor(EditorCommand::EnterNormalMode)
+                    == BindingTarget::Editor(EditorCommand::FitSelectionForNormalMode)
         ));
     }
 
@@ -955,7 +965,7 @@ fn control_backslash_exits_insert_and_control_w_moves_between_panes() {
             default_keymap().lookup(Mode::Normal, &KeySequence::from(key)),
             Lookup::Exact(binding)
                 if binding.target
-                    == BindingTarget::Editor(EditorCommand::EnterNormalMode)
+                    == BindingTarget::Editor(EditorCommand::FitSelectionForNormalMode)
         ));
     }
     assert!(matches!(
@@ -1002,8 +1012,13 @@ fn ctrl_w_arrow_suffixes_stay_unbound_in_every_mode_and_terminal_insert() {
 
 #[test]
 fn removed_duplicate_bindings_stay_unbound() {
+    // Space h is now the Help prefix, rather than a removed split alias.
+    assert!(matches!(
+        default_keymap().lookup(Mode::Normal, &sequence(" h")),
+        Lookup::Prefix(_)
+    ));
     for keys in [
-        " :", " Fe", " FE", " Ff", " Fb", " F/", " Fs", " Fr", " h", " S", " a", " y", " P", " wq",
+        " :", " Fe", " FE", " Ff", " Fb", " F/", " Fs", " Fr", " S", " a", " y", " P", " wq",
         // `?` was the backward search prompt. Search no longer has a direction
         // to choose at the prompt, and `Space ?` still opens help.
         "?", // Removing a selection is `Space s r`, so the key matches the word.
@@ -1066,7 +1081,10 @@ fn namespace_rows_are_non_executable_prefixes_backed_by_real_bindings() {
         ));
     }
     for binding in keymap.bindings() {
-        assert_eq!(binding.description, binding.target.description());
+        // A composed binding describes the complete gesture, not one leaf.
+        if binding.is_plain_action() {
+            assert_eq!(binding.description, binding.target.description());
+        }
     }
 
     for (index, binding) in keymap.bindings().iter().enumerate() {

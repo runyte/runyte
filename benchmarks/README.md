@@ -745,7 +745,7 @@ python3 benchmarks/plugins.py --before /path/to/retained/base/runyte \
 
 Build both binaries and finish tests before measuring. `--after` selects the
 current binary. Enabled workloads now require stable `runyte-1` and a host in
-`>=0.3.0, <0.5.0`; during the pre-release cutover, use the explicitly versioned
+`>=0.3.0, <0.6.0`; during the pre-release cutover, use the explicitly versioned
 candidate described in [plugin conformance](../docs/plugins/conformance.md).
 Historical result files retain the protocol labels and measurements they recorded. The harness requires at least ten startup samples and three
 independent idle windows of at least ten seconds. Representative startup fixtures
@@ -862,3 +862,42 @@ compilation. Export includes serialization, prospective validation, and file
 replacement; load does not include keymap compilation. These component timings
 are not end-to-end editor readiness measurements. Stop other builds before
 collecting comparison-quality results.
+
+## Embedded preset initialization
+
+Build the cold-process phase probe with:
+
+```sh
+cargo build --release --locked --features startup-timing --example preset_startup
+./target/release/examples/preset_startup
+```
+
+Each invocation initializes the default semantic keymap once and prints JSON
+nanoseconds for typed YAML parsing, program/metadata construction, the existing
+lookup-index build, and total initialization. Run a fresh process per sample;
+discard one warm-up and report the median and range of ten further invocations.
+The isolated preset cost is `yaml_ns + program_ns`; index construction predates
+the YAML migration. Phase clocks exist only with `startup-timing` enabled.
+Use an ordinary release binary with `startup.py` to measure editing readiness;
+do not compare this phase probe's total directly with PTY readiness.
+
+The serial CI performance job enables `startup-timing` and runs
+`embedded_preset_construction_stays_bounded`. Five fresh child processes report
+parse + program time; their median must stay within a generous 15 ms ceiling.
+This is a regression guard, separate from decision 39's readiness comparison.
+
+## Configured keymap reload
+
+`cargo run --features startup-timing --example config_reload` emits JSON lines
+for an empty key configuration and the native preview fixture's four pane keys.
+Each fresh process measures preset initialization, configured compilation, a real
+semantic `:config-reload` after adding F6 to a running preview configuration,
+and a second unchanged reload. The empty case keeps its empty key configuration. Compilation and reload
+also report the time spent in mode-flow validation; subtract it from the total
+to inspect the remaining work. The fixture owns temporary configuration and
+isolated startup storage. This measures synchronous editor work, not frontend
+repaint latency. Use the same build profile and alternate baseline/current
+processes after a discarded warm-up for comparisons.
+
+The ignored `configured_reload_stays_responsive` test in `tests/performance.rs`
+guards both changed-binding and unchanged reloads in release builds.

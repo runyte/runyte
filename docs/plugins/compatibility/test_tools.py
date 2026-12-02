@@ -92,18 +92,18 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_next_minor_candidate_stages_only_until_the_release_bump(self):
-        manifest = candidate.replace_package_version(MANIFEST, '0.3.6')
-        lock = candidate.replace_lock_version(LOCK, '0.2.4', '0.3.6')
+        manifest = candidate.replace_package_version(MANIFEST, '0.4.5')
+        lock = candidate.replace_lock_version(LOCK, '0.2.4', '0.4.5')
         (self.source / 'Cargo.toml').write_text(manifest)
         (self.source / 'Cargo.lock').write_text(lock)
-        result = candidate.prepare(self.source, self.root / 'candidate', self.cargo, '0.4.0')
-        self.assertEqual(result['host_version'], '0.4.0')
+        result = candidate.prepare(self.source, self.root / 'candidate', self.cargo, '0.5.0')
+        self.assertEqual(result['host_version'], '0.5.0')
         self.assertEqual(result['mode'], 'bootstrap-candidate')
-        self.assertEqual(candidate.package_version((Path(result['source']) / 'Cargo.toml').read_text()), '0.4.0')
+        self.assertEqual(candidate.package_version((Path(result['source']) / 'Cargo.toml').read_text()), '0.5.0')
         self.assertEqual((self.source / 'Cargo.toml').read_text(), manifest)
         self.assertEqual((self.source / 'Cargo.lock').read_text(), lock)
-        (self.source / 'Cargo.toml').write_text(candidate.replace_package_version(manifest, '0.4.0'))
-        exact = candidate.prepare(self.source, self.root / 'unused', self.cargo, '0.4.0')
+        (self.source / 'Cargo.toml').write_text(candidate.replace_package_version(manifest, '0.5.0'))
+        exact = candidate.prepare(self.source, self.root / 'unused', self.cargo, '0.5.0')
         self.assertEqual(exact['mode'], 'exact')
         self.assertEqual(exact['source'], str(self.source.resolve()))
         self.assertFalse((self.root / 'unused').exists())
@@ -271,25 +271,71 @@ class IsolationTests(unittest.TestCase):
             self.assertEqual(os.environ.get('RU_TIME_VALIDATE_SCHEMA'), previous_schema)
 
     def test_retained_ru_time_must_refuse_an_out_of_range_host_before_registration(self):
+        for plugin, declared_range, host in (
+                ('ru-time-v1', '>=0.3.0, <0.4.0', '0.4.0'),
+                ('ru-time-v1', '>=0.3.0, <0.4.0', '0.5.0'),
+                ('ru-time-v1-04', '>=0.4.0, <0.5.0', '0.5.0')):
+            with self.subTest(plugin=plugin, host=host):
+                self.assert_retained_rejection(plugin, declared_range, host)
+
+    def assert_retained_rejection(self, plugin, declared_range, host):
         with tempfile.TemporaryDirectory(prefix='runyte-rejection-test-') as temporary:
             root = Path(temporary)
             fixture = root / 'fixtures.json'
             fixture.write_text(json.dumps([{'direction': 'host', 'message':
                                             {'type': 'hello', 'host_version': '0.3.0'}}]))
-            row = {'id': 'ru-time-v1', 'repository': 'runyte/ru-time',
-                   'revision': 'review-fixture', 'runyte': '>=0.3.0, <0.4.0'}
+            row = {'id': plugin, 'repository': 'runyte/ru-time',
+                   'revision': 'review-fixture', 'runyte': declared_range}
             profile = {'files': {'fixtures': {'path': fixture.name}}}
-            refused = subprocess.CompletedProcess([], 1, '', 'host outside >=0.3.0, <0.4.0')
-            with patch.object(check_inventory, 'verify_checkout'), patch.object(check_frozen, 'host_version', return_value='0.4.0'), patch.object(check_frozen.subprocess, 'run', return_value=refused) as execute:
-                check_frozen.reject_old_ru_time(root, root / 'runyte', row, '0.4.0', profile, root)
-            self.assertEqual(json.loads(execute.call_args.kwargs['input'])['host_version'], '0.4.0')
+            refused = subprocess.CompletedProcess([], 1, '', 'host outside ' + declared_range)
+            with patch.object(check_inventory, 'verify_checkout'), patch.object(check_frozen, 'host_version', return_value=host), patch.object(check_frozen.subprocess, 'run', return_value=refused) as execute:
+                check_frozen.reject_old_ru_time(root, root / 'runyte', row, host, profile, root)
+            self.assertEqual(json.loads(execute.call_args.kwargs['input'])['host_version'], host)
             self.assertEqual(execute.call_args.kwargs['env']['PYTHONDONTWRITEBYTECODE'], '1')
             for result in (subprocess.CompletedProcess([], 0, '', ''),
                            subprocess.CompletedProcess([], 1, '{"type":"register"}', refused.stderr),
                            subprocess.CompletedProcess([], 1, '', 'unrelated failure')):
-                with self.subTest(result=result), patch.object(check_inventory, 'verify_checkout'), patch.object(check_frozen, 'host_version', return_value='0.4.0'), patch.object(check_frozen.subprocess, 'run', return_value=result):
+                with self.subTest(result=result), patch.object(check_inventory, 'verify_checkout'), patch.object(check_frozen, 'host_version', return_value=host), patch.object(check_frozen.subprocess, 'run', return_value=result):
                     with self.assertRaisesRegex(ValueError, 'did not reject'):
-                        check_frozen.reject_old_ru_time(root, root / 'runyte', row, '0.4.0', profile, root)
+                        check_frozen.reject_old_ru_time(root, root / 'runyte', row, host, profile, root)
+
+
+    def test_rejection_only_inventory_cannot_certify_the_05_host(self):
+        import sys
+        inventory = check_inventory.load_inventory()
+        inventory['plugins'] = [row for row in inventory['plugins']
+                                if row['id'] in ('ru-time-v1', 'ru-time-v1-04')]
+        for plugin in ('ru-time-v1', 'ru-time-v1-04'):
+            arguments = ['check_frozen.py', '--plugin', plugin, '--checkout', '/unused',
+                         '--host-bin', '/unused/runyte', '--host-version', '0.5.0',
+                         '--probe-rejected-version', '0.5.0']
+            with self.subTest(plugin=plugin), patch.object(sys, 'argv', arguments), \
+                    patch.object(check_inventory, 'load_inventory', return_value=inventory), \
+                    patch.object(check_frozen, 'check_profiles'), \
+                    patch.object(check_frozen, 'reject_old_ru_time') as reject:
+                with self.assertRaisesRegex(ValueError, 'No frozen plugin profile accepts host 0.5.0'):
+                    check_frozen.main()
+                reject.assert_not_called()
+
+    def test_future_rejection_probe_requires_successful_native_acceptance(self):
+        import sys
+        arguments = ['check_frozen.py', '--plugin', 'ru-time-v1-04',
+                     '--checkout', '/unused', '--host-bin', '/unused/runyte',
+                     '--host-version', '0.4.5', '--probe-rejected-version', '0.5.0']
+        for failure in (None, ValueError('native failure')):
+            with self.subTest(failure=failure), patch.object(sys, 'argv', arguments), \
+                    patch.object(check_frozen, 'check_profiles'), \
+                    patch.object(check_frozen, 'run_external', side_effect=failure) as native, \
+                    patch.object(check_frozen, 'reject_ru_time_hello') as probe:
+                if failure:
+                    with self.assertRaisesRegex(ValueError, 'native failure'):
+                        check_frozen.main()
+                    probe.assert_not_called()
+                else:
+                    check_frozen.main()
+                    probe.assert_called_once()
+                    self.assertEqual(probe.call_args.args[2], '0.5.0')
+                native.assert_called_once()
 
 
 class DiagnosticTests(unittest.TestCase):

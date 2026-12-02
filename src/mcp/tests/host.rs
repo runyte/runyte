@@ -124,7 +124,7 @@ impl Host {
                         offered.push(wire::TERMINAL_SUBMIT_FEATURE);
                     }
                     let features = json!(offered);
-                    let hello = json!({"type":"hello","version":"runyte-1","host_version":"0.4.0","features":features,"workspace":record,"limits":{"line_bytes":wire::MAX_FRAME_BYTES}});
+                    let hello = json!({"type":"hello","version":"runyte-1","host_version":"0.5.0","features":features,"workspace":record,"limits":{"line_bytes":wire::MAX_FRAME_BYTES}});
                     if write_frame(socket.get_mut(), &hello, wire::MAX_FRAME_BYTES)
                         .await
                         .is_err()
@@ -145,7 +145,7 @@ impl Host {
                             .filter(|feature| offered.iter().any(|offer| *feature == offer))
                             .cloned(),
                     );
-                    let registered = json!({"type":"registered","runyte":">=0.3.0, <0.5.0","commands":[],"features":negotiated,"capabilities":scopes,"limits":{"line_bytes":wire::MAX_FRAME_BYTES}});
+                    let registered = json!({"type":"registered","runyte":">=0.3.0, <0.6.0","commands":[],"features":negotiated,"capabilities":scopes,"limits":{"line_bytes":wire::MAX_FRAME_BYTES}});
                     if write_frame(socket.get_mut(), &registered, wire::MAX_FRAME_BYTES)
                         .await
                         .is_err()

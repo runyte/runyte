@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{App, CommandOutcome, Mode};
-use crate::input_grammar::InputGrammar;
 use crate::{
     command::{CommandId, CommandInvocation, InvocationParameters},
     keymap::{Binding, BindingTarget, KeySequence, Keymap},
@@ -170,14 +169,12 @@ impl App {
             .ranges()
             .iter()
             .map(|range| {
-                let (from, to) = if matches!(
+                let (from, to) = super::movement::selection_span(
+                    &self.buffers[pane.buffer],
+                    range,
                     pane.selection_semantics(),
-                    super::SelectionSemantics::HalfOpen
-                ) {
-                    (range.from(), range.to())
-                } else {
-                    super::operative_span(&self.buffers[pane.buffer], range)
-                };
+                    pane.selection.mode_imposed_linewise(),
+                );
                 plugin::editor::Span { from, to }
             })
             .collect()
@@ -260,7 +257,9 @@ impl App {
                 ),
         );
         self.configured_keymaps = Some(maps);
-        self.grammar.reset();
+        self.reset_program_input();
+        self.rebind_named_mode();
+        self.reset_program_input();
     }
 
     pub fn parse_command(

@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Native read-only discovery over the current keymap.
+use super::{
+    App, Buffer, InputEvent, KeyCode, KeySequence, KeyStroke, ListAction, ListPicker, Mode,
+    PickerItem, Selection,
+};
+use crate::{
+    command::discovery,
+    keymap::{BindingScope, Lookup},
+};
+use std::sync::Arc;
+
+pub(super) struct Capture {
+    pane: usize,
+    buffer: usize,
+    mode: Mode,
+    named_mode: Option<crate::keymap::mode_graph::ModeId>,
+    scope: BindingScope,
+    map: Arc<crate::keymap::Keymap>,
+    sequence: KeySequence,
+}
+
+impl Capture {
+    fn lookup(&self, sequence: &KeySequence) -> Lookup<'_> {
+        match self.named_mode {
+            Some(id) => self.map.lookup_named(id, sequence),
+            None => self.map.lookup_in(self.mode, self.scope, sequence),
+        }
+    }
+    fn mode_name(&self) -> &str {
+        self.named_mode
+            .and_then(|id| self.map.mode_graph()?.get(id))
+            .map(|mode| mode.name())
+            .unwrap_or(crate::keymap::actions::mode_name(self.mode))
+    }
+}
+
+impl App {
+    pub(super) fn describe_mode(&mut self) {
+        let Some((graph, id)) = self.keymap.mode_graph().zip(self.current_binding_mode()) else {
+            self.open_discovery_page(&format!("UI input state: {}\n", self.mode.label()));
+            return;
+        };
+        let mode = graph.get(id).expect("current graph identity");
+        let chain = graph
+            .chain(id)
+            .map(|id| graph.get(id).unwrap().name())
+            .collect::<Vec<_>>()
+            .join(" → ");
+        let mut text = format!("Describe mode: {}\n\nInheritance: {chain}\n\n", mode.name());
+        let authored = mode.authored();
+        let values = [
+            (
+                "inherits",
+                authored.inherits.clone().unwrap_or_else(|| "none".into()),
+                authored.inherits.is_some(),
+            ),
+            (
+                "unbound-keys",
+                match mode.unbound_keys() {
+                    crate::keymap::mode_graph::UnboundKeys::PassToBuffer => "pass-to-buffer",
+                    crate::keymap::mode_graph::UnboundKeys::Overwrite => "overwrite",
+                    crate::keymap::mode_graph::UnboundKeys::Report => "report",
+                }
+                .into(),
+                authored.unbound_keys.is_some(),
+            ),
+            (
+                "display-name",
+                mode.display_name().into(),
+                authored.display_name.is_some(),
+            ),
+        ];
+        for (property, value, declared) in values {
+            let source = if graph.property_is_configured(mode.name(), property) {
+                if let Some(location) = graph.property_source(mode.name(), property) {
+                    match location.line {
+                        Some(line) => format!("{}:{line}", location.file.display()),
+                        None => location.file.display().to_string(),
+                    }
+                } else {
+                    format!("configuration modes.{}.{}", mode.name(), property)
+                }
+            } else if declared {
+                format!("preset modes.{}.{}", mode.name(), property)
+            } else {
+                "schema default".into()
+            };
+            text.push_str(&format!("{property}: {value}\n  Source: {source}\n"));
+        }
+        let motion_source = graph.chain(id).find(|&candidate| {
+            let mode = graph.get(candidate).unwrap();
+            mode.authored().motions.is_some() || graph.motion_shorthand_applies(mode.name())
+        });
+        let source = motion_source
+            .map(|source| {
+                let owner = graph.get(source).unwrap();
+                if graph.motion_shorthand_applies(owner.name()) {
+                    format!(
+                        "editor.selecting_motions shorthand for modes.{}.motions",
+                        owner.name()
+                    )
+                } else if graph.property_is_configured(owner.name(), "motions") {
+                    match graph.property_source(owner.name(), "motions") {
+                        Some(location) => match location.line {
+                            Some(line) => format!(
+                                "{}:{line} (modes.{}.motions)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                            None => format!(
+                                "{} (modes.{}.motions)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                        },
+                        None => format!("configuration modes.{}.motions", owner.name()),
+                    }
+                } else {
+                    format!("preset modes.{}.motions", owner.name())
+                }
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "motions: {}\n  Source: {source}\n",
+            self.motion_policy().name()
+        ));
+        let source = graph
+            .selection_extent_source(id)
+            .map(|source| {
+                let owner = graph.get(source).unwrap();
+                if graph.property_is_configured(owner.name(), "selection-extent") {
+                    match graph.property_source(owner.name(), "selection-extent") {
+                        Some(location) => match location.line {
+                            Some(line) => format!(
+                                "{}:{line} (modes.{}.selection-extent)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                            None => format!(
+                                "{} (modes.{}.selection-extent)",
+                                location.file.display(),
+                                owner.name()
+                            ),
+                        },
+                        None => format!("configuration modes.{}.selection-extent", owner.name()),
+                    }
+                } else {
+                    format!("preset modes.{}.selection-extent", owner.name())
+                }
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "selection-extent: {}\n  Source: {source}\n",
+            graph.selection_extent(id).name()
+        ));
+        let hook_source = graph
+            .chain(id)
+            .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());
+        let hook = graph
+            .after_each(id)
+            .map(|program| {
+                crate::keymap::program_yaml(program)
+                    .and_then(|value| {
+                        serde_yaml::to_string(&value).map_err(|error| error.to_string())
+                    })
+                    .unwrap_or_else(|error| format!("unavailable: {error}"))
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_else(|| "none".into());
+        let source = hook_source
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "after-each") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                format!("{origin} modes.{name}.after-each")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!("after-each: {hook}\n  Source: {source}\n"));
+        self.open_discovery_page(&text);
+    }
+
+    pub(super) fn start_describe_key(&mut self) {
+        if self.has_input_overlay() || self.macro_replay.is_some() {
+            self.action_failed("Close the active overlay before describing a key");
+            return;
+        }
+        self.reset_program_input();
+        self.described_binding = None;
+        self.describe_key = Some(Capture {
+            pane: self.active_pane,
+            buffer: self.active().buffer,
+            mode: self.mode,
+            named_mode: self.current_binding_mode(),
+            scope: self.key_binding_scope(),
+            map: self.keymap.clone(),
+            sequence: KeySequence::default(),
+        });
+        self.status("Describe key: press a key sequence · Esc cancels");
+    }
+
+    pub(super) fn capture_described_input(&mut self, input: InputEvent) {
+        let Some(mut capture) = self.describe_key.take() else {
+            return;
+        };
+        if capture.pane != self.active_pane
+            || capture.buffer != self.active().buffer
+            || capture.mode != self.mode
+            || capture.named_mode != self.current_binding_mode()
+            || capture.scope != self.key_binding_scope()
+            || !Arc::ptr_eq(&capture.map, &self.keymap)
+        {
+            self.status("Describe key cancelled: view, mode or bindings changed");
+            return;
+        }
+        let key = match input {
+            InputEvent::Key(key) => key,
+            InputEvent::Text(text) if text.chars().count() == 1 => {
+                KeyStroke::char(text.chars().next().unwrap())
+            }
+            _ => {
+                self.status("Describe key cancelled");
+                return;
+            }
+        };
+        if key.code == KeyCode::Escape {
+            self.reset_program_input();
+            self.status("Describe key cancelled");
+            return;
+        }
+        let child = capture.sequence.is_empty()
+            && capture.scope == BindingScope::Terminal
+            && capture.map.terminal_input_route_named(
+                capture.named_mode,
+                key,
+                self.persistent_session,
+                self.config.editor.fast_pane_keys,
+            ) == crate::keymap::terminal_input::Route::Child;
+        capture.sequence.push(key.canonical_for_binding());
+        let mut text = format!(
+            "Describe key: {}\n\nView: {}\nMode: {}\n\n",
+            capture.sequence,
+            capture.scope.name(),
+            capture.mode_name()
+        );
+        if child {
+            text.push_str("Terminal input: this key is sent to the child process. Nothing was sent during inspection.\n");
+        } else {
+            match capture.lookup(&capture.sequence) {
+                Lookup::Prefix(_) if capture.sequence.len() < 8 => {
+                    self.status(format!(
+                        "Describe key: {} … · Esc cancels",
+                        capture.sequence
+                    ));
+                    self.describe_key = Some(capture);
+                    return;
+                }
+                Lookup::ExactAndPrefix { exact, .. } if capture.sequence.len() < 8 => {
+                    self.status(format!(
+                        "Describe key: {} … (exact: {}; longer chord pending) · Esc cancels",
+                        capture.sequence, exact.description
+                    ));
+                    self.describe_key = Some(capture);
+                    return;
+                }
+                Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                    if let Some(owner) = &binding.binding_mode {
+                        text.push_str(&format!("Supplying mode: {owner}\n"));
+                    }
+                    text.push_str(&format!(
+                        "Binding: {}\nAvailability: {}\n",
+                        binding.description,
+                        discovery::display::binding_availability(binding.availability)
+                    ));
+                    if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
+                        text.push_str(&format!("Source: runtime plugin action {id}\n"));
+                    } else if binding.source_paths.is_empty() {
+                        text.push_str("Source: built-in keymap\n");
+                    } else {
+                        for path in &binding.source_paths {
+                            match self.config.key_sources.location(path) {
+                                Some(location) => text.push_str(&format!(
+                                    "Source: {}{} (keys.{})\n",
+                                    location.file.display(),
+                                    location
+                                        .line
+                                        .map(|line| format!(":{line}"))
+                                        .unwrap_or_else(|| " (line unavailable)".into()),
+                                    path.join(".")
+                                )),
+                                None => text.push_str(&format!(
+                                    "Source: configuration keys.{} (file/line unavailable)\n",
+                                    path.join(".")
+                                )),
+                            }
+                        }
+                    }
+                    text.push('\n');
+                    text.push_str(&discovery::binding_steps(binding, capture.scope));
+                    match discovery::binding_yaml(
+                        binding,
+                        capture.mode,
+                        self.config.keys.as_ref(),
+                        &capture.map,
+                    ) {
+                        Ok(yaml) => {
+                            text.push_str(&format!(
+                                "\nCopy with :{}\n\n{}",
+                                discovery::COPY_BINDING,
+                                yaml
+                            ));
+                            self.described_binding = Some(yaml);
+                        }
+                        Err(reason) => {
+                            text.push_str(&format!("\nYAML copy unavailable: {reason}\n"))
+                        }
+                    }
+                }
+                _ => {
+                    let mut prefix = capture.sequence.clone();
+                    prefix.pop();
+                    if let Lookup::ExactAndPrefix { exact, .. } = capture.lookup(&prefix) {
+                        text.push_str(&format!("Prefix {prefix} also binds {}. In Insert/Replace, an unmatched suffix resolves that exact binding and reprocesses the suffix; modal input reports no binding. Neither was executed here.\n", exact.description));
+                    }
+                    let literal = capture
+                        .named_mode
+                        .and_then(|id| capture.map.mode_graph()?.get(id))
+                        .is_some_and(|mode| {
+                            mode.unbound_keys() != crate::keymap::mode_graph::UnboundKeys::Report
+                        });
+                    text.push_str(if literal {
+                        "No keymap binding. Literal text and editing fallback remain owned by the input grammar.\n"
+                    } else {
+                        "No keymap binding. Counts, registers and UI-owned keys retain their input-layer meaning.\n"
+                    });
+                }
+            }
+        }
+        text.push_str("\nInspection did not execute the binding.\n");
+        self.open_discovery_page(&text);
+    }
+
+    pub(super) fn open_discovery_page(&mut self, text: &str) {
+        self.leave_directory_tree();
+        let buffer = self
+            .discovery_buffer
+            .filter(|id| !self.closed_buffers.contains(id));
+        let buffer = match buffer {
+            Some(id) => {
+                self.buffers[id].replace_virtual_text(text);
+                id
+            }
+            None => {
+                self.buffers
+                    .push(Buffer::virtual_text("[key discovery]", text));
+                self.syntax.push(None);
+                self.buffers.len() - 1
+            }
+        };
+        self.discovery_buffer = Some(buffer);
+        self.push_jump();
+        let pane = self.active_mut();
+        pane.retarget(buffer);
+        pane.replace_selection(Selection::point(0));
+        pane.scroll_row = 0;
+        pane.scroll_col = 0;
+        pane.scroll_wrap = 0;
+        self.set_editing_role(Mode::Normal);
+    }
+
+    pub(super) fn open_action_browser(&mut self) {
+        let mode = self.mode;
+        let scope = self.key_binding_scope();
+        let capabilities = self.command_capabilities();
+        let defaults = discovery::BindingIndex::new(
+            &crate::keymap::keymap_for(self.keymap.fast_pane_keys()),
+            mode,
+            scope,
+        );
+        let effective = discovery::BindingIndex::new_named(
+            self.keymap(),
+            mode,
+            scope,
+            self.current_binding_mode(),
+        );
+        let mut items = Vec::new();
+        let mut actions = Vec::new();
+        for id in discovery::identities() {
+            let d = id.descriptor().unwrap();
+            let availability = capabilities.id_availability(id);
+            let bindable = discovery::admitted_here(id, mode, scope);
+            let writable = self.active_terminal().is_some()
+                || scope == BindingScope::DirectoryTree
+                || !self.active_buffer().is_read_only()
+                || !d.policy.requires_writable_buffer;
+            let usable = bindable && writable && availability.is_available();
+            let details = format!(
+                "{}\nBinding admission here: {}\nWritable-buffer gate: {}\nCapability/context: {}\n",
+                discovery::details_indexed(id, mode, scope, &defaults, &effective),
+                bindable,
+                writable,
+                discovery::display::command_availability(&availability)
+            );
+            let index = actions.len();
+            let mut item = PickerItem::new(d.metadata.name, d.metadata.description, index)
+                .with_preview(&details);
+            if usable {
+                item = item.with_tag("Current view and mode");
+            }
+            items.push(item);
+            actions.push(ListAction::ActionDetails(details));
+        }
+        self.list_actions = actions;
+        self.settings_view = None;
+        self.list = Some(
+            ListPicker::new("Actions", items)
+                .with_primary_action("inspect")
+                .with_tags(vec!["Current view and mode".into()])
+                .with_key_legend(),
+        );
+        self.list.as_mut().unwrap().show_preview = true;
+    }
+
+    pub(super) fn copy_described_binding(&mut self) {
+        let Some(yaml) = self.described_binding.as_ref() else {
+            self.action_failed(format!(
+                "Inspect a copyable binding with :{} first",
+                discovery::DESCRIBE_KEY
+            ));
+            return;
+        };
+        match self.ports.clipboard().write(yaml) {
+            Ok(()) => self.status("Copied binding as YAML"),
+            Err(error) => self.action_failed(error.to_string()),
+        }
+    }
+}

@@ -20,7 +20,7 @@ use tokio::{
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
-const SUPPORTED_HOSTS: &str = ">=0.3.0, <0.5.0";
+const SUPPORTED_HOSTS: &str = ">=0.3.0, <0.6.0";
 /// Shown when every live host was registered from another environment, which
 /// is what an MCP client that starts servers with a reduced environment sees.
 pub(super) const HIDDEN_HELP: &str = "Running Runyte workspaces exist but were registered from a different environment: XDG_RUNTIME_DIR or XDG_CACHE_HOME here differs from the editor's. Configure the MCP client to pass both variables through to runyte mcp and restart it, or rerun with include_hidden=true.";

@@ -662,7 +662,7 @@ fn effective_preview_navigation_keeps_pane_precedence_and_remapped_semantics() {
         command::Mode,
         keymap::{BindingScope, KeySequence},
     };
-    let section = serde_json::from_value(serde_json::json!({"ui": {"native-preview": {"back": ["F8"]}}, "scopes": {"media": {"normal": {"F7": "media-zoom-in"}}}})).unwrap();
+    let section = serde_json::from_value(serde_json::json!({"ui": {"native-preview": {"back": ["F8"]}}, "bind": {"media": {"F7": "media-zoom-in"}}})).unwrap();
     let compiled = runyte::keymap::configured::compile(&section, runyte::keymap::default_keymap());
     assert!(compiled.errors.is_empty());
     let bindings = compiled
@@ -1047,7 +1047,7 @@ fn focus_from_an_old_overlay_preserves_commands_across_intervening_preview_paint
     let destination = Some((1, 4));
     let down = KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL);
     let section = serde_json::from_value(
-        serde_json::json!({"bind": {"normal": {"Ctrl-Down": "focus-window-down"}}}),
+        serde_json::json!({"bind": {"normal": {"Ctrl-Down": "pane-focus-down"}}}),
     )
     .unwrap();
     let compiled = runyte::keymap::configured::compile(&section, runyte::keymap::default_keymap());

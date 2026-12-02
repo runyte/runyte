@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::App;
-use crate::input_grammar::InputGrammar;
 use crate::{
     buffer::{Buffer, GeneratedViewIdentity},
     plugin::{application as api, view},
@@ -226,7 +225,7 @@ impl App {
                 query_revision: self.plugin_view_query_revision(buffer),
             })
             .collect();
-        self.grammar.reset();
+        self.reset_program_input();
         true
     }
 
@@ -337,6 +336,7 @@ impl App {
                     id,
                     positions,
                     saved.selection.primary_index(),
+                    saved.selection.clone(),
                     row_map(saved.scroll_row),
                     saved.scroll_wrap,
                     saved.scroll_col,
@@ -350,7 +350,7 @@ impl App {
             *name = model.model.title.clone();
         }
         let after = &self.buffers[buffer];
-        for (id, positions, primary, scroll, scroll_wrap, scroll_col) in captures {
+        for (id, positions, primary, extent_source, scroll, scroll_wrap, scroll_col) in captures {
             let ranges = positions
                 .into_iter()
                 .map(|(anchor, head, reverse)| {
@@ -367,7 +367,7 @@ impl App {
                 .collect();
             let pane = self.panes.get_mut(&id).unwrap();
             let position = ViewPosition {
-                selection: Selection::new(ranges, primary),
+                selection: Selection::new(ranges, primary).with_extent_from(&extent_source),
                 scroll_row: scroll.min(after.last_row()),
                 scroll_wrap,
                 scroll_col,
@@ -381,7 +381,7 @@ impl App {
         }
         for pane in self.panes.values_mut() {
             pane.jumps.map_selections(buffer, |selection| {
-                selection.transform(|range| {
+                selection.transform_coordinates(|range| {
                     let point = |offset| {
                         let line = before.offset_to_row(offset);
                         let column = offset.saturating_sub(before.line_to_offset(line));

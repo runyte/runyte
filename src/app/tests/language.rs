@@ -5000,3 +5000,131 @@ fn a_restart_that_moves_a_document_still_closes_the_old_servers_popups() {
 
     fs::remove_dir_all(workspace.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn server_edits_during_a_program_wait_keep_separate_undo_and_atomic_validation() {
+    for accepted in [false, true] {
+        let (mut app, path, mut queue) = rust_app("abcde\n");
+        ready(&mut app, Encoding::Utf8);
+        app.keymap = super::key_actions::program_app(&[
+            EditorCommand::DeleteSelection,
+            EditorCommand::FindNextChar,
+            EditorCommand::DeleteSelection,
+        ])
+        .keymap;
+        key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+        deliver_document_edits(
+            &mut app,
+            &mut queue,
+            vec![DocumentEdit {
+                path,
+                version: None,
+                edits: vec![if accepted {
+                    edit(0, 0, 0, "x")
+                } else {
+                    edit(100, 0, 0, "x")
+                }],
+            }],
+            true,
+        );
+        if accepted {
+            assert_eq!(app.awaiting_character_command(), None);
+            assert_eq!(text(&app), "xbcde\n");
+            app.execute_editor_command(EditorCommand::Undo).unwrap();
+            assert_eq!(text(&app), "bcde\n");
+            app.execute_editor_command(EditorCommand::Undo).unwrap();
+            assert_eq!(text(&app), "abcde\n");
+        } else {
+            assert_eq!(
+                app.awaiting_character_command(),
+                Some(EditorCommand::FindNextChar)
+            );
+            assert_eq!(text(&app), "bcde\n");
+            press(&mut app, 'd');
+            app.execute_editor_command(EditorCommand::Undo).unwrap();
+            assert_eq!(text(&app), "abcde\n");
+        }
+    }
+}
+
+#[test]
+fn requested_completion_does_not_split_default_insert_undo() {
+    let (mut app, _, mut queue) = rust_app("");
+    ready(&mut app, Encoding::Utf8);
+    press(&mut app, 'i');
+    for c in "foo".chars() {
+        press(&mut app, c);
+    }
+    drain(&mut queue);
+    key(&mut app, KeyCode::Char('x'), Modifiers::CONTROL);
+    assert!(!app.lsp_requests.is_empty());
+    for c in "bar".chars() {
+        press(&mut app, c);
+    }
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(text(&app), "foobar");
+    app.execute_editor_command(EditorCommand::Undo).unwrap();
+    assert_eq!(text(&app), "");
+}
+
+#[test]
+fn completion_does_not_request_or_open_overlay_when_insert_role_is_absent() {
+    let (mut app, _, mut queue) = rust_app("left\n");
+    ready(&mut app, Encoding::Utf8);
+    drain(&mut queue);
+    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {defaults: false, bind: {normal: {F5: open-command-palette}}}").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    app.execute_editor_command(EditorCommand::TriggerCompletion)
+        .unwrap();
+    assert!(app.status_error, "{}", app.status);
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(app.completion.is_none());
+    assert!(
+        drain(&mut queue)
+            .iter()
+            .all(|command| !matches!(command, LspCommand::Request { .. }))
+    );
+}
+
+#[test]
+fn code_action_ranges_preserve_dev_characterwise_and_select_line_contract() {
+    for (range, half_open, line, expected) in [
+        (Range::new(1, 3), false, false, (1, 4)),
+        (Range::new(3, 1), true, false, (1, 4)),
+        (Range::point(0), false, true, (0, 12)),
+    ] {
+        let (mut app, _path, mut queue) = rust_app("fn main() {}\n");
+        ready(&mut app, Encoding::Utf8);
+        drain(&mut queue);
+        app.active_mut().replace_selection(Selection::single(range));
+        if line {
+            press(&mut app, 'x');
+        }
+        if half_open {
+            app.active_mut()
+                .mark_selection_semantics(SelectionSemantics::HalfOpen);
+        }
+        app.lsp_code_actions();
+        let commands = drain(&mut queue);
+        let actual = commands
+            .iter()
+            .find_map(|command| match command {
+                LspCommand::Request { kind, .. } => match kind.as_ref() {
+                    RequestKind::CodeActions { range, .. } => Some(*range),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            actual,
+            LspRange::new(
+                LspPosition::new(0, expected.0),
+                LspPosition::new(0, expected.1)
+            )
+        );
+    }
+}

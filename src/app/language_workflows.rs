@@ -6,9 +6,9 @@
 use super::{
     ActionEntry, App, Assoc, BTreeMap, Buffer, BufferAction, BufferKind, Change, ChangeSync,
     Completion, CompletionSource, CompletionState, ContextAction, ContextActionMenu, DocumentEdit,
-    DocumentState, Encoding, FailureClass, HashMap, HashSet, HoverState, InputGrammar, KeyCode,
-    KeyStroke, ListAction, ListPicker, ListPurpose, LspCommand, LspEvent, LspHandle, LspRange,
-    Mode, Modifiers, Offset, PATH_COMPLETION_ITEM_LIMIT_PER_ROOT, Path, PathActionMenu, PathBuf,
+    DocumentState, Encoding, FailureClass, HashMap, HashSet, HoverState, KeyCode, KeyStroke,
+    ListAction, ListPicker, ListPurpose, LspCommand, LspEvent, LspHandle, LspRange, Mode,
+    Modifiers, Offset, PATH_COMPLETION_ITEM_LIMIT_PER_ROOT, Path, PathActionMenu, PathBuf,
     PathClipboardTarget, PathPopup, PendingRequest, PickerItem, PromptKind, Range, Register,
     RequestKind, Response, Result, SPECIAL_BUFFER_RETENTION_LIMIT, SearchMode, Selection,
     SelectionSemantics, ServerId, ServerState, SignatureContext, SignatureState, TerminalAction,
@@ -17,8 +17,8 @@ use super::{
     WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
     buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
     from_lsp_range, is_word_completion_character, language_completion_prefix_start, open_or_new,
-    operative_span, path_token_before, push_matching_words, response_name, row_is_not_before,
-    to_lsp_position, word_bounds, word_token_before, workspace_edit_path_identity,
+    path_token_before, push_matching_words, response_name, row_is_not_before, to_lsp_position,
+    word_bounds, word_token_before, workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
 use super::{SessionAction, SessionActionMenu};
@@ -1079,7 +1079,7 @@ impl App {
         let encoding = self.encoding_for(&server);
         let text = self.buffers[buffer_id].text();
         let range = self.active().selection.primary();
-        let (from, to) = operative_span(&self.buffers[buffer_id], &range);
+        let (from, to) = self.inclusive_operative_range(&range);
         let lsp_range = LspRange::new(
             to_lsp_position(text, from, encoding),
             to_lsp_position(text, to, encoding),
@@ -1453,7 +1453,7 @@ impl App {
         pane.retarget(buffer);
         pane.replace_selection(Selection::point(offset));
         pane.preserve_scroll = false;
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         self.status(format!(
             "{}: {} result{}{}",
             directory.map_or_else(
@@ -1908,7 +1908,7 @@ impl App {
             None if self.explicit_completion_session().is_some() => return,
             _ => {}
         }
-        if !matches!(self.mode, Mode::Insert | Mode::Replace) || self.active().buffer != buffer {
+        if !self.accepts_text_input() || self.active().buffer != buffer {
             self.completion = None;
             return;
         }
@@ -2403,6 +2403,9 @@ impl App {
                 return Err(DocumentEditFailure::OverlappingEdits { path });
             }
             let transaction = Transaction::new(changes);
+            if !self.executing_program && buffer_id.is_some_and(|id| self.owns_program_buffer(id)) {
+                staged.commit_undo_group();
+            }
             if !staged.apply(&transaction) {
                 continue;
             }
@@ -2423,6 +2426,7 @@ impl App {
         for edit in planned {
             match edit.target {
                 PlannedTarget::Existing { buffer_id, staged } => {
+                    self.interrupt_program_edit(buffer_id);
                     let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
                     let watched = self.syntax[buffer_id].is_some()
                         || self.pending_syntax.contains_key(&buffer_id)
@@ -2785,6 +2789,12 @@ impl App {
         match command {
             EditorCommand::ListCloseTarget => self.request_list_close(),
             EditorCommand::ListOpenActions => {
+                if let Some(action @ (ListAction::Macro(_) | ListAction::ConfiguredMacro(_))) =
+                    self.selected_list_action()
+                {
+                    self.open_macro_actions(action);
+                    return Ok(());
+                }
                 if let Some(ListAction::PluginEntry(index)) = self.selected_list_action() {
                     self.open_plugin_manager_actions(index);
                     return Ok(());
@@ -3382,7 +3392,7 @@ impl App {
             actions,
             selected: 0,
         });
-        self.grammar.reset();
+        self.reset_program_input();
         true
     }
 
@@ -4229,7 +4239,23 @@ impl App {
             Some(ListAction::SyntaxOutline { buffer, target }) => {
                 self.jump_to_syntax_outline(buffer, target)
             }
+            Some(ListAction::ActionDetails(text)) => self.open_discovery_page(&text),
             Some(ListAction::Macro(register)) => self.replay_macro(register, 1)?,
+            Some(ListAction::ConfiguredMacro(name)) => {
+                self.replay_configured_macro(crate::keymap::macros::Binding::Named(name), 1)?
+            }
+            Some(ListAction::CopyMacro(selector)) => self.copy_macro(Some(&selector)),
+            Some(ListAction::SaveMacro(register)) => {
+                self.open_prompt_with_value(
+                    PromptKind::Command,
+                    format!(
+                        "macro-save {} {}",
+                        crate::keymap::macros::recording_name(register),
+                        crate::keymap::macros::register_selector(register)
+                    ),
+                );
+            }
+            Some(ListAction::MacroListBack) => self.open_macro_list(),
             Some(ListAction::GitNetworkRef(reference)) => {
                 self.open_git_network(crate::git::NetworkScope::Ref(reference))
             }

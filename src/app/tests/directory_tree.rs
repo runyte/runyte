@@ -1172,8 +1172,10 @@ fn tree_search_wraps_visible_names_without_searching_or_editing_the_pane() {
     assert_eq!(app.directory_tree.selected, root.join("λ-alpha.txt"));
     key(&mut app, KeyCode::Char('n'), Modifiers::CONTROL);
     assert_eq!(app.directory_tree.selected, root.join("Alpha.txt"));
-    key(&mut app, KeyCode::Char('p'), Modifiers::CONTROL);
+    key(&mut app, KeyCode::Char('N'), Modifiers::NONE);
     assert_eq!(app.directory_tree.selected, root.join("λ-alpha.txt"));
+    assert!(app.directory_tree.focused);
+    assert_eq!(app.mode, Mode::Normal);
     key(&mut app, KeyCode::Char('/'), Modifiers::NONE);
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(app.directory_tree.selected, root.join("Alpha.txt"));
@@ -1823,5 +1825,236 @@ fn focused_tree_refuses_exactly_what_help_leaves_out() {
             "{command:?} should reach ordinary dispatch"
         );
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn inherited_previous_search_program_preserves_tree_mode() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    fs::write(root.path().join("one.txt"), "").unwrap();
+    fs::write(root.path().join("two.txt"), "").unwrap();
+    let mut app = App::new_in_isolated_project(
+        root.path(),
+        HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
+            String::new(),
+        ))))),
+    )
+    .unwrap();
+    chord(&mut app, 'd');
+    app.prepare_view(geometry(120, 30));
+    wait_for_tree_rows(&mut app, 3);
+    assert!(app.directory_tree.search("txt").unwrap());
+    let selected = app.directory_tree.selected.clone();
+    press(&mut app, 'N');
+    assert_ne!(app.directory_tree.selected, selected);
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(app.directory_tree.focused);
+}
+
+#[test]
+fn conditional_tree_keys_preserve_root_directory_file_and_split_behavior() {
+    let (mut app, root) = isolated("tree-conditional-keys");
+    let sub = root.join("sub");
+    let file = sub.join("inner.txt");
+    fs::create_dir(&sub).unwrap();
+    fs::write(&file, "inner").unwrap();
+    chord(&mut app, 'd');
+    app.directory_tree.refresh(root.clone());
+    wait_for_tree_rows(&mut app, 2);
+    app.directory_tree.selected = root.clone();
+    press(&mut app, 'h');
+    assert!(tree_row_expanded(&app, &root));
+    assert_eq!(app.directory_tree.selected, root);
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(!tree_row_expanded(&app, &root));
+    key(&mut app, KeyCode::Right, Modifiers::NONE);
+    wait_for_tree_rows(&mut app, 2);
+    press(&mut app, 'l');
+    assert_eq!(app.directory_tree.selected, sub);
+    press(&mut app, 'v');
+    wait_for_tree_rows(&mut app, 3);
+    assert!(tree_row_expanded(&app, &sub));
+    assert_eq!(app.panes.len(), 1);
+    press(&mut app, 's');
+    assert!(!tree_row_expanded(&app, &sub));
+    assert_eq!(app.panes.len(), 1);
+    press(&mut app, 'l');
+    wait_for_tree_rows(&mut app, 3);
+    press(&mut app, 'l');
+    assert_eq!(app.directory_tree.selected, file);
+    press(&mut app, 'l');
+    assert_eq!(
+        app.directory_tree.selected, file,
+        "right on a file is a no-op"
+    );
+    key(&mut app, KeyCode::Left, Modifiers::NONE);
+    assert_eq!(app.directory_tree.selected, sub);
+    press(&mut app, 'h');
+    assert!(!tree_row_expanded(&app, &sub));
+    press(&mut app, 'h');
+    assert_eq!(app.directory_tree.selected, root);
+    for open in [KeyCode::Char('v'), KeyCode::Char('s'), KeyCode::Enter] {
+        app.directory_tree.selected = sub.clone();
+        press(&mut app, 'l');
+        wait_for_tree_rows(&mut app, 3);
+        app.directory_tree.selected = file.clone();
+        let panes = app.panes.len();
+        key(&mut app, open, Modifiers::NONE);
+        if panes > 1 {
+            assert!(app.directory_tree_destination.is_some());
+            press(&mut app, '1');
+        }
+        assert_eq!(app.active_buffer().path.as_deref(), Some(file.as_path()));
+        assert!(!app.directory_tree.focused);
+        assert_eq!(app.panes.len(), panes + usize::from(open != KeyCode::Enter));
+        chord(&mut app, 'd');
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn tree_search_actions_refuse_document_context_and_document_search_refuses_tree() {
+    let (mut app, root) = isolated("tree-search-identities");
+    let before = app.active().selection.clone();
+    for command in [
+        EditorCommand::DirectoryTreeSearch,
+        EditorCommand::DirectoryTreeSearchNext,
+        EditorCommand::DirectoryTreeSearchPrevious,
+    ] {
+        app.execute_editor_command(command).unwrap();
+        assert!(app.status_error, "{command:?}");
+        assert!(!app.directory_tree.focused);
+        assert_eq!(app.active().selection, before);
+    }
+    chord(&mut app, 'd');
+    wait_tree(&mut app);
+    let selected = app.directory_tree.selected.clone();
+    for command in [
+        EditorCommand::SearchRegex,
+        EditorCommand::SearchNext,
+        EditorCommand::SearchPrevious,
+    ] {
+        app.execute_editor_command(command).unwrap();
+        assert!(app.status_error, "{command:?}");
+        assert!(app.directory_tree.focused);
+        assert_eq!(app.directory_tree.selected, selected);
+        assert_eq!(app.active().selection, before);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn directory_tree_configuration_uses_tree_search_identities() {
+    for (name, accepted) in [
+        ("search-regex", false),
+        ("search-next", false),
+        ("search-previous", false),
+        ("directory-tree-search", true),
+        ("directory-tree-search-next", true),
+        ("directory-tree-search-previous", true),
+    ] {
+        let mut config = Config::default();
+        config
+            .merge_keys_source(&format!("bind:\n  directory-tree:\n    F6: {name}\n"))
+            .unwrap();
+        let result = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert_eq!(
+            result.errors.is_empty(),
+            accepted,
+            "{name}: {:?}",
+            result.errors
+        );
+    }
+}
+
+#[test]
+fn temporary_mode_ends_at_tree_and_help_boundaries() {
+    let (mut app, root) = isolated("temporary-directory-help");
+    app.open_explorer(Some(root.clone())).unwrap();
+    for sequence in ["x", "Space d d", "Space ? j"] {
+        for stroke in crate::keymap::KeySequence::parse(sequence)
+            .unwrap()
+            .as_slice()
+        {
+            app.handle_input(crate::input::InputEvent::Key(*stroke))
+                .unwrap();
+        }
+        assert_eq!(app.line_select.is_some(), sequence == "x");
+    }
+    assert_eq!(app.key_binding_scope(), crate::keymap::BindingScope::Help);
+    assert_eq!(app.binding_mode_name().as_deref(), Some("help"));
+    let enter = crate::keymap::KeySequence::parse("Enter").unwrap();
+    if let crate::keymap::Lookup::Exact(binding) = app.lookup_active_binding(&enter) {
+        assert_ne!(binding.target.name(), "directory-open-entry");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn temporary_mode_ends_on_pane_focus_and_buffer_switch() {
+    let (mut app, root) = isolated("temporary-pane-buffer");
+    let source = app.active_pane;
+    app.execute(CommandInvocation::split_vertical(None))
+        .unwrap();
+    let other = app.active_pane;
+    app.activate_pane(source);
+    app.open_explorer(Some(root.clone())).unwrap();
+    key(&mut app, KeyCode::Char('x'), Modifiers::NONE);
+    assert!(app.line_select.is_some());
+    app.activate_pane(other);
+    assert!(app.line_select.is_none());
+    app.activate_pane(source);
+    app.enter_named_binding_mode("normal");
+    key(&mut app, KeyCode::Char('x'), Modifiers::NONE);
+    assert!(app.line_select.is_some());
+    app.open_scratch_buffer();
+    assert!(app.line_select.is_none());
+    let expected = app.binding_mode_name();
+    key(&mut app, KeyCode::Char('j'), Modifiers::NONE);
+    assert_eq!(app.binding_mode_name(), expected);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn direct_tree_focus_discards_a_temporary_mode() {
+    let (mut app, root) = isolated("temporary-direct-tree");
+    key(&mut app, KeyCode::Char('x'), Modifiers::NONE);
+    assert!(app.line_select.is_some());
+    app.enter_directory_tree();
+    assert!(app.line_select.is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
+    let (mut app, root) = isolated("supplied-tree-search");
+    fs::write(root.join("alpha.txt"), "unchanged").unwrap();
+    fs::write(root.join("beta.txt"), "unchanged").unwrap();
+    app.config.merge_keys_source("bind: {directory-tree: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &app.config,
+        crate::keymap::default_keymap(),
+    );
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    app.open_file(root.join("alpha.txt")).unwrap();
+    chord(&mut app, 'd');
+    wait_tree(&mut app);
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(
+        app.directory_tree.selected,
+        root.join("beta.txt"),
+        "{}",
+        app.status
+    );
+    assert_ne!(app.mode, Mode::Command);
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    assert_eq!(app.directory_tree.selected, root.join("beta.txt"));
+    assert!(app.status_error);
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
+    assert_eq!(app.directory_tree.selected, root);
     fs::remove_dir_all(root).unwrap();
 }

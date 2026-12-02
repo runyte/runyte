@@ -11,6 +11,7 @@ import sys
 import time
 import unittest
 
+from application import ReleaseRange
 from jsonschema import Draft202012Validator
 from node_reader import REGISTRATION_TIMEOUT, ResponseReader, stderr_snapshot
 
@@ -87,11 +88,14 @@ class NodeTasksTests(unittest.TestCase):
         return result
 
     def test_supported_host_release_boundaries_and_spelling(self):
-        cases = [
-            ('0.3.0', True), ('0.3.9', True), ('0.3.0+build.01-x', True),
-            ('0.3.18446744073709551615', True),
-            ('0.4.0', True), ('0.4.9+build.1', True),
-            ('0.2.999', False), ('0.5.0', False), ('1.0.0', False),
+        self.send(HOST[0])
+        declared = ReleaseRange(self.registration()['runyte'])
+        # Derive acceptance from the actual registration, so a widened declaration
+        # cannot silently retain an older runtime allowlist.
+        versions = [f'0.{minor}.{patch}' for minor in range(8)
+                    for patch in ('0', '9+build.01-x', '18446744073709551615')]
+        versions.append('1.0.0')
+        cases = [(version, declared.contains(version)) for version in versions] + [
             ('0.3.0-rc.1', False), ('0.3.1-dev+build', False),
             ('0.3.01', False), ('00.3.0', False), ('0.03.0', False),
             ('0.3', False), ('0.3.0.1', False), ('0.3.-1', False),
@@ -118,7 +122,7 @@ class NodeTasksTests(unittest.TestCase):
                                 lambda: (child.poll(), stderr_snapshot(
                                     lambda maximum: os.read(child.stderr.fileno(), maximum))), LIMIT)
                             registration = reader.registration(launched_at)
-                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.5.0')
+                        self.assertEqual(registration['runyte'], '>=0.3.0, <0.6.0')
                         self.assertEqual(registration['required_features'], [])
                         self.assertEqual(registration['optional_features'], [])
                     else:

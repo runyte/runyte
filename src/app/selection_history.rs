@@ -21,7 +21,8 @@ struct State {
     selection: Selection,
     semantics: SelectionSemantics,
     mode: Mode,
-    line_select: Option<Mode>,
+    binding_mode: Option<String>,
+    line_select: Option<super::binding_modes::TemporaryMode>,
 }
 
 /// What a selection is made in: a pane's buffer or a terminal's review.
@@ -31,7 +32,7 @@ enum Subject {
     Terminal(TerminalId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Origin {
     pane: usize,
     subject: Subject,
@@ -87,11 +88,30 @@ impl App {
         };
         // History never re-enters an editing mode or reopens a prompt.
         let source_mode = mode;
-        let mode = if mode == Mode::Select {
-            Mode::Select
+        let source_name = if self.mode == Mode::Command {
+            self.prompt_origin_binding_mode.clone()
+        } else {
+            self.binding_mode_name()
+        };
+        let source_policy = self.source_unbound_key_policy(source_mode, source_name.as_deref());
+        let mode = if matches!(
+            source_policy,
+            crate::keymap::mode_graph::UnboundKeys::Report
+        ) && source_mode != Mode::List
+        {
+            source_mode
         } else {
             Mode::Normal
         };
+        let binding_mode = (mode == source_mode)
+            .then(|| {
+                if self.mode == Mode::Command {
+                    self.prompt_origin_binding_mode.clone()
+                } else {
+                    self.binding_mode_name()
+                }
+            })
+            .flatten();
         if let Some(id) = self.active_terminal() {
             // Live output has no selection; only a review snapshot does.
             let (generation, selection) = self.terminals.get(id)?.review_selection_state()?;
@@ -106,7 +126,8 @@ impl App {
                     selection: selection.clone(),
                     semantics: SelectionSemantics::default(),
                     mode,
-                    line_select: self.line_select,
+                    binding_mode,
+                    line_select: self.line_select.clone(),
                 },
             });
         }
@@ -118,19 +139,21 @@ impl App {
             subject: Subject::Buffer(pane.buffer),
             revision: self.active_buffer().revision(),
             state: State {
-                selection: if matches!(source_mode, Mode::Insert | Mode::Replace) {
+                selection: if source_policy != crate::keymap::mode_graph::UnboundKeys::Report {
                     self.normal_mode_selection(
                         pane.buffer,
                         pane.selection.clone(),
                         pane.selection_semantics,
                         source_mode,
+                        source_name.as_deref(),
                     )
                 } else {
                     pane.selection.clone()
                 },
                 semantics: pane.selection_semantics,
                 mode,
-                line_select: self.line_select,
+                binding_mode,
+                line_select: self.line_select.clone(),
             },
         })
     }
@@ -161,8 +184,14 @@ impl App {
                 None => {}
             }
         }
+        let origin_pane = self.active_pane;
         let before = (outer && self.selection_prompt_origin.is_none())
-            .then(|| self.capture_selection_origin())
+            .then(|| {
+                self.active_mut()
+                    .program_selection_origin
+                    .clone()
+                    .or_else(|| self.capture_selection_origin())
+            })
             .flatten();
         let epoch = self.selection_history_epoch;
         self.selection_action_depth += 1;
@@ -170,7 +199,26 @@ impl App {
         self.selection_action_depth -= 1;
         if outer {
             self.follow_append_insert();
-            if self.mode == Mode::Command {
+            if self.active_pane != origin_pane && self.mode != Mode::Command {
+                self.selection_prompt_origin = None;
+            }
+        }
+        if outer
+            && self.active_pane != origin_pane
+            && let Some(pane) = self.panes.get_mut(&origin_pane)
+        {
+            pane.program_selection_origin = None;
+        }
+        if outer && self.active_pane == origin_pane {
+            if self.awaiting_character_command().is_some()
+                || self
+                    .macro_replay
+                    .as_ref()
+                    .is_some_and(|replay| !replay.commands.is_empty())
+            {
+                self.active_mut().program_selection_origin = before;
+            } else if self.mode == Mode::Command {
+                self.active_mut().program_selection_origin = None;
                 // A prompt is part of the operation it collects, not a
                 // sequence of selection changes. Retain one bounded origin.
                 if self.selection_prompt_origin.is_none()
@@ -182,6 +230,7 @@ impl App {
                     });
                 }
             } else {
+                self.active_mut().program_selection_origin = None;
                 let before = match self.selection_prompt_origin.take() {
                     Some(prompt) if !prompt.cancelled => Some(prompt.origin),
                     Some(_) => None,
@@ -195,6 +244,12 @@ impl App {
             }
         }
         result
+    }
+
+    pub(super) fn finish_program_selection_history(&mut self) {
+        if let Some(origin) = self.active_mut().program_selection_origin.take() {
+            self.record_selection_action(origin);
+        }
     }
 
     fn record_selection_action(&mut self, before: Origin) {
@@ -355,7 +410,7 @@ impl App {
                 }
             }
         }
-        self.mode = target.mode;
+        self.restore_binding_mode(target.mode, target.binding_mode.as_deref());
         self.line_select = target.line_select;
         self.status(if redo {
             "selection redo"

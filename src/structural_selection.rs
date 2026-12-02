@@ -5,7 +5,7 @@
 use crate::{
     command::Mode,
     jumplist::SelectionSemantics,
-    selection::{Range, Selection},
+    selection::{Range, Selection, SelectionExtent},
     syntax::{
         DelimiterPair, DocumentSyntax, Registry, SyntaxCapture, SyntaxError, SyntaxObject,
         SyntaxObjectPart, SyntaxRange, SyntaxSelectionRange, SyntaxSelectionTransform,
@@ -100,12 +100,15 @@ fn lexical_enclosing_delimiter(
 
 #[derive(Clone, Debug)]
 struct ExpansionFrame {
+    binding_mode: Option<String>,
     before: SelectionSnapshot,
     after: SelectionSnapshot,
 }
 
 #[derive(Clone, Debug)]
 struct SelectionSnapshot {
+    extent: SelectionExtent,
+    mode_imposed_linewise: bool,
     ranges: Vec<DirectedRange>,
     primary: usize,
     mode: Mode,
@@ -155,6 +158,8 @@ impl SelectionSnapshot {
             })
             .collect::<Result<_, SyntaxError>>()?;
         Ok(Self {
+            extent: selection.extent(),
+            mode_imposed_linewise: selection.mode_imposed_linewise(),
             ranges,
             primary: selection.primary_index(),
             mode,
@@ -175,11 +180,26 @@ impl SelectionSnapshot {
                 })
             })
             .collect::<Result<_, SyntaxError>>()?;
-        Ok(Selection::new(ranges, self.primary))
+        let selection = Selection::new(ranges, self.primary).with_extent(self.extent);
+        Ok(if self.mode_imposed_linewise {
+            selection.with_mode_linewise()
+        } else {
+            selection
+        })
     }
 }
 
 impl ExpansionHistory {
+    pub(crate) fn remember_binding_mode(&mut self, name: Option<String>) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.binding_mode = name;
+        }
+    }
+    pub(crate) fn binding_mode(&self) -> Option<&str> {
+        self.frames
+            .last()
+            .and_then(|frame| frame.binding_mode.as_deref())
+    }
     pub(crate) fn clear(&mut self) {
         self.frames.clear();
     }
@@ -195,11 +215,7 @@ impl ExpansionHistory {
     ) -> Result<Option<Selection>, SyntaxError> {
         if let Some(frame) = self.frames.last() {
             let connected = match frame.after.resolve(syntax, text) {
-                Ok(after) => {
-                    after == *selection
-                        && frame.after.mode == mode
-                        && frame.after.semantics == semantics
-                }
+                Ok(after) => after == *selection && frame.after.semantics == semantics,
                 Err(SyntaxError::StaleRevision { .. } | SyntaxError::ForeignDocument) => false,
                 Err(error) => return Err(error),
             };
@@ -222,10 +238,14 @@ impl ExpansionHistory {
             syntax,
             text,
             &expanded,
-            Mode::Select,
+            mode,
             SelectionSemantics::HalfOpen,
         )?;
-        self.frames.push(ExpansionFrame { before, after });
+        self.frames.push(ExpansionFrame {
+            before,
+            after,
+            binding_mode: None,
+        });
         Ok(Some(expanded))
     }
 
@@ -234,7 +254,6 @@ impl ExpansionHistory {
         syntax: &DocumentSyntax,
         text: &Text,
         selection: &Selection,
-        mode: Mode,
         semantics: SelectionSemantics,
     ) -> Result<ShrinkResult, SyntaxError> {
         let Some(frame) = self.frames.last() else {
@@ -248,7 +267,7 @@ impl ExpansionHistory {
             }
             Err(error) => return Err(error),
         };
-        if after != *selection || frame.after.mode != mode || frame.after.semantics != semantics {
+        if after != *selection || frame.after.semantics != semantics {
             self.clear();
             return Ok(ShrinkResult::Reset(HistoryReset::Mismatch));
         }
@@ -352,7 +371,7 @@ pub(crate) fn navigate_text_object(
     selection: &Selection,
     object: SyntaxObject,
     forward: bool,
-    mode: Mode,
+    extend: bool,
 ) -> Result<Option<Selection>, SyntaxError> {
     let captures = syntax.text_object_captures(
         text,
@@ -382,7 +401,7 @@ pub(crate) fn navigate_text_object(
             return range;
         };
         moved = true;
-        if mode == Mode::Select {
+        if extend {
             range.extend_to(target)
         } else {
             Range::point(target)
@@ -463,7 +482,8 @@ mod tests {
                 Range::point(second),
             ],
             1,
-        );
+        )
+        .with_extent(SelectionExtent::Linewise);
         let mut history = ExpansionHistory::default();
 
         let expanded = history
@@ -482,13 +502,7 @@ mod tests {
 
         assert_eq!(
             history
-                .shrink(
-                    &syntax,
-                    &text,
-                    &expanded,
-                    Mode::Select,
-                    SelectionSemantics::HalfOpen,
-                )
+                .shrink(&syntax, &text, &expanded, SelectionSemantics::HalfOpen)
                 .unwrap(),
             ShrinkResult::Restored {
                 selection,
@@ -752,7 +766,6 @@ mod tests {
                     &syntax,
                     &text,
                     &Selection::point(0),
-                    Mode::Select,
                     SelectionSemantics::HalfOpen,
                 )
                 .unwrap(),
@@ -760,13 +773,7 @@ mod tests {
         );
         assert_eq!(
             history
-                .shrink(
-                    &syntax,
-                    &text,
-                    &expanded,
-                    Mode::Select,
-                    SelectionSemantics::HalfOpen,
-                )
+                .shrink(&syntax, &text, &expanded, SelectionSemantics::HalfOpen)
                 .unwrap(),
             ShrinkResult::Empty
         );
@@ -788,13 +795,7 @@ mod tests {
         assert!(syntax.update(&before, &text, &transaction, &registry));
         assert_eq!(
             history
-                .shrink(
-                    &syntax,
-                    &text,
-                    &expanded,
-                    Mode::Select,
-                    SelectionSemantics::HalfOpen,
-                )
+                .shrink(&syntax, &text, &expanded, SelectionSemantics::HalfOpen)
                 .unwrap(),
             ShrinkResult::Reset(HistoryReset::Stale)
         );
@@ -832,13 +833,7 @@ mod tests {
 
         assert_eq!(
             history
-                .shrink(
-                    &syntax,
-                    &text,
-                    &expanded,
-                    Mode::Select,
-                    SelectionSemantics::HalfOpen,
-                )
+                .shrink(&syntax, &text, &expanded, SelectionSemantics::HalfOpen)
                 .unwrap(),
             ShrinkResult::Restored {
                 selection: fresh,
@@ -848,13 +843,7 @@ mod tests {
         );
         assert_eq!(
             history
-                .shrink(
-                    &syntax,
-                    &text,
-                    &first,
-                    Mode::Normal,
-                    SelectionSemantics::Runyte,
-                )
+                .shrink(&syntax, &text, &first, SelectionSemantics::Runyte)
                 .unwrap(),
             ShrinkResult::Empty
         );
@@ -981,7 +970,7 @@ mod tests {
                 &Selection::point(inside_first),
                 SyntaxObject::Function,
                 false,
-                Mode::Normal,
+                false,
             )
             .unwrap(),
             Some(Selection::point(first))
@@ -994,7 +983,7 @@ mod tests {
                 &Selection::point(first),
                 SyntaxObject::Function,
                 true,
-                Mode::Normal,
+                false,
             )
             .unwrap(),
             Some(Selection::point(second))
@@ -1007,7 +996,7 @@ mod tests {
                 &Selection::single(Range::new(inside_first, inside_first + 1)),
                 SyntaxObject::Function,
                 true,
-                Mode::Select,
+                true,
             )
             .unwrap(),
             Some(Selection::single(Range::new(inside_first, second)))

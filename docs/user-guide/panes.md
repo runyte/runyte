@@ -28,7 +28,7 @@ spelling. From Insert and Replace modes, `Ctrl-w` reaches focus movement
 | Key | Action |
 | --- | --- |
 | `Space w v` / `Space w s`, or `Ctrl-w v/s` | Vertical/horizontal splits; from a terminal, the new pane opens the working-directory explorer |
-| `Space w…` or `Ctrl-w…` | Window focus, close, next, and only-window operations |
+| `Space w…` or `Ctrl-w…` | Window focus, close, next, and pane-only operations |
 | `Space w x` or `Ctrl-w x` | Exchange the active pane's complete content with the previously focused pane, following the content to its new position |
 | `Space w H/J/K/L` or `Ctrl-w H/J/K/L` | Move the active pane to the left/bottom/top/right edge, spanning the full height or width |
 | `Space w =` | Equalize pane widths, then pane heights within each column |

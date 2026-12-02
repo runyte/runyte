@@ -7,16 +7,18 @@ use std::path::Path;
 use crate::pasted_image::ImageFormat;
 
 // Application-module dependencies:
+use super::MacroReplayIdentity;
 use super::{
-    App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand, InputGrammar,
-    ListAction, ListPicker, MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS,
-    MAX_MACRO_REPLAY_DEPTH, MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction,
-    MacroReplayCommand, MacroReplayFrame, Mode, PickerItem, Range, Register, Result, SearchMode,
-    SearchQuery, SearchRegion, SearchSelectionPresentation, Selection, SelectionSemantics,
-    Transaction, ViewAlignment, buffer_language, buffer_matches, move_projected_start_backward,
-    next_offset, next_visible_row, offsets_after, offsets_before, operative_span, previous_offset,
-    previous_visible_row, primary_match, project_visible_rows, region_spans, word_bounds,
+    App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand,
+    MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS, MAX_MACRO_REPLAY_DEPTH,
+    MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction, MacroReplayCommand, MacroReplayFrame,
+    Mode, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
+    SearchSelectionPresentation, Selection, SelectionSemantics, Transaction, ViewAlignment,
+    buffer_language, buffer_matches, move_projected_start_backward, next_offset, next_visible_row,
+    offsets_after, offsets_before, previous_offset, previous_visible_row, primary_match,
+    project_visible_rows, region_spans, word_bounds,
 };
+use crate::input::InputEvent;
 
 impl App {
     /// The keys a command is reached by, for a message that has to name one.
@@ -31,7 +33,7 @@ impl App {
     }
 
     pub(super) fn clipboard_yank(&mut self) {
-        let register = self.yank_value(false);
+        let register = self.yank_value(self.active().selection.is_linewise());
         match self.ports.clipboard().write(&register.text) {
             Ok(()) => self.status("yanked to system clipboard"),
             Err(error) => {
@@ -40,27 +42,41 @@ impl App {
         }
     }
 
-    pub(super) fn clipboard_paste(&mut self, before: bool, transient_line_selection: bool) {
+    pub(super) fn clipboard_paste_count(
+        &mut self,
+        before: bool,
+        linewise_extent: bool,
+        count: usize,
+    ) {
         match self.ports.clipboard().read() {
-            Ok(text) if text.is_empty() => self.status("system clipboard is empty"),
+            Ok(text) if text.is_empty() => {
+                self.status("system clipboard is empty");
+                self.sequence_halted = true;
+            }
             Ok(text) => {
                 let linewise = text.ends_with('\n');
-                self.paste_register(
-                    &Register {
+                let Some(register) = self.counted_register(
+                    Register {
                         text,
                         linewise,
                         directory: None,
                     },
+                    count,
+                ) else {
+                    return;
+                };
+                self.paste_register(
+                    &register,
                     if before {
                         super::editing::Paste::Before
                     } else {
                         super::editing::Paste::AfterOrReplace
                     },
-                    transient_line_selection,
+                    linewise_extent,
                 );
             }
             Err(error) => {
-                self.error_from("Clipboard", "Clipboard operation failed", error.to_string())
+                self.error_from("Clipboard", "Clipboard operation failed", error.to_string());
             }
         }
     }
@@ -76,10 +92,13 @@ impl App {
     /// hand an image over with, falls through to the ordinary system-clipboard
     /// text paste. Both bound keys use this command, so the clipboard format
     /// does not require choosing a different command before pasting.
-    pub(super) fn clipboard_paste_any(&mut self, transient_line_selection: bool) {
+    pub(super) fn clipboard_paste_any(&mut self, linewise_extent: bool) {
+        self.sequence_halted = false;
         match self.ports.clipboard().read_image() {
             Ok(Some(bytes)) => self.paste_clipboard_image(&bytes),
-            Ok(None) => self.clipboard_paste(false, transient_line_selection),
+            Ok(None) => {
+                self.clipboard_paste_count(false, linewise_extent, 1);
+            }
             Err(error) => {
                 self.error_from("Clipboard", "Clipboard operation failed", error.to_string())
             }
@@ -131,7 +150,7 @@ impl App {
         // typing it would. The modal modes go through the register paste so
         // that a bare caret pastes after itself and a selection is replaced,
         // which is what every other paste in this editor does.
-        if matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if self.accepts_text_input() {
             self.insert_text(&reference);
         } else {
             self.paste_register(
@@ -168,17 +187,9 @@ impl App {
         crate::pasted_image::destination(&path)
     }
 
-    /// The key that both starts and finishes an unnamed recording.
-    ///
-    /// One key for the whole gesture is the point of the macro namespace: a
-    /// recording that has begun can always be ended by repeating what began
-    /// it, without remembering a second, differently-named binding.
+    /// Start-only operation; the default key owns the recording toggle.
     pub(super) fn record_default_macro(&mut self) {
-        if self.recording_macro.is_some() {
-            self.stop_macro_recording();
-        } else {
-            self.start_macro_recording(DEFAULT_MACRO_REGISTER);
-        }
+        self.start_macro_recording(DEFAULT_MACRO_REGISTER);
     }
 
     pub(super) fn start_macro_recording(&mut self, register: char) {
@@ -212,47 +223,13 @@ impl App {
             self.status("no macro is being recorded");
             return;
         };
+        self.last_recorded_macro = Some(register);
         let length = self.macros.get(&register).map_or(0, Vec::len);
         self.status(format!("recorded macro @{register}; {length} input(s)"));
     }
 
-    /// Every macro that has been recorded, default one first.
-    pub(super) fn open_macro_list(&mut self) {
-        let mut registers = self.macros.keys().copied().collect::<Vec<_>>();
-        registers.sort_unstable_by_key(|register| (*register != DEFAULT_MACRO_REGISTER, *register));
-        if registers.is_empty() {
-            self.status("no macros recorded");
-            return;
-        }
-        let items = registers
-            .iter()
-            .enumerate()
-            .map(|(index, register)| {
-                let inputs = self.macros.get(register).map_or(0, Vec::len);
-                let default = if *register == DEFAULT_MACRO_REGISTER {
-                    "default · "
-                } else {
-                    ""
-                };
-                let recording = if self.recording_macro == Some(*register) {
-                    " · recording"
-                } else {
-                    ""
-                };
-                PickerItem::new(
-                    format!("@{register}"),
-                    format!("{default}{inputs} input(s){recording}"),
-                    index,
-                )
-            })
-            .collect();
-        self.list_actions = registers.into_iter().map(ListAction::Macro).collect();
-        self.settings_view = None;
-        self.list = Some(ListPicker::new("Macros", items).with_primary_action("replay"));
-    }
-
     pub(super) fn replay_macro(&mut self, register: char, count: usize) -> Result<()> {
-        let Some(inputs) = self.macros.get(&register) else {
+        let Some(inputs) = self.macros.remove(&register) else {
             self.action_failed(if register == DEFAULT_MACRO_REGISTER {
                 format!(
                     "no default macro recorded; {} records one",
@@ -264,6 +241,38 @@ impl App {
             return Ok(());
         };
 
+        let result = self.replay_inputs(MacroReplayIdentity::Recorded(register), &inputs, count);
+        self.macros.insert(register, inputs);
+        result
+    }
+
+    pub(super) fn replay_configured_macro(
+        &mut self,
+        binding: crate::keymap::macros::Binding,
+        count: usize,
+    ) -> Result<()> {
+        use crate::keymap::macros::Binding;
+        let identity = MacroReplayIdentity::Configured(binding.clone());
+        let keys = match binding {
+            Binding::Named(name) => {
+                let Some(definition) = self.keymap.macros.get(&name) else {
+                    self.action_failed(format!("unknown macro {name:?}"));
+                    return Ok(());
+                };
+                definition.keys.clone()
+            }
+            Binding::Inline(keys) => keys,
+        };
+        let inputs = keys.into_iter().map(InputEvent::Key).collect::<Vec<_>>();
+        self.replay_inputs(identity, &inputs, count)
+    }
+
+    pub(super) fn replay_inputs(
+        &mut self,
+        register: MacroReplayIdentity,
+        inputs: &[InputEvent],
+        count: usize,
+    ) -> Result<()> {
         if let Some(replay) = self.macro_replay.as_mut() {
             if let Some(cycle_start) = replay
                 .frames
@@ -319,16 +328,18 @@ impl App {
         }
 
         let frame = MacroReplayFrame {
-            register,
-            inputs: inputs.clone(),
+            register: register.clone(),
+            inputs: inputs.to_vec(),
             repetitions_remaining: count,
             next_input: 0,
+            prefix: None,
         };
         if let Some(replay) = self.macro_replay.as_mut() {
             replay.frames.push(frame);
             return Ok(());
         }
 
+        self.macro_replay_generation = self.macro_replay_generation.wrapping_add(1);
         self.macro_replay = Some(MacroReplay {
             root_register: register,
             frames: vec![frame],
@@ -393,19 +404,48 @@ impl App {
             }
             let outcome = match action {
                 MacroReplayAction::Input(input) => self.handle_replayed_input(input),
-                MacroReplayAction::Command(invocation) => self.execute(invocation).map(|_| ()),
+                MacroReplayAction::Command(invocation, owner, finished) => {
+                    self.program_undo = owner;
+                    let previous = self.executing_program;
+                    self.executing_program = self.program_undo.is_some();
+                    self.capturing_change_input = true;
+                    let result = self.execute(invocation).map(|_| ());
+                    self.capturing_change_input = false;
+                    self.executing_program = previous;
+                    if finished || result.is_err() || self.status_error || self.sequence_halted {
+                        self.finish_program_undo(
+                            result.is_ok() && !self.status_error && !self.sequence_halted,
+                        );
+                        if !finished && let Some(replay) = self.macro_replay.as_mut() {
+                            replay.commands.pop();
+                            self.finish_program_selection_history();
+                        }
+                    } else if let Some(command) = self
+                        .macro_replay
+                        .as_mut()
+                        .and_then(|r| r.commands.last_mut())
+                    {
+                        command.program_undo = self.program_undo.take();
+                    }
+                    result
+                }
             };
+            self.finish_change_input(outcome.is_ok());
             if let Err(error) = outcome {
+                self.finish_repeat_undo();
+                self.finish_deferred_program_undo();
                 self.macro_replay = None;
-                self.grammar.reset();
+                self.reset_program_input();
                 return Err(error);
             }
             if let Some(replay) = self.macro_replay.as_mut() {
                 replay.last_action_error = self.status_error;
             }
             if self.should_quit || self.workspace_switch.is_some() {
+                self.finish_repeat_undo();
+                self.finish_deferred_program_undo();
                 self.macro_replay = None;
-                self.grammar.reset();
+                self.reset_program_input();
                 return Ok(true);
             }
         }
@@ -429,12 +469,22 @@ impl App {
         let Some(replay) = self.macro_replay.as_mut() else {
             return false;
         };
+        if !replay.commands.is_empty() {
+            return false;
+        }
         while replay
             .frames
             .last()
             .is_some_and(|frame| frame.inputs.is_empty() || frame.repetitions_remaining == 0)
         {
-            replay.frames.pop();
+            let repeated = replay
+                .frames
+                .pop()
+                .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
+            if repeated {
+                self.finish_repeat_undo();
+                return self.finish_macro_replay_if_exhausted();
+            }
         }
         if !replay.commands.is_empty() || !replay.frames.is_empty() {
             return false;
@@ -462,18 +512,31 @@ impl App {
                     return None;
                 }
                 let invocation = command.invocation.clone();
+                let owner = command.program_undo.take();
                 command.repetitions_remaining -= 1;
+                let finished = command.repetitions_remaining == 0;
                 if command.repetitions_remaining == 0 {
                     replay.commands.pop();
                 }
-                return Some((MacroReplayAction::Command(invocation), 1));
+                return Some((MacroReplayAction::Command(invocation, owner, finished), 1));
             }
             let frame = replay.frames.last_mut()?;
             if frame.inputs.is_empty() || frame.repetitions_remaining == 0 {
-                replay.frames.pop();
+                let repeated = replay
+                    .frames
+                    .pop()
+                    .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
+                if repeated {
+                    self.finish_repeat_undo();
+                }
                 continue;
             }
 
+            if let Some((count, register)) = frame.prefix.take() {
+                self.grammar.set_repeat_count(count);
+                self.selected_register = register;
+                self.change_register_prefix = Some(register);
+            }
             let work =
                 Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
             if work > replay.remaining_work {
@@ -490,7 +553,7 @@ impl App {
         }
     }
 
-    fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
+    pub(super) fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
         match input {
             super::InputEvent::Text(text) => text
                 .chars()
@@ -514,10 +577,17 @@ impl App {
     /// Returning false leaves the intent unapplied and makes the whole root
     /// replay abort at the next scheduler boundary.
     pub(super) fn reserve_macro_replay_range_work(&mut self, repetitions: usize) -> bool {
+        self.reserve_macro_replay_program_work(&[repetitions])
+    }
+
+    pub(super) fn reserve_macro_replay_program_work(&mut self, repetitions: &[usize]) -> bool {
         let Some(replay) = self.macro_replay.as_mut() else {
             return true;
         };
-        if repetitions > MAX_MACRO_REPLAY_ATOMIC_REPETITIONS {
+        if repetitions
+            .iter()
+            .any(|&n| n > MAX_MACRO_REPLAY_ATOMIC_REPETITIONS)
+        {
             replay.abort_reason = Some(format!(
                 "macro replay stopped after {} work unit(s); counted range exceeds the \
                  {MAX_MACRO_REPLAY_ATOMIC_REPETITIONS}-repetition per-action limit",
@@ -525,7 +595,9 @@ impl App {
             ));
             return false;
         }
-        let work = repetitions.saturating_sub(1);
+        let work = repetitions
+            .iter()
+            .fold(0usize, |total, n| total.saturating_add(n.saturating_sub(1)));
         if work > replay.remaining_work {
             replay.abort_reason = Some(Self::macro_replay_limit_reason(replay.processed_work));
             return false;
@@ -550,6 +622,7 @@ impl App {
         replay.commands.push(MacroReplayCommand {
             invocation,
             repetitions_remaining: repetitions,
+            program_undo: None,
         });
     }
 
@@ -557,7 +630,7 @@ impl App {
         let Some(replay) = self.macro_replay.as_ref() else {
             return;
         };
-        let register = replay.root_register;
+        let register = replay.root_register.clone();
         let processed = replay.processed_work;
         let cancel = self.keymap.ui().label(
             crate::keymap::ui::Owner::MacroReplay,
@@ -570,10 +643,13 @@ impl App {
 
     /// Cancels generated input but keeps actions that already completed.
     pub fn cancel_macro_replay(&mut self) -> bool {
+        self.finish_repeat_undo();
+        self.change_unit = None;
+        self.finish_deferred_program_undo();
         let Some(replay) = self.macro_replay.take() else {
             return false;
         };
-        self.grammar.reset();
+        self.reset_program_input();
         self.status(format!(
             "macro replay @{} cancelled after {} work unit(s)",
             replay.root_register, replay.processed_work
@@ -582,13 +658,17 @@ impl App {
     }
 
     fn abort_macro_replay(&mut self, reason: String) {
+        self.finish_repeat_undo();
+        self.change_unit = None;
+        self.finish_deferred_program_undo();
         self.macro_replay = None;
-        self.grammar.reset();
+        self.reset_program_input();
         self.action_failed(reason);
     }
 
     pub(super) fn undo(&mut self) {
         let buffer_id = self.active().buffer;
+        self.commit_edit_checkpoint(buffer_id);
         let diff_before = self
             .diffs
             .iter()
@@ -614,6 +694,7 @@ impl App {
 
     pub(super) fn redo(&mut self) {
         let buffer_id = self.active().buffer;
+        self.commit_edit_checkpoint(buffer_id);
         let diff_before = self
             .diffs
             .iter()
@@ -681,11 +762,11 @@ impl App {
     fn selection_search_pattern(&mut self) -> Option<String> {
         let buffer = self.active_buffer();
         let primary = self.active().selection.primary();
-        let pattern = if primary.is_empty() {
+        let pattern = if primary.is_empty() && !self.active().selection.mode_imposed_linewise() {
             let (from, to) = word_bounds(buffer, primary.head);
             buffer.slice(from, to)
         } else {
-            let (from, to) = operative_span(buffer, &primary);
+            let (from, to) = self.inclusive_operative_range(&primary);
             buffer.slice(from, to)
         };
         if pattern.is_empty() || pattern.contains('\n') {
@@ -695,30 +776,13 @@ impl App {
         Some(pattern)
     }
 
-    /// `*` in the Runyte grammar: select every occurrence of the word or
-    /// selection under the caret.
-    ///
-    /// The pattern is taken literally and case-sensitively — the point of the
-    /// gesture is "this exact identifier", so folding case would answer a
-    /// question nobody asked. It searches the whole buffer because the
-    /// selection is being read as the pattern here, not as a region.
-    pub(super) fn search_selection(&mut self) {
-        let Some(pattern) = self.selection_search_pattern() else {
-            return;
-        };
-        self.commit_search(SearchQuery {
-            pattern,
-            mode: SearchMode::Sensitive,
-            region: None,
-        });
-    }
-
     /// The pattern `*` would search for, without the search: the selection and
     /// mode are left alone, so a bound sequence decides what to do with it,
-    /// such as `[set-search-from-selection, search-next]` to step to the next
+    /// such as `[search-set-from-selection, search-next]` to step to the next
     /// occurrence of the word under the caret.
     pub(super) fn set_search_from_selection(&mut self) {
         let Some(pattern) = self.selection_search_pattern() else {
+            self.sequence_halted = true;
             return;
         };
         self.search = SearchQuery {
@@ -738,7 +802,15 @@ impl App {
             self.action_failed("no previous search");
             return;
         }
-        self.step_search(!reverse, count);
+        self.step_search(!reverse, count, false);
+    }
+
+    pub(super) fn extend_search(&mut self, reverse: bool) {
+        if self.search.pattern.is_empty() {
+            self.action_failed("no previous search");
+            return;
+        }
+        self.step_search(!reverse, 1, true);
     }
 
     /// Every match of the committed query, in buffer order.
@@ -777,23 +849,33 @@ impl App {
     pub(super) fn pane_scoping_region(&self, pane_id: usize) -> Option<SearchRegion> {
         let pane = &self.panes[&pane_id];
         let buffer = &self.buffers[pane.buffer];
+        let linewise = pane.selection.mode_imposed_linewise();
         let spans: Vec<Range> = pane
             .selection
             .ranges()
             .iter()
-            .filter(|range| {
-                let (from, to) = match pane.selection_semantics() {
-                    SelectionSemantics::Runyte => operative_span(buffer, range),
-                    SelectionSemantics::HalfOpen => (range.from(), range.to()),
-                };
-                to.saturating_sub(from) >= 2
+            .filter_map(|range| {
+                let (from, to) = super::movement::selection_span(
+                    buffer,
+                    range,
+                    pane.selection_semantics(),
+                    linewise,
+                );
+                (linewise || to.saturating_sub(from) >= 2).then_some(if linewise {
+                    Range::new(from, to)
+                } else {
+                    *range
+                })
             })
-            .copied()
             .collect();
         (!spans.is_empty()).then_some(SearchRegion {
             buffer: pane.buffer,
             spans,
-            semantics: pane.selection_semantics(),
+            semantics: if linewise {
+                SelectionSemantics::HalfOpen
+            } else {
+                pane.selection_semantics()
+            },
         })
     }
 
@@ -821,24 +903,51 @@ impl App {
             self.search_info(format!("pattern not found: {}", pattern.pattern));
             return false;
         }
+        self.install_all_search_matches(matches);
+        self.set_editing_role(Mode::Select);
+        true
+    }
+
+    /// Select the committed query's matches without choosing an editor mode.
+    pub(super) fn search_select_all_matches(&mut self) -> bool {
+        if self.search.pattern.is_empty() {
+            self.action_failed("no previous search");
+            return false;
+        }
+        let matches = match self.search_matches() {
+            Ok(matches) => matches,
+            Err(error) => {
+                self.action_failed(format!("invalid regular expression: {error}"));
+                return false;
+            }
+        };
+        if matches.is_empty() {
+            self.search_info(format!("pattern not found: {}", self.search.pattern));
+            self.sequence_halted = true;
+            return false;
+        }
+        self.install_all_search_matches(matches);
+        true
+    }
+
+    fn install_all_search_matches(&mut self, matches: Vec<Range>) {
         let primary = primary_match(&matches, self.active().selection.primary().from());
         let count = matches.len();
         self.push_jump();
         let pane = self.active_mut();
         pane.replace_selection(Selection::new(matches, primary));
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
         pane.preserve_scroll = false;
         let presentation = SearchSelectionPresentation {
             pane: self.active_pane,
             revision: self.active().selection_revision,
         };
         self.search_selection = Some(presentation);
-        self.mode = Mode::Select;
         self.status(format!(
             "match {}/{count} (all selected): {}",
             primary + 1,
             self.search.pattern
         ));
-        true
     }
 
     /// `n` and `N`: select only the next or previous search match.
@@ -848,7 +957,7 @@ impl App {
     /// multi-selection while retaining the query and its region for later
     /// repeats. A search over three selected lines can therefore never wrap
     /// out of them.
-    fn step_search(&mut self, forward: bool, count: usize) {
+    fn step_search(&mut self, forward: bool, count: usize, extend: bool) {
         let matches = match self.search_matches() {
             Ok(matches) => matches,
             Err(error) => {
@@ -880,15 +989,28 @@ impl App {
             (first + matches.len() - distance) % matches.len()
         };
         let total = matches.len();
+        let selection = if extend {
+            let existing = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+                self.half_open_to_inclusive(self.active().selection.clone())
+            } else {
+                self.active().selection.clone()
+            };
+            let mut ranges = existing.ranges().to_vec();
+            let primary = ranges.len();
+            ranges.push(matches[index]);
+            Selection::new(ranges, primary)
+        } else {
+            Selection::single(matches[index])
+        };
         let pane = self.active_mut();
-        pane.replace_selection(Selection::single(matches[index]));
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
         pane.preserve_scroll = false;
         let presentation = SearchSelectionPresentation {
             pane: self.active_pane,
             revision: self.active().selection_revision,
         };
         self.search_selection = Some(presentation);
-        self.mode = Mode::Select;
         self.status(format!(
             "match {}/{total}: {}",
             index + 1,
@@ -898,8 +1020,9 @@ impl App {
 
     pub(super) fn find_character(&mut self, character: char, forward: bool, till: bool) {
         let buffer = self.active_buffer();
-        let extend = self.mode == Mode::Select;
+        let extend = self.motion_extends();
         let mut missed = false;
+        let mut matched = false;
         let selection = self.active().selection.transform(|range| {
             let found = if forward {
                 offsets_after(buffer, range.head)
@@ -912,6 +1035,7 @@ impl App {
                 missed = true;
                 return range;
             };
+            matched = true;
             if till {
                 target = if forward {
                     previous_offset(buffer, target).unwrap_or(range.head)
@@ -928,6 +1052,9 @@ impl App {
         if missed {
             self.action_failed(format!("character not found: {character}"));
         }
+        if !matched {
+            return;
+        }
         let pane = self.active_mut();
         pane.replace_selection(selection);
         pane.preserve_scroll = false;
@@ -940,6 +1067,7 @@ impl App {
     pub(super) fn select_to_character(&mut self, character: char, forward: bool, till: bool) {
         let buffer = self.active_buffer();
         let mut missed = false;
+        let mut matched = false;
         let selection = self.active().selection.transform(|range| {
             let found = if forward {
                 offsets_after(buffer, range.head)
@@ -955,6 +1083,7 @@ impl App {
             // Stepping back from the match skips line terminators, so from a
             // caret on an empty row it could land behind the caret; a till
             // never selects in the direction opposite to its search.
+            matched = true;
             if till {
                 target = if forward {
                     previous_offset(buffer, target).map_or(range.head, |at| at.max(range.head))
@@ -966,6 +1095,9 @@ impl App {
         });
         if missed {
             self.action_failed(format!("character not found: {character}"));
+        }
+        if !matched {
+            return;
         }
         let pane = self.active_mut();
         pane.replace_selection(selection);
@@ -1127,7 +1259,7 @@ impl App {
             },
         );
         if outside {
-            let anchor = if self.mode == Mode::Select {
+            let anchor = if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend {
                 primary.anchor
             } else {
                 target

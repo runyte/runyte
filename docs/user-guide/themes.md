@@ -517,4 +517,4 @@ gets them:
   That cannot be stepped off, so its popups keep the same background.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Project layout](project-layout.md)
+[Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)

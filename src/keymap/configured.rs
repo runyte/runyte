@@ -73,10 +73,131 @@ pub struct CompiledKeymap {
     pub errors: Vec<String>,
 }
 
+/// Compile the root mode schema together with the keys section.
+pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
+    let mut result = compile_configuration_inner(config, built_in);
+    Arc::make_mut(&mut result.keymap).apply_motion_shorthand(config.editor.selecting_motions);
+    for error in &mut result.errors {
+        for (name, conflict) in &config.macro_conflicts {
+            if error.contains(&format!("unknown macro {name:?}")) {
+                error.push_str(&format!("; {conflict}"));
+            }
+        }
+    }
+    if let Some(message) = motion_shorthand_diagnostic(config, &result.keymap) {
+        result.errors.push(message);
+    }
+    result.errors.extend(config.macro_errors.clone());
+    result
+}
+
+pub(crate) fn motion_shorthand_diagnostic(
+    config: &crate::config::Config,
+    map: &Keymap,
+) -> Option<String> {
+    if !config.editor.selecting_motions_authored {
+        return None;
+    }
+    let graph = map.mode_graph()?;
+    let shorthand = if config.editor.selecting_motions {
+        super::mode_graph::Motions::Select
+    } else {
+        super::mode_graph::Motions::Move
+    };
+    let conflicts = graph
+        .motion_shorthand_modes
+        .iter()
+        .filter_map(|name| {
+            if !graph.property_is_configured(name, "motions") {
+                return None;
+            }
+            let motions = graph.motions(graph.id(name)?);
+            (motions != shorthand).then(|| format!("modes.{name}.motions ({})", motions.name()))
+        })
+        .collect::<Vec<_>>();
+    (!conflicts.is_empty()).then(|| {
+        format!(
+            "{} overrides the conflicting editor.selecting_motions shorthand ({})",
+            conflicts.join(", "),
+            shorthand.name()
+        )
+    })
+}
+
+fn compile_configuration_inner(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+) -> CompiledKeymap {
+    let empty = Value::Mapping(Mapping::new());
+    let section = config.keys.as_ref().unwrap_or(&empty);
+    // The embedded graph and its programs are validated as a fixture. An
+    // unchanged graph needs only the authored-rule validation in compile().
+    if config.modes.is_none() && config.buffer_types.is_none() && section.get("bind").is_none() {
+        return compile(section, built_in);
+    }
+
+    match super::named::configure_graph(
+        built_in,
+        config.modes.as_ref(),
+        config.buffer_types.as_ref(),
+        section.get("bind"),
+        Some(&config.key_sources),
+    ) {
+        Ok(base) => {
+            let result = compile(section, &base);
+            let mut violations = Vec::new();
+            violations.extend(
+                super::flow::failures(&result.keymap, built_in)
+                    .into_iter()
+                    .map(|f| f.message(&result.keymap)),
+            );
+            if violations.is_empty() {
+                result
+            } else {
+                let mut fallback = compile(section, built_in);
+                fallback.errors.extend(result.errors);
+                fallback.errors.extend(
+                    violations.into_iter().map(|reason| {
+                        format!("mode graph rejected; preset graph restored: {reason}")
+                    }),
+                );
+                let mut remaining = Vec::new();
+                remaining.extend(
+                    super::flow::failures(&fallback.keymap, built_in)
+                        .into_iter()
+                        .map(|f| f.message(&fallback.keymap)),
+                );
+                if !remaining.is_empty() {
+                    fallback.errors.extend(remaining);
+                    fallback.keymap = Arc::new(built_in.clone());
+                }
+                fallback
+            }
+        }
+        Err(reason) => {
+            let mut result = compile(section, built_in);
+            result.errors.insert(
+                0,
+                format!("mode graph rejected; preset graph restored: {reason}"),
+            );
+            result
+        }
+    }
+}
+
 /// Compiles a section for one built-in keymap variant. Invalid entries are
 /// rejected independently and the returned keymap is always usable.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     let mut errors = Vec::new();
+    let expanded =
+        match super::named::configure_graph(built_in, None, None, section.get("bind"), None) {
+            Ok(map) => map,
+            Err(reason) => {
+                errors.push(format!("mode graph rejected: {reason}"));
+                built_in.clone()
+            }
+        };
+    let built_in = &expanded;
     let Some(mut parsed) = parse_section(section, &mut errors) else {
         return CompiledKeymap {
             keymap: Arc::new(built_in.clone()),
@@ -156,7 +277,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
             &candidate.bindings,
             &candidate.namespaces,
             built_in.all_context_actions(),
-            &super::effective::Overrides::default(),
+            &base.overrides,
             (!defer_policy).then_some(&input_policy),
         );
         // A namespace whose defaults are gone may still be continued by
@@ -169,7 +290,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         // Nothing need be under the leader or window yet, so a key a special
         // view uses on its own would conflict only once `bind` continued the
         // prefix, and `apply` would then reject each entry, not the prefix.
-        if parsed.standalone && violations.is_empty() {
+        if violations.is_empty() {
             let executable = |prefix: KeyStroke, modes: &[Mode]| {
                 candidate.bindings.iter().find(|binding| {
                     binding.sequence.as_slice() == [prefix]
@@ -270,8 +391,16 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         .with_context_actions(built_in.all_context_actions().to_vec())
         .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
         .with_spelling_metadata(resolution.leader, resolution.window, spelling);
+    keymap.defaults_disabled = parsed.standalone;
+    keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
+    keymap.overrides = base.overrides.clone();
+    keymap.rebuild_lookup_index();
     keymap.ui = super::ui::compile(section.get("ui"), keymap.leader(), &mut errors);
-    let keymap = super::actions::apply(section.get("bind"), keymap, &mut errors, defer_policy);
+    let keymap = if keymap.overrides.1.is_some() {
+        super::named::apply(section.get("bind"), keymap, &mut errors, defer_policy)
+    } else {
+        super::actions::apply(section.get("bind"), keymap, &mut errors, defer_policy)
+    };
     if parsed.standalone
         && let Some(missing) = super::actions::missing_way_out(&keymap)
     {
@@ -302,7 +431,12 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         None => keymap,
     };
     keymap.pointer = super::pointer_actions::compile(section.get("pointer"), &mut errors);
-    keymap = super::scopes::apply(section.get("scopes"), keymap, &mut errors, defer_policy);
+    if section.get("scopes").is_some() {
+        errors.push(
+            "keys.scopes was removed in 0.5; use keys.bind.<mode> and buffer-types role maps"
+                .into(),
+        );
+    }
     if defer_policy {
         let conflict = keymap.ui().input_policy_conflict().or_else(|| {
             validate::with_input_policy(
@@ -350,7 +484,16 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
         };
         if !matches!(
             key,
-            "leader" | "window" | "rebind" | "bind" | "defaults" | "pointer" | "ui" | "scopes"
+            "preset"
+                | "leader"
+                | "window"
+                | "rebind"
+                | "bind"
+                | "macros"
+                | "defaults"
+                | "pointer"
+                | "ui"
+                | "scopes"
         ) {
             errors.push(format!("keys section rejected: unknown member {key:?}"));
             return None;
@@ -364,6 +507,19 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
             Some(_) => Err(format!("keys section rejected: {name} must be a string")),
         }
     };
+    match string("preset") {
+        Ok(None) => {}
+        Ok(Some(name)) if super::presets::NAMES.contains(&name.as_str()) => {}
+        Ok(Some(name)) => {
+            errors.push(format!(
+                "keys.preset: unknown embedded preset {name:?}; using runyte"
+            ));
+        }
+        Err(error) => {
+            errors.push(error);
+            return None;
+        }
+    }
     let leader_source = match string("leader") {
         Ok(value) => value,
         Err(error) => {
@@ -623,6 +779,18 @@ fn resolve(
             .entry(rewritten.clone())
             .or_default()
             .merge(&source);
+        binding.source_paths = source
+            .rebinds
+            .iter()
+            .map(|name| vec!["rebind".into(), name.clone()])
+            .collect();
+        binding.source_paths.sort();
+        if source.leader {
+            binding.source_paths.push(vec!["leader".into()]);
+        }
+        if source.window {
+            binding.source_paths.push(vec!["window".into()]);
+        }
         binding.sequence = rewritten;
         if let Some(alias) = &mut binding.alias {
             let default = alias.clone();
@@ -663,6 +831,25 @@ fn resolve(
         leader,
         window,
     }
+}
+
+/// The preset assignments an exported fragment will inherit after its two
+/// named prefixes are applied. Reuse the compiler's rewrite without validation
+/// or authored remaps; the exported assignments supply the final collision policy.
+pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
+    let parsed = Parsed {
+        leader: Some((map.leader().to_string(), map.leader())),
+        window: Some((map.window_prefix().to_string(), map.window_prefix())),
+        ..Default::default()
+    };
+    resolve(
+        &parsed,
+        &HashSet::new(),
+        true,
+        true,
+        &super::keymap_for(map.fast_pane_keys()),
+    )
+    .bindings
 }
 
 fn unreachable_namespace_provenance(
@@ -760,7 +947,7 @@ mod tests {
 
     /// The smallest standalone keymap the editor accepts: a way to the
     /// command palette and a way back to Normal mode.
-    const WAY_OUT: &str = "defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: enter-normal-mode\n  insert:\n    Esc: enter-normal-mode\n  replace:\n    Esc: enter-normal-mode\n";
+    const WAY_OUT: &str = "defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
 
     /// Whether `keys.defaults: false` took effect without complaint.
     fn standalone(compiled: &CompiledKeymap) -> bool {
@@ -851,7 +1038,7 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [
-                "defaults: false rejected: bind has no enter-normal-mode in insert; the built-in bindings were kept"
+                "defaults: false rejected: bind has no mode-enter normal in insert; the built-in bindings were kept"
             ]
         );
     }
@@ -912,7 +1099,7 @@ mod tests {
         assert!(
             compiled.errors[1..]
                 .iter()
-                .any(|error| error.starts_with("bind.normal \"x\" rejected:")),
+                .any(|error| error.starts_with("bind.normal.x:")),
             "{:?}",
             compiled.errors
         );
@@ -954,7 +1141,7 @@ mod tests {
                 assert_eq!(
                     exact(&compiled, mode, keys),
                     Some(BindingTarget::Editor(
-                        crate::command::EditorCommand::EnterNormalMode
+                        crate::command::EditorCommand::FitSelectionForNormalMode
                     )),
                     "{mode:?} {keys}"
                 );
@@ -1005,7 +1192,7 @@ mod tests {
         assert_eq!(terminal("Ctrl-s"), None);
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["window"] = Value::String("Ctrl-s".into());
-        value["bind"]["insert"]["Window l"] = Value::String("focus-window-right".into());
+        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
         let compiled = compile(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(
@@ -1022,7 +1209,7 @@ mod tests {
         value["leader"] = Value::String("x".into());
         value["window"] = Value::String("Ctrl-a".into());
         value["bind"]["normal"]["Leader h"] = Value::String("move-down".into());
-        value["bind"]["insert"]["Window l"] = Value::String("focus-window-right".into());
+        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
         let compiled = compile(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(standalone(&compiled), "{:?}", compiled.errors);
@@ -1128,7 +1315,7 @@ mod tests {
     fn without_defaults_a_sequence_of_actions_is_a_way_out() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["bind"]["insert"] = serde_yaml::from_str(
-            "{ Esc: [move-left, enter-normal-mode], 'Ctrl-\\': null, Ctrl-4: null }",
+            "{ Esc: [move-left, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], 'Ctrl-\\': null, Ctrl-4: null }",
         )
         .unwrap();
         value["bind"]["normal"] =
@@ -1136,6 +1323,29 @@ mod tests {
         let compiled = compile(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(standalone(&compiled), "{:?}", compiled.errors);
+    }
+
+    #[test]
+    fn without_defaults_requires_a_final_normal_entry_on_every_branch() {
+        for program in [
+            "[{action: mode-enter, arg: normal}, {action: mode-enter, arg: insert}]",
+            "[{if: {mode: normal}, then: [{action: mode-enter, arg: normal}], else: []}]",
+        ] {
+            let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+            value["bind"]["insert"]["Esc"] = serde_yaml::from_str(program).unwrap();
+            value["bind"]["insert"]["Ctrl-\\"] = Value::Null;
+            value["bind"]["insert"]["Ctrl-4"] = Value::Null;
+            let compiled = compile(&value, default_keymap());
+            assert!(
+                compiled
+                    .errors
+                    .iter()
+                    .any(|e| e.contains("no mode-enter normal in insert")),
+                "{:?}",
+                compiled.errors
+            );
+            assert!(!standalone(&compiled));
+        }
     }
 
     #[test]
@@ -1574,4 +1784,20 @@ mod tests {
             1
         );
     }
+}
+
+#[cfg(feature = "startup-timing")]
+thread_local! {
+    static MODE_FLOW_TIME_NS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
+}
+
+/// Drain this thread's mode-flow admission time for the startup/reload probe.
+#[cfg(feature = "startup-timing")]
+pub fn take_mode_flow_time_ns() -> u128 {
+    MODE_FLOW_TIME_NS.replace(0)
+}
+
+#[cfg(feature = "startup-timing")]
+pub(super) fn record_mode_flow_time_ns(elapsed: u128) {
+    MODE_FLOW_TIME_NS.set(MODE_FLOW_TIME_NS.get().saturating_add(elapsed));
 }

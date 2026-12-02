@@ -66,7 +66,7 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Match native acceptance's resource envelope. Tests that verify process
       # overlap create their own concurrent children within this runner limit.
@@ -325,9 +325,9 @@ jobs:
       - name: Test compatibility gate tools
         run: python3 -m unittest discover -s docs/plugins/compatibility -p 'test_*.py' -v
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - name: Install Linux example backends
         if: runner.os == 'Linux'
@@ -447,9 +447,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -524,9 +524,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.4 candidate
+      - name: Prepare the exact host or 0.5 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.4.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.plugin.repository }}
@@ -558,7 +558,9 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Tests (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 45
+    # The instrumented suite alone takes 35-44 minutes here; the limit leaves
+    # room for the cache save that follows it.
+    timeout-minutes: 60
     env:
       # Persistent-session and PTY tests spawn real child processes. Preserve
       # the async caller when a platform-specific lifecycle wait fails.
@@ -667,7 +669,7 @@ jobs:
       # taking the runner's CPU. Release mode is the user-facing build, and one
       # test thread gives every budget the machine rather than a noisy share.
       - name: Test serialized release budgets
-        run: cargo test --release --locked --test performance -- --ignored --test-threads=1
+        run: cargo test --release --locked --features startup-timing --test performance -- --ignored --test-threads=1
       - name: Test serialized incremental reparse budget
         run: cargo test --release --locked --test syntax incremental_reparse_is_far_cheaper_than_a_full_parse -- --ignored --exact --test-threads=1
 

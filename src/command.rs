@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
+pub mod descriptor;
+pub mod discovery;
+pub mod supplied;
+
 use std::{fmt, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -265,6 +269,8 @@ pub enum ColonCommand {
     GitUnstage,
     GitWorktrees,
     ConfigReload,
+    KeymapExport,
+    MacroSave,
     WriteConfig,
     ForceWriteConfig,
     Grammar,
@@ -277,6 +283,11 @@ pub enum ColonCommand {
     Notifications,
     Open,
     Path,
+    DescribeKey,
+    DescribeMode,
+    ActionBrowser,
+    CopyBinding,
+    CopyMacro,
     Detach,
     Quit,
     ForceQuit,
@@ -361,6 +372,25 @@ pub enum CommandCategory {
 }
 
 impl CommandCategory {
+    pub const ALL: &'static [Self] = &[
+        Self::Application,
+        Self::Editing,
+        Self::Movement,
+        Self::Selection,
+        Self::Syntax,
+        Self::Search,
+        Self::View,
+        Self::File,
+        Self::Git,
+        Self::Window,
+        Self::Language,
+        Self::Clipboard,
+        Self::Register,
+        Self::Configuration,
+        Self::Terminal,
+        Self::Help,
+    ];
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Application => "Application",
@@ -438,6 +468,8 @@ impl ColonCommand {
         Self::GitUnstage,
         Self::GitWorktrees,
         Self::ConfigReload,
+        Self::KeymapExport,
+        Self::MacroSave,
         Self::WriteConfig,
         Self::ForceWriteConfig,
         Self::Grammar,
@@ -450,6 +482,11 @@ impl ColonCommand {
         Self::Notifications,
         Self::Open,
         Self::Path,
+        Self::DescribeKey,
+        Self::DescribeMode,
+        Self::ActionBrowser,
+        Self::CopyBinding,
+        Self::CopyMacro,
         Self::Detach,
         Self::Quit,
         Self::ForceQuit,
@@ -492,7 +529,12 @@ impl ColonCommand {
             | Self::DiffRemote
             | Self::DiffOff
             | Self::Notifications
-            | Self::Path => CommandCategory::View,
+            | Self::Path
+            | Self::DescribeKey
+            | Self::DescribeMode
+            | Self::ActionBrowser
+            | Self::CopyBinding
+            | Self::CopyMacro => CommandCategory::View,
             Self::Format | Self::LspTrust | Self::LspRestart | Self::LspStatus => {
                 CommandCategory::Language
             }
@@ -536,6 +578,8 @@ impl ColonCommand {
             | Self::QuitHere
             | Self::ForceQuitHere => CommandCategory::Application,
             Self::ConfigReload
+            | Self::MacroSave
+            | Self::KeymapExport
             | Self::WriteConfig
             | Self::ForceWriteConfig
             | Self::Grammar
@@ -585,92 +629,29 @@ macro_rules! editor_commands {
             /// Whether this command consumes the next character as an
             /// operand instead of treating it as another key binding.
             pub const fn takes_character(self) -> bool {
-                matches!(
-                    self,
-                    Self::FindNextChar
-                        | Self::FindPreviousChar
-                        | Self::FindTillNextChar
-                        | Self::FindTillPreviousChar
-                        | Self::ReplaceChar
-                        | Self::SurroundAdd
-                        | Self::SurroundReplace
-                        | Self::SurroundDelete
-                        | Self::SelectRegister
-                        | Self::RecordMacro
-                        | Self::ReplayMacro
-                )
+                !matches!(self.action_policy().operands, descriptor::OperandArity::Zero)
             }
 
             /// Whether the command takes a second character operand after
             /// its first, as `m r` names the pair to replace and then the
             /// pair replacing it.
             pub const fn takes_second_character(self) -> bool {
-                matches!(self, Self::SurroundReplace)
+                matches!(self.action_policy().operands, descriptor::OperandArity::Two)
             }
 
             /// Whether the semantic command accepts a numeric address or
             /// repetition count. Input grammars own their separate policy
             /// for interpreting a count prefix.
             pub const fn accepts_count(self) -> bool {
-                matches!(
-                    self,
-                    Self::MoveLeft
-                        | Self::MoveRight
-                        | Self::MoveUp
-                        | Self::MoveDown
-                        | Self::MediaMoveUp
-                        | Self::MediaMoveDown
-                        | Self::MoveWordForward
-                        | Self::MoveWordBackward
-                        | Self::MoveWordEnd
-                        | Self::MoveLongWordForward
-                        | Self::MoveLongWordBackward
-                        | Self::MoveLongWordEnd
-                        | Self::GotoNextParagraph
-                        | Self::GotoPreviousParagraph
-                        | Self::MoveFileStart
-                        | Self::MoveFileEnd
-                        | Self::PageUp
-                        | Self::PageDown
-                        | Self::HalfPageUp
-                        | Self::HalfPageDown
-                        | Self::ScrollViewDown
-                        | Self::ScrollViewUp
-                        | Self::SelectLine
-                        | Self::SelectLineUp
-                        | Self::ExtendLineAbove
-                        | Self::ExtendLineBelow
-                        | Self::PasteAfterOrReplace
-                        | Self::PasteAfter
-                        | Self::PasteBefore
-                        | Self::ClipboardPasteAfter
-                        | Self::ClipboardPasteBefore
-                        | Self::SelectionUndo
-                        | Self::SelectionRedo
-                        | Self::Undo
-                        | Self::Redo
-                        | Self::ReplayMacro
-                        | Self::ReplayDefaultMacro
-                        | Self::ExpandSyntaxSelection
-                        | Self::ShrinkSyntaxSelection
-                        | Self::SelectSyntaxParent
-                        | Self::SelectSyntaxChild
-                        | Self::SelectPreviousSyntaxSibling
-                        | Self::SelectNextSyntaxSibling
-                        | Self::GotoPreviousSyntaxFunction
-                        | Self::GotoNextSyntaxFunction
-                        | Self::GotoPreviousSyntaxClass
-                        | Self::GotoNextSyntaxClass
-                        | Self::GotoPreviousSyntaxParameter
-                        | Self::GotoNextSyntaxParameter
-                )
+                self.action_policy().count.accepts()
             }
         }
     };
 }
 
 editor_commands! {
-    EnterNormalMode => ("enter-normal-mode", "Return to normal mode"),
+    FitSelectionForNormalMode => ("fit-selection-for-normal-mode", "Fit selection for Normal mode"),
+    ModeEnter => ("mode-enter", "Enter a mode, preserving the selection"),
     OpenCommandPalette => ("open-command-palette", "Open the command palette"),
 
     MoveLeft => ("move-left", "Move left"),
@@ -697,13 +678,11 @@ editor_commands! {
     FindPreviousChar => ("find-previous-char", "Find previous character"),
     FindTillNextChar => ("find-till-next-char", "Find before next character"),
     FindTillPreviousChar => ("find-till-previous-char", "Find after previous character"),
-    PageUp => ("page-up", "Move one page up"),
-    PageDown => ("page-down", "Move one page down"),
-    HalfPageUp => ("half-page-up", "Move half a page up"),
-    HalfPageDown => ("half-page-down", "Move half a page down"),
+    PageUp => ("view-page-up", "Move one page up"),
+    PageDown => ("view-page-down", "Move one page down"),
+    HalfPageUp => ("view-page-up-half", "Move half a page up"),
+    HalfPageDown => ("view-page-down-half", "Move half a page down"),
 
-    EnterInsertMode => ("enter-insert-mode", "Insert before the selection"),
-    EnterReplaceMode => ("enter-replace-mode", "Replace text from each selection head"),
     AppendAfter => ("append-after", "Insert after the selection"),
     InsertLineStart => ("insert-line-start", "Insert at line start"),
     InsertLineEnd => ("insert-line-end", "Insert at line end"),
@@ -720,8 +699,6 @@ editor_commands! {
     Redo => ("redo", "Redo the last change"),
     Yank => ("yank", "Yank the selection or character"),
     YankLine => ("yank-line", "Yank the lines the selection touches"),
-    YankCollapseNormalMode => ("yank-collapse-normal-mode", "Yank, then leave a caret in normal mode"),
-    YankLineCollapseNormalMode => ("yank-line-collapse-normal-mode", "Yank lines, then leave a normal-mode caret"),
     PasteAfterOrReplace => ("paste-after-or-replace", "Replace the selection, or paste after the caret"),
     PasteAfter => ("paste-after", "Paste after the selection or caret"),
     ReplaceWithRegister => ("replace-with-register", "Replace the selection or character"),
@@ -729,21 +706,22 @@ editor_commands! {
     Indent => ("indent", "Indent the selected lines"),
     Unindent => ("unindent", "Unindent the selected lines"),
     ToggleComments => ("toggle-comments", "Comment or uncomment the selected lines"),
-    YankDeleteSelection => ("yank-delete-selection", "Yank, then delete the selection or character"),
-    YankChangeSelection => ("yank-change-selection", "Yank, then change the selection or character"),
+    CutSelection => ("cut-selection", "Yank, then delete the selection or character"),
+    CutSelectionForChange => ("cut-selection-for-change", "Yank, then change the selection or character"),
     DeleteSelection => ("delete-selection", "Delete the selection or character without yanking"),
-    ChangeSelection => ("change-selection", "Change the selection or character without yanking"),
+    DeleteSelectionForChange => ("delete-selection-for-change", "Delete without yanking, preserving the insertion seam and mode"),
 
-    EnterSelectMode => ("enter-select-mode", "Toggle select mode"),
     SelectLine => ("select-line", "Select the current line, then extend downward"),
     ExtendLineAbove => ("extend-line-above", "Extend whole lines above"),
     ExtendLineBelow => ("extend-line-below", "Extend whole lines below"),
     SelectLineUp => ("select-line-up", "Select the current line, then extend upward"),
     SelectAll => ("select-all", "Select all text"),
-    CollapseSelection => ("collapse-selection", "Collapse selection to the cursor"),
-    FlipSelection => ("flip-selection", "Flip the selection anchor and cursor"),
-    ExpandSyntaxSelection => ("expand-syntax-selection", "Expand to the enclosing syntax node"),
-    ShrinkSyntaxSelection => ("shrink-syntax-selection", "Shrink the syntax selection"),
+    CollapseSelectionStart => ("selection-collapse-start", "Collapse each range to its raw start offset"),
+    CollapseSelectionHead => ("selection-collapse-head", "Collapse to the raw head without converting half-open endpoints"),
+    CollapseSelection => ("selection-collapse", "Collapse selection to the cursor"),
+    FlipSelection => ("selection-flip", "Flip the selection anchor and cursor"),
+    ExpandSyntaxSelection => ("syntax-extend-selection", "Expand to the enclosing syntax node"),
+    ShrinkSyntaxSelection => ("syntax-shrink-selection", "Shrink the syntax selection"),
     SelectSyntaxParent => ("select-syntax-parent", "Select the enclosing syntax node"),
     SelectSyntaxChild => ("select-syntax-child", "Select the first child syntax node"),
     SelectPreviousSyntaxSibling => (
@@ -821,54 +799,55 @@ editor_commands! {
         "Go to the previous parameter"
     ),
     GotoNextSyntaxParameter => ("goto-next-syntax-parameter", "Go to the next parameter"),
-    DocumentOutline => ("document-outline", "Open the document outline"),
-    ToggleSyntaxFold => ("toggle-syntax-fold", "Toggle the syntax fold at the cursor"),
-    FoldAllSyntax => ("fold-all-syntax", "Fold every syntax region"),
-    UnfoldAllSyntax => ("unfold-all-syntax", "Unfold every syntax region"),
+    DocumentOutline => ("syntax-document-outline", "Open the document outline"),
+    ToggleSyntaxFold => ("syntax-toggle-fold", "Toggle the syntax fold at the cursor"),
+    FoldAllSyntax => ("syntax-fold-all", "Fold every syntax region"),
+    UnfoldAllSyntax => ("syntax-unfold-all", "Unfold every syntax region"),
 
     SplitSelectionAtLineEnds => (
-        "split-selection-at-line-ends",
+        "selection-split-at-line-ends",
         "Place a cursor at the end of every selected line"
     ),
     SplitSelectionAtLineStarts => (
-        "split-selection-at-line-starts",
+        "selection-split-at-line-starts",
         "Place a cursor at the start of every selected line"
     ),
-    KeepPrimarySelection => ("keep-primary-selection", "Drop every selection except the primary"),
-    RemovePrimarySelection => ("remove-primary-selection", "Drop the primary selection"),
-    CopySelectionDown => ("copy-selection-down", "Add a cursor on the line below"),
-    CopySelectionUp => ("copy-selection-up", "Add a cursor on the line above"),
+    KeepPrimarySelection => ("selection-keep-primary", "Drop every selection except the primary"),
+    RemovePrimarySelection => ("selection-remove-primary", "Drop the primary selection"),
+    CopySelectionDown => ("selection-copy-down", "Add a cursor on the line below"),
+    CopySelectionUp => ("selection-copy-up", "Add a cursor on the line above"),
     CopySelectionDownPadded => (
-        "copy-selection-down-padded",
+        "selection-copy-down-padded",
         "Add a cursor on the line below, padding it when needed"
     ),
     CopySelectionUpPadded => (
-        "copy-selection-up-padded",
+        "selection-copy-up-padded",
         "Add a cursor on the line above, padding it when needed"
     ),
-    RotateSelectionForward => ("rotate-selection-forward", "Make the next selection primary"),
-    RotateSelectionBackward => ("rotate-selection-backward", "Make the previous selection primary"),
+    RotateSelectionForward => ("selection-rotate-forward", "Make the next selection primary"),
+    RotateSelectionBackward => ("selection-rotate-backward", "Make the previous selection primary"),
     RotateSelectionContentsForward => (
-        "rotate-selection-contents-forward",
+        "selection-rotate-contents-forward",
         "Rotate selected text forward"
     ),
     RotateSelectionContentsBackward => (
-        "rotate-selection-contents-backward",
+        "selection-rotate-contents-backward",
         "Rotate selected text backward"
     ),
-    KeepMatchingSelections => ("keep-matching-selections", "Keep selections matching a regular expression"),
-    RemoveMatchingSelections => ("remove-matching-selections", "Remove selections matching a regular expression"),
+    KeepMatchingSelections => ("selections-keep-matching", "Keep selections matching a regular expression"),
+    RemoveMatchingSelections => ("selections-remove-matching", "Remove selections matching a regular expression"),
     AlignSelections => (
-        "align-selections",
+        "selections-align",
         "Pad with spaces so every cursor shares the rightmost column"
     ),
-    TrimSelections => ("trim-selections", "Trim whitespace from every selection"),
+    TrimSelections => ("selections-trim", "Trim whitespace from every selection"),
     TrimTrailingWhitespace => (
         "trim-trailing-whitespace",
         "Delete trailing whitespace from every selected line"
     ),
     HardWrap => ("hard-wrap", "Hard-wrap the selection"),
     Reflow => ("reflow", "Reflow paragraphs in the selection"),
+    InsertText => ("insert-text", "Insert literal text at each caret"),
     JoinSelections => ("join-selections", "Join the selected lines with a typed delimiter"),
     JoinLines => ("join-lines", "Join the selected lines, or the line below, with a space"),
     FormatTable => ("format-table", "Align the columns of the selected table"),
@@ -877,8 +856,10 @@ editor_commands! {
     SearchRegex => ("search-regex", "Search with a regular expression"),
     SearchNext => ("search-next", "Select only the next search match"),
     SearchPrevious => ("search-previous", "Select only the previous search match"),
-    SearchSelection => ("search-selection", "Select every match of the selection or word"),
-    SetSearchFromSelection => ("set-search-from-selection", "Use the selection or word as the search"),
+    SearchExtendNext => ("search-extend-next", "Add the next search match as the primary selection"),
+    SearchExtendPrevious => ("search-extend-previous", "Add the previous search match as the primary selection"),
+    SearchSelectAllMatches => ("search-select-all-matches", "Select every match of the current search"),
+    SearchSetFromSelection => ("search-set-from-selection", "Use the selection or word as the search"),
 
     MediaShowPage => ("media-show-page", "Display the selected PDF page"),
     MediaZoomIn => ("media-zoom-in", "Zoom into the image or PDF"),
@@ -893,12 +874,12 @@ editor_commands! {
     MediaBack => ("media-back", "Fit media, clear selection, or leave preview"),
     MediaSelectAll => ("media-select-all", "Select all PDF text or the whole image"),
 
-    AlignViewCenter => ("align-view-center", "Center the cursor line in the view"),
-    AlignViewTop => ("align-view-top", "Align the cursor line at the top"),
-    AlignViewBottom => ("align-view-bottom", "Align the cursor line at the bottom"),
-    AlignViewMiddle => ("align-view-middle", "Center the cursor column in the view"),
-    ScrollViewDown => ("scroll-view-down", "Scroll the view down"),
-    ScrollViewUp => ("scroll-view-up", "Scroll the view up"),
+    AlignViewCenter => ("view-align-center", "Center the cursor line in the view"),
+    AlignViewTop => ("view-align-top", "Align the cursor line at the top"),
+    AlignViewBottom => ("view-align-bottom", "Align the cursor line at the bottom"),
+    AlignViewMiddle => ("view-align-middle", "Center the cursor column in the view"),
+    ScrollViewDown => ("view-scroll-down", "Scroll the view down"),
+    ScrollViewUp => ("view-scroll-up", "Scroll the view up"),
     GotoWindowTop => ("goto-window-top", "Move to the top of the view"),
     GotoWindowCenter => ("goto-window-center", "Move to the center of the view"),
     GotoWindowBottom => ("goto-window-bottom", "Move to the bottom of the view"),
@@ -922,20 +903,26 @@ editor_commands! {
     ),
 
     OpenExplorer => (
-        "open-explorer",
+        "directory-open",
         "Open file explorer in the active buffer's directory"
     ),
-    ToggleDirectoryTree => ("toggle-directory-tree", "Show or hide the directory tree"),
-    FocusDirectoryTree => ("focus-directory-tree", "Reveal the active file in the directory tree"),
+    ToggleDirectoryTree => ("directory-tree-toggle", "Show or hide the directory tree"),
+    FocusDirectoryTree => ("directory-tree-focus", "Reveal the active file in the directory tree"),
     DirectoryTreeUp => ("directory-tree-up", "Select the previous tree entry"),
     DirectoryTreeDown => ("directory-tree-down", "Select the next tree entry"),
-    DirectoryTreeLeft => ("directory-tree-left", "Collapse or select the parent directory"),
-    DirectoryTreeRight => ("directory-tree-right", "Expand or select the first child"),
+    DirectoryTreeCollapse => ("directory-tree-collapse", "Collapse the selected directory"),
+    DirectoryTreeSelectParent => ("directory-tree-select-parent", "Select the parent directory"),
+    DirectoryTreeExpand => ("directory-tree-expand", "Expand the selected directory"),
+    DirectoryTreeSelectFirstChild => ("directory-tree-select-first-child", "Select the first visible child"),
+    DirectoryPaste => ("directory-paste", "Stage directory entries after the current row, or paste text"),
+    DirectoryTreeSearch => ("directory-tree-search", "Search visible tree entry names with a regex"),
+    DirectoryTreeSearchNext => ("directory-tree-search-next", "Select the next matching tree entry"),
+    DirectoryTreeSearchPrevious => ("directory-tree-search-previous", "Select the previous matching tree entry"),
     DirectoryTreeFirst => ("directory-tree-first", "Select the workspace root"),
     DirectoryTreeLast => ("directory-tree-last", "Select the last visible tree entry"),
     DirectoryTreePageUp => ("directory-tree-page-up", "Move up one tree page"),
     DirectoryTreePageDown => ("directory-tree-page-down", "Move down one tree page"),
-    DirectoryTreeOpen => ("directory-tree-open", "Open or expand the selected tree entry"),
+    DirectoryTreeOpen => ("directory-tree-open", "Open the selected tree file"),
     DirectoryTreeClose => ("directory-tree-close", "Return focus to the previous pane"),
     DirectoryTreeRefresh => ("directory-tree-refresh", "Refresh the selected tree directory"),
     DirectoryTreeLegend => ("directory-tree-legend", "Toggle the directory tree legend"),
@@ -955,7 +942,7 @@ editor_commands! {
     DirectoryTreeDelete => ("directory-tree-delete", "Delete the selected entry"),
     DirectoryTreeMove => ("directory-tree-move", "Move the selected entry"),
     OpenWorkingDirectoryExplorer => (
-        "open-working-directory-explorer",
+        "directory-open-working-directory",
         "Open file explorer in the working directory"
     ),
     OpenFilePicker => (
@@ -971,33 +958,33 @@ editor_commands! {
         "Open the finder in a chosen path, including files Git ignores"
     ),
     OpenDirectoryFilePicker => (
-        "open-directory-file-picker",
+        "directory-open-file-picker",
         "Fuzzy-find a file or directory below the active directory"
     ),
     OpenFuzzyGrep => (
-        "open-fuzzy-grep",
+        "search-open-fuzzy-grep",
         "Open the finder in content mode over files, buffers, and terminals"
     ),
     OpenDirectoryFuzzyGrep => (
-        "open-directory-fuzzy-grep",
+        "directory-open-fuzzy-grep",
         "Fuzzy-search file contents below the active directory"
     ),
-    OpenDirectoryEntry => ("open-directory-entry", "Open the selected directory entry"),
-    OpenParentDirectory => ("open-parent-directory", "Open the parent directory"),
-    RefreshDirectory => ("refresh-directory", "Reload the directory from disk"),
-    ToggleHiddenFiles => ("toggle-hidden-files", "Show or hide dotfiles"),
-    ToggleDirectoryDetails => ("toggle-directory-details", "Show or hide file details in the explorer"),
-    ChooseExplorerOrder => ("choose-explorer-order", "Choose the order the explorer lists entries in"),
-    OpenExplorerSystem => ("open-explorer-system", "Open in system file manager"),
-    OpenExplorerFinder => ("open-explorer-finder", "Open finder in the current directory"),
-    OpenChangedFile => ("open-changed-file", "Open the file on this line"),
-    StageAllChangedFiles => ("stage-all-changed-files", "Stage every changed file"),
-    CheckoutBranch => ("checkout-branch", "Check out this branch locally"),
-    CreateBranch => ("create-branch", "Create a branch at the one on this line and switch to it"),
-    DeleteBranch => ("delete-branch", "Delete the branch on this line, after a confirmation"),
+    OpenDirectoryEntry => ("directory-open-entry", "Open the selected directory entry"),
+    OpenParentDirectory => ("directory-open-parent", "Open the parent directory"),
+    RefreshDirectory => ("directory-refresh", "Reload the directory from disk"),
+    ToggleHiddenFiles => ("directory-toggle-hidden-files", "Show or hide dotfiles"),
+    ToggleDirectoryDetails => ("directory-toggle-details", "Show or hide file details in the explorer"),
+    ChooseExplorerOrder => ("directory-choose-order", "Choose the order the explorer lists entries in"),
+    OpenExplorerSystem => ("directory-open-system", "Open in system file manager"),
+    OpenExplorerFinder => ("directory-open-finder", "Open finder in the current directory"),
+    OpenChangedFile => ("git-open-changed-file", "Open the file on this line"),
+    StageAllChangedFiles => ("git-stage-all-changed-files", "Stage every changed file"),
+    CheckoutBranch => ("git-checkout-branch", "Check out this branch locally"),
+    CreateBranch => ("git-create-branch", "Create a branch at the one on this line and switch to it"),
+    DeleteBranch => ("git-delete-branch", "Delete the branch on this line, after a confirmation"),
     MergeBranch => ("git-merge-branch", "Review merging this branch into the current branch"),
     OpenGitConflicts => ("git-conflicts", "Open unresolved Git conflicts"),
-    OpenGitConflict => ("open-git-conflict", "Open this conflict at its first unresolved region"),
+    OpenGitConflict => ("git-open-conflict", "Open this conflict at its first unresolved region"),
     ContinueMerge => ("git-merge-continue", "Review the resolved index and write a merge commit message"),
     AbortMerge => ("git-merge-abort", "Review and confirm aborting the active merge"),
     NextConflict => ("git-conflict-next", "Go to the next unresolved region or file"),
@@ -1019,25 +1006,25 @@ editor_commands! {
     MergeReviewRight => ("git-review-right", "Select Cancel in the review footer"),
     MergeReviewEnter => ("git-review-enter", "Inspect a change or activate the selected review action"),
     FetchBranch => ("git-fetch-branch", "Fetch this remote branch or local branch upstream"),
-    PullBranch => ("pull-branch", "Fast-forward the current branch onto what it tracks"),
-    PushBranch => ("push-branch", "Publish this branch to what it tracks"),
-    OpenWorktree => ("open-worktree", "Attach to the worktree on this line"),
+    PullBranch => ("git-pull-branch", "Fast-forward the current branch onto what it tracks"),
+    PushBranch => ("git-push-branch", "Publish this branch to what it tracks"),
+    OpenWorktree => ("git-open-worktree", "Attach to the worktree on this line"),
     CreateWorktree => (
-        "create-worktree",
+        "git-create-worktree",
         "Create a worktree for this branch; attach in persistent mode"
     ),
     CreateNewWorktree => (
-        "create-new-worktree",
+        "git-create-new-worktree",
         "Create a new branch and worktree from this checkout; attach in persistent mode"
     ),
-    RemoveWorktree => ("remove-worktree", "Remove the worktree on this row, leaving its branch"),
-    NextGitNetworkPage => ("next-git-network-page", "Show the next commit network page"),
-    PreviousGitNetworkPage => ("previous-git-network-page", "Show the previous commit network page"),
-    NextGitLogPage => ("next-git-log-page", "Show the next page of the Git log"),
-    PreviousGitLogPage => ("previous-git-log-page", "Show the previous page of the Git log"),
-    OpenGitCommit => ("open-git-commit", "Open the commit on this log, network or blame row"),
+    RemoveWorktree => ("git-remove-worktree", "Remove the worktree on this row, leaving its branch"),
+    NextGitNetworkPage => ("git-network-next-page", "Show the next commit network page"),
+    PreviousGitNetworkPage => ("git-network-previous-page", "Show the previous commit network page"),
+    NextGitLogPage => ("git-log-next-page", "Show the next page of the Git log"),
+    PreviousGitLogPage => ("git-log-previous-page", "Show the previous page of the Git log"),
+    OpenGitCommit => ("git-open-commit", "Open the commit on this log, network or blame row"),
     OpenWorkspaceSearchResult => (
-        "open-workspace-search-result",
+        "search-open-workspace-result",
         "Open the workspace-search result on this line"
     ),
     OverrideSettingLanguage => ("override-setting-language", "Override indentation for a language"),
@@ -1046,8 +1033,8 @@ editor_commands! {
     ActivateSetting => ("activate-setting", "Change the setting on this line"),
     OpenSettings => ("open-settings", "Open editor settings"),
     OpenThemeSettings => ("open-theme-settings", "Choose and save the editor theme"),
-    SplitVertical => ("split-vertical", "Create a side-by-side split"),
-    SplitHorizontal => ("split-horizontal", "Create a stacked split"),
+    SplitVertical => ("pane-split-vertical", "Create a side-by-side split"),
+    SplitHorizontal => ("pane-split-horizontal", "Create a stacked split"),
     Save => ("save", "Write the active buffer"),
     ForceSave => ("force-save", "Write the active buffer, replacing an existing file"),
     // Quitting has no key binding on purpose: leaving the editor is a typed
@@ -1055,61 +1042,69 @@ editor_commands! {
     ShowHelp => ("show-help", "Open general or contextual Runyte help"),
     ShowAbout => ("show-about", "Introduce Runyte and show its version"),
     ShowTutorial => ("show-tutorial", "Open the interactive Runyte tutorial"),
-    FocusWindowLeft => ("focus-window-left", "Focus the pane to the left"),
-    FocusWindowDown => ("focus-window-down", "Focus the pane below"),
-    FocusWindowUp => ("focus-window-up", "Focus the pane above"),
-    FocusWindowRight => ("focus-window-right", "Focus the pane to the right"),
-    NextWindow => ("next-window", "Focus the next pane"),
-    SwapWindow => ("swap-window", "Swap this pane's content with the previously focused pane"),
+    FocusWindowLeft => ("pane-focus-left", "Focus the pane to the left"),
+    FocusWindowDown => ("pane-focus-down", "Focus the pane below"),
+    FocusWindowUp => ("pane-focus-up", "Focus the pane above"),
+    FocusWindowRight => ("pane-focus-right", "Focus the pane to the right"),
+    NextWindow => ("pane-next", "Focus the next pane"),
+    SwapWindow => ("pane-swap", "Swap this pane's content with the previously focused pane"),
     MoveWindowLeft => (
-        "move-window-left",
+        "pane-move-left",
         "Move pane to the left edge, full height"
     ),
     MoveWindowDown => (
-        "move-window-down",
+        "pane-move-down",
         "Move pane to the bottom edge, full width"
     ),
     MoveWindowUp => (
-        "move-window-up",
+        "pane-move-up",
         "Move pane to the top edge, full width"
     ),
     MoveWindowRight => (
-        "move-window-right",
+        "pane-move-right",
         "Move pane to the right edge, full height"
     ),
-    CloseWindow => ("close-window", "Close the active pane"),
-    OnlyWindow => ("only-window", "Close every pane except the active pane"),
+    CloseWindow => ("pane-close", "Close the active pane"),
+    OnlyWindow => ("pane-only", "Close every pane except the active pane"),
     EqualizeWindows => (
-        "equalize-windows",
+        "pane-equalize",
         "Equalize pane widths, then pane heights within each column"
     ),
 
-    OpenTerminal => ("open-terminal", "Start a terminal in this pane"),
+    TerminalUndoPaste => ("terminal-undo-paste", "Ask the child to erase the last paste"),
+    TerminalEnterInput => ("terminal-enter-input", "Return to live terminal input"),
+    TerminalPaste => ("terminal-paste", "Send register text to the terminal child"),
+    TerminalClipboardPasteText => ("terminal-clipboard-paste-text", "Send clipboard text to the terminal child"),
+    TerminalSearch => ("terminal-search", "Search captured terminal output"),
+    TerminalSearchRegex => ("terminal-search-regex", "Search terminal output with a regex"),
+    TerminalSearchNext => ("terminal-search-next", "Select the next terminal review match"),
+    TerminalSearchPrevious => ("terminal-search-previous", "Select the previous terminal review match"),
+    OpenTerminal => ("terminal-open", "Start a terminal in this pane"),
     OpenTerminalFileDirectory => (
-        "open-terminal-file-directory",
+        "terminal-open-file-directory",
         "Run a terminal in the active file's directory"
     ),
     OpenTerminalDirectoryRoot => (
-        "open-terminal-directory-root",
+        "terminal-open-directory-root",
         "Open a terminal in the directory the explorer shows"
     ),
     OpenTerminalSelectedDirectory => (
-        "open-terminal-selected-directory",
+        "terminal-open-selected-directory",
         "Run a terminal at the selected directory"
     ),
     OpenTerminalSessionDirectory => (
-        "open-terminal-session-directory",
+        "terminal-open-session-directory",
         "Run a terminal at another terminal's last safe directory"
     ),
-    OpenTerminalList => ("open-terminal-list", "Show the running terminals"),
-    ShowTerminal => ("show-terminal", "Show a terminal by number or name"),
-    RenameTerminal => ("rename-terminal", "Name the active terminal session"),
-    LeaveTerminal => ("leave-terminal", "Show this pane's buffer again"),
+    OpenTerminalList => ("terminal-open-list", "Show the running terminals"),
+    ShowTerminal => ("terminal-show", "Show a terminal by number or name"),
+    RenameTerminal => ("terminal-rename", "Name the active terminal session"),
+    LeaveTerminal => ("terminal-leave", "Show this pane's buffer again"),
     CopyTerminalOutput => (
-        "copy-terminal-output",
+        "terminal-copy-output",
         "Open this terminal's output as a buffer"
     ),
-    SendToTerminal => ("send-to-terminal", "Send the selection to a terminal"),
+    SendToTerminal => ("terminal-send", "Send the selection to a terminal"),
 
     DeleteWordBackward => ("delete-word-backward", "Delete the previous word"),
     DeleteWordForward => ("delete-word-forward", "Delete the next word"),
@@ -1130,7 +1125,7 @@ editor_commands! {
     NewBuffer => ("new-buffer", "Open a new scratch buffer"),
     OpenNavigator => ("open-navigator", "Navigate open buffers and terminals"),
     PreviousDestination => ("previous-destination", "Return to the previous destination in this pane"),
-    PreviousSession => ("previous-session", "Return to the previously visited persistent session"),
+    PreviousSession => ("session-previous", "Return to the previously visited persistent session"),
     Session1 => ("session-1", "Attach to persistent session 1"),
     Session2 => ("session-2", "Attach to persistent session 2"),
     Session3 => ("session-3", "Attach to persistent session 3"),
@@ -1140,11 +1135,11 @@ editor_commands! {
     Session7 => ("session-7", "Attach to persistent session 7"),
     Session8 => ("session-8", "Attach to persistent session 8"),
     Session9 => ("session-9", "Attach to persistent session 9"),
-    NextRunningSession => ("next-running-session", "Visit the next running persistent session"),
-    PreviousRunningSession => ("previous-running-session", "Visit the previous running persistent session"),
-    OpenSessionDirectory => ("open-session-directory", "Open a directory as a persistent session"),
-    OpenExplorerSession => ("open-explorer-session", "Open persistent session here"),
-    OpenExplorerWorkspace => ("open-explorer-workspace", "Change to this directory's workspace, making one if needed"),
+    NextRunningSession => ("session-next-running", "Visit the next running persistent session"),
+    PreviousRunningSession => ("session-previous-running", "Visit the previous running persistent session"),
+    OpenSessionDirectory => ("session-open-directory", "Open a directory as a persistent session"),
+    OpenExplorerSession => ("session-open-explorer", "Open persistent session here"),
+    OpenExplorerWorkspace => ("directory-open-workspace", "Change to this directory's workspace, making one if needed"),
     OpenBufferPicker => ("open-buffer-picker", "Open the buffer picker"),
     ListAccept => ("list-accept", "Activate the selected row"),
     ListOpenActions => ("list-open-actions", "Open actions or cycle the list"),
@@ -1160,12 +1155,12 @@ editor_commands! {
     ListClearFilter => ("list-clear-filter", "Clear the filter"),
     ListClose => ("list-close", "Close the list"),
     OpenSessionDestinations => (
-        "open-session-destinations",
+        "session-open-destinations",
         "Open the selected running session's destinations"
     ),
-    GlobalSearch => ("global-search", "Search the workspace, ignoring case"),
+    GlobalSearch => ("search-workspace", "Search the workspace, ignoring case"),
     GlobalSearchRegex => (
-        "global-search-regex",
+        "search-workspace-regex",
         "Search the workspace with a regular expression"
     ),
     ShowDocumentation => ("show-documentation", "Show documentation"),
@@ -1189,77 +1184,27 @@ editor_commands! {
     ClipboardPasteBefore => ("clipboard-paste-before", "Paste before from the system clipboard"),
     ClipboardYank => ("clipboard-yank", "Yank to the system clipboard"),
     ClipboardPaste => ("clipboard-paste", "Paste an image or text from the clipboard"),
-    SelectRegister => ("select-register", "Select a register"),
-    RecordMacro => ("record-macro", "Record a macro named by the next key"),
-    RecordDefaultMacro => ("record-default-macro", "Record the default macro, or stop recording"),
-    StopMacroRecording => ("stop-macro-recording", "Stop recording the current macro"),
-    ReplayMacro => ("replay-macro", "Replay the macro named by the next key"),
-    ReplayDefaultMacro => ("replay-default-macro", "Replay the default macro"),
-    ListMacros => ("list-macros", "List the recorded macros"),
+    SelectRegister => ("register-select", "Select a register"),
+    RecordMacro => ("macro-record", "Record a macro named by the next key"),
+    RecordDefaultMacro => ("macro-record-default", "Start recording the default macro"),
+    StopMacroRecording => ("macro-stop-recording", "Stop recording the current macro"),
+    ReplayMacro => ("macro-replay", "Replay the macro named by the next key"),
+    RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
+    ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
+    ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
     MatchBracket => ("match-bracket", "Go to the matching syntax bracket"),
 }
 
 impl EditorCommand {
-    /// Whether executing this command ends at a buffer transaction.
+    /// Legacy writable-buffer gate. This is not the semantic transaction effect.
+    /// See `descriptor().policy.buffer_mutation` for that separate contract.
     ///
     /// A read-only buffer refuses these, so the same predicate has to answer
     /// both "may this run" and "is this worth listing in help". Advertising a
     /// key that only ever reports a refusal is worse than omitting it.
     pub const fn is_mutating(self) -> bool {
-        matches!(
-            self,
-            Self::EnterInsertMode
-                | Self::EnterReplaceMode
-                | Self::AppendAfter
-                | Self::InsertLineStart
-                | Self::InsertLineEnd
-                | Self::OpenLineBelow
-                | Self::OpenLineAbove
-                | Self::ToggleCase
-                | Self::Undo
-                | Self::Redo
-                | Self::PasteAfterOrReplace
-                | Self::PasteAfter
-                | Self::ReplaceWithRegister
-                | Self::PasteBefore
-                | Self::ClipboardPasteAfter
-                | Self::ClipboardPasteBefore
-                | Self::ClipboardPaste
-                | Self::Indent
-                | Self::Unindent
-                | Self::ToggleComments
-                | Self::YankDeleteSelection
-                | Self::YankChangeSelection
-                | Self::DeleteSelection
-                | Self::ChangeSelection
-                | Self::ReplaceChar
-                | Self::SurroundAdd
-                | Self::SurroundReplace
-                | Self::SurroundDelete
-                | Self::Save
-                | Self::DeleteWordBackward
-                | Self::DeleteWordForward
-                | Self::DeleteToLineStart
-                | Self::DeleteToLineEnd
-                | Self::DeleteCharBackward
-                | Self::DeleteCharForward
-                | Self::InsertNewline
-                | Self::InsertTab
-                | Self::InsertLiteralTab
-                | Self::RotateSelectionContentsForward
-                | Self::RotateSelectionContentsBackward
-                | Self::HardWrap
-                | Self::Reflow
-                | Self::JoinSelections
-                | Self::JoinLines
-                | Self::FormatTable
-                // These reach a buffer through the language server rather than
-                // directly, but they still end at a transaction.
-                | Self::RenameSymbol
-                | Self::CodeAction
-                | Self::TriggerCompletion
-        )
+        self.action_policy().requires_writable_buffer
     }
 
     pub const fn capability(self) -> Option<CommandCapability> {
@@ -1339,8 +1284,9 @@ impl EditorCommand {
 
     pub const fn category(self) -> CommandCategory {
         match self {
-            Self::EnterNormalMode | Self::OpenCommandPalette => CommandCategory::Application,
-            Self::MoveLeft
+            Self::ModeEnter | Self::OpenCommandPalette => CommandCategory::Application,
+            Self::FitSelectionForNormalMode
+            | Self::MoveLeft
             | Self::MoveRight
             | Self::MoveUp
             | Self::MoveDown
@@ -1374,9 +1320,7 @@ impl EditorCommand {
             | Self::JumpForward
             | Self::JumpBackwardBuffer
             | Self::JumpForwardBuffer => CommandCategory::Movement,
-            Self::EnterInsertMode
-            | Self::EnterReplaceMode
-            | Self::AppendAfter
+            Self::AppendAfter
             | Self::InsertLineStart
             | Self::InsertLineEnd
             | Self::OpenLineBelow
@@ -1390,8 +1334,6 @@ impl EditorCommand {
             | Self::Redo
             | Self::Yank
             | Self::YankLine
-            | Self::YankCollapseNormalMode
-            | Self::YankLineCollapseNormalMode
             | Self::PasteAfterOrReplace
             | Self::PasteAfter
             | Self::ReplaceWithRegister
@@ -1399,10 +1341,10 @@ impl EditorCommand {
             | Self::Indent
             | Self::Unindent
             | Self::ToggleComments
-            | Self::YankDeleteSelection
-            | Self::YankChangeSelection
+            | Self::CutSelection
+            | Self::CutSelectionForChange
             | Self::DeleteSelection
-            | Self::ChangeSelection
+            | Self::DeleteSelectionForChange
             | Self::DeleteWordBackward
             | Self::DeleteWordForward
             | Self::DeleteToLineStart
@@ -1416,13 +1358,14 @@ impl EditorCommand {
             | Self::ShellPipe => CommandCategory::Editing,
             Self::SelectionUndo
             | Self::SelectionRedo
-            | Self::EnterSelectMode
             | Self::SelectLine
             | Self::SelectLineUp
             | Self::ExtendLineAbove
             | Self::ExtendLineBelow
             | Self::SelectAll
             | Self::CollapseSelection
+            | Self::CollapseSelectionStart
+            | Self::CollapseSelectionHead
             | Self::FlipSelection
             | Self::SplitSelectionAtLineEnds
             | Self::SplitSelectionAtLineStarts
@@ -1464,6 +1407,7 @@ impl EditorCommand {
             | Self::SelectAroundParagraph => CommandCategory::Selection,
             Self::HardWrap
             | Self::Reflow
+            | Self::InsertText
             | Self::JoinSelections
             | Self::JoinLines
             | Self::FormatTable
@@ -1494,8 +1438,10 @@ impl EditorCommand {
             | Self::SearchRegex
             | Self::SearchNext
             | Self::SearchPrevious
-            | Self::SearchSelection
-            | Self::SetSearchFromSelection
+            | Self::SearchExtendNext
+            | Self::SearchExtendPrevious
+            | Self::SearchSelectAllMatches
+            | Self::SearchSetFromSelection
             | Self::OpenFuzzyGrep
             | Self::OpenDirectoryFuzzyGrep
             | Self::GlobalSearch
@@ -1530,8 +1476,14 @@ impl EditorCommand {
             | Self::FocusDirectoryTree
             | Self::DirectoryTreeUp
             | Self::DirectoryTreeDown
-            | Self::DirectoryTreeLeft
-            | Self::DirectoryTreeRight
+            | Self::DirectoryTreeCollapse
+            | Self::DirectoryTreeSelectParent
+            | Self::DirectoryTreeExpand
+            | Self::DirectoryTreeSelectFirstChild
+            | Self::DirectoryPaste
+            | Self::DirectoryTreeSearch
+            | Self::DirectoryTreeSearchNext
+            | Self::DirectoryTreeSearchPrevious
             | Self::DirectoryTreeFirst
             | Self::DirectoryTreeLast
             | Self::DirectoryTreePageUp
@@ -1640,6 +1592,7 @@ impl EditorCommand {
             | Self::RecordDefaultMacro
             | Self::StopMacroRecording
             | Self::ReplayMacro
+            | Self::RepeatLastChange
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,
             Self::OpenChangedFile
@@ -1690,7 +1643,15 @@ impl EditorCommand {
             | Self::OpenThemeSettings => CommandCategory::Configuration,
             Self::OpenWorkspaceSearchResult => CommandCategory::View,
             Self::ShowHelp | Self::ShowAbout | Self::ShowTutorial => CommandCategory::Help,
-            Self::OpenTerminal
+            Self::TerminalUndoPaste
+            | Self::TerminalEnterInput
+            | Self::TerminalPaste
+            | Self::TerminalClipboardPasteText
+            | Self::TerminalSearch
+            | Self::TerminalSearchRegex
+            | Self::TerminalSearchNext
+            | Self::TerminalSearchPrevious
+            | Self::OpenTerminal
             | Self::OpenTerminalFileDirectory
             | Self::OpenTerminalDirectoryRoot
             | Self::OpenTerminalSelectedDirectory
@@ -1710,7 +1671,6 @@ impl EditorCommand {
 pub const INTERNAL_EDITOR_COMMANDS: &[EditorCommand] = &[
     EditorCommand::CommitUndoCheckpoint,
     EditorCommand::RefreshDirectory,
-    EditorCommand::StopMacroRecording,
 ];
 
 /// One identity shared by every currently inventoried command surface.
@@ -1984,6 +1944,38 @@ use CommandId::{Colon as ColonId, Editor as EditorId};
 use EditorCommand as Editor;
 
 pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        id: ColonId(Colon::DescribeMode),
+        name: "describe-mode",
+        aliases: &[],
+        usage: "describe-mode",
+        description: "Inspect the current mode and its effective properties",
+        arguments: NoArguments,
+    },
+    CommandSpec {
+        id: ColonId(Colon::DescribeKey),
+        name: discovery::DESCRIBE_KEY,
+        aliases: &[],
+        usage: discovery::DESCRIBE_KEY,
+        description: "Inspect a key without executing it",
+        arguments: NoArguments,
+    },
+    CommandSpec {
+        id: ColonId(Colon::ActionBrowser),
+        name: discovery::ACTION_BROWSER,
+        aliases: &[],
+        usage: discovery::ACTION_BROWSER,
+        description: "Browse action descriptors and default keys",
+        arguments: NoArguments,
+    },
+    CommandSpec {
+        id: ColonId(Colon::CopyBinding),
+        name: discovery::COPY_BINDING,
+        aliases: &[],
+        usage: discovery::COPY_BINDING,
+        description: "Copy the last inspected binding as YAML",
+        arguments: NoArguments,
+    },
     editor_spec!(
         Editor::OpenNavigator,
         "navigator",
@@ -1993,37 +1985,37 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     editor_spec!(
         Editor::OpenSessionDirectory,
-        "open-session-directory",
+        "session-open-directory",
         [],
-        "open-session-directory",
+        "session-open-directory",
         NoArguments
     ),
     editor_spec!(
         Editor::OpenExplorerSession,
-        "open-explorer-session",
+        "session-open-explorer",
         [],
-        "open-explorer-session",
+        "session-open-explorer",
         NoArguments
     ),
     editor_spec!(
         Editor::OpenExplorerWorkspace,
-        "open-explorer-workspace",
+        "directory-open-workspace",
         [],
-        "open-explorer-workspace",
+        "directory-open-workspace",
         NoArguments
     ),
     editor_spec!(
         Editor::OpenExplorerSystem,
-        "open-explorer-system",
+        "directory-open-system",
         [],
-        "open-explorer-system",
+        "directory-open-system",
         NoArguments
     ),
     editor_spec!(
         Editor::OpenExplorerFinder,
-        "open-explorer-finder",
+        "directory-open-finder",
         [],
-        "open-explorer-finder",
+        "directory-open-finder",
         NoArguments
     ),
     spec!(
@@ -2343,6 +2335,30 @@ pub const COMMANDS: &[CommandSpec] = &[
         NoArguments
     ),
     spec!(
+        ColonId(Colon::CopyMacro),
+        "copy-macro",
+        [],
+        "copy-macro [name | @register [name]]",
+        "Copy a configured or recorded macro as YAML",
+        Optional(FreeText)
+    ),
+    spec!(
+        ColonId(Colon::MacroSave),
+        "macro-save",
+        [],
+        "macro-save <name> [@register]",
+        "Save a recorded macro to a new macros.d file",
+        Required(FreeText)
+    ),
+    spec!(
+        ColonId(Colon::KeymapExport),
+        "keymap-export",
+        [],
+        "keymap-export [path]",
+        "Export the effective keymap to a new YAML configuration fragment",
+        Optional(Path)
+    ),
+    spec!(
         ColonId(Colon::WriteConfig),
         "write-config",
         [],
@@ -2597,16 +2613,16 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     editor_spec!(
         Editor::NextGitNetworkPage,
-        "next-git-network-page",
+        "git-network-next-page",
         [],
-        "next-git-network-page",
+        "git-network-next-page",
         NoArguments
     ),
     editor_spec!(
         Editor::PreviousGitNetworkPage,
-        "previous-git-network-page",
+        "git-network-previous-page",
         [],
-        "previous-git-network-page",
+        "git-network-previous-page",
         NoArguments
     ),
     spec!(
@@ -2918,7 +2934,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "reload",
         [],
         "reload",
-        "Reload the active view",
+        "Reload the active buffer",
         NoArguments
     ),
     spec!(
@@ -2932,7 +2948,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     editor_spec!(
         Editor::DocumentOutline,
         "outline",
-        ["document-outline"],
+        ["syntax-document-outline"],
         "outline",
         NoArguments
     ),
@@ -2975,10 +2991,33 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
 ];
 
+/// Stable catalog indexes retain the first authored match, including aliases.
+/// They never depend on a keymap, so preset construction can use them safely.
+pub(crate) fn command_spec(id: CommandId) -> Option<&'static CommandSpec> {
+    static BY_ID: std::sync::LazyLock<std::collections::HashMap<CommandId, &'static CommandSpec>> =
+        std::sync::LazyLock::new(|| {
+            let mut index = std::collections::HashMap::new();
+            for spec in COMMANDS {
+                index.entry(spec.id).or_insert(spec);
+            }
+            index
+        });
+    BY_ID.get(&id).copied()
+}
+
 pub fn resolve_command(name: &str) -> Option<&'static CommandSpec> {
-    COMMANDS
-        .iter()
-        .find(|spec| spec.name == name || spec.aliases.contains(&name))
+    static BY_NAME: std::sync::LazyLock<
+        std::collections::HashMap<&'static str, &'static CommandSpec>,
+    > = std::sync::LazyLock::new(|| {
+        let mut index = std::collections::HashMap::new();
+        for spec in COMMANDS {
+            for name in spec.names() {
+                index.entry(name).or_insert(spec);
+            }
+        }
+        index
+    });
+    BY_NAME.get(name).copied()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2993,6 +3032,7 @@ pub enum InvocationParameters {
     Path(PathBuf),
     OptionalPath(Option<PathBuf>),
     OptionalText(Option<String>),
+    TemporaryMode(String),
     SessionRename { workspace: PathBuf, name: String },
     Grammar(Option<GrammarKind>),
     Help(HelpInvocation),
@@ -3011,6 +3051,21 @@ impl CommandExecutionContext {
             count: Some(count),
             character,
             second_character: None,
+        }
+    }
+
+    /// Supply a literal operand without manufacturing a count prefix.
+    pub const fn with_character(self, character: char) -> Self {
+        Self {
+            character: Some(character),
+            ..self
+        }
+    }
+
+    pub const fn with_count(self, count: std::num::NonZeroUsize) -> Self {
+        Self {
+            count: Some(count),
+            ..self
         }
     }
 
@@ -3131,6 +3186,10 @@ impl CommandInvocation {
                     InvocationParameters::None | InvocationParameters::OptionalText(_)
                 ) && execution == CommandExecutionContext::default()
             }
+            CommandId::Editor(EditorCommand::ModeEnter) => {
+                matches!(&parameters, InvocationParameters::OptionalText(Some(name)) | InvocationParameters::TemporaryMode(name) if crate::keymap::mode_graph::valid_name(name).is_ok())
+                    && execution == CommandExecutionContext::default()
+            }
             CommandId::Editor(EditorCommand::ShowHelp) => {
                 matches!(parameters, InvocationParameters::Help(_))
                     && execution == CommandExecutionContext::default()
@@ -3195,6 +3254,25 @@ impl CommandInvocation {
                     false
                 }
             }
+            CommandId::Editor(EditorCommand::InsertText) => {
+                validate_editor_execution(EditorCommand::InsertText, execution)?;
+                matches!(&parameters, InvocationParameters::OptionalText(Some(text))
+                    if supplied::SuppliedArgument::Literal.validate(text).is_ok())
+            }
+            CommandId::Editor(command)
+                if command
+                    .supplied_argument()
+                    .is_some_and(|arg| arg.replaces_prompt()) =>
+            {
+                validate_editor_execution(command, execution)?;
+                match &parameters {
+                    InvocationParameters::None => true,
+                    InvocationParameters::OptionalText(Some(text)) => {
+                        command.supplied_argument().unwrap().validate(text).is_ok()
+                    }
+                    _ => false,
+                }
+            }
             CommandId::Editor(command) => {
                 if !matches!(parameters, InvocationParameters::None) {
                     false
@@ -3222,10 +3300,30 @@ impl CommandInvocation {
         })
     }
 
+    /// Internal pure mode step; public authoring arrives with mode arguments.
+    #[cfg(test)]
+    pub(crate) fn mode_entry(mode: Mode) -> Self {
+        assert!(matches!(
+            mode,
+            Mode::Normal | Mode::Select | Mode::Insert | Mode::Replace
+        ));
+        Self::new(
+            CommandId::Editor(EditorCommand::ModeEnter),
+            InvocationParameters::OptionalText(Some(
+                crate::keymap::actions::mode_name(mode).into(),
+            )),
+        )
+    }
+
     pub fn editor(
         command: EditorCommand,
         execution: CommandExecutionContext,
     ) -> Result<Self, CommandInvocationError> {
+        if command == EditorCommand::ModeEnter {
+            return Err(CommandInvocationError::InvalidParameters(
+                CommandId::Editor(command),
+            ));
+        }
         if command == EditorCommand::ShowHelp {
             return Err(CommandInvocationError::HelpOriginRequired);
         }
@@ -3410,6 +3508,10 @@ fn valid_colon_parameters(command: ColonCommand, parameters: &InvocationParamete
             | Colon::AgentChannel
             | Colon::Notifications
             | Colon::Path
+            | Colon::DescribeKey
+            | Colon::DescribeMode
+            | Colon::ActionBrowser
+            | Colon::CopyBinding
             | Colon::ServiceHealth
             | Colon::PipeCancel
             | Colon::Plugins
@@ -3440,10 +3542,15 @@ fn valid_colon_parameters(command: ColonCommand, parameters: &InvocationParamete
             Colon::ChangeDirectory
             | Colon::InitializeWorkspace
             | Colon::SessionStop
+            | Colon::KeymapExport
             | Colon::WriteConfig
             | Colon::ForceWriteConfig,
             InvocationParameters::OptionalPath(_),
         ) => true,
+        (Colon::CopyMacro, InvocationParameters::OptionalText(_)) => true,
+        (Colon::MacroSave, InvocationParameters::OptionalText(Some(value))) => {
+            crate::keymap::macros::save_arguments(value).is_ok()
+        }
         (Colon::SessionRename, InvocationParameters::SessionRename { workspace, name }) => {
             !workspace.as_os_str().is_empty() && !name.trim().is_empty()
         }
@@ -3489,6 +3596,10 @@ fn validate_editor_execution(
 pub enum CommandParseError {
     Empty,
     Unknown(String),
+    Removed {
+        name: String,
+        replacement: &'static str,
+    },
     MissingArgument(&'static str),
     UnexpectedArgument(&'static str),
     UnbalancedPathQuote(&'static str),
@@ -3506,6 +3617,9 @@ impl fmt::Display for CommandParseError {
         match self {
             Self::Empty => formatter.write_str("empty command"),
             Self::Unknown(name) => write!(formatter, "unknown command: {name}"),
+            Self::Removed { name, replacement } => {
+                write!(formatter, "{name} was removed in 0.5; {replacement}")
+            }
             Self::MissingArgument(name) => write!(formatter, "{name} requires an argument"),
             Self::UnexpectedArgument(name) => write!(formatter, "{name} does not take arguments"),
             Self::UnbalancedPathQuote(name) => {
@@ -3550,16 +3664,195 @@ pub fn parse_colon_command(input: &str) -> Result<CommandInvocation, CommandPars
     parse_named_command(name, (!remainder.is_empty()).then_some(remainder))
 }
 
-/// Resolves one inventory identity with a separately framed argument.
-///
-/// Protocol frontends use this entry point so command identity is not encoded
-/// as a line of colon-command text.
+/// Removed bundled actions and their complete, loadable replacement programs.
+pub const REMOVED_ACTION_PROGRAMS: &[(&str, &str)] = &[
+    (
+        "enter-normal-mode",
+        "use [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]",
+    ),
+    (
+        "enter-insert-mode",
+        "use [{ action: mode-enter, arg: insert }, selection-collapse-start]",
+    ),
+    (
+        "enter-replace-mode",
+        "use [{ action: mode-enter, arg: replace }, selection-collapse-head]",
+    ),
+    (
+        "enter-select-mode",
+        "use [{ action: mode-enter, arg: select }]",
+    ),
+    (
+        "yank-collapse-normal-mode",
+        "use [{ if: { buffer-type: terminal }, then: [yank], else: [yank, selection-collapse] }, { action: mode-enter, arg: normal }]",
+    ),
+    (
+        "yank-line-collapse-normal-mode",
+        "use [yank-line, selection-collapse, { action: mode-enter, arg: normal }]",
+    ),
+    (
+        "directory-tree-left",
+        "use [{ if: tree-entry-is-root, then: [directory-tree-select-parent], else: [{ if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent] }] }]",
+    ),
+    (
+        "directory-tree-right",
+        "use [{ if: tree-entry-is-directory, then: [{ if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand] }], else: [] }]",
+    ),
+    (
+        "yank-delete-selection",
+        "use [cut-selection, { action: mode-enter, arg: normal }]",
+    ),
+    (
+        "yank-change-selection",
+        "use [cut-selection-for-change, { action: mode-enter, arg: insert }]",
+    ),
+    (
+        "change-selection",
+        "use [delete-selection-for-change, { action: mode-enter, arg: insert }]",
+    ),
+    (
+        "search-selection",
+        "use [search-set-from-selection, search-select-all-matches, { action: mode-enter, arg: select }]",
+    ),
+];
+
+/// Migration advice shared by the palette and key configuration.
+pub fn removed_action_replacement(name: &str) -> Option<&'static str> {
+    if let Some((_, replacement)) = REMOVED_ACTION_PROGRAMS.iter().find(|(old, _)| *old == name) {
+        return Some(replacement);
+    }
+    match name {
+        "page-up" => Some("use view-page-up"),
+        "half-page-up" => Some("use view-page-up-half"),
+        "scroll-view-up" => Some("use view-scroll-up"),
+        "page-down" => Some("use view-page-down"),
+        "half-page-down" => Some("use view-page-down-half"),
+        "scroll-view-down" => Some("use view-scroll-down"),
+        "align-view-center" => Some("use view-align-center"),
+        "align-view-top" => Some("use view-align-top"),
+        "align-view-bottom" => Some("use view-align-bottom"),
+        "align-view-middle" => Some("use view-align-middle"),
+        "collapse-selection" => Some("use selection-collapse"),
+        "flip-selection" => Some("use selection-flip"),
+        "keep-primary-selection" => Some("use selection-keep-primary"),
+        "remove-primary-selection" => Some("use selection-remove-primary"),
+        "collapse-selection-start" => Some("use selection-collapse-start"),
+        "collapse-selection-head" => Some("use selection-collapse-head"),
+        "split-selection-at-line-ends" => Some("use selection-split-at-line-ends"),
+        "split-selection-at-line-starts" => Some("use selection-split-at-line-starts"),
+        "copy-selection-down" => Some("use selection-copy-down"),
+        "copy-selection-down-padded" => Some("use selection-copy-down-padded"),
+        "copy-selection-up" => Some("use selection-copy-up"),
+        "copy-selection-up-padded" => Some("use selection-copy-up-padded"),
+        "rotate-selection-forward" => Some("use selection-rotate-forward"),
+        "rotate-selection-contents-forward" => Some("use selection-rotate-contents-forward"),
+        "rotate-selection-backward" => Some("use selection-rotate-backward"),
+        "rotate-selection-contents-backward" => Some("use selection-rotate-contents-backward"),
+        "keep-matching-selections" => Some("use selections-keep-matching"),
+        "remove-matching-selections" => Some("use selections-remove-matching"),
+        "align-selections" => Some("use selections-align"),
+        "trim-selections" => Some("use selections-trim"),
+        "split-vertical" => Some("use pane-split-vertical"),
+        "split-horizontal" => Some("use pane-split-horizontal"),
+        "focus-window-left" => Some("use pane-focus-left"),
+        "move-window-left" => Some("use pane-move-left"),
+        "focus-window-down" => Some("use pane-focus-down"),
+        "move-window-down" => Some("use pane-move-down"),
+        "focus-window-up" => Some("use pane-focus-up"),
+        "move-window-up" => Some("use pane-move-up"),
+        "focus-window-right" => Some("use pane-focus-right"),
+        "move-window-right" => Some("use pane-move-right"),
+        "next-window" => Some("use pane-next"),
+        "swap-window" => Some("use pane-swap"),
+        "close-window" => Some("use pane-close"),
+        "only-window" => Some("use pane-only"),
+        "equalize-windows" => Some("use pane-equalize"),
+        "syntax-expand-selection" => Some("use syntax-extend-selection"),
+
+        "select-register" => Some("use register-select"),
+        "record-macro" => Some("use macro-record"),
+        "record-default-macro" => Some("use macro-record-default"),
+        "stop-macro-recording" => Some("use macro-stop-recording"),
+        "replay-macro" => Some("use macro-replay"),
+        "replay-default-macro" => Some("use macro-replay-default"),
+        "list-macros" => Some("use macro-list"),
+        "global-search" => Some("use search-workspace"),
+        "global-search-regex" => Some("use search-workspace-regex"),
+        "open-workspace-search-result" => Some("use search-open-workspace-result"),
+        "open-fuzzy-grep" => Some("use search-open-fuzzy-grep"),
+        "expand-syntax-selection" => Some("use syntax-extend-selection"),
+        "shrink-syntax-selection" => Some("use syntax-shrink-selection"),
+        "document-outline" => Some("use syntax-document-outline"),
+        "toggle-syntax-fold" => Some("use syntax-toggle-fold"),
+        "fold-all-syntax" => Some("use syntax-fold-all"),
+        "unfold-all-syntax" => Some("use syntax-unfold-all"),
+        "open-explorer" => Some("use directory-open"),
+        "open-working-directory-explorer" => Some("use directory-open-working-directory"),
+        "open-directory-file-picker" => Some("use directory-open-file-picker"),
+        "open-directory-fuzzy-grep" => Some("use directory-open-fuzzy-grep"),
+        "open-directory-entry" => Some("use directory-open-entry"),
+        "open-parent-directory" => Some("use directory-open-parent"),
+        "refresh-directory" => Some("use directory-refresh"),
+        "toggle-hidden-files" => Some("use directory-toggle-hidden-files"),
+        "toggle-directory-details" => Some("use directory-toggle-details"),
+        "choose-explorer-order" => Some("use directory-choose-order"),
+        "open-explorer-system" => Some("use directory-open-system"),
+        "open-explorer-finder" => Some("use directory-open-finder"),
+        "open-explorer-workspace" => Some("use directory-open-workspace"),
+        "toggle-directory-tree" => Some("use directory-tree-toggle"),
+        "focus-directory-tree" => Some("use directory-tree-focus"),
+        "open-changed-file" => Some("use git-open-changed-file"),
+        "stage-all-changed-files" => Some("use git-stage-all-changed-files"),
+        "checkout-branch" => Some("use git-checkout-branch"),
+        "create-branch" => Some("use git-create-branch"),
+        "delete-branch" => Some("use git-delete-branch"),
+        "open-git-conflict" => Some("use git-open-conflict"),
+        "pull-branch" => Some("use git-pull-branch"),
+        "push-branch" => Some("use git-push-branch"),
+        "open-worktree" => Some("use git-open-worktree"),
+        "create-worktree" => Some("use git-create-worktree"),
+        "create-new-worktree" => Some("use git-create-new-worktree"),
+        "remove-worktree" => Some("use git-remove-worktree"),
+        "next-git-network-page" => Some("use git-network-next-page"),
+        "previous-git-network-page" => Some("use git-network-previous-page"),
+        "next-git-log-page" => Some("use git-log-next-page"),
+        "previous-git-log-page" => Some("use git-log-previous-page"),
+        "open-git-commit" => Some("use git-open-commit"),
+        "open-terminal" => Some("use terminal-open"),
+        "open-terminal-file-directory" => Some("use terminal-open-file-directory"),
+        "open-terminal-directory-root" => Some("use terminal-open-directory-root"),
+        "open-terminal-selected-directory" => Some("use terminal-open-selected-directory"),
+        "open-terminal-session-directory" => Some("use terminal-open-session-directory"),
+        "open-terminal-list" => Some("use terminal-open-list"),
+        "show-terminal" => Some("use terminal-show"),
+        "rename-terminal" => Some("use terminal-rename"),
+        "leave-terminal" => Some("use terminal-leave"),
+        "copy-terminal-output" => Some("use terminal-copy-output"),
+        "send-to-terminal" => Some("use terminal-send"),
+        "previous-session" => Some("use session-previous"),
+        "next-running-session" => Some("use session-next-running"),
+        "previous-running-session" => Some("use session-previous-running"),
+        "open-session-directory" => Some("use session-open-directory"),
+        "open-explorer-session" => Some("use session-open-explorer"),
+        "open-session-destinations" => Some("use session-open-destinations"),
+        "set-search-from-selection" => Some("use search-set-from-selection"),
+        _ => None,
+    }
+}
+
+/// Resolves an inventory identity with a separately framed argument.
 pub fn parse_named_command(
     name: &str,
     argument: Option<&str>,
 ) -> Result<CommandInvocation, CommandParseError> {
     if name.is_empty() {
         return Err(CommandParseError::Empty);
+    }
+    if let Some(replacement) = removed_action_replacement(name) {
+        return Err(CommandParseError::Removed {
+            name: name.into(),
+            replacement,
+        });
     }
     let spec = resolve_command(name).ok_or_else(|| CommandParseError::Unknown(name.to_owned()))?;
     let argument = parse_argument(spec, argument.unwrap_or_default())?;
@@ -3788,6 +4081,7 @@ fn invocation_from_parts(
             ColonCommand::ChangeDirectory
             | ColonCommand::InitializeWorkspace
             | ColonCommand::SessionStop
+            | ColonCommand::KeymapExport
             | ColonCommand::WriteConfig
             | ColonCommand::ForceWriteConfig,
         ) => match argument {
@@ -3797,130 +4091,146 @@ fn invocation_from_parts(
             )),
             _ => Err(invalid()),
         },
-        CommandId::Colon(command) => match (command, argument) {
-            (ColonCommand::SessionAttach, ParsedArgument::Path(Some(path))) => {
-                Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
-            }
-            (
-                ColonCommand::CloseBuffer
-                | ColonCommand::DiffDisk
-                | ColonCommand::DiffRemote
-                | ColonCommand::DiffOff
-                | ColonCommand::DiffThis
-                | ColonCommand::ForceCloseBuffer
-                | ColonCommand::Format
-                | ColonCommand::GitCompare
-                | ColonCommand::GitBranches
-                | ColonCommand::GitBlame
-                | ColonCommand::GitBlameFile
-                | ColonCommand::GitCancel
-                | ColonCommand::GitCommit
-                | ColonCommand::GitDiff
-                | ColonCommand::GitDiffSideBySide
-                | ColonCommand::GitDiscard
-                | ColonCommand::GitIndex
-                | ColonCommand::GitNetwork
-                | ColonCommand::GitNetworkHead
-                | ColonCommand::GitNetworkChooseRef
-                | ColonCommand::GitNetworkAll
-                | ColonCommand::GitLog
-                | ColonCommand::GitSearchCommits
-                | ColonCommand::GitRefresh
-                | ColonCommand::GitStage
-                | ColonCommand::GitStatus
-                | ColonCommand::GitStashes
-                | ColonCommand::GitStashApply
-                | ColonCommand::GitStashDrop
-                | ColonCommand::GitStageHunk
-                | ColonCommand::GitUnstageHunk
-                | ColonCommand::GitStageLines
-                | ColonCommand::GitUnstage
-                | ColonCommand::GitWorktrees
-                | ColonCommand::ConfigReload
-                | ColonCommand::LogOpen
-                | ColonCommand::LspStatus
-                | ColonCommand::LspTrust
-                | ColonCommand::AgentChannel
-                | ColonCommand::Notifications
-                | ColonCommand::Path
-                | ColonCommand::ServiceHealth
-                | ColonCommand::PipeCancel
-                | ColonCommand::Plugins
-                | ColonCommand::Detach
-                | ColonCommand::Quit
-                | ColonCommand::ForceQuit
-                | ColonCommand::QuitAll
-                | ColonCommand::ForceQuitAll
-                | ColonCommand::TerminateQuitAll
-                | ColonCommand::QuitHere
-                | ColonCommand::ForceQuitHere
-                | ColonCommand::Reload
-                | ColonCommand::Resize
-                | ColonCommand::WriteQuit
-                | ColonCommand::WriteBufferClose
-                | ColonCommand::SessionList
-                | ColonCommand::SessionClean,
-                ParsedArgument::None,
-            ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),
-            (
-                ColonCommand::GitStashTracked
-                | ColonCommand::GitStashAll
-                | ColonCommand::GitStashUntracked,
-                ParsedArgument::Text(value),
-            ) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(value),
-            )),
-            (ColonCommand::Open, ParsedArgument::Path(Some(path))) => {
-                Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
-            }
-            (ColonCommand::SessionRename, ParsedArgument::Text(Some(value))) => {
-                let (workspace, name) = parse_session_rename(command, &value)?;
-                Ok(CommandInvocation::new(
+        CommandId::Colon(command) => {
+            match (command, argument) {
+                (ColonCommand::SessionAttach, ParsedArgument::Path(Some(path))) => {
+                    Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
+                }
+                (
+                    ColonCommand::CloseBuffer
+                    | ColonCommand::DiffDisk
+                    | ColonCommand::DiffRemote
+                    | ColonCommand::DiffOff
+                    | ColonCommand::DiffThis
+                    | ColonCommand::ForceCloseBuffer
+                    | ColonCommand::Format
+                    | ColonCommand::GitCompare
+                    | ColonCommand::GitBranches
+                    | ColonCommand::GitBlame
+                    | ColonCommand::GitBlameFile
+                    | ColonCommand::GitCancel
+                    | ColonCommand::GitCommit
+                    | ColonCommand::GitDiff
+                    | ColonCommand::GitDiffSideBySide
+                    | ColonCommand::GitDiscard
+                    | ColonCommand::GitIndex
+                    | ColonCommand::GitNetwork
+                    | ColonCommand::GitNetworkHead
+                    | ColonCommand::GitNetworkChooseRef
+                    | ColonCommand::GitNetworkAll
+                    | ColonCommand::GitLog
+                    | ColonCommand::GitSearchCommits
+                    | ColonCommand::GitRefresh
+                    | ColonCommand::GitStage
+                    | ColonCommand::GitStatus
+                    | ColonCommand::GitStashes
+                    | ColonCommand::GitStashApply
+                    | ColonCommand::GitStashDrop
+                    | ColonCommand::GitStageHunk
+                    | ColonCommand::GitUnstageHunk
+                    | ColonCommand::GitStageLines
+                    | ColonCommand::GitUnstage
+                    | ColonCommand::GitWorktrees
+                    | ColonCommand::ConfigReload
+                    | ColonCommand::LogOpen
+                    | ColonCommand::LspStatus
+                    | ColonCommand::LspTrust
+                    | ColonCommand::AgentChannel
+                    | ColonCommand::Notifications
+                    | ColonCommand::Path
+                    | ColonCommand::DescribeKey
+                    | ColonCommand::DescribeMode
+                    | ColonCommand::ActionBrowser
+                    | ColonCommand::CopyBinding
+                    | ColonCommand::ServiceHealth
+                    | ColonCommand::PipeCancel
+                    | ColonCommand::Plugins
+                    | ColonCommand::Detach
+                    | ColonCommand::Quit
+                    | ColonCommand::ForceQuit
+                    | ColonCommand::QuitAll
+                    | ColonCommand::ForceQuitAll
+                    | ColonCommand::TerminateQuitAll
+                    | ColonCommand::QuitHere
+                    | ColonCommand::ForceQuitHere
+                    | ColonCommand::Reload
+                    | ColonCommand::Resize
+                    | ColonCommand::WriteQuit
+                    | ColonCommand::WriteBufferClose
+                    | ColonCommand::SessionList
+                    | ColonCommand::SessionClean,
+                    ParsedArgument::None,
+                ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),
+                (
+                    ColonCommand::GitStashTracked
+                    | ColonCommand::GitStashAll
+                    | ColonCommand::GitStashUntracked,
+                    ParsedArgument::Text(value),
+                ) => Ok(CommandInvocation::new(
                     id,
-                    InvocationParameters::SessionRename { workspace, name },
-                ))
-            }
-            (
-                ColonCommand::PluginStop | ColonCommand::PluginRestart,
-                ParsedArgument::Text(Some(value)),
-            ) if crate::plugin::valid_name(&value) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(Some(value)),
-            )),
-            (ColonCommand::GitNetworkRef, ParsedArgument::Text(Some(value))) => Ok(
-                CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
-            ),
-            (ColonCommand::Pipe, ParsedArgument::Text(Some(value))) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(Some(value)),
-            )),
-            (
-                ColonCommand::LspRestart | ColonCommand::ContextAccess,
-                ParsedArgument::Text(value),
-            ) => Ok(CommandInvocation::new(
-                id,
-                InvocationParameters::OptionalText(value),
-            )),
-            (ColonCommand::Grammar, ParsedArgument::Text(value)) => {
-                let grammar = value
-                    .map(|value| {
-                        value
-                            .parse()
-                            .map_err(|()| CommandParseError::InvalidArgument {
-                                command: "grammar",
-                                value,
-                                expected: "runyte",
-                            })
-                    })
-                    .transpose()?;
-                Ok(CommandInvocation::new(
+                    InvocationParameters::OptionalText(value),
+                )),
+                (ColonCommand::Open, ParsedArgument::Path(Some(path))) => {
+                    Ok(CommandInvocation::new(id, InvocationParameters::Path(path)))
+                }
+                (ColonCommand::CopyMacro, ParsedArgument::Text(value)) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(value)),
+                ),
+                (ColonCommand::MacroSave, ParsedArgument::Text(Some(value)))
+                    if crate::keymap::macros::save_arguments(&value).is_ok() =>
+                {
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::OptionalText(Some(value)),
+                    ))
+                }
+                (ColonCommand::SessionRename, ParsedArgument::Text(Some(value))) => {
+                    let (workspace, name) = parse_session_rename(command, &value)?;
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::SessionRename { workspace, name },
+                    ))
+                }
+                (
+                    ColonCommand::PluginStop | ColonCommand::PluginRestart,
+                    ParsedArgument::Text(Some(value)),
+                ) if crate::plugin::valid_name(&value) => Ok(CommandInvocation::new(
                     id,
-                    InvocationParameters::Grammar(grammar),
-                ))
+                    InvocationParameters::OptionalText(Some(value)),
+                )),
+                (ColonCommand::GitNetworkRef, ParsedArgument::Text(Some(value))) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
+                ),
+                (ColonCommand::Pipe, ParsedArgument::Text(Some(value))) => Ok(
+                    CommandInvocation::new(id, InvocationParameters::OptionalText(Some(value))),
+                ),
+                (
+                    ColonCommand::LspRestart | ColonCommand::ContextAccess,
+                    ParsedArgument::Text(value),
+                ) => Ok(CommandInvocation::new(
+                    id,
+                    InvocationParameters::OptionalText(value),
+                )),
+                (ColonCommand::Grammar, ParsedArgument::Text(value)) => {
+                    let grammar = value
+                        .map(|value| {
+                            value
+                                .parse()
+                                .map_err(|()| CommandParseError::InvalidArgument {
+                                    command: "grammar",
+                                    value,
+                                    expected: "runyte",
+                                })
+                        })
+                        .transpose()?;
+                    Ok(CommandInvocation::new(
+                        id,
+                        InvocationParameters::Grammar(grammar),
+                    ))
+                }
+                _ => Err(invalid()),
             }
-            _ => Err(invalid()),
-        },
+        }
     }
 }
 
@@ -4203,9 +4513,10 @@ mod tests {
         assert!(
             COMMANDS
                 .iter()
+                .filter(|spec| spec.id != CommandId::Editor(EditorCommand::DocumentOutline))
                 .flat_map(CommandSpec::names)
                 .all(|name| !name.starts_with("syntax-")),
-            "structural commands must only be exposed through editor bindings"
+            "structural editing commands must only be exposed through editor bindings"
         );
         assert!(matches!(
             parse_colon_command("syntax-expand"),

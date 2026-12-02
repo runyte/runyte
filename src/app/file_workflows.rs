@@ -100,7 +100,9 @@ impl App {
         let range = self.active().selection.primary();
         let source = self.buffers[buffer].markdown_render_source();
         let directory = self.buffer_directory(source.unwrap_or(buffer));
-        let (requested_text, inferred) = if range.is_empty() {
+        let (requested_text, inferred) = if range.is_empty()
+            && !self.active().selection.mode_imposed_linewise()
+        {
             let markdown_link = if let Some(source) = source {
                 self.markdown_positions.get(&buffer).and_then(|positions| {
                     self.markdown_link_at(source, positions.to_source(range.head))
@@ -127,14 +129,7 @@ impl App {
                 inferred,
             )
         } else {
-            let (from, to) = if matches!(
-                self.active().selection_semantics(),
-                SelectionSemantics::HalfOpen
-            ) {
-                (range.from(), range.to())
-            } else {
-                super::operative_span(&self.buffers[buffer], &range)
-            };
+            let (from, to) = self.operative_range(&range);
             (Some(self.buffers[buffer].slice(from, to)), false)
         };
         self.open_navigation_target(requested_text, directory, inferred)
@@ -1279,11 +1274,13 @@ impl App {
         let previous_semantics = self.active().selection_semantics();
         let previous_selection_revision = self.active().selection_revision;
         let previous_mode = self.mode;
+        let previous_text_input = self.accepts_text_input();
         let normal_selection = self.normal_mode_selection(
             previous_buffer,
             previous_selection.clone(),
             previous_semantics,
             previous_mode,
+            self.binding_mode_name().as_deref(),
         );
         let normal_semantics = match self.grammar.kind() {
             crate::command::GrammarKind::Runyte => SelectionSemantics::Runyte,
@@ -1325,12 +1322,12 @@ impl App {
                 }
             };
         if activate {
-            if matches!(previous_mode, Mode::Insert | Mode::Replace) {
-                self.buffers[previous_buffer].commit_undo_group();
+            if previous_text_input {
+                self.commit_edit_checkpoint(previous_buffer);
             }
             // The inherited mode belonged to the source. The activated wait
             // buffer starts from its own caret in Normal mode.
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
             self.enter_normal_mode();
         }
         Ok(opened)
@@ -1599,7 +1596,7 @@ impl App {
             !self.buffers[buffer].is_directory(),
             "directory buffers require a confirmed filesystem plan"
         );
-        self.buffers[buffer].commit_undo_group();
+        self.commit_edit_checkpoint(buffer);
         match self.save_buffer_with_outcome(buffer, None, false)? {
             SaveDisposition::Written => Ok(()),
             SaveDisposition::NotWritten => bail!("{}", self.status),
@@ -1689,13 +1686,14 @@ impl App {
         if buffer_id == self.active().buffer {
             // The buffer still names the document covered by a terminal. A
             // request to switch to that document is therefore not a no-op:
-            // reveal it through the same transition as `leave-terminal`.
+            // reveal it through the same transition as `terminal-leave`.
             if self.active_terminal().is_some() {
                 self.leave_terminal();
             }
             self.refresh_markdown_page(buffer_id);
             return;
         }
+        self.line_select = None;
         let refreshed = self.refresh_background_buffer(buffer_id);
         self.dismiss_popups();
         self.push_jump();
@@ -1816,7 +1814,7 @@ impl App {
         pane.scroll_row = 0;
         pane.scroll_wrap = 0;
         pane.scroll_col = 0;
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         buffer
     }
 
@@ -1875,7 +1873,7 @@ impl App {
     pub(super) fn save(&mut self, path: Option<PathBuf>, replace: bool) -> Result<()> {
         let buffer_id = self.active().buffer;
         if self.buffers[buffer_id].provider().is_none() {
-            self.buffers[buffer_id].commit_undo_group();
+            self.commit_edit_checkpoint(buffer_id);
         }
         self.save_buffer(buffer_id, path, replace)
     }
@@ -2112,11 +2110,11 @@ impl App {
         &mut self,
         buffer_id: usize,
     ) -> crate::buffer::DocumentSave {
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         if self.config.editor.trim_trailing_whitespace {
             self.trim_trailing_whitespace(buffer_id);
         }
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         self.buffers[buffer_id]
             .prepare_document_save()
             .expect("validated document save")
@@ -2178,12 +2176,12 @@ impl App {
                 && current.version == preview.snapshot.version,
             "Resource save baseline changed after overwrite review"
         );
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         if !preview.hooks.is_empty() {
             let applied = self.apply_to_buffer(buffer_id, &preview.hooks);
             debug_assert!(applied, "validated provider save hooks must apply");
         }
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         debug_assert!(
             self.buffers[buffer_id]
                 .text()
@@ -2206,11 +2204,11 @@ impl App {
         );
         // Validate before applying hooks: rejected writes leave text untouched.
         self.buffers[buffer_id].prepare_provider_save()?;
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         if self.config.editor.trim_trailing_whitespace {
             self.trim_trailing_whitespace(buffer_id);
         }
-        self.buffers[buffer_id].commit_undo_group();
+        self.commit_edit_checkpoint(buffer_id);
         self.buffers[buffer_id].prepare_provider_save()
     }
 
@@ -2361,11 +2359,14 @@ impl App {
             ))
             .into());
         }
+        let cancelled_program = self.grammar.awaiting_character().is_some();
         let old = self.active_pane;
         self.refresh_background_buffer(self.panes[&old].buffer);
         let new = self.next_pane;
         self.next_pane += 1;
         let mut pane = self.panes[&old].clone();
+        pane.program_selection_origin = None;
+        pane.program_owner = None;
         // Expansion is an interaction chain owned by the pane where it was
         // started. A split copies the current selection but starts its own
         // empty chain, avoiding coupling through the application-wide mode.
@@ -2393,6 +2394,9 @@ impl App {
             self.open_file(path)?;
         }
         self.status(split_status(axis));
+        if cancelled_program {
+            self.report_program_focus_cancellation();
+        }
         Ok(())
     }
 
@@ -2409,7 +2413,9 @@ impl App {
     /// uses Normal mode without asking the terminal session to capture a
     /// review snapshot.
     pub(super) fn split_window(&mut self, axis: Axis) -> Result<()> {
-        let insert_mode = self.mode == Mode::Insert;
+        let cancelled_program = self.grammar.awaiting_character().is_some();
+        let insert_mode =
+            self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         // What the source pane is showing right now is the question, not
         // which buffer the pane kept behind a terminal.
         let from_terminal = self.active_terminal().is_some();
@@ -2427,6 +2433,9 @@ impl App {
             self.status(split_status(axis));
         }
         self.finish_insert_window_command(insert_mode, terminal_input);
+        if cancelled_program {
+            self.report_program_focus_cancellation();
+        }
         Ok(())
     }
 
@@ -2909,6 +2918,9 @@ impl App {
     /// then follows the active content to `previous`'s position. The split tree and
     /// its pane geometry remain untouched.
     pub(super) fn swap_pane_contents(&mut self, previous: usize) {
+        let cancelled_program =
+            previous != self.active_pane && self.grammar.awaiting_character().is_some();
+        self.cancel_program_on_focus_change(previous);
         let active = self.active_pane;
         let active_content = self
             .panes
@@ -2950,16 +2962,21 @@ impl App {
             }
         }
 
-        let terminal_input = self.mode == Mode::Insert && self.terminal_of_pane(previous).is_some();
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.terminal_of_pane(previous).is_some();
         self.activate_pane(previous);
         self.finish_pane_focus(active, terminal_input);
         self.status("swapped pane contents");
+        if cancelled_program {
+            self.report_program_focus_cancellation();
+        }
     }
 
     /// Lays the active pane along one whole side of the layout, spanning
     /// everything else, the way Vim's `Ctrl-w H/J/K/L` do.
     ///
-    /// Unlike `swap-window` this reshapes the split tree, and the pane carries
+    /// Unlike `pane-swap` this reshapes the split tree, and the pane carries
     /// its identity with it: selections, folds, history and a terminal session
     /// stay with the content, which is what keeps focus where it was.
     pub(super) fn move_pane_to_edge(&mut self, axis: Axis, edge: Edge) {
@@ -3087,6 +3104,9 @@ impl App {
         let order = self.advance_pane_history();
         self.pane_activated_at.insert(pane, order);
         if pane != self.active_pane {
+            self.line_select = None;
+            self.cancel_program_on_focus_change(pane);
+            self.grammar.reset_prefix();
             self.previously_focused_pane = Some(self.active_pane);
         }
         self.active_pane = pane;
@@ -3103,7 +3123,7 @@ impl App {
     /// path remains free to enter Select mode.
     pub(super) fn activate_pane_from_pointer(&mut self, pane: usize) {
         self.leave_directory_tree();
-        if pane != self.active_pane && matches!(self.mode, Mode::Insert | Mode::Replace) {
+        if pane != self.active_pane && self.accepts_text_input() {
             self.enter_normal_mode();
         }
         self.activate_pane(pane);
@@ -3165,8 +3185,10 @@ impl App {
         self.activate_pane(self.active_pane);
         if let Some(id) = self.pane_neighbor(dx, dy) {
             self.activate_pane(id);
-            if self.mode == Mode::Insert && self.active_buffer().is_read_only() {
-                self.mode = Mode::Normal;
+            if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+                && self.active_buffer().is_read_only()
+            {
+                self.set_editing_role(Mode::Normal);
             }
         }
     }
@@ -3189,7 +3211,10 @@ impl App {
                         })
                         .map(|(id, _)| *id)
                 });
-                let terminal_input = self.directory_tree_previous_mode == Mode::Insert
+                let terminal_input = self.source_unbound_key_policy(
+                    self.directory_tree_previous_mode,
+                    self.directory_tree_previous_binding_mode.as_deref(),
+                ) == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
                     && self.terminal_of_pane(previous).is_some();
                 self.leave_directory_tree();
                 if let Some(next) = next {
@@ -3197,7 +3222,7 @@ impl App {
                     self.finish_pane_focus(previous, terminal_input);
                     if self.active_terminal().is_none()
                         && self.active_buffer().is_read_only()
-                        && matches!(self.mode, Mode::Insert | Mode::Replace)
+                        && self.accepts_text_input()
                     {
                         self.enter_normal_mode();
                     }
@@ -3218,8 +3243,12 @@ impl App {
             self.enter_directory_tree();
             return;
         }
-        let terminal_input = self.mode == Mode::Insert && self.active_terminal().is_some();
-        let replacing = self.mode == Mode::Replace;
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.active_terminal().is_some();
+        let replacing = self.overwrites_text_input();
+        let source_mode = self.mode;
+        let source_name = self.binding_mode_name();
         let previous_pane = self.active_pane;
         let replace_focus_moves = replacing
             && self.maximized.is_none()
@@ -3233,9 +3262,9 @@ impl App {
         self.finish_pane_focus(previous_pane, terminal_input);
         if replacing && self.active_pane != previous_pane && self.active_terminal().is_none() {
             if self.active_buffer().is_read_only() {
-                self.mode = Mode::Normal;
+                self.set_editing_role(Mode::Normal);
             } else {
-                self.enter_replace_mode();
+                self.reenter_carried_mode(source_mode, source_name.as_deref());
             }
         }
     }
@@ -3245,8 +3274,12 @@ impl App {
             self.leave_directory_tree();
             return;
         }
-        let terminal_input = self.mode == Mode::Insert && self.active_terminal().is_some();
-        let replacing = self.mode == Mode::Replace;
+        let terminal_input = self.unbound_key_policy()
+            == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+            && self.active_terminal().is_some();
+        let replacing = self.overwrites_text_input();
+        let source_mode = self.mode;
+        let source_name = self.binding_mode_name();
         let previous_pane = self.active_pane;
         let mut panes = Vec::new();
         self.layout.panes(&mut panes);
@@ -3263,9 +3296,9 @@ impl App {
         self.finish_pane_focus(previous_pane, terminal_input);
         if replacing && self.active_pane != previous_pane && self.active_terminal().is_none() {
             if self.active_buffer().is_read_only() {
-                self.mode = Mode::Normal;
+                self.set_editing_role(Mode::Normal);
             } else {
-                self.enter_replace_mode();
+                self.reenter_carried_mode(source_mode, source_name.as_deref());
             }
         }
     }
@@ -3280,7 +3313,7 @@ impl App {
         }
         if let Some(id) = self.active_terminal() {
             self.settle_terminal_focus(id);
-            self.grammar.reset();
+            self.grammar.reset_prefix();
         } else if terminal_input {
             self.enter_normal_mode();
         }
@@ -3290,17 +3323,18 @@ impl App {
     /// focus itself as an input request. Review belongs to the terminal
     /// session, so it survives application-wide mode changes in other panes.
     pub(super) fn settle_terminal_focus(&mut self, id: TerminalId) {
+        let insert_available = self.role_available(Mode::Insert);
         let Some(session) = self.terminals.get_mut(id) else {
             return;
         };
-        if !session.live() {
+        if !session.live() || !insert_available {
             session.begin_review();
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
         } else if session.reviewing() {
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
         } else {
             session.scroll_to_live();
-            self.mode = Mode::Insert;
+            self.set_editing_role(Mode::Insert);
         }
     }
 
@@ -3346,6 +3380,27 @@ impl App {
         true
     }
 
+    pub(super) fn begin_media_selection(&mut self) {
+        if self.key_binding_scope() != crate::keymap::BindingScope::Media || !self.native_media {
+            return;
+        }
+        let Some(path) = self.active_buffer().media_path.clone() else {
+            return;
+        };
+        if self.media_requests.len() < 256 {
+            self.media_requests.push_back(crate::media::ViewRequest {
+                pane: self.active_pane,
+                path,
+                page: self
+                    .active_buffer()
+                    .position_of(self.active().selection.primary().head)
+                    .row
+                    + 1,
+                action: crate::media::ViewAction::BeginSelection,
+            });
+        }
+    }
+
     pub(super) fn handle_media_command(&mut self, command: crate::command::EditorCommand) -> bool {
         use crate::{
             command::EditorCommand as C,
@@ -3364,11 +3419,11 @@ impl App {
             match command {
                 C::MediaShowPage => {
                     self.active_mut().pdf_page_list = None;
-                    self.mode = Mode::Normal;
+                    self.set_editing_role(Mode::Normal);
                 }
                 C::MediaBack => {
-                    if self.mode == Mode::Select {
-                        self.mode = Mode::Normal;
+                    if self.motion_extends() {
+                        self.set_editing_role(Mode::Normal);
                         let head = self.active().selection.primary().head;
                         self.active_mut().replace_selection(Selection::point(head));
                         return true;
@@ -3417,17 +3472,13 @@ impl App {
             C::MediaZoomOut => A::ZoomOut,
             C::MediaFit => A::Fit,
             C::MediaActualSize => A::ActualSize,
-            C::EnterSelectMode => {
-                self.toggle_select_mode();
-                if self.mode != Mode::Select {
-                    return true;
-                }
-                A::BeginSelection
-            }
-            C::MoveLeft if self.mode == Mode::Select => A::ExtendLeft,
-            C::MoveRight if self.mode == Mode::Select => A::ExtendRight,
-            C::MediaMoveUp | C::MoveUp if self.mode == Mode::Select => A::ExtendUp,
-            C::MediaMoveDown | C::MoveDown if self.mode == Mode::Select => A::ExtendDown,
+            // Media selections remain available to copy after leaving Select mode.
+            // There is no text caret to collapse on this surface.
+            C::CollapseSelection => return true,
+            C::MoveLeft if self.motion_extends() => A::ExtendLeft,
+            C::MoveRight if self.motion_extends() => A::ExtendRight,
+            C::MediaMoveUp | C::MoveUp if self.motion_extends() => A::ExtendUp,
+            C::MediaMoveDown | C::MoveDown if self.motion_extends() => A::ExtendDown,
             C::MediaPanLeft | C::MoveLeft => A::PanLeft,
             C::MediaPanRight | C::MoveRight => A::PanRight,
             C::ScrollViewUp => A::PanUp,
@@ -3439,7 +3490,7 @@ impl App {
             // selection is the media's own, not the hidden page rows.
             C::MediaCopySelection | C::ClipboardYank => A::CopySelection,
             C::MediaBack => {
-                self.mode = Mode::Normal;
+                self.set_editing_role(Mode::Normal);
                 A::Back
             }
             C::MediaSelectAll => A::SelectAll,
@@ -3518,7 +3569,7 @@ impl App {
         {
             return;
         }
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         if path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
@@ -3562,11 +3613,11 @@ impl App {
                     )
                 };
                 if pane.buffer == id {
-                    pane.replace_selection(pane.selection.transform(remap));
+                    pane.replace_selection(pane.selection.transform_coordinates(remap));
                 }
                 if let Some(saved) = pane.saved_view_positions.get_mut(&id) {
                     *saved = super::view_position::ViewPosition {
-                        selection: saved.selection.transform(remap),
+                        selection: saved.selection.transform_coordinates(remap),
                         scroll_row: saved.scroll_row.min(pages - 1),
                         ..saved.clone()
                     };

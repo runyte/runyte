@@ -88,7 +88,7 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     assert_eq!(written.editor.tab_width, 2);
     assert_eq!(written.theme.as_deref(), Some("mine"));
     assert_eq!(written.themes["mine"].accent, "#123456");
-    let keys = compile_configured_keymaps(written.keys.as_ref());
+    let keys = compile_configured_keymaps(&written);
     assert!(keys.errors.is_empty(), "{:?}", keys.errors);
     fs::remove_dir_all(directory).unwrap();
 }
@@ -154,5 +154,212 @@ fn write_config_writes_the_saved_value_of_a_setting_awaiting_restart() {
 
     let (written, _) = Config::load(Some(&target)).unwrap();
     assert!(!written.editor.mouse);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn keymap_export_writes_a_new_fragment_and_never_replaces_a_file() {
+    let directory = scratch("keymap-export");
+    let mut app = editor(&directory, "keys: {bind: {normal: {F6: move-right}}}\n");
+    app.default_config_target = Some(directory.join("config.yaml"));
+    app.execute_command("keymap-export").unwrap();
+    let path = directory.join("keymap.yaml");
+    let first = fs::read_to_string(&path).unwrap();
+    assert!(first.contains("F6:"));
+    assert!(first.contains("move-right"));
+    app.execute_command("keymap-export").unwrap();
+    assert!(app.status.contains("already exists"), "{}", app.status);
+    assert_eq!(first, fs::read_to_string(&path).unwrap());
+    app.default_config_target = None;
+    app.execute_command("keymap-export").unwrap();
+    assert!(app.status.contains("give :keymap-export a path"));
+    let nested = directory.join("nested/export.yaml");
+    app.execute_command(&format!("keymap-export {}", nested.display()))
+        .unwrap();
+    assert_eq!(first, fs::read_to_string(nested).unwrap());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn macro_save_load_and_replay_round_trip_without_overwrite() {
+    let directory = scratch("macro-save");
+    let mut app = editor(&directory, "editor: {scratch_markdown: false}\n");
+    app.default_config_target = Some(directory.join("loaded.yaml"));
+    app.start_macro_recording('b');
+    for key in crate::keymap::macros::parse("ihello<Esc>").unwrap() {
+        app.handle_input(InputEvent::Key(key)).unwrap();
+    }
+    app.stop_macro_recording();
+    app.execute_command("macro-save greeting").unwrap();
+    let path = directory.join("macros.d/greeting.yaml");
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!app.keymap.macros.contains_key("greeting"));
+    app.execute_command("macro-save greeting @b").unwrap();
+    assert!(app.status.contains("already exists"), "{}", app.status);
+    assert!(app.status.contains(&path.display().to_string()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    fs::write(
+        directory.join("loaded.yaml"),
+        "editor: {scratch_markdown: false}\nkeys: {bind: {normal: {F6: {macro: greeting}}}}",
+    )
+    .unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert!(app.keymap.macros.contains_key("greeting"), "{}", app.status);
+    app.execute_command("new").unwrap();
+    app.handle_input(InputEvent::Key(KeyStroke::plain(KeyCode::Function(6))))
+        .unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(text(&app), "hello");
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn macro_save_refuses_lossy_unfinished_missing_and_invalid_recordings() {
+    let directory = scratch("macro-save-refusals");
+    let mut app = editor(&directory, "{}");
+    app.default_config_target = Some(directory.join("loaded.yaml"));
+    app.execute_command("macro-save missing").unwrap();
+    assert!(app.status.contains("no completed macro"));
+    app.macros
+        .insert('a', vec![InputEvent::Text("pasted".into())]);
+    app.execute_command("macro-save lossy @a").unwrap();
+    assert!(
+        app.status.contains("cannot be represented"),
+        "{}",
+        app.status
+    );
+    assert!(!directory.join("macros.d").exists());
+    app.start_macro_recording('b');
+    app.execute_command("macro-save unfinished @b").unwrap();
+    assert!(app.status.contains("stop recording"));
+    assert!(crate::command::parse_named_command("macro-save", Some("../outside")).is_err());
+    assert!(crate::command::parse_named_command("macro-save", Some("okay ab")).is_err());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn macro_save_selects_a_non_last_space_register_explicitly() {
+    let directory = scratch("macro-save-space");
+    let mut app = editor(&directory, "{}");
+    app.macros
+        .insert(' ', vec![InputEvent::Key(KeyStroke::char('j'))]);
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('k'))]);
+    app.last_recorded_macro = Some('a');
+    app.execute_command("macro-save space @<Space>").unwrap();
+    let value: serde_yaml::Value =
+        serde_yaml::from_str(&fs::read_to_string(directory.join("macros.d/space.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(value["keys"], "j");
+    app.macros
+        .insert('<', vec![InputEvent::Key(KeyStroke::char('k'))]);
+    app.execute_command("macro-save less @<lt>").unwrap();
+    assert!(directory.join("macros.d/less.yaml").exists());
+    assert!(crate::keymap::macros::save_arguments(r#"quoted @" ""#).is_err());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn copy_macro_selectors_are_explicit_and_round_trip_through_clipboard() {
+    let directory = scratch("copy-macro");
+    let mut app = editor(
+        &directory,
+        "keys: {macros: {greeting: {keys: 'ihello<Esc>', description: Hello}}}",
+    );
+    let clipboard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    app.set_system_clipboard(Box::new(MemoryClipboard(clipboard.clone())));
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('j'))]);
+    app.last_recorded_macro = Some('a');
+    for (command, name, keys) in [
+        ("copy-macro greeting", "greeting", "ihello<Esc>"),
+        ("copy-macro @a custom", "custom", "j"),
+        ("copy-macro", "macro-a", "j"),
+    ] {
+        app.execute_command(command).unwrap();
+        let config: Config = serde_yaml::from_str(&clipboard.lock().unwrap()).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            crate::keymap::macros::print(&compiled.keymap.macros[name].keys),
+            keys
+        );
+        if name == "greeting" {
+            assert_eq!(
+                compiled.keymap.macros[name].description.as_deref(),
+                Some("Hello")
+            );
+        }
+    }
+    let before = clipboard.lock().unwrap().clone();
+    app.execute_command("copy-macro typo").unwrap();
+    assert!(app.status.contains("unknown configured macro"));
+    assert_eq!(*clipboard.lock().unwrap(), before);
+    app.macros.insert('b', vec![InputEvent::ClipboardPaste]);
+    app.execute_command("copy-macro @b").unwrap();
+    assert!(app.status.contains("cannot be represented"));
+    assert_eq!(*clipboard.lock().unwrap(), before);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn macro_list_shows_live_definitions_and_offers_copy_and_save() {
+    let directory = scratch("macro-list");
+    fs::create_dir_all(directory.join("macros.d")).unwrap();
+    fs::write(
+        directory.join("macros.d/disk.yaml"),
+        "keys: j\ndescription: Disk macro",
+    )
+    .unwrap();
+    let mut app = editor(&directory, "keys: {macros: {inline: 'k'}}");
+    app.macros
+        .insert('a', vec![InputEvent::Text("paste".into())]);
+    app.open_manual(Some("macros"));
+    let list = app.list.as_ref().unwrap();
+    assert_eq!(list.items.len(), 3);
+    assert!(list.items[0].detail.contains("cannot be represented"));
+    assert!(list.items.iter().any(|i| i.label == "disk"
+        && i.detail.contains("Disk macro")
+        && i.detail.contains("macros.d")));
+    assert!(
+        list.items
+            .iter()
+            .any(|i| i.label == "inline" && i.detail.contains("config"))
+    );
+    app.run_list_owned_action(EditorCommand::ListOpenActions)
+        .unwrap();
+    assert!(
+        app.list
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.label == "Save recording")
+    );
+    app.run_list_command(EditorCommand::ListNext);
+    app.run_list_owned_action(EditorCommand::ListAccept)
+        .unwrap();
+    assert!(app.command.contains("macro-save macro-a @a"));
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn help_macros_flow_preserves_the_underlying_editable_view() {
+    let directory = scratch("help-macros-flow");
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  macros: {sample: j}\n  bind:\n    normal:\n      F6: {steps: [{action: help, arg: macros}, {action: mode-enter, arg: insert}, {action: insert-text, arg: x}]}\n";
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let mut app = editor(&directory, source);
+    app.handle_input(InputEvent::Key(KeyStroke::plain(KeyCode::Function(6))))
+        .unwrap();
+    assert!(app.list.is_some());
+    assert_eq!(app.mode, Mode::Insert);
+    app.run_list_owned_action(EditorCommand::ListClose).unwrap();
+    assert_eq!(text(&app), "x");
     fs::remove_dir_all(directory).unwrap();
 }

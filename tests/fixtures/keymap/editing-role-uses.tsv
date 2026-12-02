@@ -1,0 +1,116 @@
+# Stage 7b retained editing-role uses. Each row is reviewed; counts exclude test-only items.
+# file	function	count	reason
+src/app/action_discovery.rs	open_discovery_page	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/binding_modes.rs	restore_binding_mode	1	role adapter: captured role identity with property-driven restoration
+src/app/binding_modes.rs	role_available	4	role adapter: public editing-role identity, lookup or destination selection
+src/app/binding_modes.rs	motion_policy	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/binding_modes.rs	source_unbound_key_policy	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/context_access.rs	handle_context_input	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/context_access.rs	context_structural_key	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/context_access.rs	context_review_motion_keys	3	role adapter: public editing-role identity, lookup or destination selection
+src/app/directory_tree.rs	handle_directory_tree_command	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/directory_tree.rs	enter_directory_tree	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/directory_tree.rs	open_tree_destination	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/directory_tree.rs	tree_legend	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/editing.rs	jump_in	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/editing.rs	open_line	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	host_open_wait_files	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	open_virtual_content	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	focus	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	focus_from_terminal_insert	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	next_window_from_terminal_insert	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	settle_terminal_focus	4	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	handle_media_command	3	role adapter: public editing-role identity, lookup or destination selection
+src/app/file_workflows.rs	leave_native_media	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merge_review.rs	review_key_hint	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merge_review.rs	handle_merge_review_key	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merges.rs	receive_merge_plan	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merges.rs	show_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merges.rs	return_to_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_merges.rs	approve_merge_review	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_network.rs	show_network_page	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_status	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_branches	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_branches_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_worktrees_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_stashes_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	selected_stash	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_log_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_commit_detail_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_git_blame_result	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/git_workflows.rs	open_commit_message_from_current_status	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	handle_input_action	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	handle_pointer_repeated	9	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	open_pointer_link	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	handle_key_stroke	4	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	handle_command	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	execute_editor_command_count	4	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	finish_prompt	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	enter_normal_mode	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	enter_insert	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	execute_editor_invocation	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/language_workflows.rs	finish_global_search	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/mouse_autoscroll.rs	advance_pointer_autoscroll	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/navigation_workflows.rs	visit_destination	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/navigation_workflows.rs	begin_parent_wait	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/pane_resize.rs	begin_resize	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/picker_workflows.rs	activate_finder_target	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/presentation.rs	open_help	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/search_history.rs	binding_label	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/search_history.rs	commit_search	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/selection_history.rs	capture_selection_origin	1	role adapter: captured role identity with property-driven restoration
+src/app/settings_workflows.rs	open_settings_buffer	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/settings_workflows.rs	open_notifications_buffer	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/settings_workflows.rs	preview_selected_setting_value	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/supplied_actions.rs	execute_supplied_prompt	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/terminal_workflows.rs	leave_terminal	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/terminal_workflows.rs	close_terminal_id	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/terminal_workflows.rs	finish_terminal	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/terminal_workflows.rs	handle_terminal_key	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/terminal_workflows.rs	execute_terminal_command_count	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/tutorial_workflows.rs	open_tutorial	1	role adapter: bundled Runyte tutorial checks its declared role outcomes
+src/app/tutorial_workflows.rs	create_tutorial_view	1	role adapter: bundled Runyte tutorial checks its declared role outcomes
+src/app/tutorial_workflows.rs	reconcile_tutorial	6	role adapter: bundled Runyte tutorial checks its declared role outcomes
+src/app/tutorial_workflows.rs	prepare_tutorial_jump_history	1	role adapter: bundled Runyte tutorial checks its declared role outcomes
+src/app/tutorial_workflows.rs	reset_tutorial_scratch	2	role adapter: bundled Runyte tutorial checks its declared role outcomes
+src/app.rs	new_with_boundaries	2	role adapter: public editing-role identity, lookup or destination selection
+src/command/descriptor/editor.rs	<module>	8	role adapter: registry construction, admission or mode-flow validation
+src/command/descriptor.rs	action_policy	2	role adapter: registry construction, admission or mode-flow validation
+src/help.rs	render_document_with_descriptions	3	role adapter: contextual prose and role-oriented help lookup
+src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallback
+src/key_hints.rs	literal_input	2	role adapter: public editing-role identity, lookup or destination selection
+src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, lookup or destination selection
+src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	terminal_copies	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	missing_way_out	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/configured.rs	compile	6	role adapter: registry construction, admission or mode-flow validation
+src/keymap/flow.rs	step_path	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
+src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/named.rs	contexts	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admission or mode-flow validation
+src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/presets.rs	bindings	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	admit	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/step.rs	compile	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap/ui/merge.rs	merge_binding_reachable	1	role adapter: registry construction, admission or mode-flow validation
+src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	visible_in	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	with_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	rebuild_lookup_index	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	terminal_clipboard_key	1	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or mode-flow validation
+src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation
+src/ui.rs	terminal_preview_lines	1	role adapter: legacy theme color slots and inactive terminal presentation
+src/app/repeat_change.rs	modal_change_root	1	role adapter: decision 65 change-unit start and completion at named Normal role roots

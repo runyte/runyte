@@ -4,10 +4,10 @@
 
 // Application-module dependencies:
 use super::{
-    App, ContentAlignment, EditorCommand, GeneratedViewIdentity, HashSet, InputGrammar, JumpLabels,
-    KeyStroke, Mode, OsString, Path, PathBuf, PromptKind, Range, Register, Result, SearchMode,
-    SentTextUndo, TerminalId, TerminalOutput, TerminalRequest, TerminalSession,
-    default_terminal_program, program_label,
+    App, ContentAlignment, EditorCommand, GeneratedViewIdentity, HashSet, JumpLabels, KeyStroke,
+    Mode, OsString, Path, PathBuf, PromptKind, Range, Register, Result, SearchMode, SentTextUndo,
+    TerminalId, TerminalOutput, TerminalRequest, TerminalSession, default_terminal_program,
+    program_label,
 };
 
 impl App {
@@ -330,7 +330,7 @@ impl App {
             pane.remember_destination(super::OpenDestination::Buffer(pane.buffer));
             pane.terminal = None;
         }
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         let name = self
             .terminals
             .get(id)
@@ -454,7 +454,7 @@ impl App {
         self.terminals.close(id);
         self.reveal_terminal_buffers(id, None);
         self.focused_terminals.retain(|other| *other != id);
-        self.mode = Mode::Normal;
+        self.set_editing_role(Mode::Normal);
         self.status(format!("{name} ended"));
     }
 
@@ -649,7 +649,7 @@ impl App {
             if self.mode == Mode::Command {
                 self.close_prompt();
             }
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
         }
         if self.config.editor.auto_close_terminal {
             self.terminals.close(id);
@@ -679,11 +679,11 @@ impl App {
     /// Routes one keystroke to the child of a terminal in Insert mode.
     pub(super) fn handle_terminal_key(&mut self, id: TerminalId, key: KeyStroke) -> Result<()> {
         let Some(session) = self.terminals.get_mut(id) else {
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
             return Ok(());
         };
         if !session.live() {
-            self.mode = Mode::Normal;
+            self.set_editing_role(Mode::Normal);
             self.action_failed("this terminal's program has exited");
             return Ok(());
         }
@@ -699,69 +699,45 @@ impl App {
     /// answer for is refused rather than allowed to reach the pane's buffer:
     /// the buffer is the document behind the terminal, and editing it from a
     /// view that does not show it would be an invisible change to a file.
-    pub(super) fn execute_terminal_command(
+    pub(super) fn execute_terminal_command_count(
         &mut self,
         id: TerminalId,
         command: EditorCommand,
-        transient_line_selection: bool,
+        linewise_extent: bool,
+        count: usize,
     ) -> bool {
         use EditorCommand as Command;
 
         let (_, rows) = self.pane_cells(self.active_pane);
         let page = rows.max(1);
         let scroll_offset = self.config.editor.scroll_offset;
+        let extend = self.motion_extends();
+        let child_input =
+            self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         let Some(session) = self.terminals.get_mut(id) else {
             return false;
         };
         match command {
-            Command::EnterNormalMode if self.mode == Mode::Insert => {
-                // Terminal Normal is a live, non-input state of its own. The
-                // first Ctrl-\ leaves the child keyboard without freezing its
-                // output; a second press below captures review. Keeping those
-                // transitions separate also gives pane focus a safe mode to
-                // enter without accidentally creating a snapshot.
-                session.scroll_to_live();
-                let _ = session;
-                self.mode = Mode::Normal;
-                self.grammar.reset();
-                self.dismiss_popups();
-                self.status("terminal normal · Ctrl-\\ enters review · i returns to input");
-                true
-            }
-            Command::EnterNormalMode => {
-                session.begin_review();
-                // Unconditionally, the way Escape collapses in a file. A line
-                // selection has already handed the mode back by the time this
-                // runs, so a Select-mode test here would leave `x` selected.
-                session.collapse_review_selection();
-                session.focus_review_selection(page, scroll_offset);
-                let _ = session;
-                self.enter_normal_mode();
-                true
-            }
-            Command::EnterSelectMode => {
-                session.begin_review();
-                self.mode = if self.mode == Mode::Select {
-                    session.collapse_review_selection();
-                    Mode::Normal
+            Command::FitSelectionForNormalMode => {
+                if child_input {
+                    session.scroll_to_live();
                 } else {
-                    Mode::Select
-                };
-                session.focus_review_selection(page, scroll_offset);
-                let _ = session;
+                    session.begin_review();
+                    session.collapse_review_selection();
+                    session.focus_review_selection(page, scroll_offset);
+                }
+                self.dismiss_popups();
                 true
             }
             Command::SelectAll => {
                 session.select_all_review();
                 session.focus_review_selection(page, scroll_offset);
-                self.mode = Mode::Select;
                 let _ = session;
                 true
             }
             Command::CollapseSelection => {
                 session.collapse_review_selection();
                 session.focus_review_selection(page, scroll_offset);
-                self.mode = Mode::Normal;
                 let _ = session;
                 true
             }
@@ -776,19 +752,18 @@ impl App {
             | Command::SelectLineUp
             | Command::ExtendLineAbove
             | Command::ExtendLineBelow => {
+                let linewise = session
+                    .review_selection_state()
+                    .is_some_and(|(_, selection)| selection.is_linewise());
                 if command != Command::SelectLineUp {
                     session.extend_review_line(
                         matches!(command, Command::SelectLine | Command::ExtendLineBelow),
-                        self.line_select.is_some(),
+                        linewise,
                     );
                 } else {
-                    session.select_review_line(false, self.line_select.is_some());
+                    session.select_review_line(false, linewise);
                 }
                 session.focus_review_selection(page, scroll_offset);
-                if self.line_select.is_none() {
-                    self.line_select = Some(self.mode);
-                    self.mode = Mode::Select;
-                }
                 let _ = session;
                 true
             }
@@ -874,25 +849,15 @@ impl App {
                     Command::GotoWindowBottom => ReviewMotion::WindowBottom,
                     _ => unreachable!(),
                 };
-                session.move_review(motion, self.mode == Mode::Select);
+                session.move_review(motion, extend);
                 session.focus_review_selection(page, scroll_offset);
                 let _ = session;
                 true
             }
-            Command::EnterInsertMode
-            | Command::AppendAfter
-            | Command::InsertLineStart
-            | Command::InsertLineEnd
-            | Command::OpenLineBelow
-            | Command::OpenLineAbove => {
+            Command::TerminalEnterInput => {
                 session.scroll_to_live();
-                self.mode = Mode::Insert;
+                self.set_editing_role(Mode::Insert);
                 self.status("terminal input · Ctrl-\\ returns to normal mode");
-                true
-            }
-            Command::EnterReplaceMode => {
-                let _ = session;
-                self.action_failed("replace mode needs an editable buffer");
                 true
             }
             Command::ScrollViewUp => {
@@ -907,15 +872,15 @@ impl App {
                 let _ = session;
                 true
             }
-            Command::Search => {
+            Command::TerminalSearch => {
                 self.open_prompt(PromptKind::TerminalSearch(SearchMode::Insensitive));
                 true
             }
-            Command::SearchRegex => {
+            Command::TerminalSearchRegex => {
                 self.open_prompt(PromptKind::TerminalSearch(SearchMode::Regex));
                 true
             }
-            Command::SearchNext | Command::RotateSelectionForward => {
+            Command::TerminalSearchNext => {
                 if !session.step_review_match(true) {
                     self.action_failed("terminal review has no search matches");
                 } else {
@@ -923,7 +888,7 @@ impl App {
                 }
                 true
             }
-            Command::SearchPrevious | Command::RotateSelectionBackward => {
+            Command::TerminalSearchPrevious => {
                 if !session.step_review_match(false) {
                     self.action_failed("terminal review has no search matches");
                 } else {
@@ -931,33 +896,32 @@ impl App {
                 }
                 true
             }
-            Command::Yank | Command::YankCollapseNormalMode => {
-                let mut text = session.review_selection_text();
-                if transient_line_selection && !text.ends_with('\n') {
+            Command::Yank | Command::YankLine => {
+                let linewise_extent = linewise_extent || command == Command::YankLine;
+                let mut text = if command == Command::YankLine {
+                    session.review_selected_lines_text()
+                } else {
+                    session.review_selection_text()
+                };
+                if linewise_extent && !text.ends_with('\n') {
                     text.push('\n');
                 }
                 let _ = session;
                 self.write_selected_register(Register {
                     text,
-                    linewise: transient_line_selection,
+                    linewise: linewise_extent,
                     directory: None,
                 });
-                // The review selection is kept either way, so it stays on
-                // screen beside the text it copied; `y` only hands Select
-                // back to Normal.
-                if command == Command::YankCollapseNormalMode {
-                    self.mode = Mode::Normal;
-                }
                 self.status("terminal review selection yanked");
                 true
             }
             Command::ClipboardYank => {
-                if self.mode == Mode::Insert && !session.reviewing() {
+                if child_input && !session.reviewing() {
                     self.status("no terminal review selection to copy");
                     return true;
                 }
                 let mut text = session.review_selection_text();
-                if transient_line_selection && !text.ends_with('\n') {
+                if linewise_extent && !text.ends_with('\n') {
                     text.push('\n');
                 }
                 let _ = session;
@@ -971,39 +935,48 @@ impl App {
                 }
                 true
             }
-            Command::PasteAfterOrReplace | Command::PasteAfter | Command::PasteBefore => {
+            Command::TerminalPaste => {
                 let _ = session;
                 let register = self.read_selected_register();
                 if register.text.is_empty() {
                     self.status("Runyte register is empty");
+                    self.sequence_halted = true;
                     return true;
                 }
+                let Some(register) = self.counted_register(register, count) else {
+                    return true;
+                };
                 let sent = self
                     .terminals
                     .get_mut(id)
                     .is_some_and(|session| session.send_text(&register.text));
                 if sent {
-                    // A register paste is normally followed by input for the
-                    // child (most often Enter), so hand the terminal back as
-                    // soon as the paste reaches its queue. Buffer paste keeps
-                    // its ordinary Normal-mode behavior in `paste_register`.
-                    // `paste-after` is the bare paste, so like `yank` here it
-                    // leaves the mode for the next action to decide.
-                    if command != Command::PasteAfter {
-                        self.mode = Mode::Insert;
-                    }
                     self.status("pasted Runyte register to terminal");
                 } else {
                     self.action_failed("terminal input queue is full or the paste exceeds 1 MiB");
                 }
                 true
             }
-            Command::ClipboardPasteAfter | Command::ClipboardPasteBefore => {
+            Command::TerminalClipboardPasteText => {
+                let _ = session;
                 match self.ports.clipboard().read() {
-                    Ok(text) if text.is_empty() => self.status("system clipboard is empty"),
+                    Ok(text) if text.is_empty() => {
+                        self.status("system clipboard is empty");
+                        self.sequence_halted = true;
+                    }
                     Ok(text) => {
+                        let Some(register) = self.counted_register(
+                            Register {
+                                text,
+                                linewise: false,
+                                directory: None,
+                            },
+                            count,
+                        ) else {
+                            return true;
+                        };
                         if let Some(session) = self.terminals.get_mut(id)
-                            && !session.send_text(&text)
+                            && !session.send_text(&register.text)
                         {
                             self.action_failed(
                                 "terminal input queue is full or the paste exceeds 1 MiB",
@@ -1018,7 +991,7 @@ impl App {
                 }
                 true
             }
-            Command::Undo => {
+            Command::TerminalUndoPaste => {
                 let outcome = session.undo_sent_text();
                 let _ = session;
                 match outcome {
@@ -1060,10 +1033,10 @@ impl App {
         }
     }
 
-    pub(super) fn search_terminal_review(&mut self, pattern: &str, mode: SearchMode) {
+    pub(super) fn search_terminal_review(&mut self, pattern: &str, mode: SearchMode) -> bool {
         let Some(id) = self.active_terminal() else {
             self.action_failed("this pane is not showing a terminal");
-            return;
+            return false;
         };
         let (_, rows) = self.pane_cells(self.active_pane);
         let scroll_offset = self.config.editor.scroll_offset;
@@ -1072,6 +1045,7 @@ impl App {
         if result.as_ref().is_ok_and(|count| *count > 0) {
             session.focus_review_selection(rows.max(1), scroll_offset);
         }
+        let found = result.as_ref().is_ok_and(|count| *count > 0);
         match result {
             Ok(0) => self.status("no terminal review matches"),
             Ok(count) => self.status(format!(
@@ -1080,5 +1054,6 @@ impl App {
             )),
             Err(error) => self.action_failed(format!("invalid terminal search: {error}")),
         }
+        found
     }
 }

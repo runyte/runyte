@@ -648,7 +648,10 @@ fn the_default_macro_is_recorded_replayed_and_listed_from_one_namespace() {
     let list = app.list.as_ref().expect("the macro list is open");
     assert_eq!(list.items.len(), 1);
     assert_eq!(list.items[0].label, "@@");
-    assert_eq!(list.items[0].detail, "default · 3 input(s)");
+    assert_eq!(
+        list.items[0].detail,
+        "ix<Esc> · Default recording · recorded"
+    );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     finish_macro_replay(&mut app);
     assert!(app.list.is_none());
@@ -680,7 +683,7 @@ fn an_empty_macro_list_says_so_instead_of_opening_an_empty_picker() {
         press(&mut app, stroke);
     }
     assert!(app.list.is_none());
-    assert_eq!(app.status, "no macros recorded");
+    assert_eq!(app.status, "no macros recorded or configured");
 }
 
 #[test]
@@ -1055,7 +1058,7 @@ fn pasted_text_reaches_an_open_picker_and_list_rather_than_the_buffer() {
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert!(app.picker.is_none(), "the picker stayed open");
 
-    app.execute_command("document-outline").unwrap();
+    app.execute_command("syntax-document-outline").unwrap();
     app.handle_input(InputEvent::Text("bet".to_owned()))
         .unwrap();
     assert_eq!(app.list.as_ref().unwrap().filter, "bet");
@@ -4190,4 +4193,87 @@ fn authored_window_chords_yield_to_menu_mnemonics_and_prompt_text() {
     assert!(app.native_window_bindings().lookup(super_x).is_none());
     app.handle_key(super_x).unwrap();
     assert_eq!(app.command, "x");
+}
+
+#[test]
+fn clipboard_formats_share_explicit_mode_policy_for_keys_native_and_primitives() {
+    for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
+        for image in [false, true] {
+            for route in 0..4 {
+                let root = temporary("clipboard-mode-policy");
+                fs::create_dir_all(&root).unwrap();
+                let file = root.join("note.md");
+                fs::write(&file, "abc").unwrap();
+                let mut app = App::new_in_project(Config::default(), Some(file), &root).unwrap();
+                app.set_editing_role(mode);
+                app.set_system_clipboard(Box::new(if image {
+                    ImageClipboard::holding(&png("mode policy"))
+                } else {
+                    ImageClipboard::text("Z")
+                }));
+                if route == 3 {
+                    app.execute_editor_command(EditorCommand::ClipboardPaste)
+                        .unwrap();
+                } else {
+                    let input = match route {
+                        0 => InputEvent::Key(KeyStroke::ctrl('v')),
+                        1 => InputEvent::Key(KeyStroke {
+                            code: KeyCode::Char('v'),
+                            modifiers: Modifiers::ALT,
+                        }),
+                        _ => InputEvent::ClipboardPaste,
+                    };
+                    app.handle_input(input).unwrap();
+                }
+                assert!(
+                    !app.status_error,
+                    "{mode:?} image={image} route={route}: {}",
+                    app.status
+                );
+                let expected = if route == 3 || matches!(mode, Mode::Insert | Mode::Replace) {
+                    mode
+                } else {
+                    Mode::Normal
+                };
+                assert_eq!(app.mode, expected, "{mode:?} image={image} route={route}");
+                assert!(text(&app).contains(if image { "[Image 1](" } else { "Z" }));
+                fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn clipboard_empty_error_and_refusal_preserve_mode_without_image_storage() {
+    for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
+        for native in [false, true] {
+            for failure in 0..3 {
+                let root = temporary("clipboard-mode-refusal");
+                fs::create_dir_all(&root).unwrap();
+                let file = root.join("note.md");
+                fs::write(&file, "abc").unwrap();
+                let mut app = App::new_in_project(Config::default(), Some(file), &root).unwrap();
+                app.set_editing_role(mode);
+                app.set_system_clipboard(Box::new(match failure {
+                    0 => ImageClipboard::text(""),
+                    1 => ImageClipboard {
+                        image: None,
+                        text: "must not fall back".into(),
+                        refuse_image: true,
+                    },
+                    _ => ImageClipboard::holding(b"invalid image"),
+                }));
+                app.handle_input(if native {
+                    InputEvent::ClipboardPaste
+                } else {
+                    InputEvent::Key(KeyStroke::ctrl('v'))
+                })
+                .unwrap();
+                assert_eq!(app.mode, mode);
+                assert_eq!(text(&app), "abc");
+                assert!(!crate::pasted_image::cache_directory(&app.state_root).exists());
+                fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
 }
