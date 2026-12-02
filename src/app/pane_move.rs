@@ -157,6 +157,9 @@ impl App {
                     )
                     .unwrap_or(preview.editor);
                     self.drop_pane(preview.pane, Some(preview.drops[index].0), area);
+                } else {
+                    self.status("Pane kept in its original placement");
+                    return;
                 }
                 self.status("Pane geometry applied");
                 return;
@@ -217,21 +220,23 @@ impl App {
                     }
                 } else if !preview.drops.is_empty() {
                     // Stable destination traversal makes every Alt-drag target reachable,
-                    // including overlapping swap and beside previews.
+                    // including overlapping swap and beside previews. The original
+                    // placement is one more stop, between the last destination and the
+                    // first, so cycling can return to it and Enter then keeps it.
                     let forward = dx > 0 || dy > 0;
-                    let next = preview.selected.map_or(
-                        if forward { 0 } else { preview.drops.len() - 1 },
-                        |i| {
-                            (i + if forward { 1 } else { preview.drops.len() - 1 })
-                                % preview.drops.len()
-                        },
-                    );
+                    let last = preview.drops.len() - 1;
+                    let next = match (preview.selected, forward) {
+                        (None, true) => Some(0),
+                        (None, false) => Some(last),
+                        (Some(i), true) => (i < last).then_some(i + 1),
+                        (Some(i), false) => i.checked_sub(1),
+                    };
                     if preview.history.len() == 256 {
                         preview.history.remove(0);
                     }
                     preview.history.push((preview.bounds, preview.selected));
-                    preview.selected = Some(next);
-                    preview.bounds = preview.drops[next].1;
+                    preview.selected = next;
+                    preview.bounds = next.map_or(preview.original_bounds, |i| preview.drops[i].1);
                 }
             }
             _ => {}
@@ -314,7 +319,9 @@ impl App {
             ),
             detail: format!(
                 "{} · {} × {}",
-                if p.moving {
+                if p.moving && !p.floating && p.selected.is_none() {
+                    "Original placement"
+                } else if p.moving {
                     "Move pane"
                 } else {
                     ["Right edge", "Bottom edge", "Left edge", "Top edge"][p.edge]

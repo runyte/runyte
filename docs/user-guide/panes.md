@@ -40,6 +40,8 @@ Runyte even when the terminal program requests mouse reporting.
 In `:move`, h/j/k/l or arrows move a float by one cell without resizing it.
 For docked panes, left/up and right/down cycle backwards/forwards through valid
 Alt-drag destinations: outer edges, beside another pane, or swapping contents.
+The pane's original placement is a stop in that cycle, between the last
+destination and the first; Enter there keeps the pane where it was.
 The preview shows the selected placement. `u` undoes a preview step.
 `:resize` retains its edge selection controls; floating edges move independently
 of docked panes. Keyboard previews apply terminal dimensions only on acceptance.
