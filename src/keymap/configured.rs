@@ -1523,6 +1523,103 @@ mod tests {
         assert!(advertised(Mode::Select));
     }
 
+    /// A standalone graph whose text modes inherit nothing of the preset, so
+    /// only specialized buffer types use `modal-keys`.
+    const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
+         modes: {plain: {display-name: PLAIN}, plain-insert: {unbound-keys: pass-to-buffer}}\n\
+         keys:\n  defaults: false\n  bind:\n    \
+         plain: {':': open-command-palette, i: {action: mode-enter, arg: insert}}\n    \
+         plain-insert: {Esc: {action: mode-enter, arg: normal}}\n";
+
+    #[test]
+    fn without_defaults_a_table_only_specialized_buffer_types_use_keeps_its_keys_once() {
+        use crate::command::EditorCommand as C;
+        let config: crate::config::Config = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        for mode in ["directory", "directory-select", "help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveDown)),
+                "{mode}"
+            );
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette)),
+                "{mode}"
+            );
+        }
+        assert_eq!(named(&compiled, "plain", "j"), None);
+        // One binding in `modal-keys` instead of a copy in each of some twenty
+        // buffer types, which made validation and mode-flow analysis of such a
+        // configuration many times slower than with the defaults.
+        let j = KeySequence::parse("j").unwrap();
+        let kept = compiled
+            .keymap
+            .bindings
+            .iter()
+            .filter(|binding| binding.retained_default && binding.sequence == j)
+            .map(|binding| binding.binding_mode.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(kept, [Some("modal-keys")]);
+    }
+
+    #[test]
+    fn without_defaults_a_mode_bind_enters_under_a_shared_table_gets_no_built_in_keys() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        value["modes"]["goto"] = serde_yaml::from_str("{inherits: modal-keys}").unwrap();
+        value["keys"]["bind"]["plain"]["g"] =
+            serde_yaml::from_str("{action: mode-enter, arg: goto}").unwrap();
+        value["keys"]["bind"]["goto"] =
+            serde_yaml::from_str("{Esc: {action: mode-enter, arg: normal}}").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(named(&compiled, "goto", "j"), None);
+        assert_eq!(named(&compiled, "goto", "v"), None);
+        assert_eq!(
+            named(&compiled, "goto", "Esc"),
+            Some(BindingTarget::Editor(C::ModeEnter))
+        );
+        assert_eq!(
+            named(&compiled, "directory", "j"),
+            Some(BindingTarget::Editor(C::MoveDown))
+        );
+    }
+
+    #[test]
+    fn without_defaults_a_key_assigned_under_a_shared_table_replaces_it_there_alone() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        value["keys"]["bind"]["directory"] =
+            serde_yaml::from_str("{j j: move-up, ':': null}").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        // The directory's own key takes the place of the key it continues
+        // and a null removes that key there, as for a copy of its own.
+        assert_eq!(
+            named(&compiled, "directory", "j j"),
+            Some(BindingTarget::Editor(C::MoveUp))
+        );
+        assert_eq!(named(&compiled, "directory", "j"), None);
+        assert_eq!(named(&compiled, "directory", ":"), None);
+        // Other buffer types keep both.
+        for mode in ["help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveDown)),
+                "{mode}"
+            );
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette)),
+                "{mode}"
+            );
+        }
+    }
+
     #[test]
     fn without_defaults_shared_tables_still_reach_specialized_buffer_types() {
         use crate::command::EditorCommand as C;
