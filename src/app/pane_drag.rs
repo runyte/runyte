@@ -81,6 +81,7 @@ impl App {
     /// Whether a release needs to resolve a pane drop against its visible frame.
     pub fn pointer_pane_drag_active(&self) -> bool {
         matches!(self.pointer_drag, Some(PointerDrag::MovePane { .. }))
+            || self.floating.drag.is_some()
     }
 
     /// Keyboard and semantic commands cancel the move, but cannot hand the
@@ -92,7 +93,7 @@ impl App {
     }
 
     pub(crate) fn consume_cancelled_pane_pointer(&mut self, event: PointerEvent) -> bool {
-        if !self.pane_pointer_owned || self.pointer_drag.is_some() {
+        if !self.pane_pointer_owned || self.pointer_drag.is_some() || self.floating.drag.is_some() {
             return false;
         }
         match event.kind {
@@ -174,6 +175,9 @@ impl App {
         self.pane_pointer_button = Some(button);
         self.reset_program_input();
         self.jump = None;
+        if self.is_floating(pane) {
+            return true;
+        }
         if let Some(maximized) = self.maximized {
             self.action_failed(format!(
                 "{} keeps the current pane maximized",
@@ -269,7 +273,7 @@ impl App {
         self.status(message);
     }
 
-    fn drop_pane(&mut self, pane: usize, drop: Option<PaneDrop>, layout_area: Rect) {
+    pub(super) fn drop_pane(&mut self, pane: usize, drop: Option<PaneDrop>, layout_area: Rect) {
         let Some(drop) = drop else {
             self.status("pane left where it was");
             return;

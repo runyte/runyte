@@ -132,6 +132,7 @@ impl Coverage {
             .pane_areas
             .iter()
             .filter(|_| !skip_panes)
+            .map(|(_, area)| area)
             .chain(frame.media.iter().map(|pane| &pane.body))
             .chain(frame.previews.iter().map(|pane| &pane.body))
         {
@@ -165,6 +166,11 @@ impl Coverage {
                         raw_media[start..end].fill(true);
                     }
                 }
+            }
+        }
+        if media && !frame.pane_areas.is_empty() {
+            for x in 0..frame.cells.area.width {
+                hidden[x as usize] = frame.under_media(x, y);
             }
         }
         Self {
@@ -618,12 +624,15 @@ mod tests {
     #[test]
     fn full_width_diagnostic_keeps_media_boundaries_and_default_pane_topology() {
         let mut frame = frame();
-        frame.pane_areas.push(runyte::layout::Rect {
-            x: 0,
-            y: 0,
-            width: 3,
-            height: 2,
-        });
+        frame.pane_areas.push((
+            0,
+            runyte::layout::Rect {
+                x: 0,
+                y: 0,
+                width: 3,
+                height: 2,
+            },
+        ));
         assert_eq!(
             super::Coverage::row_with_policy(&frame, 0, false).boundaries,
             [0, 3, 8]

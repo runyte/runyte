@@ -193,6 +193,7 @@ mod editing_and_buffers;
 mod editor_mode;
 mod emoji;
 mod external_dispatch;
+mod floating;
 mod git;
 mod git_comparison;
 mod git_discovery;

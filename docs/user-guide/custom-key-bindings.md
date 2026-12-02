@@ -893,6 +893,18 @@ a partial map.
 This owner inherits no leader alias. The `resize` command opens the preview;
 previous directional resize command bindings must be updated to it.
 
+`ui.pane-move` owns the separate `:move` preview. It offers
+`move-left/right/up/down`, `back`, `accept`, and `cancel`, with the same default
+motion, undo, apply and cancel keys. Its bindings are independent of resizing.
+Floating panes use the same `ui.pane-resize` owner as docked panes for `:resize`.
+
+Floating actions are `pane-floating-toggle`, `pane-floating-new`, `pane-float`,
+`pane-dock`, `pane-floating-hide`, `pane-floating-hide-all`,
+`terminal-floating-toggle`, `terminal-floating-new`, and
+`terminal-floating-next`. The existing `terminal-open` action retains current-pane
+creation and can replace the default `Ctrl-w t` toggle. `pane-move` opens the
+movement preview. These actions can be assigned in terminal input modes.
+
 Pane drag gestures can be changed independently of keyboard bindings:
 
 ```yaml

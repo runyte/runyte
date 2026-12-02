@@ -44,6 +44,18 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
         let mut result = Vec::new();
         let mut bindings = Vec::new();
         for line in lines {
+            // Floating panes intentionally replace the old window p/t defaults.
+            // Their current behavior is exercised by keymap and floating tests;
+            // this fixture continues to protect the unchanged pre-YAML preset.
+            if line.contains("ToggleFloatingPane")
+                || line.contains("ToggleFloatingTerminal")
+                || line.contains("NewFloatingTerminal")
+                || line.contains("NextFloatingTerminal")
+                || line.contains("PreviousDestination")
+                || (line.contains("Editor(OpenTerminal)") && line.contains("role: Compatibility"))
+            {
+                continue;
+            }
             if line.starts_with("Binding {") {
                 let line = line.replace(", macro_binding: None", "");
                 let line = if line.starts_with("Binding { binding_mode:") {
@@ -111,11 +123,24 @@ pub fn preferred_rows(map: &Keymap, fast: bool) -> Vec<String> {
 }
 
 pub fn assert_preferred(mut rows: Vec<String>) {
+    let unchanged = |line: &str| {
+        ![
+            "pane-floating-toggle",
+            "terminal-floating-toggle",
+            "terminal-floating-new",
+            "terminal-floating-next",
+            "previous-destination",
+        ]
+        .iter()
+        .any(|name| line.split('|').nth(2) == Some(*name))
+    };
+    rows.retain(|line| unchanged(line));
     rows.sort();
     assert_eq!(
         rows.join("\n"),
         include_str!("../fixtures/keymap/preferred.txt")
             .lines()
+            .filter(|line| unchanged(line))
             .collect::<Vec<_>>()
             .join("\n")
     );

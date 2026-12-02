@@ -380,9 +380,16 @@ impl App {
     }
 
     /// Tile decoration is measured independently of Zen's content centering.
-    pub(super) fn pane_chrome(&self, area: Rect) -> (bool, bool, Rect) {
-        let compact = self.config.editor.pane_style == crate::config::PaneStyle::Compact;
-        let left = self.areas.values().map(|r| r.x).min().unwrap_or(area.x);
+    pub(super) fn pane_chrome(&self, pane: usize, area: Rect) -> (bool, bool, Rect) {
+        let compact = self.config.editor.pane_style == crate::config::PaneStyle::Compact
+            && !self.is_floating(pane);
+        let left = self
+            .areas
+            .iter()
+            .filter(|(id, _)| !self.is_floating(**id))
+            .map(|(_, r)| r.x)
+            .min()
+            .unwrap_or(area.x);
         let separator = compact && area.x > left;
         let inset = if compact { u16::from(separator) } else { 1 };
         let body = Rect {
@@ -406,6 +413,7 @@ impl App {
         }
         let (geometry, session_strip) = self.prepare_session_strip(geometry);
         self.validate_resize_preview(Some(geometry.editor));
+        self.validate_placement_preview(geometry.editor);
         self.advance_resize_fade(Instant::now());
         self.pace_picker_progress();
         self.flush_lsp_replies();
@@ -428,6 +436,7 @@ impl App {
         self.merge_ui.editor_area = Some(geometry.editor);
         self.reflow_merge_review();
         self.areas.clear();
+        self.floating.editor = geometry.editor;
         let tree_area = if self.directory_tree.visible
             && self.maximized.is_none()
             && geometry.editor.width >= 36
@@ -490,9 +499,20 @@ impl App {
         } else {
             self.layout.rectangles(pane_area, &mut self.areas);
         }
+        for float in &self.floating.panes {
+            if float.visible {
+                self.areas.insert(
+                    float.pane,
+                    if float.maximized.is_some() {
+                        geometry.editor
+                    } else {
+                        super::floating::clamp(float.bounds, geometry.editor)
+                    },
+                );
+            }
+        }
         self.resize_revision_comparisons();
-        let mut pane_ids = self.areas.keys().copied().collect::<Vec<_>>();
-        pane_ids.sort_unstable();
+        let pane_ids = self.visible_pane_ids();
         let mut prepared = Vec::with_capacity(pane_ids.len());
 
         for pane_id in pane_ids {
@@ -505,7 +525,7 @@ impl App {
                 .terminal
                 .filter(|id| self.terminals.get(*id).is_some());
             self.panes.get_mut(&pane_id).unwrap().terminal = terminal;
-            let (compact, left_separator, body) = self.pane_chrome(area);
+            let (compact, left_separator, body) = self.pane_chrome(pane_id, area);
             if body.width == 0 || body.height == 0 {
                 let pane = &self.panes[&pane_id];
                 prepared.push(PreparedPane {
@@ -1708,6 +1728,7 @@ impl App {
     pub fn has_input_overlay(&self) -> bool {
         self.describe_key.is_some()
             || self.pane_resize.is_some()
+            || self.placement_preview.is_some()
             || self.plugins.input.is_some()
             || self.has_native_input_overlay()
     }
@@ -1718,9 +1739,10 @@ impl App {
         if self.plugins.instances.is_empty() {
             return Default::default();
         }
+        let visible = self.visible_pane_ids();
         self.panes
             .iter()
-            .filter(|(_, pane)| pane.terminal.is_none())
+            .filter(|(id, pane)| visible.contains(id) && pane.terminal.is_none())
             .filter_map(|(&pane_id, pane)| {
                 self.plugins.instances.values().find_map(|instance| {
                     instance
@@ -1848,6 +1870,7 @@ impl App {
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {
         self.pane_resize.is_some()
+            || self.placement_preview.is_some()
             || self.context_overlay_active()
             || self.plugins.provider_reload.is_some()
             || self.plugins.provider_overwrite.is_some()

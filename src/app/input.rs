@@ -860,7 +860,7 @@ impl App {
         approval: bool,
         fresh: bool,
     ) -> Result<()> {
-        if self.pane_resize.is_some() {
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
         if self.context_overlay_active() {
@@ -975,7 +975,10 @@ impl App {
         let recording_before = self.recording_macro;
         let recordable = !matches!(input, InputEvent::Pointer(_));
         let recorded_input = input.clone();
-        let result = if self.pane_resize.is_some() {
+        let result = if self.placement_preview.is_some() {
+            self.handle_placement_input(input);
+            Ok(())
+        } else if self.pane_resize.is_some() {
             self.handle_resize_input(input);
             Ok(())
         } else {
@@ -1060,7 +1063,7 @@ impl App {
         repetitions: u16,
     ) -> Result<PointerOutcome> {
         self.exclude_change_unit();
-        if self.pane_resize.is_some() {
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return Ok(PointerOutcome::Unchanged);
         }
         use crate::keymap::pointer_actions::{Action as PointerAction, Trigger};
@@ -1114,12 +1117,14 @@ impl App {
         // any semantic work when this owned boundary is used by another
         // frontend.
         if event.kind == PointerEventKind::Moved {
-            if view.tree_area.is_some_and(|area| {
-                event.column >= area.x
-                    && event.column < area.x.saturating_add(area.width)
-                    && event.row >= area.y
-                    && event.row < area.y.saturating_add(area.height)
-            }) {
+            if !pointer_pane(view, event.column, event.row).is_some_and(|id| self.is_floating(id))
+                && view.tree_area.is_some_and(|area| {
+                    event.column >= area.x
+                        && event.column < area.x.saturating_add(area.width)
+                        && event.row >= area.y
+                        && event.row < area.y.saturating_add(area.height)
+                })
+            {
                 return Ok(PointerOutcome::Unchanged);
             }
             self.forward_terminal_pointer(event, view, 1);
@@ -1144,6 +1149,9 @@ impl App {
             self.pointer_drag = None;
             return Ok(PointerOutcome::Changed);
         }
+        if self.handle_floating_pointer(event, view) {
+            return Ok(PointerOutcome::Changed);
+        }
         if matches!(self.pointer_drag, Some(PointerDrag::DirectoryTreeResize)) {
             match event.kind {
                 PointerEventKind::Drag(_) if self.pointer_drag_matches(event) => self.resize_tree(
@@ -1165,6 +1173,7 @@ impl App {
             return Ok(PointerOutcome::Changed);
         }
         if let Some(area) = view.tree_area
+            && !pointer_pane(view, event.column, event.row).is_some_and(|id| self.is_floating(id))
             && event.column >= area.x
             && event.column < area.x.saturating_add(area.width)
             && event.row >= area.y
@@ -1406,6 +1415,7 @@ impl App {
             return Ok(PointerOutcome::Changed);
         }
         if press(PointerAction::Resize)
+            && !pointer_pane(view, event.column, event.row).is_some_and(|id| self.is_floating(id))
             && let Some((first, second, axis)) = pointer_resize_pair(view, event.column, event.row)
         {
             if self.jump.take().is_some() {
@@ -1966,7 +1976,9 @@ impl App {
         let Some(pane) = view
             .panes
             .iter()
-            .find(|pane| pane.drawable && rect_contains(pane.body, event.column, event.row))
+            .rev()
+            .find(|pane| rect_contains(pane.area, event.column, event.row))
+            .filter(|pane| pane.drawable && rect_contains(pane.body, event.column, event.row))
         else {
             return Ok(false);
         };
@@ -2023,7 +2035,9 @@ impl App {
         let Some(pane) = view
             .panes
             .iter()
-            .find(|pane| rect_contains(pane.body, event.column, event.row))
+            .rev()
+            .find(|pane| rect_contains(pane.area, event.column, event.row))
+            .filter(|pane| rect_contains(pane.body, event.column, event.row))
         else {
             return false;
         };
@@ -5096,6 +5110,16 @@ impl App {
             Command::FocusWindowDown => self.focus_from_terminal_insert(0, 1),
             Command::FocusWindowUp => self.focus_from_terminal_insert(0, -1),
             Command::FocusWindowRight => self.focus_from_terminal_insert(1, 0),
+            Command::ToggleFloatingPane => self.toggle_float(),
+            Command::NewFloatingPane => self.new_float(),
+            Command::FloatPane => self.float_active_pane(),
+            Command::DockPane => self.dock_active_pane(),
+            Command::HideFloatingPane => self.hide_float(self.active_pane),
+            Command::HideFloatingPanes => self.hide_all_floats(),
+            Command::ToggleFloatingTerminal => self.toggle_floating_terminal(),
+            Command::NewFloatingTerminal => self.new_floating_terminal(),
+            Command::NextFloatingTerminal => self.next_floating_terminal(),
+            Command::MovePane => self.begin_placement_preview(true),
             Command::NextWindow => self.next_window_from_terminal_insert(),
             Command::SwapWindow => self.swap_window(),
             Command::MoveWindowLeft => self.move_pane_to_edge(Axis::Horizontal, Edge::Start),
@@ -6080,6 +6104,7 @@ impl App {
     pub fn execute(&mut self, invocation: CommandInvocation) -> Result<CommandOutcome> {
         self.discard_departed_temporary_mode();
         self.pane_resize = None;
+        self.placement_preview = None;
         self.with_selection_action(|app| app.execute_selection_action(invocation))
     }
 

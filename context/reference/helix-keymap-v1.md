@@ -473,7 +473,7 @@ preview focus does not depend on the source editor's selection or link bindings.
 | `Space /`, `Space s` | — | namespaces | Added | "Look past this buffer" and "Selections". `Space /` replaced the `Space s w` namespace and the bare `Space /` alias it carried; its own short spelling is now `Space f`, which reaches the Finder rather than the prefix. Its label stopped naming the project when `Space / p` gained the ability to root a finder outside the workspace. |
 | `Space m` | — | namespace | Added | "Macros". |
 | `Space t` | — | namespace | Added | "Terminals". Helix has no terminal, so nothing is displaced. Every command under it is Runyte's own. |
-| `Space t n`, compatibility `Ctrl-w t`; `:terminal [command]`, `:term`, `:t` | `Ctrl-w t` focuses the topmost window | `terminal-open` | Added · Primary / Deviation | Runs a program on a pseudoterminal in the active pane. With no argument it runs `$SHELL` on Unix or `%COMSPEC%` (falling back to `cmd.exe`) on Windows. Explicit arguments use shell-style splitting on Unix and Windows command-line quoting on Windows. `Ctrl-w t` is available in Normal and Select, and deliberately runs the same command instead of adopting Helix's window-focus meaning; Terminal Insert keeps its restricted pane-safe `Ctrl-w` namespace and does not expose terminal creation. Native Windows terminals use ConPTY; the user guide records executable, quoting and working-directory limits. |
+| `Space t n`; `:terminal [command]`, `:term`, `:t` | `Ctrl-w t` focuses the topmost window | `terminal-open` | Added · Primary / Deviation | Runs a program on a pseudoterminal in the active pane. With no argument it runs `$SHELL` on Unix or `%COMSPEC%` (falling back to `cmd.exe`) on Windows. Explicit arguments use shell-style splitting on Unix and Windows command-line quoting on Windows. `Ctrl-w t` instead toggles a floating terminal, including in Terminal Insert; `terminal-open` remains rebindable there. Native Windows terminals use ConPTY; the user guide records executable, quoting and working-directory limits. |
 | `:terminal-file-directory`, `:terminal-directory-root`, `:terminal-selected-directory`, `:terminal-session-directory <number\|name>` | no Helix equivalent | contextual terminal creation | Added | Explicitly chooses the active file parent, explorer root, selected directory entry, or another terminal's validated OSC 7 directory without changing bare `:terminal` semantics. |
 | `Space t t`; `:terminals` | no Helix equivalent | `terminal-open-list` | Added · Primary | Opens the terminal scope of the Navigator, including dimmed exited terminals retained with `editor.auto_close_terminal: false`, with the same columns, fuzzy filtering, preview-on default and pinned key legend. Running terminals precede exited ones, each group in recent-activation order; the opening order stays fixed. STATE holds exited, unread and bell flags; the preview shows the live styled screen, or the final screen for an exited terminal. A running terminal's number remains searchable as `3` or `#3`; an exited terminal holds no number and is found by name. A child exit reveals that pane's most recent buffer, or a scratch buffer, without closing the pane; by default, its session and output are forgotten. With `editor.auto_close_terminal: false`, future exited sessions remain listed and their bounded output remains searchable and reviewable until explicit Close removes both. Changing the setting does not discard already retained sessions. Enter visits a terminal, focusing its existing pane when visible and otherwise showing it in the active pane; an exited terminal opens in Normal/review mode. **Bring into active pane** explicitly moves its single view here and reveals the old pane's buffer, so two rectangles never race to resize one PTY. Pane titles carry a `[terminal #<number>]` prefix while the terminal runs, the number being the lowest no running terminal holds and released on exit or close, and `[terminal]` once it has exited, and the active pane title adds `[insert]` while keys reach the child, NORMAL being unmarked; those decorations are not part of the name accepted by typed commands. `:terminal-show <number\|name>` and `:terminal-rename <name>` complete the typed surface. Close in the manager's Tab menu terminates a live child or removes an exited session and its retained output. Force kill in the same menu always requires a second Enter in a confirmation naming the terminal (Escape cancels), including for visible terminals, then kills its process group and removes its retained output; it is unavailable for exited terminals. Both actions use the existing SIGHUP/SIGKILL teardown; `:close[!]` and ordinary quit spellings refuse to do either; `:qa!!` explicitly terminates this workspace’s terminals and quits. Terminals are not buffers and remain absent from `Space b b`. |
 | `Space t r`; `:terminal-rename <name>` | no Helix equivalent | `terminal-rename` | Added · Primary | Opens the active terminal's rename prompt; the terminal manager exposes the same action through Tab. |
@@ -681,7 +681,7 @@ Tab retains the selected resource's actions. The terminal list includes
 exited terminals after running ones; the Navigator includes only running ones.
 Runyte adds `Space n` as a complete Navigator binding, with `Ctrl-w n` in all
 editor modes and Terminal Insert. Both read the shared registry; `keys.leader`
-and `keys.window` change dispatch, help and hints together. `Ctrl-w p` returns
+and `keys.window` change dispatch, help and hints together. `Ctrl-w p` toggles a floating pane. The rebindable `previous-destination` action returns
 to the previous open buffer/terminal in the active pane. `Ctrl-w a` returns to
 the previously visited persistent session. These are deliberate Runyte additions.
 
@@ -992,3 +992,17 @@ recorded leading count; otherwise that count is reused. The recorded register
 is reused unless a new prefix overrides it. Replay is one undo step and shares
 macro work and recursion limits. Directory buffer/tree `.` still toggles hidden
 files. See [Repeating a change](../../docs/user-guide/key-bindings.md#repeating-a-change).
+
+## Floating panes (issue #193)
+
+Floating panes are available for every buffer type and always use full frames.
+`Ctrl-w p` now runs `pane-floating-toggle`; its previous `previous-destination`
+action remains available for rebinding. `Ctrl-w t` and `Space t f` run
+`terminal-floating-toggle`; `Space t N` creates a new floating terminal and
+`Space t c` cycles floating terminals, including hidden presentations.
+`Space t n`, `:terminal`, and `terminal-open` preserve current-pane creation.
+Terminal Insert admits the floating toggles through the normal registry.
+`Ctrl-w w` cycles visible docked panes in layout order, then visible floats in
+creation order, independently of raising/z-order. Floats work above docked
+fullscreen/Zen. `:move` uses `ui.pane-move`; `:resize` retains `ui.pane-resize`.
+These are Runyte additions, not Helix compatibility claims.

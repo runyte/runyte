@@ -273,6 +273,11 @@ impl super::NativeView {
             Action::Direct => None,
         };
         if let Some(position) = position {
+            let owner = super::pane_at(
+                &self.bridge.painted_pane_areas.lock().unwrap(),
+                f32::from(position.x) / self.metrics.width,
+                f32::from(position.y) / self.metrics.height,
+            );
             input.pointer_target = self
                 .bridge
                 .painted_pointer_surfaces
@@ -280,10 +285,15 @@ impl super::NativeView {
                 .unwrap()
                 .iter()
                 .find(|surface| {
-                    surface.contains(
-                        f32::from(position.x) / self.metrics.width,
-                        f32::from(position.y) / self.metrics.height,
-                    )
+                    let pane = match &surface.target {
+                        super::pointer::Target::Media { pane, .. } => *pane,
+                        super::pointer::Target::Preview(target) => target.pane,
+                    };
+                    owner == Some(pane)
+                        && surface.contains(
+                            f32::from(position.x) / self.metrics.width,
+                            f32::from(position.y) / self.metrics.height,
+                        )
                 })
                 .map(|surface| surface.target.clone());
         }

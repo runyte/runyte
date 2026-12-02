@@ -26,8 +26,9 @@ impl App {
     /// Ends a pointer gesture when keyboard input or attachment loss takes over.
     /// Returns whether Runyte owned a gesture, rather than the terminal child.
     pub fn cancel_pointer_drag(&mut self) -> bool {
+        let floating_owned = self.floating.drag.take().is_some();
         self.finish_selection_drag();
-        let owned = self.pointer_drag.take().is_some() || self.pane_pointer_owned;
+        let owned = self.pointer_drag.take().is_some() || self.pane_pointer_owned || floating_owned;
         self.pane_pointer_owned = false;
         self.pointer_autoscroll = None;
         owned

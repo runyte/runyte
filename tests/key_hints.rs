@@ -704,7 +704,7 @@ fn ctrl_w_popup_scrolls_with_arrows_and_advertises_them() {
 }
 
 #[test]
-fn ctrl_w_popup_advertises_terminal_creation_from_the_registry() {
+fn ctrl_w_popup_advertises_floating_terminal_toggle_from_the_registry() {
     let mut hints = KeyHintState::default();
     hints.observe(KeyStroke::ctrl('w'), Mode::Normal, default_keymap());
 
@@ -712,13 +712,13 @@ fn ctrl_w_popup_advertises_terminal_creation_from_the_registry() {
         .rows(default_keymap(), Mode::Normal)
         .into_iter()
         .find(|row| row.sequence == [Key::ctrl('w'), Key::char('t')].into())
-        .expect("Ctrl-w hints include terminal creation");
+        .expect("Ctrl-w hints include floating terminal toggle");
 
     assert_eq!(
         terminal.target,
-        Some(BindingTarget::Editor(EditorCommand::OpenTerminal))
+        Some(BindingTarget::Editor(EditorCommand::ToggleFloatingTerminal))
     );
-    assert_eq!(terminal.description, "Start a terminal in this pane");
+    assert_eq!(terminal.description, "Toggle the last floating terminal");
     assert_eq!(terminal.role, BindingRole::Compatibility);
 }
 

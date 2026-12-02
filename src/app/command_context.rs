@@ -226,7 +226,7 @@ impl App {
                 }
             }
             Context::ClosablePane => {
-                if self.directory_tree.focused {
+                if self.directory_tree.focused || self.is_floating(self.active_pane) {
                     Ok(())
                 } else if let Some(maximized) = self.maximized {
                     Err(format!(
@@ -250,6 +250,9 @@ impl App {
                 }
             }
             Context::PaneResize => {
+                if self.is_floating(self.active_pane) {
+                    return Ok(());
+                }
                 if self.maximized.is_some() {
                     refuse("Leave fullscreen or Zen before resizing panes")
                 } else if self.panes.len() > 1 || self.directory_tree_geometry.is_some() {

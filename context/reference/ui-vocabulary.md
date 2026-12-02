@@ -986,3 +986,20 @@ The status line's editing-mode label comes from the effective mode's
 `NOR`, `SEL`, `INS` and `REP`. Private bundled protocol version 100 carries this
 resolved label alongside the retained editing-role styling value, so attached
 terminal and desktop frontends use the same label.
+
+## Floating panes
+
+A **docked pane** belongs to the split layout. A **floating pane** has an
+independent rectangle above that layout, retains content and geometry while
+hidden, and always has a full frame regardless of compact style. Floating is
+placement, not a buffer type or terminal-session identity. The Navigator and
+terminal list offer **Float**; explicit **Bring into active pane** moves a
+terminal without creating another PTY view. Native dialogs remain above panes.
+
+Pane snapshots are ordered back-to-front, with docked panes first and visible
+floats afterwards. Pointer ownership is determined by the topmost whole pane
+rectangle, including its frame. Native media and document previews follow the
+same order and do not capture input through covering text panes.
+Private bundled protocol 101 requires floating-aware composition; the public
+plugin contract is unchanged. The host retains placement across frontend
+attachments, but cancelled geometry drafts do not survive attachment changes.

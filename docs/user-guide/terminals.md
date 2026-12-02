@@ -8,7 +8,7 @@ it goes away.
 
 | Command | Runs |
 | --- | --- |
-| `:terminal` (`:term`, `:t`), `Space t n`, `Ctrl-w t` | `$SHELL` on Unix, `%COMSPEC%` (else `cmd.exe`) on Windows, in the editor working directory. Not available in [editor mode](workspaces-and-persistent-sessions.md#editor-mode). |
+| `:terminal` (`:term`, `:t`), `Space t n` | `$SHELL` on Unix, `%COMSPEC%` (else `cmd.exe`) on Windows, in the editor working directory. Not available in [editor mode](workspaces-and-persistent-sessions.md#editor-mode). |
 | `:terminal htop` | That command line |
 | `:terminal-file-directory [command]` | From the active file's parent |
 | `:terminal-directory-root [command]` | In the directory the active explorer shows |
@@ -23,6 +23,38 @@ it goes away.
 - **Directory reports.** Shells may report their directory with a bounded
   local OSC 7 `file:` URL. Remote hosts, control characters, non-file schemes,
   and paths that are not existing absolute directories are rejected.
+
+#### Floating terminals
+
+`Ctrl-w t` or `Space t f` toggles the last floating terminal. From a focused
+floating terminal it hides that pane; otherwise it restores and focuses the last
+one, creating a terminal if none exists. The shell keeps running while hidden.
+`Space t N` creates another floating terminal. `Space t c` cycles floating
+terminals, including hidden ones, in creation order; it never creates a terminal.
+
+`Ctrl-w w` cycles all visible panes. `Space t q` hides a floating terminal and
+returns focus; in a docked pane it retains its previous behavior of revealing
+the buffer. Escape in terminal Insert still goes to the child program.
+
+In `Space t t`, select a terminal and choose Tab → **Float** to show it in a
+floating pane. Enter restores its existing presentation. **Bring into active
+pane** moves the terminal to the invoking pane. A terminal has only one visible
+presentation. Replacing a floating terminal with another buffer preserves that
+buffer; the terminal toggle restores the terminal in another float, reusing its
+last geometry. Explicit docking removes it from floating-terminal cycling.
+
+The ordinary `terminal-open` action, `:terminal`, and `Space t n` still open in
+the current pane. To restore that behavior for `Ctrl-w t`, bind the action in
+the desired modes, including `terminal-insert` if needed:
+
+```yaml
+keys:
+  bind:
+    normal:
+      Ctrl-w t: terminal-open
+    terminal-insert:
+      Ctrl-w t: terminal-open
+```
 
 #### Terminal environment
 
@@ -143,7 +175,7 @@ the output as a snapshot. New output keeps arriving behind it.
 
 | Key | Action |
 | --- | --- |
-| `Space t n` or `Ctrl-w t` | Run `$SHELL` in this pane (`:terminal`, `:term`, `:t`; `:terminal <command>` runs something else) |
+| `Space t n` | Run `$SHELL` in this pane (`:terminal`, `:term`, `:t`; `:terminal <command>` runs something else) |
 | `Space t t` | List the running and retained exited terminals and visit the chosen one (`:terminals`) |
 | `Space t r` | Rename this pane's terminal (`:terminal-rename <name>`) |
 | `Space t q` | Show this pane's buffer again, leaving the program running |

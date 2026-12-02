@@ -1046,6 +1046,16 @@ editor_commands! {
     FocusWindowDown => ("pane-focus-down", "Focus the pane below"),
     FocusWindowUp => ("pane-focus-up", "Focus the pane above"),
     FocusWindowRight => ("pane-focus-right", "Focus the pane to the right"),
+    ToggleFloatingPane => ("pane-floating-toggle", "Toggle the last floating pane"),
+    NewFloatingPane => ("pane-floating-new", "Create a floating scratch pane"),
+    FloatPane => ("pane-float", "Float the active pane"),
+    DockPane => ("pane-dock", "Dock the active floating pane"),
+    HideFloatingPane => ("pane-floating-hide", "Hide the active floating pane"),
+    HideFloatingPanes => ("pane-floating-hide-all", "Hide all floating panes"),
+    ToggleFloatingTerminal => ("terminal-floating-toggle", "Toggle the last floating terminal"),
+    NewFloatingTerminal => ("terminal-floating-new", "Create a floating terminal"),
+    NextFloatingTerminal => ("terminal-floating-next", "Focus the next floating terminal"),
+    MovePane => ("pane-move", "Preview moving the active pane"),
     NextWindow => ("pane-next", "Focus the next pane"),
     SwapWindow => ("pane-swap", "Swap this pane's content with the previously focused pane"),
     MoveWindowLeft => (
@@ -1209,6 +1219,9 @@ impl EditorCommand {
 
     pub const fn capability(self) -> Option<CommandCapability> {
         match self {
+            Self::ToggleFloatingTerminal
+            | Self::NewFloatingTerminal
+            | Self::NextFloatingTerminal => Some(CommandCapability::Terminals),
             Self::PreviousSession
             | Self::Session1
             | Self::Session2
@@ -1561,6 +1574,16 @@ impl EditorCommand {
             | Self::FocusWindowDown
             | Self::FocusWindowUp
             | Self::FocusWindowRight
+            | Self::ToggleFloatingPane
+            | Self::NewFloatingPane
+            | Self::FloatPane
+            | Self::DockPane
+            | Self::HideFloatingPane
+            | Self::HideFloatingPanes
+            | Self::ToggleFloatingTerminal
+            | Self::NewFloatingTerminal
+            | Self::NextFloatingTerminal
+            | Self::MovePane
             | Self::NextWindow
             | Self::SwapWindow
             | Self::MoveWindowLeft
@@ -2185,6 +2208,58 @@ pub const COMMANDS: &[CommandSpec] = &[
         "help [topic]",
         Optional(FreeText)
     ),
+    editor_spec!(
+        Editor::ToggleFloatingPane,
+        "floating",
+        [],
+        "floating",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::NewFloatingPane,
+        "floating-new",
+        [],
+        "floating-new",
+        NoArguments
+    ),
+    editor_spec!(Editor::FloatPane, "float", [], "float", NoArguments),
+    editor_spec!(Editor::DockPane, "dock", [], "dock", NoArguments),
+    editor_spec!(
+        Editor::HideFloatingPane,
+        "floating-hide",
+        [],
+        "floating-hide",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::HideFloatingPanes,
+        "floating-hide-all",
+        [],
+        "floating-hide-all",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::ToggleFloatingTerminal,
+        "terminal-floating",
+        [],
+        "terminal-floating",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::NewFloatingTerminal,
+        "terminal-floating-new",
+        [],
+        "terminal-floating-new",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::NextFloatingTerminal,
+        "terminal-floating-next",
+        [],
+        "terminal-floating-next",
+        NoArguments
+    ),
+    editor_spec!(Editor::MovePane, "move", [], "move", NoArguments),
     editor_spec!(Editor::ShowAbout, "about", [], "about", NoArguments),
     editor_spec!(
         Editor::ShowTutorial,
@@ -4014,6 +4089,16 @@ fn invocation_from_parts(
             | (EditorCommand::OpenSessionDirectory, ParsedArgument::None)
             | (EditorCommand::OpenExplorerSession, ParsedArgument::None)
             | (EditorCommand::OpenExplorerWorkspace, ParsedArgument::None)
+            | (EditorCommand::ToggleFloatingPane, ParsedArgument::None)
+            | (EditorCommand::NewFloatingPane, ParsedArgument::None)
+            | (EditorCommand::FloatPane, ParsedArgument::None)
+            | (EditorCommand::DockPane, ParsedArgument::None)
+            | (EditorCommand::HideFloatingPane, ParsedArgument::None)
+            | (EditorCommand::HideFloatingPanes, ParsedArgument::None)
+            | (EditorCommand::ToggleFloatingTerminal, ParsedArgument::None)
+            | (EditorCommand::NewFloatingTerminal, ParsedArgument::None)
+            | (EditorCommand::NextFloatingTerminal, ParsedArgument::None)
+            | (EditorCommand::MovePane, ParsedArgument::None)
             | (EditorCommand::OpenTerminalList, ParsedArgument::None)
             | (EditorCommand::CopyTerminalOutput, ParsedArgument::None) => {
                 Ok(CommandInvocation::new(id, InvocationParameters::None))

@@ -23,12 +23,20 @@ impl NativeView {
             return None;
         }
         let [x, y] = [f32::from(position.x), f32::from(position.y)];
+        let owner = super::pane_at(
+            &self.bridge.painted_pane_areas.lock().unwrap(),
+            x / self.metrics.width,
+            y / self.metrics.height,
+        );
         self.bridge
             .painted_media
             .lock()
             .unwrap()
             .iter()
             .find(|pane| {
+                if owner != Some(pane.pane) {
+                    return false;
+                }
                 let area = pane.body;
                 x >= area.x as f32 * self.metrics.width
                     && x < (area.x + area.width) as f32 * self.metrics.width
