@@ -558,7 +558,9 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Tests (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 45
+    # The instrumented suite alone takes 35-44 minutes here; the limit leaves
+    # room for the cache save that follows it.
+    timeout-minutes: 60
     env:
       # Persistent-session and PTY tests spawn real child processes. Preserve
       # the async caller when a platform-specific lifecycle wait fails.
