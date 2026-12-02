@@ -373,6 +373,11 @@ pub struct Binding {
     pub macro_binding: Option<macros::Binding>,
     /// Assigned through keys.bind (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
+    /// A built-in key a specialized buffer type's mode inherited from a shared
+    /// table, kept in that mode's own table when `keys.defaults: false` empties
+    /// the shared one. It yields to what `bind` assigns in the tables it came
+    /// from, and an export leaves it out, since loading recreates it.
+    pub retained_default: bool,
     /// Accepted configuration paths, relative to keys; empty for built-ins.
     pub source_paths: Vec<Vec<String>>,
     pub description: std::borrow::Cow<'static, str>,
@@ -451,6 +456,7 @@ impl Binding {
             program: program::Program::single(target),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
@@ -476,6 +482,7 @@ impl Binding {
             program: program::Program::single(target),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
@@ -536,6 +543,7 @@ impl Binding {
             program: program::Program::single(target),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Planned(reason),
@@ -561,6 +569,7 @@ impl Binding {
             program: program::Program::single(target),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Unsupported(reason),
@@ -937,16 +946,17 @@ impl Keymap {
         // has already ruled on those (at load for configured keys, in the
         // preset tests for the embedded preset); this only rejects a repeat
         // within one owner.
-        for (index, binding) in bindings.iter().enumerate() {
-            for mode in binding.modes {
-                if bindings[..index].iter().any(|other| {
-                    other.is_active_in(*mode)
-                        && other.scope == binding.scope
-                        && other.sequence == binding.sequence
-                        && other.binding_mode == binding.binding_mode
-                }) {
+        let mut seen = std::collections::HashSet::with_capacity(bindings.len());
+        for binding in &bindings {
+            for &mode in binding.modes {
+                if !seen.insert((
+                    mode,
+                    binding.scope,
+                    &binding.sequence,
+                    binding.binding_mode.as_deref(),
+                )) {
                     return Err(DuplicateBinding {
-                        mode: *mode,
+                        mode,
                         scope: binding.scope,
                         sequence: binding.sequence.clone(),
                     });

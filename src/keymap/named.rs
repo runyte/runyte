@@ -35,36 +35,35 @@ pub(super) fn required_buffer_types() -> Vec<&'static str> {
 
 /// Validate only role resolution here; sequential mode flow belongs to stage 5.
 /// Effective tables ensure overrides and tombstones hide ancestor bindings.
-pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
+/// The modes and roles `binding`'s program enters, as `mode-enter` names them.
+pub(super) fn mode_entry_targets(binding: &Binding) -> Vec<&str> {
     use crate::command::{CommandId, EditorCommand, InvocationParameters};
+    binding
+        .program
+        .iter()
+        .filter_map(|action| {
+            let super::actions::Action::Invocation(invocation) = action else {
+                return None;
+            };
+            if invocation.id() != CommandId::Editor(EditorCommand::ModeEnter) {
+                return None;
+            }
+            match invocation.parameters() {
+                InvocationParameters::OptionalText(Some(target))
+                | InvocationParameters::TemporaryMode(target) => Some(target.as_str()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
     let Some(tables) = &map.overrides.1 else {
         return Vec::new();
     };
     // Programs can be inherited by many modes and buffer types. Inspect their
     // leaves once, then resolve only entry targets in each reachable context.
-    let targets: Vec<Vec<&str>> = map
-        .bindings
-        .iter()
-        .map(|binding| {
-            binding
-                .program
-                .iter()
-                .filter_map(|action| {
-                    let super::actions::Action::Invocation(invocation) = action else {
-                        return None;
-                    };
-                    if invocation.id() != CommandId::Editor(EditorCommand::ModeEnter) {
-                        return None;
-                    }
-                    match invocation.parameters() {
-                        InvocationParameters::OptionalText(Some(target))
-                        | InvocationParameters::TemporaryMode(target) => Some(target.as_str()),
-                        _ => None,
-                    }
-                })
-                .collect()
-        })
-        .collect();
+    let targets: Vec<Vec<&str>> = map.bindings.iter().map(mode_entry_targets).collect();
     let empty_sequence = KeySequence(Vec::new());
     let mut errors = Vec::new();
     for kind in tables.buffer_types.keys() {
@@ -321,8 +320,40 @@ pub(super) fn configure_graph(
             ));
         }
     }
+    drop_unreachable_aliases(&mut candidate);
     candidate.rebuild_lookup_index();
     Ok(candidate)
+}
+
+/// An alias is teaching metadata: another spelling worth mentioning. A
+/// configured graph can give a role a mode that never reaches that spelling,
+/// as a preset of its own does, and the advertisement is then dropped rather
+/// than the graph rejected.
+pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
+    let broken = super::validate::with_overrides(
+        &candidate.bindings,
+        &candidate.namespaces,
+        &candidate.context_actions,
+        &candidate.overrides,
+    )
+    .into_iter()
+    .filter(|violation| violation.kind == super::validate::ViolationKind::AliasBroken)
+    .filter_map(|violation| match violation.sequences.as_slice() {
+        [sequence, alias] => Some((sequence.clone(), alias.clone())),
+        _ => None,
+    })
+    .collect::<HashSet<_>>();
+    if broken.is_empty() {
+        return;
+    }
+    for binding in &mut candidate.bindings {
+        if let Some(alias) = &binding.alias
+            && broken.contains(&(binding.sequence.clone(), alias.clone()))
+        {
+            binding.alias = None;
+            binding.alias_modes = None;
+        }
+    }
 }
 
 pub(super) fn apply(
@@ -576,6 +607,38 @@ fn apply_candidate(
                     .insert(rule.sequence.clone(), !rule.program.is_empty());
             }
         }
+    }
+    // Without the defaults, a specialized buffer type keeps the built-in keys
+    // it inherited in its own table. What `bind` assigns in that table or one
+    // it inherits, such as `modal-keys`, takes their place as it would with
+    // the defaults: the same key, and the keys it begins or ends. A null there
+    // removes only that exact key, as it does with the defaults.
+    if candidate
+        .bindings
+        .iter()
+        .any(|binding| binding.retained_default)
+    {
+        let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().unwrap());
+        candidate.bindings.retain(|binding| {
+            let Some(id) = binding
+                .retained_default
+                .then_some(binding.binding_mode.as_deref())
+                .flatten()
+                .and_then(|owner| tables.graph.id(owner))
+            else {
+                return true;
+            };
+            !tables.graph.chain(id).any(|ancestor| {
+                let table = tables.graph.get(ancestor).expect("same graph").name();
+                additions.iter().any(|assigned| {
+                    assigned.binding_mode.as_deref() == Some(table)
+                        && (assigned.sequence.starts_with(&binding.sequence)
+                            || binding.sequence.starts_with(&assigned.sequence))
+                }) || applied
+                    .iter()
+                    .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
+            })
+        });
     }
     additions
         .sort_by_cached_key(|binding| (binding.binding_mode.clone(), binding.sequence.to_string()));

@@ -24,7 +24,10 @@ const FIRST_STEPS: &[(&str, &str)] = &[
         "{binding:Space Space}",
         "session management (persistent mode)",
     ),
-    ("Alt-o | Alt-i", "move back and forth between buffers"),
+    (
+        "{binding:Alt-o} | {binding:Alt-i}",
+        "move back and forth between buffers",
+    ),
     ("{prefix:Ctrl-w} ...", "pane management commands"),
     (":terminal", "integrated terminal"),
     (":", "open the command palette"),
@@ -150,6 +153,21 @@ fn cells(lines: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_buffer_jump_row_follows_the_keymap() {
+        let config: crate::config::Config = serde_yaml::from_str(
+            "keys: {bind: {modal-keys: {Alt-o: null, Alt-i: null, F6: jump-forward-buffer}}}",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let rendered = render_document_for(&compiled.keymap).text().to_owned();
+        assert!(
+            rendered.contains("[unbound: jump-backward-buffer] | F6 · move back and forth"),
+            "{rendered}"
+        );
+    }
 
     #[test]
     fn authored_key_markers_are_complete_and_resolve_in_both_variants() {

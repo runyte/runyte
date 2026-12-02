@@ -315,6 +315,12 @@ are rejected. The effective graph has at most 256 modes, names have at most
 64 ASCII letters, digits, hyphens or underscores, and inheritance has at most
 64 levels.
 
+A role's mode need not inherit `modal-keys`. The leader and the other built-in
+prefixes are then named only where some key still continues them. The text
+buffer type's Normal-role mode must still reach `open-command-palette`, so the
+configuration can always be repaired. A configured graph whose Normal role
+cannot is rejected, and the preset graph stays in effect.
+
 `buffer-types` entries map `normal`, `select`, `insert` and `replace` roles to
 named modes. The `normal` role supplies the starting mode. The scalar shorthand
 `markdown: writing` supplies that normal role and uses shared `select`, `insert`
@@ -1291,7 +1297,14 @@ keys:
   `Tab`, the arrows, `Home`, `End`, and the page keys do nothing until `bind`
   assigns them.
 - **What stays:** specialized buffer, list and terminal defaults are retained;
-  replace them through their named `keys.bind` maps. Separate prompt/UI-owner
+  replace them through their named `keys.bind` maps. A specialized buffer
+  type keeps the shared keys it inherits as well: a directory listing, a Git
+  page or help still moves, opens the command palette and has the leader and
+  window menus. What `bind` assigns in a shared table such as `modal-keys`
+  replaces those keys there too, with the keys it begins, and a `null` removes
+  the exact key, as with the built-in keys on. To change a key for one buffer
+  type only, bind it in that buffer type's mode, such as `keys.bind.directory`.
+  Markdown inherits Normal, so it follows what `bind` assigns there. Separate prompt/UI-owner
   controls stay too. Structural context-menu and count input remain reserved.
   Unclaimed terminal input continues to reach the child.
 - **Two exits stay too, unless `bind` reassigns them.** `Ctrl-\` (`Ctrl-4` on

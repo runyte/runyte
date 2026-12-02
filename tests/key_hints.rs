@@ -820,6 +820,7 @@ fn unavailable_action_is_dimmed_and_labeled() {
             )),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
             source_paths: Vec::new(),
             modes: NORMAL,
             scope: BindingScope::Global,

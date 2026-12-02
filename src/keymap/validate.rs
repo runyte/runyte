@@ -42,6 +42,34 @@ const MODES: [Mode; 6] = [
     Mode::List,
 ];
 
+/// Where a namespace check applies, spelled as configuration spells it: the
+/// named mode a buffer type's role resolves to, when there is a mode graph.
+fn namespace_place(
+    overrides: &super::effective::Overrides,
+    mode: Mode,
+    scope: BindingScope,
+) -> String {
+    let role = match mode {
+        Mode::Normal => "normal",
+        Mode::Select => "select",
+        Mode::Insert => "insert",
+        Mode::Replace => "replace",
+        Mode::Command => "command",
+        Mode::List => "list",
+    };
+    let buffer_type = super::named::buffer_type(scope);
+    let named = overrides.1.as_ref().and_then(|tables| {
+        tables
+            .mode_for(mode, scope)
+            .and_then(|id| tables.graph.get(id))
+            .map(|named| named.name().to_owned())
+    });
+    match named {
+        Some(name) => format!("in mode {name}, the {role} role of buffer type {buffer_type}"),
+        None => format!("in {role} {buffer_type}"),
+    }
+}
+
 pub fn validate(
     bindings: &[Binding],
     namespaces: &[BindingNamespace],
@@ -336,7 +364,11 @@ pub(super) fn with_input_policy(
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("namespace {} is executable", namespace.sequence),
+                    message: format!(
+                        "namespace {} is executable {}",
+                        namespace.sequence,
+                        namespace_place(overrides, mode, namespace.scope)
+                    ),
                 });
             } else if !descendant
                 && !overrides.affects(mode, namespace.scope, &namespace.sequence, true)
@@ -347,7 +379,11 @@ pub(super) fn with_input_policy(
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("namespace {} has no reachable binding", namespace.sequence),
+                    message: format!(
+                        "namespace {} has no reachable binding {}",
+                        namespace.sequence,
+                        namespace_place(overrides, mode, namespace.scope)
+                    ),
                 });
             }
         }
