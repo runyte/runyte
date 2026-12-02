@@ -84,7 +84,8 @@ src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, 
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	terminal_copies	3	role adapter: registry construction, admission or mode-flow validation
-src/keymap/actions.rs	missing_way_out	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	missing_way_out	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	reaches_command_palette	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
@@ -105,6 +106,7 @@ src/keymap/step.rs	compile	2	role adapter: registry construction, admission or m
 src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/ui/merge.rs	merge_binding_reachable	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
 src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	visible_in	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	with_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation

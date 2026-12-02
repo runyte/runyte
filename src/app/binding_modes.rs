@@ -879,7 +879,7 @@ keys:
         ] {
             for paste in [false, true] {
                 let config: Config = serde_yaml::from_str(&format!(
-                    "editor: {{scratch_markdown: false}}\nmodes:\n  typing: {{unbound-keys: {policy}}}\nbuffer-types:\n  text: typing\n",
+                    "editor: {{scratch_markdown: false}}\nmodes:\n  typing: {{unbound-keys: {policy}}}\nbuffer-types:\n  text: typing\nkeys: {{bind: {{typing: {{':': open-command-palette}}}}}}\n",
                 )).unwrap();
                 let mut app = App::new(config, None).unwrap();
                 app.insert_text("abc");

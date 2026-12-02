@@ -438,9 +438,10 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
 /// may continue them; [`apply`] prunes them if it does not. Any other built-in
 /// namespace described keys that are gone, and keeping one would also claim
 /// its key from a leader configured onto it.
-pub(super) fn without_defaults(mut keymap: Keymap) -> Keymap {
+pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
     let fast_pane_keys = keymap.fast_pane_keys();
     let terminal_keys = terminal_keys(&keymap.bindings);
+    let inherited = specialized_copies(&keymap, fast_pane_keys, prefixes);
     keymap.bindings = keymap
         .bindings
         .into_iter()
@@ -468,7 +469,11 @@ pub(super) fn without_defaults(mut keymap: Keymap) -> Keymap {
             retained
         })
         .collect();
+    keymap.bindings.extend(inherited);
     drop_stale_aliases(&mut keymap.bindings);
+    if keymap.overrides.1.is_some() {
+        super::named::drop_unreachable_aliases(&mut keymap);
+    }
     let prefixes = [
         KeySequence::from(Key::char(' ')),
         KeySequence::from(Key::ctrl('w')),
@@ -485,6 +490,143 @@ pub(super) fn without_defaults(mut keymap: Keymap) -> Keymap {
         .collect();
     keymap.rebuild_lookup_index();
     keymap
+}
+
+/// The built-in keys a specialized buffer type inherits from the shared tables,
+/// such as `modal-keys`, copied into its own mode so they outlast the defaults.
+///
+/// `keys.defaults: false` empties the shared tables as well as Normal, Select,
+/// Insert and Replace, and a directory listing or a Git page would be left with
+/// only its handful of own keys: no movement, no command palette and no way
+/// out. Each Normal and Select mode of a buffer type other than text keeps
+/// what it inherited instead, unless it inherits a text mode, as Markdown does
+/// from Normal and so follows what `bind` assigns there. A mode under another
+/// such mode needs no copy of its own. Terminal input is left to
+/// [`terminal_copies`]. The copies are what was effective in the mode, so they
+/// never conflict with its own keys. `bind` replaces them through its named
+/// table, and what it assigns or removes in the tables they came from, such as
+/// `modal-keys`, takes their place there as it would with the defaults.
+/// As with the dropped defaults, a moved leader or window prefix may take a
+/// key only a copy would use, and teaching entries for commands Runyte lacks
+/// go with the rest. A copy that the moved prefix would respell onto one of the
+/// mode's own keys is left out too, and so is one entering a role that a
+/// buffer type reaching the mode no longer maps.
+fn specialized_copies(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Vec<Binding> {
+    use super::mode_graph::EditingRole;
+    let Some(tables) = keymap.overrides.1.as_ref() else {
+        return Vec::new();
+    };
+    let graph = &tables.graph;
+    let text_roles = EditingRole::ALL
+        .into_iter()
+        .filter_map(|role| graph.role_mode("text", role))
+        .collect::<HashSet<_>>();
+    let mut recipients = Vec::new();
+    for kind in tables.buffer_types.keys().filter(|kind| *kind != "text") {
+        for role in [EditingRole::Normal, EditingRole::Select] {
+            if let Some(mode) = graph.role_mode(kind, role)
+                && !graph.chain(mode).any(|id| text_roles.contains(&id))
+                && !recipients.contains(&mode)
+            {
+                recipients.push(mode);
+            }
+        }
+    }
+    let covered = |mode| {
+        graph
+            .chain(mode)
+            .skip(1)
+            .any(|ancestor| recipients.contains(&ancestor))
+    };
+    let moved = [prefixes.leader, prefixes.window];
+    let mut copies = Vec::new();
+    for &mode in recipients.iter().filter(|&&mode| !covered(mode)) {
+        let name: std::sync::Arc<str> = graph.get(mode).expect("same graph").name().into();
+        let own = keymap
+            .bindings
+            .iter()
+            .filter(|binding| binding.binding_mode.as_deref() == Some(&*name))
+            .map(|binding| prefixes.respell(&binding.sequence))
+            .collect::<Vec<_>>();
+        let kinds = tables
+            .buffer_types
+            .keys()
+            .filter(|kind| {
+                [EditingRole::Normal, EditingRole::Select]
+                    .into_iter()
+                    .filter_map(|role| graph.role_mode(kind, role))
+                    .any(|role_mode| graph.chain(role_mode).any(|id| id == mode))
+            })
+            .collect::<Vec<_>>();
+        let enterable = |binding: &Binding| {
+            super::named::mode_entry_targets(binding)
+                .into_iter()
+                .all(|target| {
+                    kinds
+                        .iter()
+                        .all(|kind| graph.entry_mode(kind, target).is_some())
+                })
+        };
+        for index in tables.indices(&keymap.bindings, mode) {
+            let binding = &keymap.bindings[index];
+            let respelled = prefixes.respell(&binding.sequence);
+            if binding.binding_mode.as_deref() == Some(&*name)
+                || binding.availability != BindingAvailability::Implemented
+                || binding
+                    .sequence
+                    .as_slice()
+                    .first()
+                    .is_some_and(|key| moved.contains(&Some(*key)))
+                || own
+                    .iter()
+                    .any(|own| own.starts_with(&respelled) || respelled.starts_with(own))
+                || !enterable(binding)
+                || !BIND_MODES
+                    .into_iter()
+                    .any(|editing| is_default(binding, editing, fast_pane_keys))
+            {
+                continue;
+            }
+            let mut copy = binding.clone();
+            copy.binding_mode = Some(name.clone());
+            copy.retained_default = true;
+            copies.push(copy);
+        }
+    }
+    copies
+}
+
+/// The leader and window prefixes `keys` moves away from `Space` and `Ctrl-w`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Prefixes {
+    pub leader: Option<Key>,
+    pub window: Option<Key>,
+}
+
+impl Prefixes {
+    pub(super) fn new(leader: Option<Key>, window: Option<Key>) -> Self {
+        Self {
+            leader: leader.filter(|&key| key != Key::char(' ')),
+            window: window.filter(|&key| key != Key::ctrl('w')),
+        }
+    }
+
+    /// `sequence` as written once the moved prefixes replace the defaults.
+    fn respell(self, sequence: &KeySequence) -> KeySequence {
+        let mut keys = sequence.as_slice().to_vec();
+        if let Some(first) = keys.first_mut() {
+            if *first == Key::char(' ')
+                && let Some(leader) = self.leader
+            {
+                *first = leader;
+            } else if *first == Key::ctrl('w')
+                && let Some(window) = self.window
+            {
+                *first = window;
+            }
+        }
+        KeySequence::new(keys)
+    }
 }
 
 /// Without the defaults, a built-in namespace can lose every global binding
@@ -566,21 +708,8 @@ fn reaches_terminal_input(binding: &Binding) -> bool {
 /// be reached, and a way back to Normal mode from the other three. A sequence
 /// of actions counts when one of them is the command.
 pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
-    let reaches = |mode, command| {
-        let target = BindingTarget::Editor(command);
-        keymap
-            .bindings_for_scope(mode, BindingScope::Global)
-            .any(|binding| {
-                binding.availability == BindingAvailability::Implemented
-                    && (binding.target == target
-                        || binding
-                            .program
-                            .iter()
-                            .any(|action| action.target() == target))
-            })
-    };
     let mut missing = Vec::new();
-    if !reaches(Mode::Normal, EditorCommand::OpenCommandPalette) {
+    if !reaches_command_palette(keymap) {
         missing.push("open-command-palette in normal".to_owned());
     }
     for mode in [Mode::Select, Mode::Insert, Mode::Replace] {
@@ -606,6 +735,23 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
         }
     }
     (!missing.is_empty()).then(|| missing.join(", "))
+}
+
+/// Whether the text buffer type's Normal-role mode has a binding that opens
+/// the command palette, from which every command and the configuration can be
+/// reached. A sequence of actions counts when one of them opens it.
+pub(super) fn reaches_command_palette(keymap: &Keymap) -> bool {
+    let target = BindingTarget::Editor(EditorCommand::OpenCommandPalette);
+    keymap
+        .bindings_for_scope(Mode::Normal, BindingScope::Global)
+        .any(|binding| {
+            binding.availability == BindingAvailability::Implemented
+                && (binding.target == target
+                    || binding
+                        .program
+                        .iter()
+                        .any(|action| action.target() == target))
+        })
 }
 
 /// Whether `sequence` uses a key the grammar keeps for itself in `mode`.

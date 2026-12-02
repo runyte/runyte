@@ -82,7 +82,10 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     }
     // A moved or removed preset assignment needs an exact tombstone, including
     // aliases and platform-only keys. Inheritance must not resurrect it.
-    for binding in &preset {
+    // Without the defaults there is nothing to resurrect: a removal `bind`
+    // made is written from `removed` below, and a tombstone for a dropped
+    // default would remove what a specialized buffer type keeps.
+    for binding in preset.iter().filter(|_| !map.defaults_disabled) {
         let Some(owner) = binding.binding_mode.as_deref() else {
             continue;
         };
@@ -117,7 +120,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             continue;
         }
         let list = list_owner(map, owner);
-        if implicit_reason(binding, &preset, map).is_some() {
+        if binding.retained_default || implicit_reason(binding, &preset, map).is_some() {
             continue;
         }
         let serialized = if list {

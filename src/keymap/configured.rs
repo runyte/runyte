@@ -145,6 +145,28 @@ fn compile_configuration_inner(
     ) {
         Ok(base) => {
             let result = compile(section, &base);
+            // A configured graph can give the text Normal role a mode of its
+            // own. If its keys were rejected, or never included one, that mode
+            // may have no way to the command palette to repair the
+            // configuration. The preset's graph keeps the editor usable when it
+            // has one; if `bind` removed that too, the graph is not to blame.
+            if (config.modes.is_some() || config.buffer_types.is_some())
+                && !super::actions::reaches_command_palette(&result.keymap)
+            {
+                let mut fallback = compile(section, built_in);
+                if super::actions::reaches_command_palette(&fallback.keymap) {
+                    for error in result.errors {
+                        if !fallback.errors.contains(&error) {
+                            fallback.errors.push(error);
+                        }
+                    }
+                    fallback.errors.push(
+                        "mode graph rejected; preset graph restored: the text buffer type's Normal-role mode has no open-command-palette"
+                            .into(),
+                    );
+                    return fallback;
+                }
+            }
             let mut violations = Vec::new();
             violations.extend(
                 super::flow::failures(&result.keymap, built_in)
@@ -230,7 +252,12 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     // the keymap, so a leader may take a key only a dropped default used.
     let stripped;
     let base = if parsed.standalone {
-        stripped = super::actions::without_defaults(built_in.clone());
+        // A moved prefix may take a key only a dropped default used.
+        let prefixes = super::actions::Prefixes::new(
+            parsed.leader.as_ref().map(|(_, stroke)| *stroke),
+            parsed.window.as_ref().map(|(_, stroke)| *stroke),
+        );
+        stripped = super::actions::without_defaults(built_in.clone(), prefixes);
         &stripped
     } else {
         built_in
@@ -287,6 +314,34 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
                 violation.kind != validate::ViolationKind::NamespaceUnreachable
             });
         }
+        // A configured mode graph can give a role a mode that inherits none
+        // of a namespace's keys, as a preset of its own does. Only a namespace
+        // that mode reached before remapping was emptied by a rebind or a
+        // moved prefix. Otherwise `bind` may still continue it, and `apply`
+        // prunes it if it does not, as it does without the defaults.
+        violations.retain(|violation| {
+            if violation.kind != validate::ViolationKind::NamespaceUnreachable {
+                return true;
+            }
+            let Some(default) = default_namespace(&candidate, violation, base) else {
+                return false;
+            };
+            if !base
+                .bindings_for_scope(violation.mode, violation.scope)
+                .any(|binding| {
+                    binding.sequence != default && binding.sequence.starts_with(&default)
+                })
+            {
+                return false;
+            }
+            let mut provenance = unreachable_namespace_provenance(&candidate, violation, base);
+            for sequence in &violation.sequences {
+                if let Some(source) = candidate.provenance.get(sequence) {
+                    provenance.merge(source);
+                }
+            }
+            !provenance.rebinds.is_empty() || provenance.leader || provenance.window
+        });
         // Nothing need be under the leader or window yet, so a key a special
         // view uses on its own would conflict only once `bind` continued the
         // prefix, and `apply` would then reject each entry, not the prefix.
@@ -852,15 +907,15 @@ pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
     .bindings
 }
 
-fn unreachable_namespace_provenance(
+/// The default spelling of the namespace an unreachable-namespace violation
+/// names in its remapped spelling.
+fn default_namespace(
     resolution: &Resolution,
     violation: &validate::Violation,
     built_in: &Keymap,
-) -> Provenance {
-    let Some(effective_namespace) = violation.sequences.first() else {
-        return Provenance::default();
-    };
-    let Some((default_namespace, _)) = built_in
+) -> Option<KeySequence> {
+    let effective_namespace = violation.sequences.first()?;
+    built_in
         .namespaces()
         .iter()
         .zip(&resolution.namespaces)
@@ -870,7 +925,15 @@ fn unreachable_namespace_provenance(
                 && effective.sequence == *effective_namespace
                 && default.scope == effective.scope
         })
-    else {
+        .map(|(default, _)| default.sequence.clone())
+}
+
+fn unreachable_namespace_provenance(
+    resolution: &Resolution,
+    violation: &validate::Violation,
+    built_in: &Keymap,
+) -> Provenance {
+    let Some(default_namespace) = default_namespace(resolution, violation, built_in) else {
         return Provenance::default();
     };
 
@@ -878,8 +941,8 @@ fn unreachable_namespace_provenance(
     for binding in built_in.bindings().iter().filter(|binding| {
         binding.is_active_in(violation.mode)
             && (binding.scope == BindingScope::Global || binding.scope == violation.scope)
-            && binding.sequence != default_namespace.sequence
-            && binding.sequence.starts_with(&default_namespace.sequence)
+            && binding.sequence != default_namespace
+            && binding.sequence.starts_with(&default_namespace)
     }) {
         if let Some(source) = resolution.default_provenance.get(&binding.sequence) {
             provenance.merge(source);
@@ -1365,6 +1428,237 @@ mod tests {
         // Off, the keys are ordinary defaults and go with the rest.
         let plain = compile(&value, &crate::keymap::keymap_for(false));
         assert_eq!(exact(&plain, Mode::Insert, "Ctrl-h"), None);
+    }
+
+    /// The target `keys` reaches in the named mode `mode`, inheritance included.
+    fn named(compiled: &CompiledKeymap, mode: &str, keys: &str) -> Option<BindingTarget> {
+        let graph = compiled.keymap.mode_graph().unwrap();
+        match compiled
+            .keymap
+            .lookup_named(graph.id(mode).unwrap(), &KeySequence::parse(keys).unwrap())
+        {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                Some(binding.target)
+            }
+            Lookup::NoMatch | Lookup::Prefix(_) => None,
+        }
+    }
+
+    #[test]
+    fn without_defaults_specialized_buffer_types_keep_their_inherited_keys() {
+        use crate::command::EditorCommand as C;
+        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        let palette = Some(BindingTarget::Editor(C::OpenCommandPalette));
+        for mode in [
+            "directory",
+            "directory-select",
+            "directory-tree",
+            "help",
+            "git-status",
+            "terminal",
+        ] {
+            assert_eq!(named(&compiled, mode, ":"), palette, "{mode}");
+            assert_eq!(
+                named(&compiled, mode, "Alt-o"),
+                Some(BindingTarget::Editor(C::JumpBackwardBuffer)),
+                "{mode}"
+            );
+            assert_eq!(
+                named(&compiled, mode, "Space f"),
+                Some(BindingTarget::Editor(C::OpenFilePicker)),
+                "{mode}"
+            );
+        }
+        // A buffer type's own keys stay its own.
+        let preset = CompiledKeymap {
+            keymap: Arc::new(default_keymap().clone()),
+            errors: Vec::new(),
+        };
+        assert!(named(&preset, "directory", "Enter").is_some());
+        assert_eq!(
+            named(&compiled, "directory", "Enter"),
+            named(&preset, "directory", "Enter")
+        );
+        // The text modes start empty, and Markdown follows Normal.
+        assert_eq!(named(&compiled, "normal", "Alt-o"), None);
+        assert_eq!(named(&compiled, "markdown", "Alt-o"), None);
+        assert_eq!(named(&compiled, "markdown", ":"), palette);
+        // A buffer type's mode still takes configured keys over the copies.
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["bind"]["directory"] =
+            serde_yaml::from_str("{':': null, F5: open-command-palette}").unwrap();
+        let compiled = compile(&value, default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        assert_eq!(named(&compiled, "directory", ":"), None);
+        assert_eq!(named(&compiled, "directory", "F5"), palette);
+    }
+
+    #[test]
+    fn a_configured_root_mode_needs_no_preset_namespace() {
+        use crate::command::EditorCommand as C;
+        let config: crate::config::Config = serde_yaml::from_str(
+            "modes: {composing: {display-name: COMPOSE}}\n\
+             buffer-types: {text: {normal: composing, select: select, insert: insert, replace: replace}}\n\
+             keys: {bind: {composing: {':': open-command-palette, i: [{action: mode-enter, arg: insert}, selection-collapse-start]}}}\n",
+        )
+        .unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            named(&compiled, "composing", ":"),
+            Some(BindingTarget::Editor(C::OpenCommandPalette))
+        );
+        assert_eq!(named(&compiled, "composing", "Space f"), None);
+        // The leader's name goes where its keys went; Select keeps both.
+        let space = KeySequence::parse("Space").unwrap();
+        let advertised = |mode| {
+            compiled.keymap.namespaces().iter().any(|namespace| {
+                namespace.scope == BindingScope::Global
+                    && namespace.is_active_in(mode)
+                    && namespace.sequence == space
+            })
+        };
+        assert!(!advertised(Mode::Normal));
+        assert!(advertised(Mode::Select));
+    }
+
+    #[test]
+    fn without_defaults_shared_tables_still_reach_specialized_buffer_types() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["bind"]["modal-keys"] =
+            serde_yaml::from_str("{j: move-up, Z: move-file-start, Alt-o: null, g: null}").unwrap();
+        let compiled = compile(&value, default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        for mode in ["directory", "help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveUp)),
+                "{mode}"
+            );
+            // A single key replaces the built-in keys it begins.
+            assert_eq!(
+                named(&compiled, mode, "Z"),
+                Some(BindingTarget::Editor(C::MoveFileStart)),
+                "{mode}"
+            );
+            assert_eq!(named(&compiled, mode, "Z z"), None, "{mode}");
+            assert_eq!(named(&compiled, mode, "Alt-o"), None, "{mode}");
+            // A null removes only its exact key, not the keys it begins.
+            assert_eq!(
+                named(&compiled, mode, "g g"),
+                Some(BindingTarget::Editor(C::MoveFileStart)),
+                "{mode}"
+            );
+            // Keys `bind` leaves alone are still there.
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette)),
+                "{mode}"
+            );
+        }
+        // The tree's own keys stay its own.
+        assert_ne!(
+            named(&compiled, "directory-tree", "j"),
+            Some(BindingTarget::Editor(C::MoveUp))
+        );
+        // An export recreates the same keyboard.
+        let exported = crate::keymap::export::yaml(&compiled.keymap).unwrap();
+        let reloaded: crate::config::Config = serde_yaml::from_str(&exported).unwrap();
+        let reloaded = compile_configuration(&reloaded, default_keymap());
+        assert!(reloaded.errors.is_empty(), "{:?}", reloaded.errors);
+        assert_eq!(
+            exported,
+            crate::keymap::export::yaml(&reloaded.keymap).unwrap()
+        );
+        for mode in ["directory", "help"] {
+            for keys in ["j", "Z", ":", "Space f", "Alt-o"] {
+                assert_eq!(
+                    named(&compiled, mode, keys),
+                    named(&reloaded, mode, keys),
+                    "{mode} {keys}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_configured_root_mode_keeps_a_moved_leader_and_window() {
+        use crate::command::EditorCommand as C;
+        let config: crate::config::Config = serde_yaml::from_str(
+            "modes: {composing: {}}\n\
+             buffer-types: {text: {normal: composing, select: select, insert: insert, replace: replace}}\n\
+             keys: {leader: F12, window: Ctrl-a, bind: {composing: {':': open-command-palette, Leader f: open-file-picker, Window h: pane-focus-left}}}\n",
+        )
+        .unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            compiled.keymap.leader(),
+            KeyStroke::plain(KeyCode::Function(12))
+        );
+        assert_eq!(
+            named(&compiled, "composing", "F12 f"),
+            Some(BindingTarget::Editor(C::OpenFilePicker))
+        );
+        assert_eq!(
+            named(&compiled, "composing", "Ctrl-a h"),
+            Some(BindingTarget::Editor(C::FocusWindowLeft))
+        );
+        assert_eq!(named(&compiled, "composing", "Space f"), None);
+    }
+
+    #[test]
+    fn a_graph_that_did_not_remove_the_palette_is_kept() {
+        let config: crate::config::Config = serde_yaml::from_str(
+            "modes: {normal: {display-name: NAV}}\nkeys: {bind: {modal-keys: {':': null}}}\n",
+        )
+        .unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(
+            !compiled
+                .errors
+                .iter()
+                .any(|error| error.contains("preset graph restored")),
+            "{:?}",
+            compiled.errors
+        );
+        let graph = compiled.keymap.mode_graph().unwrap();
+        assert_eq!(
+            graph
+                .get(graph.id("normal").unwrap())
+                .unwrap()
+                .display_name(),
+            "NAV"
+        );
+    }
+
+    #[test]
+    fn a_configured_graph_without_a_way_out_restores_the_preset_graph() {
+        for bind in ["oops", "{composing: oops}", "{composing: {F5: move-right}}"] {
+            let config: crate::config::Config = serde_yaml::from_str(&format!(
+                "modes: {{composing: {{}}}}\n\
+                 buffer-types: {{text: {{normal: composing, select: select, insert: insert, replace: replace}}}}\n\
+                 keys: {{bind: {bind}}}\n",
+            ))
+            .unwrap();
+            let compiled = compile_configuration(&config, default_keymap());
+            assert_eq!(
+                compiled.errors.last().map(String::as_str),
+                Some(
+                    "mode graph rejected; preset graph restored: the text buffer type's Normal-role mode has no open-command-palette"
+                ),
+                "{bind}: {:?}",
+                compiled.errors
+            );
+            let graph = compiled.keymap.mode_graph().unwrap();
+            let normal = graph
+                .role_mode("text", crate::keymap::mode_graph::EditingRole::Normal)
+                .unwrap();
+            assert_eq!(graph.get(normal).unwrap().name(), "normal", "{bind}");
+            assert!(exact(&compiled, Mode::Normal, ":").is_some(), "{bind}");
+        }
     }
 
     #[test]
