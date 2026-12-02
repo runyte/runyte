@@ -1107,14 +1107,18 @@ impl App {
     pub(super) fn viewport_height(&self) -> usize {
         self.areas
             .get(&self.active_pane)
-            .map_or(20, |area| usize::from(self.pane_chrome(*area).2.height))
+            .map_or(20, |area| {
+                usize::from(self.pane_chrome(self.active_pane, *area).2.height)
+            })
             .max(1)
     }
 
     fn viewport_width(&self) -> usize {
         self.areas
             .get(&self.active_pane)
-            .map_or(80, |area| usize::from(self.pane_chrome(*area).2.width))
+            .map_or(80, |area| {
+                usize::from(self.pane_chrome(self.active_pane, *area).2.width)
+            })
             .max(1)
     }
 

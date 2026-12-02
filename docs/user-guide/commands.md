@@ -137,6 +137,12 @@ The working directory starts where Runyte was launched.
 | `:vsplit [path]` | | Create a side-by-side split |
 | `:hsplit [path]` | `split` | Create a stacked split |
 | `:window-close` | `wc` | Close the active pane, but not the last one |
+| `:move` | | Preview moving a docked or floating pane; Enter applies, Escape cancels |
+| `:floating` / `:floating-new` | | Toggle the last floating pane / create a floating scratch pane |
+| `:float` / `:dock` | | Convert the active pane placement |
+| `:floating-hide` / `:floating-hide-all` | | Hide one or all floating panes |
+| `:terminal-floating` | | Toggle the last floating terminal, creating one if needed |
+| `:terminal-floating-new` / `:terminal-floating-next` | | Create another floating terminal / cycle floating terminals |
 | `:resize` | | Preview pane resizing and extension; Enter applies, Escape cancels |
 | `:focus` | | Toggle cursor focus fading in all buffer and terminal panes |
 | `:zen` | | Toggle a centred, maximized editable writing viewport |

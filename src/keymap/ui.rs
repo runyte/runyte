@@ -27,6 +27,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Owner {
     PaneResize,
+    PaneMove,
     Completion,
     ContextActions,
     Path,
@@ -72,8 +73,9 @@ pub enum Owner {
 }
 
 impl Owner {
-    const ALL: [Self; 43] = [
+    const ALL: [Self; 44] = [
         Self::PaneResize,
+        Self::PaneMove,
         Self::Completion,
         Self::ContextActions,
         Self::Path,
@@ -120,6 +122,7 @@ impl Owner {
     pub fn name(self) -> &'static str {
         match self {
             Self::PaneResize => "pane-resize",
+            Self::PaneMove => "pane-move",
             Self::Completion => "completion",
             Self::ContextActions => "context-actions",
             Self::Path => "path",
@@ -210,6 +213,7 @@ impl Owner {
         !matches!(
             self,
             Self::PaneResize
+                | Self::PaneMove
                 | Self::Completion
                 | Self::ContextReview
                 | Self::MergeAcknowledgment
@@ -229,6 +233,7 @@ impl Owner {
     fn actions(self) -> &'static [Action] {
         use Action::*;
         match self {
+            Self::PaneMove => &[Accept, Cancel, Back, MoveLeft, MoveRight, MoveUp, MoveDown],
             Self::PaneResize => &[
                 Next,
                 Previous,
@@ -316,6 +321,7 @@ impl Owner {
     pub(crate) fn structural(self, key: KeyStroke) -> bool {
         match self {
             Self::PaneResize
+            | Self::PaneMove
             | Self::MergePrefix
             | Self::MacroReplay
             | Self::GrammarPrefix
@@ -885,7 +891,7 @@ impl OwnerBindings {
 
 fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
     use Action::*;
-    if owner == Owner::PaneResize {
+    if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
         return resize::action(key);
     }
     if matches!(owner, Owner::GrammarPrefix | Owner::KeyHints) {
@@ -985,7 +991,7 @@ fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
 }
 
 fn legacy_labels(owner: Owner, action: Action) -> &'static [&'static str] {
-    if owner == Owner::PaneResize {
+    if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
         return resize::labels(action);
     }
     if owner == Owner::NativePreview {

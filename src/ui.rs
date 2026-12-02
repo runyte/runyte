@@ -900,7 +900,7 @@ fn render_editor_frame(
     }
     draw_pane_drop(frame, &app.theme, snapshot.pane_drop);
     if let Some(tree) = &snapshot.directory_tree {
-        place_directory_tree_cursor(frame, tree);
+        place_directory_tree_cursor(frame, tree, &snapshot.panes);
     }
 
     draw_status(
@@ -1232,7 +1232,7 @@ fn render_attached_frame(
     }
     draw_pane_drop(frame, &theme, snapshot.editor.pane_drop);
     if let Some(tree) = &snapshot.editor.directory_tree {
-        place_directory_tree_cursor(frame, tree);
+        place_directory_tree_cursor(frame, tree, &snapshot.editor.panes);
     }
     draw_status(
         frame,
@@ -2518,7 +2518,11 @@ fn draw_directory_tree(frame: &mut Frame<'_>, theme: &TuiTheme, tree: &Directory
     }
 }
 
-fn place_directory_tree_cursor(frame: &mut Frame<'_>, tree: &DirectoryTreeSnapshot) {
+fn place_directory_tree_cursor(
+    frame: &mut Frame<'_>,
+    tree: &DirectoryTreeSnapshot,
+    panes: &[PaneSnapshot],
+) {
     if !tree.focused || tree.area.width < 3 || tree.area.height < 3 {
         return;
     }
@@ -2530,7 +2534,15 @@ fn place_directory_tree_cursor(frame: &mut Frame<'_>, tree: &DirectoryTreeSnapsh
             .saturating_add(tree.area.height)
             .saturating_sub(1)
         {
-            frame.set_cursor_position(ScreenPosition::new(tree.area.x.saturating_add(1), y));
+            let x = tree.area.x.saturating_add(1);
+            if !panes.iter().any(|pane| {
+                x >= pane.area.x
+                    && x < pane.area.x.saturating_add(pane.area.width)
+                    && y >= pane.area.y
+                    && y < pane.area.y.saturating_add(pane.area.height)
+            }) {
+                frame.set_cursor_position(ScreenPosition::new(x, y));
+            }
         }
     }
 }
@@ -2841,6 +2853,7 @@ fn draw_pane(frame: &mut Frame<'_>, theme: &TuiTheme, mode: Mode, pane: &PaneSna
         return;
     }
     let area = to_tui_rect(pane.area);
+    frame.render_widget(Clear, area);
     let body = to_tui_rect(pane.body);
     let background = theme.pane_background(pane.active);
     let title_area = TuiRect {
@@ -5971,6 +5984,57 @@ mod tests {
         assert_eq!(buffer[(1, 10)].symbol(), "T");
         assert!(buffer[(1, 9)].modifier.contains(Modifier::DIM));
         assert_eq!(buffer[(1, 9)].fg, theme.muted);
+    }
+
+    #[test]
+    fn floating_pane_occludes_directory_tree_cursor() {
+        let mut app = App::new(Config::default(), None).unwrap();
+        let prepared = app.prepare_view(frame_geometry(TuiRect::new(0, 0, 20, 6)));
+        let mut panes = app.snapshot(&prepared).panes;
+        let tree = DirectoryTreeSnapshot {
+            jump_active: false,
+            area: Rect {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 6,
+            },
+            focused: true,
+            title: "tree".into(),
+            total_rows: 1,
+            selected: Some(0),
+            legend: Vec::new(),
+            rows: vec![crate::snapshot::DirectoryTreeRowSnapshot {
+                jump_label: [None, None],
+                path: "/project/file".into(),
+                label: "file".into(),
+                depth: 0,
+                kind: crate::fs_plan::EntryKind::File,
+                expanded: false,
+                loading: false,
+                error: None,
+                selected: true,
+            }],
+        };
+        let mut terminal = Terminal::new(TestBackend::new(20, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.set_cursor_position((19, 5));
+                place_directory_tree_cursor(frame, &tree, &panes);
+            })
+            .unwrap();
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            ScreenPosition::new(19, 5)
+        );
+        panes.clear();
+        terminal
+            .draw(|frame| place_directory_tree_cursor(frame, &tree, &panes))
+            .unwrap();
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            ScreenPosition::new(1, 1)
+        );
     }
 
     #[test]

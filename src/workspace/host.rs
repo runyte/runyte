@@ -526,11 +526,7 @@ impl WorkspaceHost {
     pub fn session_preview(&self) -> SessionPreview {
         let mut layout_panes = Vec::new();
         self.app.layout.panes(&mut layout_panes);
-        let mut visible_panes = layout_panes
-            .iter()
-            .copied()
-            .find(|pane| self.app.maximized_view(*pane).is_some())
-            .map_or_else(|| layout_panes.clone(), |pane| vec![pane]);
+        let mut visible_panes = self.app.visible_pane_ids();
         if let Some(position) = visible_panes
             .iter()
             .position(|pane| *pane == self.app.active_pane)

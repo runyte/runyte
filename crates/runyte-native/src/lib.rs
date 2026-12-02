@@ -134,7 +134,7 @@ struct FrameData {
     previews: Vec<preview::Pane>,
     cursor: Option<ratatui::layout::Position>,
     overlays: Vec<runyte::layout::Rect>,
-    pane_areas: Vec<runyte::layout::Rect>,
+    pane_areas: Vec<(usize, runyte::layout::Rect)>,
     media_input: bool,
     pointer_bindings: runyte::keymap::pointer_actions::Bindings,
     window_bindings: runyte::keymap::native_window::Bindings,
@@ -145,7 +145,26 @@ struct FrameData {
     routing_serial: u64,
     metadata_paths: Vec<PathBuf>,
 }
+fn pane_at(areas: &[(usize, runyte::layout::Rect)], x: f32, y: f32) -> Option<usize> {
+    areas
+        .iter()
+        .rev()
+        .find(|(_, r)| {
+            x >= f32::from(r.x)
+                && y >= f32::from(r.y)
+                && x < f32::from(r.x.saturating_add(r.width))
+                && y < f32::from(r.y.saturating_add(r.height))
+        })
+        .map(|(id, _)| *id)
+}
 impl FrameData {
+    fn occluders(&self, pane: usize) -> Vec<runyte::layout::Rect> {
+        let mut result = self.overlays.clone();
+        if let Some(index) = self.pane_areas.iter().position(|(id, _)| *id == pane) {
+            result.extend(self.pane_areas[index + 1..].iter().map(|(_, area)| *area));
+        }
+        result
+    }
     fn under_media(&self, x: u16, y: u16) -> bool {
         let contains = |r: &runyte::layout::Rect| {
             x >= r.x
@@ -153,8 +172,15 @@ impl FrameData {
                 && y >= r.y
                 && y < r.y.saturating_add(r.height)
         };
-        (self.media.iter().any(|pane| contains(&pane.body))
-            || self.previews.iter().any(|pane| contains(&pane.body)))
+        let owner = pane_at(&self.pane_areas, f32::from(x), f32::from(y));
+        (self
+            .media
+            .iter()
+            .any(|pane| owner.is_none_or(|id| id == pane.pane) && contains(&pane.body))
+            || self
+                .previews
+                .iter()
+                .any(|pane| owner.is_none_or(|id| id == pane.pane) && contains(&pane.body)))
             && !self.overlays.iter().any(contains)
     }
 }
@@ -228,13 +254,14 @@ struct Bridge {
     media: Mutex<Vec<MediaPane>>,
     previews: Mutex<Vec<preview::Pane>>,
     painted_media: Mutex<Vec<MediaPane>>,
+    painted_pane_areas: Mutex<Vec<(usize, runyte::layout::Rect)>>,
     painted_pointer_surfaces: Mutex<Vec<pointer::Surface>>,
     painted_pointer_bindings: Mutex<runyte::keymap::pointer_actions::Bindings>,
     painted_window_bindings: Mutex<runyte::keymap::native_window::Bindings>,
     painted_preview_bindings: Mutex<runyte::keymap::native_preview::Bindings>,
     painted_preview_target: Mutex<Option<preview::Target>>,
     overlays: Mutex<Vec<runyte::layout::Rect>>,
-    pane_areas: Mutex<Vec<runyte::layout::Rect>>,
+    pane_areas: Mutex<Vec<(usize, runyte::layout::Rect)>>,
     default_colors: Mutex<(u32, u32)>,
     media_input: AtomicBool,
     pointer_bindings: Mutex<runyte::keymap::pointer_actions::Bindings>,
@@ -374,7 +401,7 @@ fn capture_snapshot_media(snapshot: &runyte::workspace::HostFrame, counts: &[med
         .panes
         .iter()
         .filter(|pane| pane.drawable)
-        .map(|pane| pane.area)
+        .map(|pane| (pane.pane_id, pane.area))
         .collect();
     *bridge.pointer_bindings.lock().unwrap() = snapshot.editor.pointer_bindings.clone();
     *bridge.window_bindings.lock().unwrap() = snapshot.editor.window_bindings.clone();
@@ -840,6 +867,7 @@ pub(crate) fn launch(
         media: Mutex::new(Vec::new()),
         previews: Mutex::new(Vec::new()),
         painted_media: Mutex::new(Vec::new()),
+        painted_pane_areas: Mutex::new(Vec::new()),
         painted_pointer_surfaces: Mutex::new(Vec::new()),
         painted_pointer_bindings: Mutex::new(Default::default()),
         painted_window_bindings: Mutex::new(Default::default()),
@@ -1270,145 +1298,152 @@ impl Render for NativeView {
             for path in &frame.metadata_paths {
                 self.media.get(path, 1);
             }
-            for pane in &frame.media {
-                let area = pane.body;
-                let content = self.media.get(&pane.path, pane.page);
-                let mut layer = div()
-                    .absolute()
-                    .left(px(area.x as f32 * metrics.width))
-                    .top(px(area.y as f32 * metrics.height))
-                    .w(px(area.width as f32 * metrics.width))
-                    .h(px(area.height as f32 * metrics.height))
-                    .overflow_hidden()
-                    .bg(rgb(background));
-                layer = match content {
-                    Some(Ok(page)) => {
-                        let area = self.media_area(pane);
-                        let view = self
-                            .viewports
-                            .entry((pane.pane, pane.path.clone()))
-                            .or_insert_with(|| viewport::Viewport::new(pane.page));
-                        view.show_page(pane.page);
-                        view.show_source(&page);
-                        if let Some(animation) = &page.animation {
-                            let visible = animation::visible(pane.body, &frame.overlays);
-                            if visible {
-                                visible_animations.push((pane.pane, pane.path.clone()));
-                            }
-                            if let Some(deadline) = view.playback.update(
-                                animation,
-                                now,
-                                !visible || view.selection.is_some(),
-                            ) {
-                                animation_deadline = Some(
-                                    animation_deadline
-                                        .map_or(deadline, |old: std::time::Instant| {
-                                            old.min(deadline)
-                                        }),
-                                );
-                            }
-                        }
-                        view.clamp([page.width, page.height], area);
-                        let (origin, size) = view.geometry([page.width, page.height], area);
-                        let raster = page.frame(view.playback.frame).clone();
-                        painted_images.push(raster.clone());
-                        layer = layer.child(
-                            img(raster)
-                                .absolute()
-                                .left(px(origin[0]))
-                                .top(px(origin[1]))
-                                .w(px(size[0]))
-                                .h(px(size[1])),
-                        );
-                        let mut detail_error = None;
-                        if pane
-                            .path
-                            .extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-                            && let Some(detail) = media::Detail::visible(
-                                origin,
-                                size,
-                                area,
-                                window.scale_factor(),
-                                [page.width, page.height],
-                            )
-                        {
-                            match self.media.detail(&pane.path, pane.page, detail) {
-                                Some(Ok(sharp)) => {
-                                    let (origin, size) = detail.geometry(origin, size);
-                                    painted_images.push(sharp.image.clone());
-                                    layer = layer.child(
-                                        img(sharp.image.clone())
-                                            .absolute()
-                                            .left(px(origin[0]))
-                                            .top(px(origin[1]))
-                                            .w(px(size[0]))
-                                            .h(px(size[1])),
+            for (pane_id, _) in &frame.pane_areas {
+                for pane in frame.media.iter().filter(|pane| pane.pane == *pane_id) {
+                    let area = pane.body;
+                    let content = self.media.get(&pane.path, pane.page);
+                    let mut layer = div()
+                        .absolute()
+                        .left(px(area.x as f32 * metrics.width))
+                        .top(px(area.y as f32 * metrics.height))
+                        .w(px(area.width as f32 * metrics.width))
+                        .h(px(area.height as f32 * metrics.height))
+                        .overflow_hidden()
+                        .bg(rgb(background));
+                    layer = match content {
+                        Some(Ok(page)) => {
+                            let area = self.media_area(pane);
+                            let view = self
+                                .viewports
+                                .entry((pane.pane, pane.path.clone()))
+                                .or_insert_with(|| viewport::Viewport::new(pane.page));
+                            view.show_page(pane.page);
+                            view.show_source(&page);
+                            if let Some(animation) = &page.animation {
+                                let visible =
+                                    animation::visible(pane.body, &frame.occluders(pane.pane));
+                                if visible {
+                                    visible_animations.push((pane.pane, pane.path.clone()));
+                                }
+                                if let Some(deadline) = view.playback.update(
+                                    animation,
+                                    now,
+                                    !visible || view.selection.is_some(),
+                                ) {
+                                    animation_deadline = Some(
+                                        animation_deadline
+                                            .map_or(deadline, |old: std::time::Instant| {
+                                                old.min(deadline)
+                                            }),
                                     );
                                 }
-                                Some(Err(error)) => {
-                                    detail_error = Some(format!("PDF detail unavailable: {error}"))
-                                }
-                                None => {}
                             }
-                        }
-                        for bounds in view.selected_bounds(&page) {
+                            view.clamp([page.width, page.height], area);
+                            let (origin, size) = view.geometry([page.width, page.height], area);
+                            let raster = page.frame(view.playback.frame).clone();
+                            painted_images.push(raster.clone());
                             layer = layer.child(
+                                img(raster)
+                                    .absolute()
+                                    .left(px(origin[0]))
+                                    .top(px(origin[1]))
+                                    .w(px(size[0]))
+                                    .h(px(size[1])),
+                            );
+                            let mut detail_error = None;
+                            if pane
+                                .path
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                                && let Some(detail) = media::Detail::visible(
+                                    origin,
+                                    size,
+                                    area,
+                                    window.scale_factor(),
+                                    [page.width, page.height],
+                                )
+                            {
+                                match self.media.detail(&pane.path, pane.page, detail) {
+                                    Some(Ok(sharp)) => {
+                                        let (origin, size) = detail.geometry(origin, size);
+                                        painted_images.push(sharp.image.clone());
+                                        layer = layer.child(
+                                            img(sharp.image.clone())
+                                                .absolute()
+                                                .left(px(origin[0]))
+                                                .top(px(origin[1]))
+                                                .w(px(size[0]))
+                                                .h(px(size[1])),
+                                        );
+                                    }
+                                    Some(Err(error)) => {
+                                        detail_error =
+                                            Some(format!("PDF detail unavailable: {error}"))
+                                    }
+                                    None => {}
+                                }
+                            }
+                            for bounds in view.selected_bounds(&page) {
+                                layer = layer.child(
+                                    div()
+                                        .absolute()
+                                        .left(px(origin[0] + bounds[0] * size[0]))
+                                        .top(px(origin[1] + bounds[1] * size[1]))
+                                        .w(px((bounds[2] - bounds[0]) * size[0]))
+                                        .h(px((bounds[3] - bounds[1]) * size[1]))
+                                        .bg(rgba(0x66aaff55))
+                                        .border_1()
+                                        .border_color(rgba(0x99ccffaa)),
+                                );
+                            }
+                            let scale =
+                                viewport::Viewport::fit_scale([page.width, page.height], area)
+                                    * view.zoom;
+                            let note = if !view.message.is_empty() {
+                                view.message.as_str()
+                            } else {
+                                detail_error
+                                    .as_deref()
+                                    .or(page.text_error.as_deref())
+                                    .unwrap_or("")
+                            };
+                            layer.child(
                                 div()
                                     .absolute()
-                                    .left(px(origin[0] + bounds[0] * size[0]))
-                                    .top(px(origin[1] + bounds[1] * size[1]))
-                                    .w(px((bounds[2] - bounds[0]) * size[0]))
-                                    .h(px((bounds[3] - bounds[1]) * size[1]))
-                                    .bg(rgba(0x66aaff55))
-                                    .border_1()
-                                    .border_color(rgba(0x99ccffaa)),
-                            );
+                                    .bottom(px(0.))
+                                    .left(px(0.))
+                                    .text_size(px(metrics.font_size * 0.8))
+                                    .text_color(rgb(foreground))
+                                    .bg(rgba((background << 8) | 0xdd))
+                                    .child(
+                                        if pane
+                                            .path
+                                            .extension()
+                                            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                                        {
+                                            format!(
+                                                "Page {} · {:.0}%  {}",
+                                                pane.page,
+                                                scale * 100.,
+                                                note
+                                            )
+                                        } else {
+                                            format!("{:.0}%  {}", scale * 100., note)
+                                        },
+                                    ),
+                            )
                         }
-                        let scale = viewport::Viewport::fit_scale([page.width, page.height], area)
-                            * view.zoom;
-                        let note = if !view.message.is_empty() {
-                            view.message.as_str()
-                        } else {
-                            detail_error
-                                .as_deref()
-                                .or(page.text_error.as_deref())
-                                .unwrap_or("")
-                        };
-                        layer.child(
-                            div()
-                                .absolute()
-                                .bottom(px(0.))
-                                .left(px(0.))
-                                .text_size(px(metrics.font_size * 0.8))
-                                .text_color(rgb(foreground))
-                                .bg(rgba((background << 8) | 0xdd))
-                                .child(
-                                    if pane
-                                        .path
-                                        .extension()
-                                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-                                    {
-                                        format!(
-                                            "Page {} · {:.0}%  {}",
-                                            pane.page,
-                                            scale * 100.,
-                                            note
-                                        )
-                                    } else {
-                                        format!("{:.0}%  {}", scale * 100., note)
-                                    },
-                                ),
-                        )
-                    }
-                    Some(Err(error)) => layer.child(div().text_color(rgb(0xff8888)).child(error)),
-                    None => layer.child(div().text_color(rgb(foreground)).child("Loading media…")),
-                };
-                root = root.child(layer);
+                        Some(Err(error)) => {
+                            layer.child(div().text_color(rgb(0xff8888)).child(error))
+                        }
+                        None => {
+                            layer.child(div().text_color(rgb(foreground)).child("Loading media…"))
+                        }
+                    };
+                    root = root.child(layer);
+                }
+                root = self.preview_layers(frame, *pane_id, root, &mut painted_images);
             }
-        }
-        if let Some(frame) = &frame {
-            root = self.preview_layers(frame, root, &mut painted_images);
         }
         self.media.end_frame();
         for (key, view) in &mut self.viewports {
@@ -1486,6 +1521,7 @@ impl Render for NativeView {
                                 frame.media.iter().map(|pane| pane.body).collect()
                             },
                         };
+                        *bridge.painted_pane_areas.lock().unwrap() = frame.pane_areas.clone();
                         *bridge.painted_media.lock().unwrap() = if frame.media_input {
                             frame.media.clone()
                         } else {

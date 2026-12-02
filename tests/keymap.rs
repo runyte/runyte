@@ -367,7 +367,7 @@ fn space_r_reuses_the_reload_command_identity() {
 }
 
 #[test]
-fn ctrl_w_t_reuses_the_open_terminal_command_identity() {
+fn ctrl_w_t_toggles_a_float_while_space_t_n_opens_in_current_pane() {
     let primary = sequence(" tn");
     let compatibility = KeySequence::from([Key::ctrl('w'), Key::char('t')]);
 
@@ -383,7 +383,10 @@ fn ctrl_w_t_reuses_the_open_terminal_command_identity() {
             primary.target,
             BindingTarget::Editor(EditorCommand::OpenTerminal)
         );
-        assert_eq!(compatibility.target, primary.target);
+        assert_eq!(
+            compatibility.target,
+            BindingTarget::Editor(EditorCommand::ToggleFloatingTerminal)
+        );
         assert_eq!(primary.role, BindingRole::Primary);
         assert_eq!(compatibility.role, BindingRole::Compatibility);
     }

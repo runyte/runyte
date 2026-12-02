@@ -285,6 +285,7 @@ mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 pub(crate) mod context_access;
+mod floating;
 mod git_comparison;
 mod git_fetch;
 mod git_merge_review;
@@ -300,6 +301,7 @@ mod movement;
 mod native_input;
 mod navigation_workflows;
 mod pane_drag;
+mod pane_move;
 mod pane_resize;
 mod repeat_change;
 use navigation_workflows::DestinationScope;
@@ -1989,6 +1991,7 @@ pub enum FsConfirmationOrigin {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BufferAction {
+    Float,
     BringHere,
     CloseHidden,
     Save,
@@ -1999,6 +2002,7 @@ pub enum BufferAction {
 impl BufferAction {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Float => "Float",
             Self::BringHere => "Bring into active pane",
             Self::CloseHidden => "Close hidden buffers",
             Self::Save => "Save",
@@ -2124,6 +2128,7 @@ struct SessionActionMenu {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TerminalAction {
+    Float,
     CloseExited,
     OpenSessionDirectory,
     Show,
@@ -2138,7 +2143,8 @@ impl TerminalAction {
         match self {
             Self::CloseExited => "Close all exited terminals",
             Self::OpenSessionDirectory => "Open this terminal's directory as persistent session",
-            Self::Show => "Show",
+            Self::Float => "Float",
+            Self::Show => "Bring into active pane",
             Self::Rename => "Rename",
             Self::Close => "Close",
             Self::ForceKill => "Force kill",
@@ -2150,6 +2156,7 @@ impl TerminalAction {
         match self {
             Self::CloseExited => "Remove retained output of every exited terminal",
             Self::OpenSessionDirectory => "Attach to the last validated reported directory",
+            Self::Float => "Show this terminal in a floating pane",
             Self::Show => "Show this session in the active pane",
             Self::Rename => "Name this session",
             Self::Close => "End and forget this session",
@@ -2991,6 +2998,8 @@ pub struct App {
     focused_terminals: Vec<TerminalId>,
     pub panes: HashMap<usize, Pane>,
     pub layout: Layout,
+    floating: floating::FloatingPanes,
+    placement_preview: Option<pane_move::PlacementPreview>,
     pub active_pane: usize,
     /// Sidebar focus is independent of the ordinary pane layout.
     pub directory_tree: crate::directory_tree::DirectoryTree,
@@ -3936,6 +3945,8 @@ impl App {
             focused_terminals: Vec::new(),
             panes,
             layout: Layout::Pane(0),
+            floating: floating::FloatingPanes::default(),
+            placement_preview: None,
             diffs: Vec::new(),
             pending_diff: None,
             active_pane: 0,
@@ -5080,6 +5091,7 @@ fn rect_contains(rect: Rect, column: u16, row: u16) -> bool {
 fn pointer_pane(view: &PreparedView, column: u16, row: u16) -> Option<usize> {
     view.panes
         .iter()
+        .rev()
         .find(|pane| rect_contains(pane.area, column, row))
         .map(|pane| pane.pane_id)
 }

@@ -2289,7 +2289,8 @@ fn buffer_picker_discard_requires_confirmation_and_keeps_the_file_open() {
         [
             BufferAction::BringHere,
             BufferAction::Save,
-            BufferAction::Discard
+            BufferAction::Discard,
+            BufferAction::Float
         ]
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);

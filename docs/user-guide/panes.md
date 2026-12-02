@@ -1,10 +1,58 @@
 ## Panes
 
+### Docked and floating panes
+
+**Docked panes** share the split layout. **Floating panes** sit above it without
+rearranging it. A floating pane can show any buffer type or a terminal, including
+scratch notes, an explorer, Git views, images and PDFs in the desktop edition.
+Floating panes always have full framed boundaries, even with compact pane style.
+
+| Key or command | Action |
+| --- | --- |
+| `Ctrl-w p` / `:floating` | Hide the focused float, or restore and focus the last float; create a scratch float if none exists |
+| `:floating-new` | Create another floating scratch pane |
+| `:float` / `:dock` | Convert the active pane between floating and docked placement |
+| `:floating-hide` / `:floating-hide-all` | Hide one or all floats without closing their content |
+| `Ctrl-w w` | Cycle visible docked panes and floats; hidden floats are skipped |
+| `:move` | Preview moving the active pane; Enter applies, Escape cancels |
+| `:resize` | Preview resizing; Tab cycles edges, Enter applies, Escape cancels |
+
+Floats start centered at approximately 80% of the editor area. Hiding preserves
+content, selection, scrolling and geometry; restoring raises the pane above other
+floats. Bounds fit the available screen when it shrinks. Click an exposed docked
+pane to focus it, or use pane navigation. A click never passes through a float.
+
+Open files, use `:new`, `:explorer`, or `Space g g` inside a float as in a docked
+pane. Splitting a float creates another offset float with the usual split content
+rules. The Navigator's Tab menu offers **Float**. Docking inserts the pane beside
+the most recently focused docked pane; floating the last docked pane leaves a
+scratch pane behind. Closing a floating pane hides it; its content remains open.
+
+Floats also work above a docked fullscreen or Zen pane. Opening or hiding them
+preserves that underlying view. `Ctrl-w f/z` on a float maximizes its own
+presentation; toggling again restores its geometry. `pane-only` on a float hides
+other floats and maximizes it; docked content remains available underneath.
+
+Drag a float's title or Alt-drag its body to move it. Drag a border or corner to
+resize it; top corners resize while the title moves. These gestures belong to
+Runyte even when the terminal program requests mouse reporting.
+
+In `:move`, h/j/k/l or arrows move a float by one cell without resizing it.
+For docked panes, left/up and right/down cycle backwards/forwards through valid
+Alt-drag destinations: outer edges, beside another pane, or swapping contents.
+The preview shows the selected placement. `u` undoes a preview step.
+`:resize` retains its edge selection controls; floating edges move independently
+of docked panes. Keyboard previews apply terminal dimensions only on acceptance.
+
+`Ctrl-w p` previously ran `previous-destination`; that action remains bindable.
+All floating commands and terminal shortcuts are registered actions. See
+[custom bindings](custom-key-bindings.md) for remapping and geometry controls.
+
 ### Compact panes
 
 Set `editor.pane_style: compact` in the configuration file, or choose **Pane
 style** in the settings page, to reclaim the outer and bottom frame cells.
-The default, `framed`, keeps full borders.
+The default, `framed`, keeps full borders. This setting affects docked panes only.
 
 Compact panes keep a tinted title strip with all existing title markers. The
 active title is bold and accent-colored. Side-by-side panes share one vertical
@@ -172,9 +220,9 @@ below is levelled.
 - Soft wrap keeps the same settings, including the rendered Markdown override.
 - With several panes, the two views share one state. Asking for the other view
   switches to it. Only the view currently showing toggles off.
-- While a pane is maximized, splitting, closing, directional focus and pane
-  cycling are unavailable. Keys only reach the maximized pane, so you always
-  type into what you see.
+- A maximized docked pane hides its docked siblings. Floating panes remain
+  available above it, including focus cycling and their own geometry controls.
+  Leave the docked maximized view before rearranging its split layout.
 - The title tag follows the `[+]` and `[RO]` markers. An ordinary pane has
   neither tag.
 - Both cover the directory tree temporarily, and zen hides the session strip.

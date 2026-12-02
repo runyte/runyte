@@ -457,6 +457,16 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::FocusWindowDown
         | C::FocusWindowUp
         | C::FocusWindowRight
+        | C::ToggleFloatingPane
+        | C::NewFloatingPane
+        | C::FloatPane
+        | C::DockPane
+        | C::HideFloatingPane
+        | C::HideFloatingPanes
+        | C::ToggleFloatingTerminal
+        | C::NewFloatingTerminal
+        | C::NextFloatingTerminal
+        | C::MovePane
         | C::NextWindow
         | C::CloseWindow
         | C::OpenTerminal

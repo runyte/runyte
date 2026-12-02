@@ -1011,7 +1011,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     let macos_bindings = if cfg!(target_os = "macos") { 3 } else { 0 };
     assert_eq!(
         bindings.len(),
-        739 + macos_bindings,
+        744 + macos_bindings,
         "current binding inventory changed"
     );
 
@@ -1037,7 +1037,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     }
     assert_eq!(
         rows.len(),
-        1256 + 2 * macos_bindings,
+        1264 + 2 * macos_bindings,
         "mode-expanded binding inventory changed"
     );
 
@@ -1104,21 +1104,21 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             .iter()
             .filter(|exposure| **exposure == CommandExposure::SharedColon)
             .count(),
-        57
+        67
     );
     assert_eq!(
         exposures
             .iter()
             .filter(|exposure| **exposure == CommandExposure::ConfigurableOnly)
             .count(),
-        12
+        13
     );
     assert_eq!(
         exposures
             .iter()
             .filter(|exposure| **exposure == CommandExposure::Bound)
             .count(),
-        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 70
+        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 81
     );
 
     for spec in COMMANDS {

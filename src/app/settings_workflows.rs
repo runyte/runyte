@@ -945,7 +945,9 @@ impl App {
             self.request_quit(force, ":q!");
             return;
         }
-        if let Some(maximized) = self.maximized {
+        if let Some(maximized) = self.maximized
+            && !self.is_floating(self.active_pane)
+        {
             self.status(format!(
                 "leave {} before closing the pane",
                 maximized.view.label()

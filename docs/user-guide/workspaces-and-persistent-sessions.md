@@ -555,7 +555,7 @@ terminals, including retained exited ones. They all use these columns:
 - Visiting a destination already visible focuses its pane. **Bring into
   active pane** places it here instead. A PTY always has one live view.
 
-**Previous destination.** `Ctrl-w p` (`previous-destination`) returns to the
+**Previous destination.** The rebindable `previous-destination` action returns to the
 previous open destination in this pane, skipping closed resources and exited
 terminals.
 

@@ -540,6 +540,13 @@ impl App {
             self.action_failed("that destination is no longer open");
             return false;
         }
+        if !bring_here
+            && let OpenDestination::Terminal(id) = destination
+            && self.floating.terminals.contains(&id)
+        {
+            self.restore_floating_terminal(id);
+            return true;
+        }
         if !bring_here {
             let visible = self
                 .panes
@@ -592,6 +599,7 @@ impl App {
             OpenDestination::Buffer(buffer) => {
                 let mut actions = self.available_buffer_actions(buffer);
                 actions.insert(0, BufferAction::BringHere);
+                actions.push(BufferAction::Float);
                 if self.hidden_buffers_can_close() {
                     actions.push(BufferAction::CloseHidden);
                 }

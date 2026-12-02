@@ -89,3 +89,28 @@ splitting, fullscreen/Zen layering, tiny screen clamping, topmost pointer hits,
 mouse child-input exclusion, move/resize apply/cancel, remapped actions and
 private protocol round trips. Frontend coverage must verify opaque float
 composition and correct cursor/media occlusion. Fixture storage remains isolated.
+
+## Implementation decisions and review
+
+- Floating placement is a separate ordered collection of ordinary pane IDs;
+  the split tree owns docked panes only. Visibility is shared by rendering,
+  host observations, Git refresh and terminal activity tracking.
+- Floating boundaries are always framed, regardless of the docked pane style.
+  Snapshots are ordered back to front; both frontends use topmost whole-pane
+  ownership before routing content input. Native media and document previews
+  use the same pane order and mask higher panes and native overlays.
+- Private bundled protocol version 101 records the overlapping-pane semantics.
+  Public plugin DTOs are unchanged.
+- Terminal cycling keeps stable membership separately from z-order. A terminal
+  moved to a docked pane leaves that membership. Restoring a terminal whose old
+  float now shows another buffer preserves that buffer and creates another
+  floating presentation, retaining the former geometry where available.
+- Geometry previews use captured layout, placement, focus, screen and attachment
+  identity; changes cancel stale previews. Docked movement reuses validated
+  Alt-drag destinations; floating movement and edge resizing keep their draft
+  separate from live terminal sizes until acceptance.
+- Astra Medium reviewed the design and successive implementation revisions.
+  Findings fixed included native media occlusion, hidden-terminal restoration,
+  pointer gesture ownership, sidebar input/cursor occlusion, Git visibility,
+  comparison-side selection and terminal membership after content swaps. The
+  final focused review reported no remaining concrete blockers.

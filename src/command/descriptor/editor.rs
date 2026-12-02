@@ -1025,9 +1025,24 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::FocusWindowDown
         | C::FocusWindowUp
         | C::FocusWindowRight
+        | C::ToggleFloatingPane
+        | C::NewFloatingPane
+        | C::FloatPane
+        | C::DockPane
+        | C::HideFloatingPane
+        | C::HideFloatingPanes
+        | C::NextFloatingTerminal
         | C::NextWindow => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Pane, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::MovePane => ActionPolicy {
+            global_binding_modes: ALL,
+            effects: &[Prompt, Pane],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
@@ -1067,8 +1082,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::OpenTerminal => ActionPolicy {
-            global_binding_modes: NORMAL_SELECT,
+        C::OpenTerminal | C::ToggleFloatingTerminal | C::NewFloatingTerminal => ActionPolicy {
+            global_binding_modes: ALL,
             effects: &[Background, View, Mode],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,

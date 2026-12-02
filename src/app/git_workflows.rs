@@ -539,12 +539,7 @@ impl App {
 
     fn git_refresh_spec_with_paths(&self, contained: impl Fn(&Path) -> bool) -> RefreshSpec {
         let visible_panes = self
-            .maximized
-            .as_ref()
-            .map_or_else(
-                || self.panes.keys().copied().collect::<Vec<_>>(),
-                |maximized| vec![maximized.pane],
-            )
+            .visible_pane_ids()
             .into_iter()
             .filter(|pane| {
                 self.panes
@@ -655,12 +650,7 @@ impl App {
 
     pub(crate) fn has_visible_git_state(&self) -> bool {
         let visible_panes = self
-            .maximized
-            .as_ref()
-            .map_or_else(
-                || self.panes.keys().copied().collect::<Vec<_>>(),
-                |maximized| vec![maximized.pane],
-            )
+            .visible_pane_ids()
             .into_iter()
             .filter(|pane| {
                 self.panes

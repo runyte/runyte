@@ -69,6 +69,7 @@ struct Draft {
 }
 
 pub(super) struct ResizePreview {
+    attachment: u64,
     original: Layout,
     editor: Rect,
     tree: Option<Rect>,
@@ -249,6 +250,10 @@ impl App {
     }
 
     pub(super) fn begin_resize(&mut self) {
+        if self.is_floating(self.active_pane) {
+            self.begin_placement_preview(false);
+            return;
+        }
         if self.maximized.is_some() {
             self.status("Leave fullscreen or Zen before resizing panes");
             return;
@@ -262,6 +267,7 @@ impl App {
             .directory_tree_geometry
             .map_or(area, |(_, editor)| editor);
         let mut preview = ResizePreview {
+            attachment: self.plugins.attachment_generation,
             original: self.layout.clone(),
             editor,
             tree,
@@ -290,7 +296,8 @@ impl App {
 
     pub(super) fn validate_resize_preview(&mut self, editor: Option<Rect>) -> bool {
         let valid = self.pane_resize.as_ref().is_some_and(|p| {
-            p.original == self.layout
+            p.attachment == self.plugins.attachment_generation
+                && p.original == self.layout
                 && p.pane == self.active_pane
                 && self.maximized.is_none()
                 && p.tree_focused == self.directory_tree.focused
@@ -380,6 +387,9 @@ impl App {
     }
 
     pub(crate) fn resize_snapshot(&self, panes: &[PaneSnapshot]) -> Option<ResizeSnapshot> {
+        if self.placement_preview.is_some() {
+            return self.placement_snapshot(panes);
+        }
         let preview = self.pane_resize.as_ref()?;
         let areas = preview.rectangles();
         let source = preview.source();
