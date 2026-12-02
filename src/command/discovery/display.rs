@@ -64,15 +64,17 @@ pub fn continuation_brief(
     }
 }
 /// A prompt the action's argument replaces is the only reason it must be last.
+///
+/// Asks [`ActionDescriptor::can_continue`](crate::command::descriptor::ActionDescriptor::can_continue)
+/// directly, so key-program arguments (a search pattern, a delimiter) count
+/// as well as palette arguments.
 fn argument_releases_last(descriptor: crate::command::descriptor::ActionDescriptor) -> bool {
-    descriptor.policy.effects.contains(&ActionEffect::Prompt)
-        && !descriptor
-            .policy
-            .effects
-            .contains(&ActionEffect::Background)
-        && descriptor
-            .argument()
-            .is_some_and(|arg| arg.delivery == ArgumentDelivery::ReplacesPrompt)
+    use crate::command::InvocationParameters;
+    !descriptor.can_continue(&InvocationParameters::None)
+        && (descriptor.can_continue(&InvocationParameters::OptionalText(Some(String::new())))
+            || descriptor.can_continue(&InvocationParameters::OptionalPath(Some(
+                std::path::PathBuf::new(),
+            ))))
 }
 pub fn position(value: bool) -> &'static str {
     match value {
