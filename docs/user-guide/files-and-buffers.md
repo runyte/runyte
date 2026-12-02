@@ -334,7 +334,7 @@ Opening one asks which program should have it instead of loading it as text.
 | `:close[!]` or `:c[!]`, `Space b c` | Close the active buffer in place; `!` explicitly discards unsaved text; terminals are refused |
 | `:write-buffer-close` (`:wbc`) | Save and close the buffer in place |
 | `:window-close` or `:wc` | Close the active pane, but refuse the last pane |
-| `:quit[!]` or `:q[!]` | Close the active pane and its uniquely displayed buffer; from the last pane, exit ide mode or stop the persistent session and return to a previous running session, with unsaved-change protection |
+| `:quit[!]` or `:q[!]` | Close the active pane and its uniquely displayed buffer; from the last pane, exit ide mode or stop the persistent session and return to a previous running session, with unsaved-change protection. Floating panes, shown or hidden, do not count: the last docked pane is the last pane |
 | `:quit-all[!]` or `:qa[!]` | Exit ide mode or stop the persistent session and return to a previous running session regardless of pane count, with unsaved-change protection; never terminate terminals |
 | `:quit-all!!` or `:qa!!` | Discard unsaved buffers, terminate this workspace’s terminal processes, and quit or stop its persistent session; return to a previous running session when available |
 | `:quit-here[!]` or `:qh[!]` | Quit and let the shell wrapper change to the active explorer/file directory |

@@ -233,7 +233,7 @@ impl App {
                         "leave {} before closing the pane",
                         maximized.view.label()
                     ))
-                } else if self.panes.len() == 1 {
+                } else if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
                     refuse("this is the last pane")
                 } else {
                     Ok(())

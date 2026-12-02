@@ -432,3 +432,62 @@ fn swapping_terminal_content_across_placements_updates_floating_cycle() {
     app.next_floating_terminal();
     assert_eq!(app.active_pane, float);
 }
+
+#[test]
+fn quitting_the_last_docked_pane_ignores_floating_panes() {
+    // A hidden float, then a visible one with focus back in the docked pane.
+    for show in [false, true] {
+        let mut app = app();
+        let docked = app.active().buffer;
+        app.execute_command("floating").unwrap();
+        if show {
+            app.focus_placement(0);
+        } else {
+            app.execute_command("floating").unwrap();
+        }
+        assert_eq!(app.active_pane, 0);
+        assert_eq!(app.panes.len(), 2);
+        app.execute_command("q").unwrap();
+        assert!(app.should_quit, "show={show}: {}", app.status);
+        // The docked buffer was not closed on the way out.
+        assert!(app.buffers.get(docked).is_some(), "show={show}");
+    }
+}
+
+#[test]
+fn unsaved_text_in_a_hidden_float_still_needs_the_force_spelling() {
+    let mut app = app();
+    app.execute_command("floating").unwrap();
+    let buffer = app.active().buffer;
+    app.buffers[buffer].apply(&Transaction::insert(0, "draft"));
+    assert!(app.buffers[buffer].dirty);
+    app.execute_command("floating").unwrap();
+    app.execute_command("q").unwrap();
+    assert!(!app.should_quit);
+    assert!(app.status.contains("unsaved changes"), "{}", app.status);
+    app.execute_command("q!").unwrap();
+    assert!(app.should_quit, "{}", app.status);
+}
+
+#[test]
+fn quitting_a_float_hides_it_and_closing_the_last_docked_pane_says_why() {
+    let mut app = app();
+    app.execute_command("floating").unwrap();
+    let float = app.active_pane;
+    app.execute_command("q").unwrap();
+    assert!(!app.should_quit);
+    assert!(app.is_floating(float));
+    assert_eq!(app.active_pane, 0);
+    let _ = app.execute_editor_command(EditorCommand::CloseWindow);
+    assert!(app.panes.contains_key(&0));
+    assert!(app.status.contains("last pane"), "{}", app.status);
+    // The pane-close path itself reports rather than failing silently.
+    app.status.clear();
+    app.close_pane();
+    assert!(app.panes.contains_key(&0));
+    assert!(
+        app.status.contains("Cannot close the last pane"),
+        "{}",
+        app.status
+    );
+}
