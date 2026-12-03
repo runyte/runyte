@@ -31,6 +31,10 @@ its rendering and asset limits.
 
 Proposed work:
 
+- [Verified keymap cache](proposed/PLAN_VERIFIED_KEYMAP_CACHE.md): private, bounded
+  cross-process markers for clean flow verification, tracked in
+  [#203](https://github.com/runyte/runyte/issues/203); implementation has not started.
+
 - [Browser panes](proposed/PLAN_BROWSER_PANES.md): a design stub for interactive
   web pages in native panes, evaluating CEF off-screen rendering, platform
   portability and browser lifecycle ownership before implementation.
