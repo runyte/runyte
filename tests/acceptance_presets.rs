@@ -13,12 +13,12 @@ const NO_SELECT: &str = include_str!("fixtures/keymap/no-select-acceptance.yaml"
 fn editor(yaml: &str, text: &str) -> (OwnedTempDir, HeadlessEditor) {
     let root = OwnedTempDir::new().unwrap();
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let compiled = runyte::keymap::configured::compile_configuration(
-        &config,
-        runyte::keymap::default_keymap(),
-    );
-    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
+    assert!(
+        editor.key_configuration_errors().is_empty(),
+        "{:?}",
+        editor.key_configuration_errors()
+    );
     editor
         .apply_transaction(Transaction::insert(0, text))
         .unwrap();
