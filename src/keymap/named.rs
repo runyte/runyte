@@ -37,9 +37,13 @@ pub(super) fn required_buffer_types() -> Vec<&'static str> {
 /// Effective tables ensure overrides and tombstones hide ancestor bindings.
 /// The modes and roles `binding`'s program enters, as `mode-enter` names them.
 pub(super) fn mode_entry_targets(binding: &Binding) -> Vec<&str> {
+    program_entry_targets(&binding.program)
+}
+
+/// The modes and roles `program` enters, as `mode-enter` names them.
+pub(super) fn program_entry_targets(program: &super::program::Program) -> Vec<&str> {
     use crate::command::{CommandId, EditorCommand, InvocationParameters};
-    binding
-        .program
+    program
         .iter()
         .filter_map(|action| {
             let super::actions::Action::Invocation(invocation) = action else {
@@ -129,10 +133,7 @@ impl Tables {
     /// Empty children share their ancestor's lookup table, but retain their own
     /// identity and input policy. Keep this cache local to one binding revision.
     pub fn all_indices(&self, bindings: &[Binding]) -> Vec<(ModeId, Vec<usize>)> {
-        let owners: HashSet<_> = bindings
-            .iter()
-            .filter_map(|binding| binding.binding_mode.as_deref())
-            .collect();
+        let owners: HashSet<_> = bindings.iter().flat_map(Binding::owners).collect();
         let mut resolved = HashMap::new();
         self.graph
             .modes()
@@ -171,7 +172,7 @@ impl Tables {
             let mut own = bindings
                 .iter()
                 .enumerate()
-                .filter(|(_, binding)| binding.binding_mode.as_deref() == Some(name))
+                .filter(|(_, binding)| binding.owned_by(name))
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
             let mut added = Vec::new();
@@ -330,19 +331,7 @@ pub(super) fn configure_graph(
 /// as a preset of its own does, and the advertisement is then dropped rather
 /// than the graph rejected.
 pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
-    let broken = super::validate::with_overrides(
-        &candidate.bindings,
-        &candidate.namespaces,
-        &candidate.context_actions,
-        &candidate.overrides,
-    )
-    .into_iter()
-    .filter(|violation| violation.kind == super::validate::ViolationKind::AliasBroken)
-    .filter_map(|violation| match violation.sequences.as_slice() {
-        [sequence, alias] => Some((sequence.clone(), alias.clone())),
-        _ => None,
-    })
-    .collect::<HashSet<_>>();
+    let broken = super::validate::broken_aliases(&candidate.bindings, &candidate.overrides);
     if broken.is_empty() {
         return;
     }
@@ -559,9 +548,11 @@ fn apply_candidate(
                 continue;
             }
             applied.push((name.into(), source.into(), rule.sequence.clone()));
-            candidate
-                .bindings
-                .retain(|b| b.binding_mode.as_deref() != Some(name) || b.sequence != rule.sequence);
+            candidate.bindings.retain(|b| {
+                b.retained_modes.is_some()
+                    || b.binding_mode.as_deref() != Some(name)
+                    || b.sequence != rule.sequence
+            });
             let tables = std::sync::Arc::make_mut(candidate.overrides.1.as_mut().unwrap());
             if rule.program.is_empty() {
                 tables
@@ -619,25 +610,35 @@ fn apply_candidate(
         .any(|binding| binding.retained_default)
     {
         let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().unwrap());
-        candidate.bindings.retain(|binding| {
-            let Some(id) = binding
-                .retained_default
-                .then_some(binding.binding_mode.as_deref())
-                .flatten()
-                .and_then(|owner| tables.graph.id(owner))
-            else {
+        split_shared_defaults(&mut candidate, &base, &additions, applied);
+        candidate.bindings.retain_mut(|binding| {
+            if !binding.retained_default {
                 return true;
+            }
+            let keep = |owner: &str| {
+                let Some(id) = tables.graph.id(owner) else {
+                    return true;
+                };
+                !tables.graph.chain(id).any(|ancestor| {
+                    let table = tables.graph.get(ancestor).expect("same graph").name();
+                    additions.iter().any(|assigned| {
+                        assigned.binding_mode.as_deref() == Some(table)
+                            && (assigned.sequence.starts_with(&binding.sequence)
+                                || binding.sequence.starts_with(&assigned.sequence))
+                    }) || applied
+                        .iter()
+                        .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
+                })
             };
-            !tables.graph.chain(id).any(|ancestor| {
-                let table = tables.graph.get(ancestor).expect("same graph").name();
-                additions.iter().any(|assigned| {
-                    assigned.binding_mode.as_deref() == Some(table)
-                        && (assigned.sequence.starts_with(&binding.sequence)
-                            || binding.sequence.starts_with(&assigned.sequence))
-                }) || applied
-                    .iter()
-                    .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
-            })
+            if let Some(modes) = &binding.retained_modes {
+                let remaining: std::sync::Arc<[_]> =
+                    modes.iter().filter(|owner| keep(owner)).cloned().collect();
+                let nonempty = !remaining.is_empty();
+                binding.retained_modes = Some(remaining);
+                nonempty
+            } else {
+                binding.binding_mode.as_deref().is_none_or(keep)
+            }
         });
     }
     additions
@@ -682,7 +683,8 @@ fn apply_candidate(
     let flow = if applied.is_empty() {
         Vec::new()
     } else {
-        super::flow::failures(&candidate, &super::keymap_for(candidate.fast_pane_keys()))
+        let admission = super::keymap_for(candidate.fast_pane_keys());
+        super::flow::failures_remembered(&mut candidate, admission)
     }
     .into_iter()
     .filter(|failure| {
@@ -695,6 +697,108 @@ fn apply_candidate(
         return Err(Box::new((candidate, flow)));
     }
     Ok(candidate)
+}
+
+/// Without the defaults, a built-in key that every specialized buffer type
+/// under a shared table keeps can stay in that table, such as `modal-keys`,
+/// instead of being copied into each of them. What `bind` assigns or removes
+/// in a table under it, a buffer type's own among them, would have replaced
+/// that buffer type's copy alone, so the key is copied after all to the
+/// buffer types that keep it, and the copies are pruned as usual. So is every
+/// key in a table that a mode `bind` enters reaches other than through those
+/// buffer types.
+fn split_shared_defaults(
+    candidate: &mut super::Keymap,
+    base: &super::Keymap,
+    additions: &[Binding],
+    applied: &[(String, String, KeySequence)],
+) {
+    let Some(tables) = base.overrides.1.as_ref() else {
+        return;
+    };
+    let graph = &tables.graph;
+    let recipients = super::actions::copy_recipients(tables);
+    let below = |table: Option<&str>, owner: ModeId| {
+        table
+            .and_then(|table| graph.id(table))
+            .is_some_and(|table| table != owner && super::actions::inherits(graph, table, owner))
+    };
+    let touched = |owner: ModeId, sequence: &KeySequence| {
+        additions.iter().any(|assigned| {
+            below(assigned.binding_mode.as_deref(), owner)
+                && (assigned.sequence.starts_with(sequence)
+                    || sequence.starts_with(&assigned.sequence))
+        }) || applied
+            .iter()
+            .any(|(table, _, assigned)| below(Some(table), owner) && assigned == sequence)
+    };
+    // A mode `bind` enters by name that reaches the table other than through
+    // a recipient would see every key kept there, as no copy did.
+    let entered = additions
+        .iter()
+        .flat_map(|binding| program_entry_targets(&binding.program))
+        .filter(|target| EditingRole::named(target).is_none())
+        .filter_map(|target| graph.id(target))
+        .collect::<HashSet<_>>();
+    let reentered = |owner: ModeId| {
+        entered.iter().any(|&mode| {
+            super::actions::inherits(graph, mode, owner)
+                && !graph
+                    .chain(mode)
+                    .take_while(|&id| id != owner)
+                    .any(|id| recipients.contains(&id))
+        })
+    };
+    let shared_owner = |binding: &Binding| {
+        (binding.retained_default && binding.retained_modes.is_none())
+            .then_some(binding.binding_mode.as_deref())
+            .flatten()
+            .and_then(|owner| graph.id(owner))
+            .filter(|owner| !recipients.contains(owner))
+    };
+    let split = candidate
+        .bindings
+        .iter()
+        .filter_map(|binding| {
+            let owner = shared_owner(binding)?;
+            (reentered(owner) || touched(owner, &binding.sequence))
+                .then(|| (owner, binding.sequence.clone()))
+        })
+        .collect::<Vec<_>>();
+    if split.is_empty() {
+        return;
+    }
+    let visible = recipients
+        .iter()
+        .map(|&mode| {
+            let keys = tables
+                .indices(&base.bindings, mode)
+                .into_iter()
+                .map(|index| &base.bindings[index])
+                .filter_map(|binding| Some((shared_owner(binding)?, binding.sequence.clone())))
+                .collect::<HashSet<_>>();
+            (mode, keys)
+        })
+        .collect::<Vec<_>>();
+    let mut copies = Vec::new();
+    candidate.bindings.retain(|binding| {
+        let Some(owner) = shared_owner(binding) else {
+            return true;
+        };
+        let key = (owner, binding.sequence.clone());
+        if !split.contains(&key) {
+            return true;
+        }
+        for (mode, keys) in &visible {
+            if keys.contains(&key) {
+                let mut copy = binding.clone();
+                copy.binding_mode = Some(graph.get(*mode).expect("same graph").name().into());
+                copies.push(copy);
+            }
+        }
+        false
+    });
+    candidate.bindings.extend(copies);
 }
 
 /// Runtime plugin views get ordinary named children, never a scope overlay.

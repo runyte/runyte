@@ -76,7 +76,11 @@ pub struct CompiledKeymap {
 /// Compile the root mode schema together with the keys section.
 pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
     let mut result = compile_configuration_inner(config, built_in);
-    Arc::make_mut(&mut result.keymap).apply_motion_shorthand(config.editor.selecting_motions);
+    let keymap = Arc::make_mut(&mut result.keymap);
+    // Released first: it shares the mode tables, which the shorthand would
+    // otherwise copy rather than change in place.
+    keymap.analysed = None;
+    keymap.apply_motion_shorthand(config.editor.selecting_motions);
     for error in &mut result.errors {
         for (name, conflict) in &config.macro_conflicts {
             if error.contains(&format!("unknown macro {name:?}")) {
@@ -169,7 +173,7 @@ fn compile_configuration_inner(
             }
             let mut violations = Vec::new();
             violations.extend(
-                super::flow::failures(&result.keymap, built_in)
+                super::flow::failures_reusing(&result.keymap, built_in)
                     .into_iter()
                     .map(|f| f.message(&result.keymap)),
             );
@@ -185,7 +189,7 @@ fn compile_configuration_inner(
                 );
                 let mut remaining = Vec::new();
                 remaining.extend(
-                    super::flow::failures(&fallback.keymap, built_in)
+                    super::flow::failures_reusing(&fallback.keymap, built_in)
                         .into_iter()
                         .map(|f| f.message(&fallback.keymap)),
                 );
@@ -1495,6 +1499,126 @@ mod tests {
     }
 
     #[test]
+    fn without_defaults_stock_graph_shares_retained_programs_without_new_modes() {
+        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        assert!(
+            compiled.keymap.bindings.len() < 1000,
+            "{} bindings",
+            compiled.keymap.bindings.len()
+        );
+        let graph = compiled.keymap.mode_graph().unwrap();
+        assert_eq!(
+            graph
+                .modes()
+                .map(|(_, mode)| mode.name())
+                .collect::<Vec<_>>(),
+            default_keymap()
+                .mode_graph()
+                .unwrap()
+                .modes()
+                .map(|(_, mode)| mode.name())
+                .collect::<Vec<_>>()
+        );
+        let j = KeySequence::parse("j").unwrap();
+        let kept = compiled
+            .keymap
+            .bindings
+            .iter()
+            .filter(|binding| binding.retained_default && binding.sequence == j)
+            .collect::<Vec<_>>();
+        assert_eq!(kept.len(), 1);
+        for mode in ["directory", "help", "git-status", "terminal"] {
+            assert_eq!(kept[0].owner_in(graph, graph.id(mode).unwrap()), Some(mode));
+        }
+        assert_eq!(kept[0].owner_in(graph, graph.id("normal").unwrap()), None);
+        // Plugin registration rebuilds the graph; recipient names must survive.
+        let plugin = super::super::Binding::implemented_in(
+            super::super::MODAL,
+            BindingScope::Plugin(7),
+            KeySequence::parse("F12").unwrap(),
+            BindingTarget::Plugin(1),
+        );
+        let registered = compiled.keymap.with_plugin_bindings(vec![plugin]).unwrap();
+        let removed = registered.with_plugin_bindings(Vec::new()).unwrap();
+        for rebuilt in [&registered, &removed] {
+            for (id, mode) in graph.modes() {
+                let rebuilt_id = rebuilt.mode_graph().unwrap().id(mode.name()).unwrap();
+                assert_eq!(
+                    format!("{:?}", compiled.keymap.lookup_named(id, &j)),
+                    format!("{:?}", rebuilt.lookup_named(rebuilt_id, &j)),
+                    "{}",
+                    mode.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn without_defaults_stock_group_prunes_only_the_assigned_recipient() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["bind"]["directory"] = serde_yaml::from_str("{'j j': move-up, ':': null}").unwrap();
+        let compiled = compile(&value, default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        assert_eq!(named(&compiled, "directory", "j"), None);
+        assert_eq!(
+            named(&compiled, "directory", "j j"),
+            Some(BindingTarget::Editor(C::MoveUp))
+        );
+        assert_eq!(named(&compiled, "directory", ":"), None);
+        for mode in ["help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveDown))
+            );
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette))
+            );
+        }
+    }
+
+    #[test]
+    fn without_defaults_grouped_keys_keep_descendant_overrides_and_source_entry_separate() {
+        use crate::command::EditorCommand as C;
+        let mut value = serde_yaml::Mapping::new();
+        value.insert("keys".into(), serde_yaml::from_str(WAY_OUT).unwrap());
+        let mut value = Value::Mapping(value);
+        value["modes"] =
+            serde_yaml::from_str("{child: {inherits: directory}, source: {inherits: modal-keys}}")
+                .unwrap();
+        value["keys"]["bind"]["directory"] =
+            serde_yaml::from_str("{F5: {action: mode-enter, arg: child}}").unwrap();
+        value["keys"]["bind"]["normal"]["F6"] =
+            serde_yaml::from_str("{action: mode-enter, arg: source}").unwrap();
+        value["keys"]["bind"]["child"] = serde_yaml::from_str(
+            "{j: move-up, Alt-o: null, Esc: {action: mode-enter, arg: normal}}",
+        )
+        .unwrap();
+        value["keys"]["bind"]["source"] =
+            serde_yaml::from_str("{Esc: {action: mode-enter, arg: normal}}").unwrap();
+        let config = serde_yaml::from_value(value).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            named(&compiled, "child", "j"),
+            Some(BindingTarget::Editor(C::MoveUp))
+        );
+        assert_eq!(named(&compiled, "child", "Alt-o"), None);
+        assert_eq!(
+            named(&compiled, "directory", "j"),
+            Some(BindingTarget::Editor(C::MoveDown))
+        );
+        assert_eq!(
+            named(&compiled, "help", "j"),
+            Some(BindingTarget::Editor(C::MoveDown))
+        );
+        assert_eq!(named(&compiled, "source", "j"), None);
+        assert_eq!(named(&compiled, "modal-keys", "j"), None);
+    }
+
+    #[test]
     fn a_configured_root_mode_needs_no_preset_namespace() {
         use crate::command::EditorCommand as C;
         let config: crate::config::Config = serde_yaml::from_str(
@@ -1521,6 +1645,103 @@ mod tests {
         };
         assert!(!advertised(Mode::Normal));
         assert!(advertised(Mode::Select));
+    }
+
+    /// A standalone graph whose text modes inherit nothing of the preset, so
+    /// only specialized buffer types use `modal-keys`.
+    const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
+         modes: {plain: {display-name: PLAIN}, plain-insert: {unbound-keys: pass-to-buffer}}\n\
+         keys:\n  defaults: false\n  bind:\n    \
+         plain: {':': open-command-palette, i: {action: mode-enter, arg: insert}}\n    \
+         plain-insert: {Esc: {action: mode-enter, arg: normal}}\n";
+
+    #[test]
+    fn without_defaults_a_table_only_specialized_buffer_types_use_keeps_its_keys_once() {
+        use crate::command::EditorCommand as C;
+        let config: crate::config::Config = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        for mode in ["directory", "directory-select", "help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveDown)),
+                "{mode}"
+            );
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette)),
+                "{mode}"
+            );
+        }
+        assert_eq!(named(&compiled, "plain", "j"), None);
+        // One binding in `modal-keys` instead of a copy in each of some twenty
+        // buffer types, which made validation and mode-flow analysis of such a
+        // configuration many times slower than with the defaults.
+        let j = KeySequence::parse("j").unwrap();
+        let kept = compiled
+            .keymap
+            .bindings
+            .iter()
+            .filter(|binding| binding.retained_default && binding.sequence == j)
+            .map(|binding| binding.binding_mode.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(kept, [Some("modal-keys")]);
+    }
+
+    #[test]
+    fn without_defaults_a_mode_bind_enters_under_a_shared_table_gets_no_built_in_keys() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        value["modes"]["goto"] = serde_yaml::from_str("{inherits: modal-keys}").unwrap();
+        value["keys"]["bind"]["plain"]["g"] =
+            serde_yaml::from_str("{action: mode-enter, arg: goto}").unwrap();
+        value["keys"]["bind"]["goto"] =
+            serde_yaml::from_str("{Esc: {action: mode-enter, arg: normal}}").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(named(&compiled, "goto", "j"), None);
+        assert_eq!(named(&compiled, "goto", "v"), None);
+        assert_eq!(
+            named(&compiled, "goto", "Esc"),
+            Some(BindingTarget::Editor(C::ModeEnter))
+        );
+        assert_eq!(
+            named(&compiled, "directory", "j"),
+            Some(BindingTarget::Editor(C::MoveDown))
+        );
+    }
+
+    #[test]
+    fn without_defaults_a_key_assigned_under_a_shared_table_replaces_it_there_alone() {
+        use crate::command::EditorCommand as C;
+        let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
+        value["keys"]["bind"]["directory"] =
+            serde_yaml::from_str("{j j: move-up, ':': null}").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        // The directory's own key takes the place of the key it continues
+        // and a null removes that key there, as for a copy of its own.
+        assert_eq!(
+            named(&compiled, "directory", "j j"),
+            Some(BindingTarget::Editor(C::MoveUp))
+        );
+        assert_eq!(named(&compiled, "directory", "j"), None);
+        assert_eq!(named(&compiled, "directory", ":"), None);
+        // Other buffer types keep both.
+        for mode in ["help", "git-status"] {
+            assert_eq!(
+                named(&compiled, mode, "j"),
+                Some(BindingTarget::Editor(C::MoveDown)),
+                "{mode}"
+            );
+            assert_eq!(
+                named(&compiled, mode, ":"),
+                Some(BindingTarget::Editor(C::OpenCommandPalette)),
+                "{mode}"
+            );
+        }
     }
 
     #[test]

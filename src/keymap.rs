@@ -361,7 +361,8 @@ impl BindingScope {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
-    /// Owning named table. Scope and editing modes below are compatibility
+    /// Owning named table (source table for a grouped retained default).
+    /// Scope and editing modes below are compatibility
     /// metadata for action admission and view presentation, not lookup layers.
     pub binding_mode: Option<std::sync::Arc<str>>,
     pub modes: &'static [Mode],
@@ -378,6 +379,10 @@ pub struct Binding {
     /// the shared one. It yields to what `bind` assigns in the tables it came
     /// from, and an export leaves it out, since loading recreates it.
     pub retained_default: bool,
+    /// Effective recipient tables for a shared retained default. The original
+    /// `binding_mode` is provenance only when this is present. Names survive
+    /// graph rebuilds when runtime plugin modes are registered.
+    pub(crate) retained_modes: Option<Arc<[Arc<str>]>>,
     /// Accepted configuration paths, relative to keys; empty for built-ins.
     pub source_paths: Vec<Vec<String>>,
     pub description: std::borrow::Cow<'static, str>,
@@ -394,6 +399,39 @@ pub struct Binding {
 }
 
 impl Binding {
+    pub(crate) fn owners(&self) -> impl Iterator<Item = &str> {
+        self.retained_modes
+            .as_deref()
+            .into_iter()
+            .flatten()
+            .map(AsRef::as_ref)
+            .chain(
+                self.binding_mode
+                    .as_deref()
+                    .filter(|_| self.retained_modes.is_none()),
+            )
+    }
+
+    pub(crate) fn owned_by(&self, name: &str) -> bool {
+        match &self.retained_modes {
+            Some(modes) => modes.iter().any(|mode| mode.as_ref() == name),
+            None => self.binding_mode.as_deref() == Some(name),
+        }
+    }
+
+    /// The table supplying this binding in a particular effective mode.
+    pub(crate) fn owner_in<'a>(
+        &'a self,
+        graph: &'a mode_graph::ModeGraph,
+        mode: mode_graph::ModeId,
+    ) -> Option<&'a str> {
+        graph
+            .chain(mode)
+            .filter_map(|id| graph.get(id))
+            .map(|mode| mode.name())
+            .find(|name| self.owned_by(name))
+    }
+
     pub fn admitted_in(&self, scope: BindingScope) -> bool {
         self.macro_binding.is_some() || admission::admits(scope, self.target)
     }
@@ -457,6 +495,7 @@ impl Binding {
             macro_binding: None,
             configured_actions: false,
             retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
@@ -483,6 +522,7 @@ impl Binding {
             macro_binding: None,
             configured_actions: false,
             retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
@@ -544,6 +584,7 @@ impl Binding {
             macro_binding: None,
             configured_actions: false,
             retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Planned(reason),
@@ -570,6 +611,7 @@ impl Binding {
             macro_binding: None,
             configured_actions: false,
             retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             description: target.description().into(),
             availability: BindingAvailability::Unsupported(reason),
@@ -756,6 +798,9 @@ pub struct Keymap {
     leader: KeyStroke,
     window: KeyStroke,
     default_spellings: HashMap<KeySequence, KeySequence>,
+    /// The mode-flow analysis `bind` ran on these bindings, while a
+    /// configured keymap is compiled; cleared once it has been checked.
+    analysed: Option<Arc<flow::Analysed>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -948,18 +993,19 @@ impl Keymap {
         // within one owner.
         let mut seen = std::collections::HashSet::with_capacity(bindings.len());
         for binding in &bindings {
-            for &mode in binding.modes {
-                if !seen.insert((
-                    mode,
-                    binding.scope,
-                    &binding.sequence,
-                    binding.binding_mode.as_deref(),
-                )) {
-                    return Err(DuplicateBinding {
-                        mode,
-                        scope: binding.scope,
-                        sequence: binding.sequence.clone(),
-                    });
+            for owner in binding
+                .owners()
+                .map(Some)
+                .chain(binding.binding_mode.is_none().then_some(None))
+            {
+                for &mode in binding.modes {
+                    if !seen.insert((mode, binding.scope, &binding.sequence, owner)) {
+                        return Err(DuplicateBinding {
+                            mode,
+                            scope: binding.scope,
+                            sequence: binding.sequence.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -979,6 +1025,7 @@ impl Keymap {
             leader: Key::char(' '),
             window: Key::ctrl('w'),
             default_spellings: HashMap::new(),
+            analysed: None,
         };
         keymap.record_identity_spellings();
         keymap.rebuild_lookup_index();
