@@ -12,7 +12,7 @@ pub const MAX_MODES: usize = 256;
 pub const MAX_NAME_BYTES: usize = 64;
 pub const MAX_INHERITANCE_DEPTH: usize = 64;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ModeId {
     graph: u64,
     index: usize,

@@ -798,6 +798,9 @@ pub struct Keymap {
     leader: KeyStroke,
     window: KeyStroke,
     default_spellings: HashMap<KeySequence, KeySequence>,
+    /// The mode-flow analysis `bind` ran on these bindings, while a
+    /// configured keymap is compiled; cleared once it has been checked.
+    analysed: Option<Arc<flow::Analysed>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -1022,6 +1025,7 @@ impl Keymap {
             leader: Key::char(' '),
             window: Key::ctrl('w'),
             default_spellings: HashMap::new(),
+            analysed: None,
         };
         keymap.record_identity_spellings();
         keymap.rebuild_lookup_index();

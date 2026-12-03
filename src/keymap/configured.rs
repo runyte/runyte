@@ -76,7 +76,11 @@ pub struct CompiledKeymap {
 /// Compile the root mode schema together with the keys section.
 pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
     let mut result = compile_configuration_inner(config, built_in);
-    Arc::make_mut(&mut result.keymap).apply_motion_shorthand(config.editor.selecting_motions);
+    let keymap = Arc::make_mut(&mut result.keymap);
+    // Released first: it shares the mode tables, which the shorthand would
+    // otherwise copy rather than change in place.
+    keymap.analysed = None;
+    keymap.apply_motion_shorthand(config.editor.selecting_motions);
     for error in &mut result.errors {
         for (name, conflict) in &config.macro_conflicts {
             if error.contains(&format!("unknown macro {name:?}")) {
@@ -169,7 +173,7 @@ fn compile_configuration_inner(
             }
             let mut violations = Vec::new();
             violations.extend(
-                super::flow::failures(&result.keymap, built_in)
+                super::flow::failures_reusing(&result.keymap, built_in)
                     .into_iter()
                     .map(|f| f.message(&result.keymap)),
             );
@@ -185,7 +189,7 @@ fn compile_configuration_inner(
                 );
                 let mut remaining = Vec::new();
                 remaining.extend(
-                    super::flow::failures(&fallback.keymap, built_in)
+                    super::flow::failures_reusing(&fallback.keymap, built_in)
                         .into_iter()
                         .map(|f| f.message(&fallback.keymap)),
                 );
