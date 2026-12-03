@@ -2,6 +2,7 @@
 
 //! Bounded semantic action bindings layered over the resolved keymap.
 
+use super::mode_graph::{EditingRole, ModeGraph, ModeId};
 use super::{
     Binding, BindingAvailability, BindingNamespace, BindingScope, BindingTarget, Key, KeySequence,
     Keymap, validate,
@@ -441,35 +442,93 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
 pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
     let fast_pane_keys = keymap.fast_pane_keys();
     let terminal_keys = terminal_keys(&keymap.bindings);
-    let inherited = specialized_copies(&keymap, fast_pane_keys, prefixes);
-    keymap.bindings = keymap
-        .bindings
-        .into_iter()
-        .flat_map(|binding| {
-            let dropped = BIND_MODES
+    let retained = specialized_defaults(&keymap, fast_pane_keys, prefixes);
+    let original = std::mem::take(&mut keymap.bindings);
+    let strip = |in_place: &HashSet<usize>| {
+        let mut bindings = original
+            .iter()
+            .enumerate()
+            .flat_map(|(index, binding)| {
+                let dropped = BIND_MODES
+                    .into_iter()
+                    .filter(|&mode| is_default(binding, mode, fast_pane_keys))
+                    .collect::<Vec<_>>();
+                if dropped.is_empty() {
+                    return vec![binding.clone()];
+                }
+                let mut retained = if in_place.contains(&index) {
+                    let mut whole = binding.clone();
+                    whole.retained_default = true;
+                    vec![whole]
+                } else {
+                    binding
+                        .modes
+                        .iter()
+                        .filter(|mode| !dropped.contains(mode))
+                        .map(|&mode| {
+                            let mut copy = binding.clone();
+                            copy.modes = mode_slice(mode);
+                            copy
+                        })
+                        .collect::<Vec<_>>()
+                };
+                if reaches_terminal_input(binding) {
+                    retained.extend(terminal_copies(binding, &dropped, &terminal_keys));
+                }
+                retained
+            })
+            .collect::<Vec<_>>();
+        for (index, modes) in &retained.included {
+            if in_place.contains(index) {
+                continue;
+            }
+            let binding = &original[*index];
+            let graph = &keymap.overrides.1.as_ref().expect("named graph").graph;
+            let mut shared = binding.clone();
+            shared.retained_default = true;
+            shared.retained_modes = Some(
+                modes
+                    .iter()
+                    .map(|&mode| graph.get(mode).expect("same graph").name().into())
+                    .collect(),
+            );
+            bindings.push(shared);
+        }
+        bindings
+    };
+    // A key left in a shared table also reaches the modes that had their own
+    // spelling of it, or left it out. Should one of those now see it, it is
+    // copied to the modes that had it instead, and the result checked again.
+    let mut in_place = retained.in_place.clone();
+    keymap.bindings = loop {
+        let bindings = strip(&in_place);
+        let Some(tables) = keymap.overrides.1.as_ref() else {
+            break bindings;
+        };
+        let mut leaked = HashSet::new();
+        for &mode in &retained.recipients {
+            let visible = tables
+                .indices(&bindings, mode)
                 .into_iter()
-                .filter(|&mode| is_default(&binding, mode, fast_pane_keys))
-                .collect::<Vec<_>>();
-            if dropped.is_empty() {
-                return vec![binding];
+                .map(|index| &bindings[index])
+                .filter(|binding| binding.retained_default)
+                .map(|binding| (binding.binding_mode.as_deref(), &binding.sequence))
+                .collect::<HashSet<_>>();
+            for (index, modes) in &retained.included {
+                let binding = &original[*index];
+                if in_place.contains(index)
+                    && !modes.contains(&mode)
+                    && visible.contains(&(binding.binding_mode.as_deref(), &binding.sequence))
+                {
+                    leaked.insert(*index);
+                }
             }
-            let mut retained = binding
-                .modes
-                .iter()
-                .filter(|mode| !dropped.contains(mode))
-                .map(|&mode| {
-                    let mut copy = binding.clone();
-                    copy.modes = mode_slice(mode);
-                    copy
-                })
-                .collect::<Vec<_>>();
-            if reaches_terminal_input(&binding) {
-                retained.extend(terminal_copies(&binding, &dropped, &terminal_keys));
-            }
-            retained
-        })
-        .collect();
-    keymap.bindings.extend(inherited);
+        }
+        if leaked.is_empty() {
+            break bindings;
+        }
+        in_place.retain(|index| !leaked.contains(index));
+    };
     drop_stale_aliases(&mut keymap.bindings);
     if keymap.overrides.1.is_some() {
         super::named::drop_unreachable_aliases(&mut keymap);
@@ -493,7 +552,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 }
 
 /// The built-in keys a specialized buffer type inherits from the shared tables,
-/// such as `modal-keys`, copied into its own mode so they outlast the defaults.
+/// such as `modal-keys`, kept so they outlast the defaults.
 ///
 /// `keys.defaults: false` empties the shared tables as well as Normal, Select,
 /// Insert and Replace, and a directory listing or a Git page would be left with
@@ -511,41 +570,24 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// go with the rest. A copy that the moved prefix would respell onto one of the
 /// mode's own keys is left out too, and so is one entering a role that a
 /// buffer type reaching the mode no longer maps.
-fn specialized_copies(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Vec<Binding> {
-    use super::mode_graph::EditingRole;
+///
+/// A key every recipient under a shared table keeps can stay whole in that
+/// table when only recipients use it; see [`shared_tables`]. Otherwise each
+/// recipient owns it logically, with one program shared by its recipient list.
+fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Retained {
     let Some(tables) = keymap.overrides.1.as_ref() else {
-        return Vec::new();
+        return Retained::default();
     };
     let graph = &tables.graph;
-    let text_roles = EditingRole::ALL
-        .into_iter()
-        .filter_map(|role| graph.role_mode("text", role))
-        .collect::<HashSet<_>>();
-    let mut recipients = Vec::new();
-    for kind in tables.buffer_types.keys().filter(|kind| *kind != "text") {
-        for role in [EditingRole::Normal, EditingRole::Select] {
-            if let Some(mode) = graph.role_mode(kind, role)
-                && !graph.chain(mode).any(|id| text_roles.contains(&id))
-                && !recipients.contains(&mode)
-            {
-                recipients.push(mode);
-            }
-        }
-    }
-    let covered = |mode| {
-        graph
-            .chain(mode)
-            .skip(1)
-            .any(|ancestor| recipients.contains(&ancestor))
-    };
+    let recipients = copy_recipients(tables);
     let moved = [prefixes.leader, prefixes.window];
-    let mut copies = Vec::new();
-    for &mode in recipients.iter().filter(|&&mode| !covered(mode)) {
-        let name: std::sync::Arc<str> = graph.get(mode).expect("same graph").name().into();
+    let mut included: HashMap<usize, Vec<ModeId>> = HashMap::new();
+    for &mode in &recipients {
+        let name = graph.get(mode).expect("same graph").name();
         let own = keymap
             .bindings
             .iter()
-            .filter(|binding| binding.binding_mode.as_deref() == Some(&*name))
+            .filter(|binding| binding.binding_mode.as_deref() == Some(name))
             .map(|binding| prefixes.respell(&binding.sequence))
             .collect::<Vec<_>>();
         let kinds = tables
@@ -570,7 +612,7 @@ fn specialized_copies(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes)
         for index in tables.indices(&keymap.bindings, mode) {
             let binding = &keymap.bindings[index];
             let respelled = prefixes.respell(&binding.sequence);
-            if binding.binding_mode.as_deref() == Some(&*name)
+            if binding.binding_mode.as_deref() == Some(name)
                 || binding.availability != BindingAvailability::Implemented
                 || binding
                     .sequence
@@ -587,13 +629,142 @@ fn specialized_copies(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes)
             {
                 continue;
             }
-            let mut copy = binding.clone();
-            copy.binding_mode = Some(name.clone());
-            copy.retained_default = true;
-            copies.push(copy);
+            included.entry(index).or_default().push(mode);
         }
     }
-    copies
+    let shared = shared_tables(tables, &recipients, &keymap.bindings);
+    let mut included = included.into_iter().collect::<Vec<_>>();
+    included.sort_unstable_by_key(|(index, _)| *index);
+    let in_place = included
+        .iter()
+        .filter(|(index, _)| {
+            keymap.bindings[*index]
+                .binding_mode
+                .as_deref()
+                .and_then(|owner| graph.id(owner))
+                .is_some_and(|owner| shared.contains(&owner))
+        })
+        .map(|(index, _)| *index)
+        .collect();
+    Retained {
+        recipients,
+        included,
+        in_place,
+    }
+}
+
+/// The built-in keys [`specialized_defaults`] keeps without the defaults.
+#[derive(Default)]
+struct Retained {
+    /// The modes that keep them, from [`copy_recipients`].
+    recipients: Vec<ModeId>,
+    /// Each kept binding, by its index, and the recipients that keep it.
+    included: Vec<(usize, Vec<ModeId>)>,
+    /// The kept bindings that can stay whole in a shared table instead of
+    /// being copied into every recipient: one table instead of a copy in
+    /// each of some twenty buffer types keeps validation and mode-flow
+    /// analysis as cheap as they are with the defaults.
+    in_place: HashSet<usize>,
+}
+
+/// The modes that keep the built-in keys a specialized buffer type would
+/// otherwise lose without the defaults: each Normal and Select mode of a
+/// buffer type other than text that inherits no text mode, unless it inherits
+/// another such mode.
+pub(super) fn copy_recipients(tables: &super::named::Tables) -> Vec<ModeId> {
+    let graph = &tables.graph;
+    let text_roles = EditingRole::ALL
+        .into_iter()
+        .filter_map(|role| graph.role_mode("text", role))
+        .collect::<HashSet<_>>();
+    let mut recipients = Vec::new();
+    for kind in tables.buffer_types.keys().filter(|kind| *kind != "text") {
+        for role in [EditingRole::Normal, EditingRole::Select] {
+            if let Some(mode) = graph.role_mode(kind, role)
+                && !graph.chain(mode).any(|id| text_roles.contains(&id))
+                && !recipients.contains(&mode)
+            {
+                recipients.push(mode);
+            }
+        }
+    }
+    let covered = recipients
+        .iter()
+        .copied()
+        .filter(|&mode| {
+            graph
+                .chain(mode)
+                .skip(1)
+                .any(|ancestor| recipients.contains(&ancestor))
+        })
+        .collect::<Vec<_>>();
+    recipients.retain(|mode| !covered.contains(mode));
+    recipients
+}
+
+/// The shared tables, such as `modal-keys`, that can keep their built-in keys
+/// without the defaults because only the recipients use them: no text mode
+/// inherits one, and every other mode under it, the table included, is under
+/// a recipient or is never entered, being neither a role's mode nor a
+/// built-in `mode-enter` target. What `bind` enters is known only later;
+/// `named::split_shared_defaults` checks it.
+fn shared_tables(
+    tables: &super::named::Tables,
+    recipients: &[ModeId],
+    bindings: &[Binding],
+) -> HashSet<ModeId> {
+    let graph = &tables.graph;
+    let mut entered = tables
+        .buffer_types
+        .keys()
+        .flat_map(|kind| {
+            EditingRole::ALL
+                .into_iter()
+                .filter_map(|role| graph.role_mode(kind, role))
+        })
+        .collect::<HashSet<_>>();
+    let targets = bindings
+        .iter()
+        .flat_map(|binding| super::named::program_entry_targets(&binding.program))
+        .chain(graph.modes().flat_map(|(id, _)| {
+            graph
+                .after_each(id)
+                .into_iter()
+                .flat_map(super::named::program_entry_targets)
+        }))
+        .filter(|target| EditingRole::named(target).is_none())
+        .filter_map(|target| graph.id(target))
+        .collect::<Vec<_>>();
+    entered.extend(targets);
+    let text = EditingRole::ALL
+        .into_iter()
+        .filter_map(|role| graph.role_mode("text", role))
+        .collect::<Vec<_>>();
+    let mut shared = HashSet::new();
+    for &recipient in recipients {
+        for table in graph.chain(recipient).skip(1) {
+            if shared.contains(&table) || text.iter().any(|&mode| inherits(graph, mode, table)) {
+                continue;
+            }
+            let only_recipients = graph.modes().all(|(mode, _)| {
+                !inherits(graph, mode, table)
+                    || !entered.contains(&mode)
+                    || graph
+                        .chain(mode)
+                        .take_while(|&id| id != table)
+                        .any(|id| recipients.contains(&id))
+            });
+            if only_recipients {
+                shared.insert(table);
+            }
+        }
+    }
+    shared
+}
+
+/// Whether `mode` is `table` or inherits it.
+pub(super) fn inherits(graph: &ModeGraph, mode: ModeId, table: ModeId) -> bool {
+    graph.chain(mode).any(|id| id == table)
 }
 
 /// The leader and window prefixes `keys` moves away from `Space` and `Ctrl-w`.

@@ -10,9 +10,9 @@ use crate::command::{
     ColonCommand as CC, CommandId, EditorCommand as C, InvocationParameters as P,
     descriptor::ActionEffect,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct State {
     kind: usize,
     mode: ModeId,
@@ -55,7 +55,7 @@ impl CountState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Failure {
     pub binding: usize,
     pub start: ModeId,
@@ -97,7 +97,7 @@ struct Analysis<'a> {
     work_limit: usize,
     owner: BindingScope,
     configured: bool,
-    history: HashSet<State>,
+    history: BTreeSet<State>,
     changed_history: HashSet<usize>,
     observed: Vec<State>,
     destinations_changed: bool,
@@ -813,8 +813,8 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
 
 #[derive(Clone, Default)]
 struct Reachability {
-    states: HashSet<State>,
-    history: HashSet<State>,
+    states: BTreeSet<State>,
+    history: BTreeSet<State>,
     destinations: Vec<Vec<ModeId>>,
 }
 
@@ -942,6 +942,56 @@ fn preset_reachability(map: &Keymap, preset: &Keymap) -> Option<Reachability> {
     })
 }
 
+/// One analysis of a keymap, kept on it so that checking the finished keymap
+/// does not repeat the analysis `bind` already ran on the same bindings.
+pub(super) struct Analysed {
+    bindings: Vec<Binding>,
+    tables: std::sync::Arc<named::Tables>,
+    admission: std::sync::Arc<Keymap>,
+    failures: Vec<Failure>,
+}
+
+impl std::fmt::Debug for Analysed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Analysed")
+            .field("failures", &self.failures.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Analyses `map` and remembers every failure on it, before any caller
+/// filters them, for [`failures_reusing`].
+pub(super) fn failures_remembered(
+    map: &mut Keymap,
+    admission: std::sync::Arc<Keymap>,
+) -> Vec<Failure> {
+    let failures = failures(map, &admission);
+    map.analysed = map.overrides.1.clone().map(|tables| {
+        std::sync::Arc::new(Analysed {
+            bindings: map.bindings.clone(),
+            tables,
+            admission,
+            failures: failures.clone(),
+        })
+    });
+    failures
+}
+
+/// The failures of `map`, reused from the analysis remembered on it when
+/// that analysed the same bindings and mode tables against the same
+/// admission keymap. The analysis reads nothing else, so the result is the
+/// one it would compute again.
+pub(super) fn failures_reusing(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
+    if let (Some(analysed), Some(tables)) = (&map.analysed, &map.overrides.1)
+        && std::sync::Arc::ptr_eq(&analysed.tables, tables)
+        && std::ptr::eq(std::sync::Arc::as_ptr(&analysed.admission), admission)
+        && analysed.bindings == map.bindings
+    {
+        return analysed.failures.clone();
+    }
+    failures(map, admission)
+}
+
 pub(super) fn failures(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
     #[cfg(feature = "startup-timing")]
     let started = std::time::Instant::now();
@@ -1000,12 +1050,12 @@ fn analyze(
         work_limit,
         owner: BindingScope::Global,
         configured: false,
-        history: HashSet::new(),
+        history: BTreeSet::new(),
         changed_history: HashSet::new(),
         observed: Vec::new(),
         destinations_changed: false,
     };
-    let mut pending: HashSet<_> = analysis
+    let mut pending: BTreeSet<_> = analysis
         .destinations
         .iter()
         .enumerate()
@@ -1066,8 +1116,12 @@ fn analyze(
     let mut memo: HashMap<(State, usize), Result<Vec<State>, String>> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
-    while let Some(state) = pending.iter().next().copied() {
-        pending.remove(&state);
+    // States are taken in a fixed order, and `history` is ordered too. The
+    // first failure found for a binding is the one reported, and the work
+    // spent depends on the order, so a hashed order would let the same
+    // configuration report a different reason, or come out on either side
+    // of the work bound, from one compile to the next.
+    while let Some(state) = pending.pop_first() {
         if !seen.insert(state) {
             continue;
         }
@@ -1184,7 +1238,7 @@ fn analyze(
     (
         errors,
         Reachability {
-            states: seen,
+            states: seen.into_iter().collect(),
             history: analysis.history,
             destinations: analysis.destinations,
         },
@@ -1193,6 +1247,144 @@ fn analyze(
 
 #[cfg(test)]
 mod tests {
+    use super::{Analysed, Failure};
+    use crate::config::Config;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_rejected_program_reports_the_same_reason_every_time() {
+        for program in [
+            "[{action: mode-enter, arg: normal}, insert-newline]",
+            "[insert-newline, {action: mode-enter, arg: insert}]",
+        ] {
+            let config: Config = serde_yaml::from_str(&format!(
+                "keys:\n  bind:\n    normal:\n      F6: {program}\n"
+            ))
+            .unwrap();
+            let compile = || {
+                super::super::configured::compile_configuration(
+                    &config,
+                    super::super::default_keymap(),
+                )
+                .errors
+            };
+            let first = compile();
+            assert!(!first.is_empty(), "{program}");
+            for _ in 0..5 {
+                assert_eq!(compile(), first, "{program}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_finished_keymap_reuses_the_bind_analysis_only_for_what_it_analysed() {
+        let config: Config = serde_yaml::from_str(include_str!(
+            "../../tests/fixtures/keymap/vim-acceptance.yaml"
+        ))
+        .unwrap();
+        let section = config.keys.clone().unwrap();
+        let preset = super::super::keymap_for(false);
+        let base = super::super::named::configure_graph(
+            &preset,
+            config.modes.as_ref(),
+            config.buffer_types.as_ref(),
+            section.get("bind"),
+            None,
+        )
+        .unwrap();
+        let compiled = super::super::configured::compile(&section, &base);
+        let analysed = compiled
+            .keymap
+            .analysed
+            .as_ref()
+            .expect("bind analysed the keymap it built");
+        assert_eq!(
+            super::failures_reusing(&compiled.keymap, &preset),
+            super::failures(&compiled.keymap, &preset)
+        );
+
+        // A remembered result stands for exactly the bindings, tables and
+        // admission keymap it analysed.
+        let marker = Failure {
+            binding: 0,
+            start: analysed.tables.graph.modes().next().unwrap().0,
+            kind: "text".into(),
+            reason: "remembered".into(),
+        };
+        let mut remembered = (*compiled.keymap).clone();
+        remembered.analysed = Some(Arc::new(Analysed {
+            bindings: analysed.bindings.clone(),
+            tables: analysed.tables.clone(),
+            admission: analysed.admission.clone(),
+            failures: vec![marker.clone()],
+        }));
+        assert_eq!(
+            super::failures_reusing(&remembered, &preset),
+            vec![marker.clone()]
+        );
+        let other_admission = super::super::keymap_for(true);
+        assert!(!super::failures_reusing(&remembered, &other_admission).contains(&marker));
+        let mut changed = remembered.clone();
+        changed.bindings[0].retained_default = !changed.bindings[0].retained_default;
+        assert!(!super::failures_reusing(&changed, &preset).contains(&marker));
+        let mut retabled = remembered.clone();
+        retabled.overrides.1 = Some(Arc::new((*analysed.tables).clone()));
+        assert!(!super::failures_reusing(&retabled, &preset).contains(&marker));
+
+        // Nothing is kept once the configuration has been checked.
+        assert!(
+            super::super::configured::compile_configuration(&config, &preset)
+                .keymap
+                .analysed
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn changing_retained_recipients_invalidates_remembered_flow() {
+        let config: Config = serde_yaml::from_str(
+            "keys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+        )
+        .unwrap();
+        let preset = super::super::keymap_for(false);
+        let compiled = super::super::configured::compile(config.keys.as_ref().unwrap(), &preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut map = (*compiled.keymap).clone();
+        // Namespace naming can replace tables after bind validation; capture
+        // the final map so only recipient membership changes below.
+        assert!(super::failures_remembered(&mut map, preset.clone()).is_empty());
+        let analysed = map.analysed.as_ref().unwrap();
+        let marker = Failure {
+            binding: 0,
+            start: analysed.tables.graph.modes().next().unwrap().0,
+            kind: "text".into(),
+            reason: "remembered".into(),
+        };
+        map.analysed = Some(Arc::new(Analysed {
+            bindings: analysed.bindings.clone(),
+            tables: analysed.tables.clone(),
+            admission: analysed.admission.clone(),
+            failures: vec![marker.clone()],
+        }));
+        assert_eq!(super::failures_reusing(&map, &preset), vec![marker.clone()]);
+        let binding = map
+            .bindings
+            .iter_mut()
+            .find(|binding| {
+                binding
+                    .retained_modes
+                    .as_ref()
+                    .is_some_and(|modes| modes.len() > 1)
+            })
+            .expect("stock defaults are grouped across recipients");
+        let recipients = binding.retained_modes.as_ref().unwrap();
+        binding.retained_modes = Some(recipients[1..].into());
+        map.rebuild_lookup_index();
+        let fresh = super::failures(&map, &preset);
+        assert!(!fresh.contains(&marker));
+        assert_eq!(super::failures_reusing(&map, &preset), fresh);
+    }
+
     #[test]
     fn exhausted_work_budget_rejects_instead_of_accepting_partial_analysis() {
         let map = super::super::default_keymap();
@@ -1229,7 +1421,7 @@ mod tests {
             work_limit: 3,
             owner: BindingScope::Global,
             configured: false,
-            history: HashSet::new(),
+            history: BTreeSet::new(),
             changed_history: HashSet::new(),
             observed: Vec::new(),
             destinations_changed: false,
