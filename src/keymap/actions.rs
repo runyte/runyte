@@ -484,12 +484,15 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
             }
             let binding = &original[*index];
             let graph = &keymap.overrides.1.as_ref().expect("named graph").graph;
-            for &mode in modes {
-                let mut copy = binding.clone();
-                copy.binding_mode = Some(graph.get(mode).expect("same graph").name().into());
-                copy.retained_default = true;
-                bindings.push(copy);
-            }
+            let mut shared = binding.clone();
+            shared.retained_default = true;
+            shared.retained_modes = Some(
+                modes
+                    .iter()
+                    .map(|&mode| graph.get(mode).expect("same graph").name().into())
+                    .collect(),
+            );
+            bindings.push(shared);
         }
         bindings
     };
@@ -570,7 +573,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 ///
 /// A key every recipient under a shared table keeps can stay whole in that
 /// table when only recipients use it; see [`shared_tables`]. Otherwise each
-/// recipient gets a copy in its own mode.
+/// recipient owns it logically, with one program shared by its recipient list.
 fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Retained {
     let Some(tables) = keymap.overrides.1.as_ref() else {
         return Retained::default();

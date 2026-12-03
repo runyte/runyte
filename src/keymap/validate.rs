@@ -184,9 +184,10 @@ pub(super) fn with_input_policy(
     if let Some(tables) = &overrides.1 {
         let mut owners = HashSet::new();
         for binding in bindings {
-            if let Some(owner) = &binding.binding_mode
-                && !owners.insert((owner, &binding.sequence))
-            {
+            for owner in binding.owners() {
+                if owners.insert((owner, &binding.sequence)) {
+                    continue;
+                }
                 violations.push(Violation {
                     named_mode: tables.graph.id(owner),
                     kind: ViolationKind::DuplicateEffectiveSequence,

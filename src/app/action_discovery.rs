@@ -268,6 +268,12 @@ impl App {
                     return;
                 }
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                    let mut binding = binding.clone();
+                    if let Some((graph, mode)) = capture.map.mode_graph().zip(capture.named_mode) {
+                        binding.binding_mode = binding.owner_in(graph, mode).map(Into::into);
+                        binding.retained_modes = None;
+                    }
+                    let binding = &binding;
                     if let Some(owner) = &binding.binding_mode {
                         text.push_str(&format!("Supplying mode: {owner}\n"));
                     }

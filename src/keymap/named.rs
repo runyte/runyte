@@ -133,10 +133,7 @@ impl Tables {
     /// Empty children share their ancestor's lookup table, but retain their own
     /// identity and input policy. Keep this cache local to one binding revision.
     pub fn all_indices(&self, bindings: &[Binding]) -> Vec<(ModeId, Vec<usize>)> {
-        let owners: HashSet<_> = bindings
-            .iter()
-            .filter_map(|binding| binding.binding_mode.as_deref())
-            .collect();
+        let owners: HashSet<_> = bindings.iter().flat_map(Binding::owners).collect();
         let mut resolved = HashMap::new();
         self.graph
             .modes()
@@ -175,7 +172,7 @@ impl Tables {
             let mut own = bindings
                 .iter()
                 .enumerate()
-                .filter(|(_, binding)| binding.binding_mode.as_deref() == Some(name))
+                .filter(|(_, binding)| binding.owned_by(name))
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
             let mut added = Vec::new();
@@ -551,9 +548,11 @@ fn apply_candidate(
                 continue;
             }
             applied.push((name.into(), source.into(), rule.sequence.clone()));
-            candidate
-                .bindings
-                .retain(|b| b.binding_mode.as_deref() != Some(name) || b.sequence != rule.sequence);
+            candidate.bindings.retain(|b| {
+                b.retained_modes.is_some()
+                    || b.binding_mode.as_deref() != Some(name)
+                    || b.sequence != rule.sequence
+            });
             let tables = std::sync::Arc::make_mut(candidate.overrides.1.as_mut().unwrap());
             if rule.program.is_empty() {
                 tables
@@ -612,25 +611,34 @@ fn apply_candidate(
     {
         let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().unwrap());
         split_shared_defaults(&mut candidate, &base, &additions, applied);
-        candidate.bindings.retain(|binding| {
-            let Some(id) = binding
-                .retained_default
-                .then_some(binding.binding_mode.as_deref())
-                .flatten()
-                .and_then(|owner| tables.graph.id(owner))
-            else {
+        candidate.bindings.retain_mut(|binding| {
+            if !binding.retained_default {
                 return true;
+            }
+            let keep = |owner: &str| {
+                let Some(id) = tables.graph.id(owner) else {
+                    return true;
+                };
+                !tables.graph.chain(id).any(|ancestor| {
+                    let table = tables.graph.get(ancestor).expect("same graph").name();
+                    additions.iter().any(|assigned| {
+                        assigned.binding_mode.as_deref() == Some(table)
+                            && (assigned.sequence.starts_with(&binding.sequence)
+                                || binding.sequence.starts_with(&assigned.sequence))
+                    }) || applied
+                        .iter()
+                        .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
+                })
             };
-            !tables.graph.chain(id).any(|ancestor| {
-                let table = tables.graph.get(ancestor).expect("same graph").name();
-                additions.iter().any(|assigned| {
-                    assigned.binding_mode.as_deref() == Some(table)
-                        && (assigned.sequence.starts_with(&binding.sequence)
-                            || binding.sequence.starts_with(&assigned.sequence))
-                }) || applied
-                    .iter()
-                    .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
-            })
+            if let Some(modes) = &binding.retained_modes {
+                let remaining: std::sync::Arc<[_]> =
+                    modes.iter().filter(|owner| keep(owner)).cloned().collect();
+                let nonempty = !remaining.is_empty();
+                binding.retained_modes = Some(remaining);
+                nonempty
+            } else {
+                binding.binding_mode.as_deref().is_none_or(keep)
+            }
         });
     }
     additions
@@ -741,8 +749,7 @@ fn split_shared_defaults(
         })
     };
     let shared_owner = |binding: &Binding| {
-        binding
-            .retained_default
+        (binding.retained_default && binding.retained_modes.is_none())
             .then_some(binding.binding_mode.as_deref())
             .flatten()
             .and_then(|owner| graph.id(owner))

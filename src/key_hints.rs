@@ -1544,6 +1544,7 @@ mod tests {
             macro_binding: None,
             configured_actions: false,
             retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             modes: NORMAL,
             scope: BindingScope::Global,

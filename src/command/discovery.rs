@@ -358,8 +358,8 @@ pub fn binding_yaml(
     modes.insert(
         Value::String(
             binding
-                .binding_mode
-                .as_deref()
+                .owners()
+                .next()
                 .unwrap_or(actions::mode_name(mode))
                 .into(),
         ),
