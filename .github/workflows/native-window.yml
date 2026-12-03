@@ -94,6 +94,7 @@ jobs:
       - name: Core and adapter tests
         run: |
           python3 -m unittest discover -s contrib/packaging -p 'test_*.py'
+          python3 -m unittest discover -s tests -p 'test_native_process.py'
           cargo test --locked --timings -p runyte-native -p runyte-desktop -p runyte-preview
           cargo test --locked --timings -p runyte-desktop --features app-launcher --bin runyte-app-launcher
           # Keep the ordinary suite's package selection: selecting only native
