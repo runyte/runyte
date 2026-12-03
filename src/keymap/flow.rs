@@ -1341,6 +1341,51 @@ mod tests {
     }
 
     #[test]
+    fn changing_retained_recipients_invalidates_remembered_flow() {
+        let config: Config = serde_yaml::from_str(
+            "keys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+        )
+        .unwrap();
+        let preset = super::super::keymap_for(false);
+        let compiled = super::super::configured::compile(config.keys.as_ref().unwrap(), &preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut map = (*compiled.keymap).clone();
+        // Namespace naming can replace tables after bind validation; capture
+        // the final map so only recipient membership changes below.
+        assert!(super::failures_remembered(&mut map, preset.clone()).is_empty());
+        let analysed = map.analysed.as_ref().unwrap();
+        let marker = Failure {
+            binding: 0,
+            start: analysed.tables.graph.modes().next().unwrap().0,
+            kind: "text".into(),
+            reason: "remembered".into(),
+        };
+        map.analysed = Some(Arc::new(Analysed {
+            bindings: analysed.bindings.clone(),
+            tables: analysed.tables.clone(),
+            admission: analysed.admission.clone(),
+            failures: vec![marker.clone()],
+        }));
+        assert_eq!(super::failures_reusing(&map, &preset), vec![marker.clone()]);
+        let binding = map
+            .bindings
+            .iter_mut()
+            .find(|binding| {
+                binding
+                    .retained_modes
+                    .as_ref()
+                    .is_some_and(|modes| modes.len() > 1)
+            })
+            .expect("stock defaults are grouped across recipients");
+        let recipients = binding.retained_modes.as_ref().unwrap();
+        binding.retained_modes = Some(recipients[1..].into());
+        map.rebuild_lookup_index();
+        let fresh = super::failures(&map, &preset);
+        assert!(!fresh.contains(&marker));
+        assert_eq!(super::failures_reusing(&map, &preset), fresh);
+    }
+
+    #[test]
     fn exhausted_work_budget_rejects_instead_of_accepting_partial_analysis() {
         let map = super::super::default_keymap();
         let failures = super::failures_with_limit(map, map, 0);
