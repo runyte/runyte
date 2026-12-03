@@ -9,7 +9,7 @@ use std::{fmt, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// The editor modes understood by commands and key bindings.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     Normal,
