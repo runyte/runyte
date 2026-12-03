@@ -18,6 +18,45 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-03 — Shared retained defaults on the stock mode graph
+
+Follow-up to [#198](https://github.com/runyte/runyte/pull/198). Three alternating
+fresh-process pairs compare `8cda8a43` with grouped retained defaults on Linux
+x86-64, using the debug `config_reload` example with `startup-timing`.
+[Raw samples](../../benchmarks/results/retained-defaults-2026-12-03.json)
+record the initial machine load and every sample. These are local debug
+measurements, not release startup-readiness or cross-platform results.
+
+The stock-graph case uses `keys.defaults: false` and binds `:` in Normal to
+`open-command-palette`. Specialized buffer types retain their inherited keys.
+Their retained programs now carry recipient names instead of one full binding
+copy per recipient; the mode graph is unchanged.
+
+| Median | Before | After |
+| --- | ---: | ---: |
+| Stock graph binding count | 7,254 | 740 |
+| Stock graph compile | 1,631.062 ms | 1,159.775 ms |
+| Stock graph `App::new` | 3,237.732 ms | 2,293.923 ms |
+| Empty configuration compile | 161.438 ms | 160.725 ms |
+| Preview configuration compile | 747.471 ms | 750.733 ms |
+| Preview changed reload | 1,020.107 ms | 1,038.516 ms |
+| Preview unchanged reload | 275.006 ms | 279.990 ms |
+
+Stock compilation and application construction fall by about 29%. Mode-flow
+analysis still runs twice for configured bindings; sharing that result and
+memoizing whole compilations are separate follow-ups. This does not restore
+the older cost obtained by dropping specialized buffer types' inherited keys.
+
+A second set of three alternating pairs compares this change with an isolated
+probe stacking the separate single-flow change `deae82cf` on top. Integration
+tests were running concurrently; initial one-minute load was below 2 on 20
+logical CPUs. [Raw samples](../../benchmarks/results/retained-defaults-flow-2026-12-03.json)
+retain that limitation. Median stock compile time is 1,157.639 ms with grouping
+alone (678.752 ms in flow, 477.348 ms outside flow), versus 816.121 ms with the
+single-flow probe (349.929 ms in flow, 466.245 ms outside flow). `App::new`
+falls from 2,307.220 ms to 1,602.664 ms. These follow-up probe numbers do not
+claim the single-flow change is included in #198.
+
 ## 2026-11-28 — Acceptance presets and mode extent (stage 7d)
 
 Stage 7d of [#132](https://github.com/runyte/runyte/issues/132) adds standalone acceptance presets, inherited linewise extent,

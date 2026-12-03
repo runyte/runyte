@@ -12,10 +12,7 @@ use runyte::{
     key_hints::{
         HintEventResult, KeyHintState, key_hint_description, key_hint_keys, key_hint_layout,
     },
-    keymap::{
-        Binding, BindingAvailability, BindingRole, BindingScope, BindingTarget, Key, Keymap,
-        default_keymap,
-    },
+    keymap::{Binding, BindingRole, BindingTarget, Key, Keymap, default_keymap},
     picker::{ListPicker, PickerItem},
     selection::Selection,
     text::Transaction,
@@ -812,28 +809,14 @@ fn repeated_arrow_scroll_saturates_at_the_rendered_end() {
 #[test]
 fn unavailable_action_is_dimmed_and_labeled() {
     const NORMAL: &[Mode] = &[Mode::Normal];
-    let keymap = std::sync::Arc::new(
-        Keymap::new(vec![Binding {
-            binding_mode: None,
-            program: runyte::keymap::program::Program::single(BindingTarget::Editor(
-                EditorCommand::SelectLine,
-            )),
-            macro_binding: None,
-            configured_actions: false,
-            retained_default: false,
-            source_paths: Vec::new(),
-            modes: NORMAL,
-            scope: BindingScope::Global,
-            sequence: [Key::char(' '), Key::char('x')].into(),
-            target: BindingTarget::Editor(EditorCommand::SelectLine),
-            description: "Parser action".into(),
-            availability: BindingAvailability::Planned("requires parser"),
-            role: BindingRole::Primary,
-            alias: None,
-            alias_modes: None,
-        }])
-        .unwrap(),
+    let mut binding = Binding::planned(
+        NORMAL,
+        [Key::char(' '), Key::char('x')],
+        EditorCommand::SelectLine,
+        "requires parser",
     );
+    binding.description = "Parser action".into();
+    let keymap = std::sync::Arc::new(Keymap::new(vec![binding]).unwrap());
     let mut app = App::new(isolated_startup_config(text_config()), None).unwrap();
     app.set_keymap(std::sync::Arc::clone(&keymap));
     let mut hints = KeyHintState::default();

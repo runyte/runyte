@@ -1,0 +1,264 @@
+{
+  "profile": "debug",
+  "platform": "x86_64-unknown-linux-gnu",
+  "load_before": [
+    1.5712890625,
+    9.9267578125,
+    14.466796875
+  ],
+  "method": "Three alternating fresh-process pairs; grouped retained defaults versus grouped defaults plus deae82cf; isolated App configuration; integration tests concurrently running.",
+  "samples": [
+    {
+      "repetition": 0,
+      "variant": "grouped",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 70098716,
+          "compile_ns": 224622259,
+          "bindings": 744,
+          "app_ns": 5255187,
+          "compile_flow_ns": 0,
+          "reload_ns": 295200031,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 266103186,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 70098716,
+          "compile_ns": 1153784940,
+          "bindings": 740,
+          "app_ns": 2263725148,
+          "compile_flow_ns": 676437315,
+          "reload_ns": 250818344,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 253051372,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 70098716,
+          "compile_ns": 751502732,
+          "bindings": 748,
+          "app_ns": 1122290317,
+          "compile_flow_ns": 426769182,
+          "reload_ns": 1044921528,
+          "reload_flow_ns": 107184391,
+          "unchanged_reload_ns": 274640714,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    },
+    {
+      "repetition": 0,
+      "variant": "grouped-single-flow",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 46901476,
+          "compile_ns": 156953915,
+          "bindings": 744,
+          "app_ns": 2309422,
+          "compile_flow_ns": 0,
+          "reload_ns": 288769373,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 267721143,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 46901476,
+          "compile_ns": 816121296,
+          "bindings": 740,
+          "app_ns": 1585199138,
+          "compile_flow_ns": 349876744,
+          "reload_ns": 243036534,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 247791776,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 46901476,
+          "compile_ns": 702507941,
+          "bindings": 748,
+          "app_ns": 1043960553,
+          "compile_flow_ns": 388595534,
+          "reload_ns": 947296095,
+          "reload_flow_ns": 53772666,
+          "unchanged_reload_ns": 268407850,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    },
+    {
+      "repetition": 1,
+      "variant": "grouped",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 45930732,
+          "compile_ns": 161841647,
+          "bindings": 744,
+          "app_ns": 2213131,
+          "compile_flow_ns": 0,
+          "reload_ns": 299552783,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 275886868,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 45930732,
+          "compile_ns": 1157639391,
+          "bindings": 740,
+          "app_ns": 2307219889,
+          "compile_flow_ns": 678751747,
+          "reload_ns": 252893714,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 253195394,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 45930732,
+          "compile_ns": 748970789,
+          "bindings": 748,
+          "app_ns": 1131050475,
+          "compile_flow_ns": 430868257,
+          "reload_ns": 1015156352,
+          "reload_flow_ns": 106185894,
+          "unchanged_reload_ns": 274869847,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    },
+    {
+      "repetition": 1,
+      "variant": "grouped-single-flow",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 43207909,
+          "compile_ns": 156920872,
+          "bindings": 744,
+          "app_ns": 2204585,
+          "compile_flow_ns": 0,
+          "reload_ns": 313479821,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 274210581,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 43207909,
+          "compile_ns": 812668203,
+          "bindings": 740,
+          "app_ns": 1602663769,
+          "compile_flow_ns": 349929003,
+          "reload_ns": 247874803,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 247278848,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 43207909,
+          "compile_ns": 706927130,
+          "bindings": 748,
+          "app_ns": 1055336893,
+          "compile_flow_ns": 391940352,
+          "reload_ns": 958756063,
+          "reload_flow_ns": 54075148,
+          "unchanged_reload_ns": 270272192,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "variant": "grouped",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 44745244,
+          "compile_ns": 160860093,
+          "bindings": 744,
+          "app_ns": 2204253,
+          "compile_flow_ns": 0,
+          "reload_ns": 291815587,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 282303870,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 44745244,
+          "compile_ns": 1171573533,
+          "bindings": 740,
+          "app_ns": 2317508304,
+          "compile_flow_ns": 694585286,
+          "reload_ns": 307078409,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 270556879,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 44745244,
+          "compile_ns": 844250332,
+          "bindings": 748,
+          "app_ns": 1548430683,
+          "compile_flow_ns": 505514714,
+          "reload_ns": 1485942954,
+          "reload_flow_ns": 160995159,
+          "unchanged_reload_ns": 411396505,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "variant": "grouped-single-flow",
+      "cases": [
+        {
+          "case": "empty",
+          "preset_ns": 62836889,
+          "compile_ns": 233140361,
+          "bindings": 744,
+          "app_ns": 3048659,
+          "compile_flow_ns": 0,
+          "reload_ns": 434195972,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 397873560,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "stock-without-defaults",
+          "preset_ns": 62836889,
+          "compile_ns": 946445197,
+          "bindings": 740,
+          "app_ns": 1666349440,
+          "compile_flow_ns": 379879309,
+          "reload_ns": 252830184,
+          "reload_flow_ns": 0,
+          "unchanged_reload_ns": 255212645,
+          "unchanged_reload_flow_ns": 0
+        },
+        {
+          "case": "preview",
+          "preset_ns": 62836889,
+          "compile_ns": 727267021,
+          "bindings": 748,
+          "app_ns": 1084428817,
+          "compile_flow_ns": 404217454,
+          "reload_ns": 1002184007,
+          "reload_flow_ns": 72757258,
+          "unchanged_reload_ns": 277705694,
+          "unchanged_reload_flow_ns": 0
+        }
+      ]
+    }
+  ]
+}

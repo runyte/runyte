@@ -59,7 +59,8 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
             if line.starts_with("Binding {") {
                 let line = line
                     .replace(", macro_binding: None", "")
-                    .replace(", retained_default: false", "");
+                    .replace(", retained_default: false", "")
+                    .replace(", retained_modes: None", "");
                 let line = if line.starts_with("Binding { binding_mode:") {
                     let end = line.find(", modes:").expect("binding mode field");
                     format!("Binding {{{}", &line[end + 1..])
