@@ -323,3 +323,22 @@ fn describe_mode_keeps_accepted_sources_when_config_reloads_without_the_keymap()
     assert_eq!(text.matches("accepted.yaml:3").count(), 2, "{text}");
     assert!(!text.contains("rejected.yaml"), "{text}");
 }
+
+#[test]
+fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
+    let config: Config = serde_yaml::from_str(
+        "keys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.open_help();
+    inspect(&mut app, &['j']);
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Supplying mode: help\n"), "{text}");
+    let yaml: serde_yaml::Value =
+        serde_yaml::from_str(app.described_binding.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        yaml["keys"]["bind"]["help"]["j"].as_str(),
+        Some("move-down")
+    );
+}
