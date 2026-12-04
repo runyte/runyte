@@ -16,12 +16,18 @@ Defaults:
 
 | Binding | Action |
 | --- | --- |
-| Ctrl-w p | Toggle last float; create scratch if none exists |
+| Ctrl-w p | Hide all visible floats; else show the set last hidden together; create scratch if none exists |
+| Ctrl-w P | Program `[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]`: always a new scratch float |
+| Ctrl-w c | Hide the focused float |
 | Ctrl-w t / Space t f | Toggle last floating terminal; create if none exists |
 | Space t N | New floating terminal |
 | Space t c | Next floating terminal, including hidden floats, stable creation order |
-| Ctrl-w w | Next visible pane |
+| Space w w | Next visible pane (`Ctrl-w w` removed) |
 | Space t n / :terminal | Terminal in current pane, unchanged |
+
+The `Ctrl-w p`/`P` split, the `f` destination marker and `:merge` were added
+after the first implementation, to keep the `Ctrl-w` namespace small while
+making all floats show and hide together.
 
 All operations use action descriptors and configured bindings, including
 terminal Insert admission. Preserve displaced previous-pane navigation as a

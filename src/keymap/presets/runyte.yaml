@@ -628,7 +628,15 @@ keys:
         role: compatibility
       Ctrl-w p:
         steps:
-          - pane-floating-toggle
+          - pane-floating-toggle-all
+        role: compatibility
+      Ctrl-w P:
+        steps:
+          - pane-floating-open
+          - new-buffer
+          - action: mode-enter
+            arg: normal
+        description: Open a new scratch buffer in a floating pane
         role: compatibility
       Ctrl-w a:
         steps:
@@ -753,14 +761,6 @@ keys:
       Space x ] f: goto-next-syntax-function
       Space x ] c: goto-next-syntax-class
       Space x ] p: goto-next-syntax-parameter
-      Ctrl-w w:
-        steps:
-          - pane-next
-        role: compatibility
-      Ctrl-w Ctrl-w:
-        steps:
-          - pane-next
-        role: compatibility
       Ctrl-w x:
         steps:
           - pane-swap
@@ -1063,7 +1063,15 @@ keys:
         role: compatibility
       Ctrl-w p:
         steps:
-          - pane-floating-toggle
+          - pane-floating-toggle-all
+        role: compatibility
+      Ctrl-w P:
+        steps:
+          - pane-floating-open
+          - new-buffer
+          - action: mode-enter
+            arg: normal
+        description: Open a new scratch buffer in a floating pane
         role: compatibility
       Ctrl-w a:
         steps:
@@ -1071,14 +1079,6 @@ keys:
         role: compatibility
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
-      Ctrl-w w:
-        steps:
-          - pane-next
-        role: compatibility
-      Ctrl-w Ctrl-w:
-        steps:
-          - pane-next
-        role: compatibility
       Ctrl-w x:
         steps:
           - pane-swap

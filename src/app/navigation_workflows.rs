@@ -197,10 +197,19 @@ impl App {
         rows
     }
 
-    fn destination_shown(&self, destination: OpenDestination) -> bool {
-        self.panes
-            .values()
-            .any(|pane| pane.destination() == destination)
+    /// The marker column: `*` when a docked pane shows the destination, `f`
+    /// when only floating panes hold it, shown or hidden, and blank otherwise.
+    fn destination_marker(&self, destination: OpenDestination) -> char {
+        let mut floating = false;
+        for (id, pane) in &self.panes {
+            if pane.destination() == destination {
+                if !self.is_floating(*id) {
+                    return '*';
+                }
+                floating = true;
+            }
+        }
+        if floating { 'f' } else { ' ' }
     }
 
     fn buffer_destination_row(&self, index: usize, buffer: &super::Buffer) -> DestinationRow {
@@ -269,7 +278,7 @@ impl App {
             tint,
             name,
             flags,
-            shown: self.destination_shown(destination),
+            marker: self.destination_marker(destination),
             dimmed: false,
             fields,
             path: buffer.path.clone(),
@@ -316,7 +325,7 @@ impl App {
             tint: RowTint::Terminal,
             name: terminal.name(),
             flags,
-            shown: self.destination_shown(destination),
+            marker: self.destination_marker(destination),
             dimmed: !terminal.live(),
             fields,
             path: None,
@@ -392,11 +401,7 @@ impl App {
             .zip(states)
             .zip(order)
             .map(|((row, state), index)| {
-                let prefix = format!(
-                    "{} {}  ",
-                    if row.shown { '*' } else { ' ' },
-                    pad(&row.kind, kind_width),
-                );
+                let prefix = format!("{} {}  ", row.marker, pad(&row.kind, kind_width),);
                 let name_start = prefix.chars().count();
                 let label = format!("{prefix}{}", pad(&row.name, name_width));
                 let mut tints = vec![TintedRun {
@@ -814,7 +819,7 @@ struct DestinationRow {
     tint: crate::snapshot::RowTint,
     name: String,
     flags: Vec<(&'static str, crate::snapshot::RowTint)>,
-    shown: bool,
+    marker: char,
     dimmed: bool,
     fields: Vec<String>,
     path: Option<std::path::PathBuf>,

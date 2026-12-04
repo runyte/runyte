@@ -28,6 +28,7 @@ mod tests;
 pub enum Owner {
     PaneResize,
     PaneMove,
+    PaneMerge,
     Completion,
     ContextActions,
     Path,
@@ -73,9 +74,10 @@ pub enum Owner {
 }
 
 impl Owner {
-    const ALL: [Self; 44] = [
+    const ALL: [Self; 45] = [
         Self::PaneResize,
         Self::PaneMove,
+        Self::PaneMerge,
         Self::Completion,
         Self::ContextActions,
         Self::Path,
@@ -123,6 +125,7 @@ impl Owner {
         match self {
             Self::PaneResize => "pane-resize",
             Self::PaneMove => "pane-move",
+            Self::PaneMerge => "pane-merge",
             Self::Completion => "completion",
             Self::ContextActions => "context-actions",
             Self::Path => "path",
@@ -214,6 +217,7 @@ impl Owner {
             self,
             Self::PaneResize
                 | Self::PaneMove
+                | Self::PaneMerge
                 | Self::Completion
                 | Self::ContextReview
                 | Self::MergeAcknowledgment
@@ -234,6 +238,15 @@ impl Owner {
         use Action::*;
         match self {
             Self::PaneMove => &[Accept, Cancel, Back, MoveLeft, MoveRight, MoveUp, MoveDown],
+            Self::PaneMerge => &[
+                Accept,
+                Cancel,
+                Back,
+                ExtendLeft,
+                ExtendRight,
+                ExtendUp,
+                ExtendDown,
+            ],
             Self::PaneResize => &[
                 Next,
                 Previous,
@@ -322,6 +335,7 @@ impl Owner {
         match self {
             Self::PaneResize
             | Self::PaneMove
+            | Self::PaneMerge
             | Self::MergePrefix
             | Self::MacroReplay
             | Self::GrammarPrefix
@@ -894,6 +908,9 @@ fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
     if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
         return resize::action(key);
     }
+    if owner == Owner::PaneMerge {
+        return resize::merge_action(key);
+    }
     if matches!(owner, Owner::GrammarPrefix | Owner::KeyHints) {
         return grammar::legacy_action(owner, key);
     }
@@ -993,6 +1010,9 @@ fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
 fn legacy_labels(owner: Owner, action: Action) -> &'static [&'static str] {
     if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
         return resize::labels(action);
+    }
+    if owner == Owner::PaneMerge {
+        return resize::merge_labels(action);
     }
     if owner == Owner::NativePreview {
         return match action {

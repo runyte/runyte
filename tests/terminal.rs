@@ -783,7 +783,7 @@ fn moving_away_from_a_live_terminal_does_not_dim_it() {
 
 #[test]
 fn control_w_focus_preserves_review_until_an_insert_key() {
-    for (split, suffix) in [('v', 'h'), ('s', 'k'), ('v', 'w')] {
+    for (split, suffix) in [('v', 'h'), ('s', 'k')] {
         let mut session = Session::start("/bin/cat");
         let first = session.app.active_terminal().unwrap();
 
@@ -1684,11 +1684,13 @@ fn exiting_a_terminal_preserves_its_pane_when_another_pane_exists() {
     session.app.handle_key(KeyStroke::ctrl('w')).unwrap();
     session.type_text("v");
     assert_eq!(session.app.panes.len(), 2);
+    // The split opened to the right; return left to the terminal.
+    render(&mut session.app, 60, 12);
     session
         .app
         .handle_key(KeyStroke::new(KeyCode::Char('w'), Modifiers::CONTROL))
         .unwrap();
-    session.press(KeyCode::Char('w'));
+    session.press(KeyCode::Char('h'));
     assert!(session.app.active_terminal().is_some());
     assert_eq!(session.app.mode, Mode::Insert);
     session.type_text("exit");
@@ -1877,8 +1879,9 @@ fn close_refuses_a_terminal_and_quit_only_removes_its_pane() {
     assert!(session.app.status.contains("not a buffer"));
 
     session.colon("vsplit");
+    render(&mut session.app, 60, 12);
     session.app.handle_key(KeyStroke::ctrl('w')).unwrap();
-    session.press(KeyCode::Char('w'));
+    session.press(KeyCode::Char('h'));
     assert_eq!(session.app.active_terminal(), Some(id));
     session.colon("quit!");
     assert_eq!(session.app.panes.len(), 1);
@@ -2312,8 +2315,9 @@ fn visiting_a_visible_terminal_focuses_it_and_bring_here_moves_its_single_view()
     assert_eq!(session.app.terminal_of_pane(source), Some(id));
     assert_eq!(session.app.terminal_of_pane(target), None);
 
+    render(&mut session.app, 60, 12);
     session.app.handle_key(KeyStroke::ctrl('w')).unwrap();
-    session.press(KeyCode::Char('w'));
+    session.press(KeyCode::Char('l'));
     assert_eq!(session.app.active_pane, target);
     session.type_text(" tt");
     session.press(KeyCode::Tab);

@@ -24,7 +24,6 @@ false|insert|pane-move-down|Ctrl-w J
 false|insert|pane-move-left|Ctrl-w H
 false|insert|pane-move-right|Ctrl-w L
 false|insert|pane-move-up|Ctrl-w K
-false|insert|pane-next|Ctrl-w w
 false|insert|pane-swap|Ctrl-w x
 false|insert|previous-destination|Ctrl-w p
 false|insert|save|Ctrl-s
@@ -252,7 +251,6 @@ false|replace|pane-move-down|Ctrl-w J
 false|replace|pane-move-left|Ctrl-w H
 false|replace|pane-move-right|Ctrl-w L
 false|replace|pane-move-up|Ctrl-w K
-false|replace|pane-next|Ctrl-w w
 false|replace|pane-swap|Ctrl-w x
 false|replace|previous-destination|Ctrl-w p
 false|replace|save|Ctrl-s
@@ -467,7 +465,6 @@ true|insert|pane-move-down|Ctrl-w J
 true|insert|pane-move-left|Ctrl-w H
 true|insert|pane-move-right|Ctrl-w L
 true|insert|pane-move-up|Ctrl-w K
-true|insert|pane-next|Ctrl-w w
 true|insert|pane-swap|Ctrl-w x
 true|insert|previous-destination|Ctrl-w p
 true|insert|save|Ctrl-s
@@ -694,7 +691,6 @@ true|replace|pane-move-down|Ctrl-w J
 true|replace|pane-move-left|Ctrl-w H
 true|replace|pane-move-right|Ctrl-w L
 true|replace|pane-move-up|Ctrl-w K
-true|replace|pane-next|Ctrl-w w
 true|replace|pane-swap|Ctrl-w x
 true|replace|previous-destination|Ctrl-w p
 true|replace|save|Ctrl-s

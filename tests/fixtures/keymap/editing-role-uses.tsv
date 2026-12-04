@@ -53,7 +53,7 @@ src/app/language_workflows.rs	finish_global_search	1	role adapter: public editin
 src/app/mouse_autoscroll.rs	advance_pointer_autoscroll	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/navigation_workflows.rs	visit_destination	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/navigation_workflows.rs	begin_parent_wait	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/pane_resize.rs	begin_resize	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/pane_resize.rs	begin_layout_draft	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/picker_workflows.rs	activate_finder_target	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/presentation.rs	open_help	1	role adapter: public editing-role identity, lookup or destination selection

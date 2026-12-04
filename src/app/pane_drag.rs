@@ -254,13 +254,11 @@ impl App {
                 Some(PointerDrag::MovePane { expand: true, .. })
             ) =>
             {
-                "extending pane: drag into a neighbour; release to grow to its far edge".to_owned()
+                "merging panes: drag into a neighbour; release to grow to its far edge".to_owned()
             }
             None => "moving pane: release on a layout side, a pane's side, or a pane's middle"
                 .to_owned(),
-            Some(PaneDrop::Expand { .. }) => {
-                "release to extend pane; covered panes close".to_owned()
-            }
+            Some(PaneDrop::Expand { .. }) => "release to merge; covered panes close".to_owned(),
             Some(PaneDrop::Edge { axis, edge }) => {
                 format!("release to move pane to the {} edge", edge_name(axis, edge))
             }
@@ -306,7 +304,7 @@ impl App {
                 if self.active_pane != pane {
                     self.activate_pane(pane);
                 }
-                self.status("extended pane");
+                self.status("Panes merged");
             }
         }
     }
