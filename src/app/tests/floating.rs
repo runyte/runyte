@@ -326,6 +326,53 @@ fn keyboard_move_docked_destinations_support_undo_and_cancel() {
 }
 
 #[test]
+fn keyboard_move_cycles_back_to_the_original_docked_placement() {
+    let mut app = app();
+    app.split(Axis::Horizontal, None).unwrap();
+    app.prepare_view(geometry());
+    let layout = app.layout.clone();
+    let original = app.areas[&app.active_pane];
+    // The previewed area of the moving pane and the preview's detail line.
+    let preview = |app: &mut App| {
+        let view = app.prepare_view(geometry());
+        let resize = app.snapshot(&view).resize.expect("placement preview");
+        let area = resize.panes.iter().find(|pane| pane.active).unwrap().area;
+        (area, resize.detail)
+    };
+    app.begin_placement_preview(true);
+    let (area, detail) = preview(&mut app);
+    assert_eq!(area, original);
+    assert!(detail.starts_with("Original placement"), "{detail}");
+    // Forward through every destination, and once more to the original.
+    let mut destinations = 0;
+    loop {
+        key(&mut app, KeyCode::Right);
+        let (area, detail) = preview(&mut app);
+        if detail.starts_with("Original placement") {
+            assert_eq!(area, original);
+            break;
+        }
+        assert!(detail.starts_with("Move pane"), "{detail}");
+        destinations += 1;
+        assert!(destinations < 64, "the cycle never returned");
+    }
+    assert!(destinations > 1);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.layout, layout);
+    assert!(app.status.contains("original placement"), "{}", app.status);
+    // Backward takes the same number of steps.
+    app.begin_placement_preview(true);
+    for _ in 0..destinations {
+        key(&mut app, KeyCode::Left);
+        assert!(preview(&mut app).1.starts_with("Move pane"));
+    }
+    key(&mut app, KeyCode::Left);
+    assert!(preview(&mut app).1.starts_with("Original placement"));
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.layout, layout);
+}
+
+#[test]
 fn cancelled_float_drag_retains_release_ownership() {
     let mut app = app();
     app.new_float();
