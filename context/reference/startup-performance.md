@@ -52,9 +52,10 @@ small absolute run variation and do not establish a percentage regression.
 
 This is synchronous construction, not frontend readiness. Debug one-minute
 load averages ranged from 3.48 to 107.03 during sampling, so the results do not
-establish an idle-machine latency bound. ARM samples and the plan's repeated CI
-duration comparison remain pending. The marker file is bounded to 4,186 bytes
-at 64 entries, with an 8 KiB read limit; process memo capacity remains eight.
+establish an idle-machine latency bound. Linux ARM64 samples follow below; the
+plan's repeated CI duration comparison remains pending. The marker file is
+bounded to 4,186 bytes at 64 entries, with an 8 KiB read limit; process memo
+capacity remains eight.
 
 Terminal readiness uses separately built ordinary CLI binaries from baseline
 `3125a4fc` and the candidate implementation, with matching profiles and isolated
@@ -76,6 +77,62 @@ time unchanged. [Debug readiness samples](../../benchmarks/results/verified-keym
 and [release readiness samples](../../benchmarks/results/verified-keymap-readiness-release-2026-12-04.json)
 include binary hashes and load. Debug one-minute load ranged from 1.37 to 1.89;
 these are Linux x86-64 results, not ARM results or a cross-machine guarantee.
+
+### Linux ARM64
+
+The same two harnesses ran on a GitHub-hosted `ubuntu-24.04-arm` runner
+(4 CPUs, rustc 1.97.1) through `.github/workflows/keymap-benchmark.yml`, run
+[47319460156](https://github.com/runyte/runyte/actions/runs/47319460156). The
+workflow built baseline `3125a4fc` and candidate `7b884b5e` (the #204 cache plus
+its harnesses) in separate target directories and finished every build before
+timing. It refuses identical baseline and candidate binaries and a candidate
+without its own commit identity. Two earlier runs are not used. One built both
+trees into one target directory, so the candidate binary was the baseline's and
+the readiness harness failed its marker check; the other was diagnostic. These
+rows measure the cache alone, not any later change on `dev`.
+
+First application construction, median milliseconds:
+
+| Profile | Configuration | No store | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | stock-without-defaults | 3507.652 | 3523.921 | 2051.909 |
+| debug | preview | 2369.004 | 2381.975 | 1457.855 |
+| debug | vim-defaults-off | 3717.227 | 3733.058 | 2198.922 |
+| debug | vim-defaults-on | 2935.545 | 2951.115 | 1376.804 |
+| release | stock-without-defaults | 264.021 | 267.779 | 150.325 |
+| release | preview | 169.858 | 174.216 | 98.353 |
+| release | vim-defaults-off | 272.448 | 277.247 | 152.556 |
+| release | vim-defaults-on | 219.646 | 224.702 | 96.759 |
+
+Hits again performed zero measured flow work in every flow-using case, and
+direct public compilation remained verifying. Median miss overhead was at most
+0.55% in debug and 2.57% in release; the empty configuration stayed near 3.5 ms
+(debug) and 1.1 ms (release) in every column.
+
+Terminal readiness, median milliseconds, baseline and candidate built from their
+own commits:
+
+| Profile | Configuration | Baseline | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | vim-defaults-off | 4122.764 | 4136.931 | 2389.865 |
+| debug | vim-defaults-on | 3338.579 | 3353.610 | 1567.705 |
+| release | vim-defaults-off | 335.671 | 341.952 | 201.244 |
+| release | vim-defaults-on | 281.535 | 287.232 | 144.431 |
+
+The largest median miss increase is 2.02% (release, defaults on), within the
+plan's 5% bound. Warm markers reduce readiness by 42.0% and 53.0% in debug and
+by 40.0% and 48.7% in release. All warm runs leave the marker's modification
+time unchanged. One-minute load stayed between 0.78 and 1.84 across both
+harnesses. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-arm64-debug-2026-12-04.json),
+[release construction](../../benchmarks/results/verified-keymaps-arm64-release-2026-12-04.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-arm64-debug-2026-12-04.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-arm64-release-2026-12-04.json).
+They are copied unmodified from the run's artifacts. The
+[run provenance](../../benchmarks/results/verified-keymaps-arm64-provenance-2026-12-04.json)
+holds the exact commits, runner details and every binary's SHA-256. A shared
+runner is not an idle machine, and absolute times do not compare with the x86-64
+host above. Compare columns within one table only.
 
 ## 2026-12-03 — In-process configured-keymap memo
 

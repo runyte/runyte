@@ -1,0 +1,58 @@
+{
+  "description": "Linux ARM64 GitHub Actions run of benchmarks/verified_keymaps.py and benchmarks/verified_keymap_readiness.py for the verified-keymap cache (PR #204). Raw samples are in the sibling *-arm64-*-2026-12-04.json files, copied unmodified from the run's artifacts.",
+  "workflow": ".github/workflows/keymap-benchmark.yml",
+  "workflow_note": "The run used this workflow at workflow_sha 398b7951, started by a push to a temporary benchmark branch. The committed file has the same build, harness and metadata steps; it differs only in being dispatch-only with required inputs, queueing rather than cancelling concurrent runs, and also saving the construction harness's console output.",
+  "run_url": "https://github.com/runyte/runyte/actions/runs/47319460156",
+  "profiles": {
+    "debug": {
+      "baseline": "3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7",
+      "candidate": "7b884b5e43dbe63fc970d22aa024d1c231a5e5dd",
+      "workflow_sha": "398b795110b02df68dc8494c52d2181feb0e3a9d",
+      "run_id": "47319460156",
+      "run_attempt": "1",
+      "profile": "debug",
+      "runs": 10,
+      "runner_os": "Linux",
+      "runner_arch": "ARM64",
+      "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "cpus": 4,
+      "load_after": [
+        1.02392578125,
+        1.11328125,
+        1.00537109375
+      ],
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary_sha256": {
+        "baseline-runyte": "5488dfeb2ab337378d5a60802b52ec41273a5f0b6bb7a2694a7fa800a209b401",
+        "candidate-config-reload": "9e220a3d1bf45df4f8d2e2a02b429825734c8bdc4e7c9928066593804b038f42",
+        "candidate-runyte": "d9d91cd61ddb369214ed47a6e6fab7b87893ba7290d371deb88d1de03aea0206"
+      }
+    },
+    "release": {
+      "baseline": "3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7",
+      "candidate": "7b884b5e43dbe63fc970d22aa024d1c231a5e5dd",
+      "workflow_sha": "398b795110b02df68dc8494c52d2181feb0e3a9d",
+      "run_id": "47319460156",
+      "run_attempt": "1",
+      "profile": "release",
+      "runs": 10,
+      "runner_os": "Linux",
+      "runner_arch": "ARM64",
+      "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "cpus": 4,
+      "load_after": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary_sha256": {
+        "baseline-runyte": "ed1f5655f791297cb8c1ca78a4a2f20d9fc2b31c3593ef93a86de34d685396c7",
+        "candidate-config-reload": "c03f49871b35c2819e63e7c19a2eabb587dd46fe4b4c957071bede4671c01c36",
+        "candidate-runyte": "841850d9c86171e98b4151d6a06a42b9a30f1bdd465394a5be9d83beec6cb9b8"
+      }
+    }
+  }
+}
