@@ -444,7 +444,6 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::AlignViewBottom
         | C::AlignViewMiddle
         | C::OpenTerminalList
-        | C::NewBuffer
         | C::OpenBufferPicker
         | C::Diagnostics
         | C::ListMacros => ActionPolicy {
@@ -1027,6 +1026,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::FocusWindowRight
         | C::ToggleFloatingPane
         | C::NewFloatingPane
+        | C::OpenFloatingPane
+        | C::ToggleAllFloatingPanes
         | C::FloatPane
         | C::DockPane
         | C::HideFloatingPane
@@ -1040,7 +1041,17 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::MovePane => ActionPolicy {
+        // A new scratch buffer is pane content, like a split: `Ctrl-w P`
+        // follows `pane-floating-open` with it from every editing mode.
+        C::NewBuffer => ActionPolicy {
+            global_binding_modes: ALL,
+            effects: &[View],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::MovePane | C::MergePane => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Prompt, Pane],
             count: CountBehavior::Reject,

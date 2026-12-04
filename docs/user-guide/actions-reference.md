@@ -260,7 +260,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `open-all-files-picker` | normal, select | — | — | — | — | last | Open the finder over the project, including files Git ignores |
 | `open-path-file-picker` | normal, select | — | — | — | optional path | last | Open the finder in a chosen path, including files Git ignores |
 | `save` | normal, select, insert, replace | — | — | — | optional path | last | Write the active buffer |
-| `new-buffer` | normal, select | — | — | — | — | any | Open a new scratch buffer |
+| `new-buffer` | normal, select, insert, replace | — | — | — | — | any | Open a new scratch buffer |
 | `open-navigator` | normal, select, insert, replace | — | — | — | — | any | Navigate open buffers and terminals |
 | `previous-destination` | normal, select, insert, replace | — | — | — | — | any | Return to the previous destination in this pane |
 | `session-previous` | normal, select, insert, replace | — | — | — | — | last | Return to the previously visited persistent session |
@@ -295,6 +295,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `pane-focus-right` | normal, select, insert, replace | — | — | — | — | any | Focus the pane to the right |
 | `pane-floating-toggle` | normal, select, insert, replace | — | — | — | — | any | Toggle the last floating pane |
 | `pane-floating-new` | normal, select, insert, replace | — | — | — | — | any | Create a floating scratch pane |
+| `pane-floating-open` | normal, select, insert, replace | — | — | — | — | any | Open this buffer in a new floating pane |
+| `pane-floating-toggle-all` | normal, select, insert, replace | — | — | — | — | any | Show or hide all floating panes |
 | `pane-float` | normal, select, insert, replace | — | — | — | — | any | Float the active pane |
 | `pane-dock` | normal, select, insert, replace | — | — | — | — | any | Dock the active floating pane |
 | `pane-floating-hide` | normal, select, insert, replace | — | — | — | — | any | Hide the active floating pane |
@@ -303,6 +305,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `terminal-floating-new` | normal, select, insert, replace | — | — | — | — | last | Create a floating terminal |
 | `terminal-floating-next` | normal, select, insert, replace | — | — | — | — | any | Focus the next floating terminal |
 | `pane-move` | normal, select, insert, replace | — | — | — | — | last | Preview moving the active pane |
+| `pane-merge` | normal, select, insert, replace | — | — | — | — | last | Preview merging neighbours into this pane |
 | `pane-next` | normal, select, insert, replace | — | — | — | — | any | Focus the next pane |
 | `pane-swap` | normal, select, insert, replace | — | — | — | — | any | Swap this pane's content with the previously focused pane |
 | `pane-move-left` | normal, select, insert, replace | — | — | — | — | any | Move pane to the left edge, full height |
@@ -1004,6 +1007,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `pane-focus-right` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-floating-toggle` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-floating-new` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-floating-open` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-floating-toggle-all` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-float` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-dock` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-floating-hide` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
@@ -1012,6 +1017,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `terminal-floating-new` | background work, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `terminal-floating-next` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-move` | prompt, pane | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-merge` | prompt, pane | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-next` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-swap` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-move-left` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

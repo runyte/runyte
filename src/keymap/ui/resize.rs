@@ -47,3 +47,39 @@ pub(super) fn labels(action: Action) -> &'static [&'static str] {
         _ => &[],
     }
 }
+
+/// `:merge` has no edge to move, so a plain direction absorbs the neighbour on
+/// that side. Shifted directions do the same, so `:resize` habits still work.
+pub(super) fn merge_action(key: KeyStroke) -> Option<Action> {
+    use Action::*;
+    use KeyCode::*;
+    let key = key.canonical_for_binding();
+    if key.modifiers != Modifiers::NONE && key.modifiers != Modifiers::SHIFT {
+        return None;
+    }
+    let shift = key.modifiers.contains(Modifiers::SHIFT);
+    Some(match key.code {
+        Escape if !shift => Cancel,
+        Enter if !shift => Accept,
+        Char('u') | KeyCode::Backspace if !shift => Back,
+        Left | Char('h' | 'H') => ExtendLeft,
+        Right | Char('l' | 'L') => ExtendRight,
+        Up | Char('k' | 'K') => ExtendUp,
+        Down | Char('j' | 'J') => ExtendDown,
+        _ => return None,
+    })
+}
+
+pub(super) fn merge_labels(action: Action) -> &'static [&'static str] {
+    use Action::*;
+    match action {
+        Accept => &["Enter"],
+        Cancel => &["Esc"],
+        Back => &["u", "Backspace"],
+        ExtendLeft => &["h", "Left"],
+        ExtendRight => &["l", "Right"],
+        ExtendUp => &["k", "Up"],
+        ExtendDown => &["j", "Down"],
+        _ => &[],
+    }
+}

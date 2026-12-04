@@ -538,3 +538,213 @@ fn quitting_a_float_hides_it_and_closing_the_last_docked_pane_says_why() {
         app.status
     );
 }
+
+fn keys(app: &mut App, sequence: &str) {
+    for key in KeySequence::parse(sequence).unwrap().as_slice() {
+        app.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+
+fn shown_floats(app: &App) -> Vec<usize> {
+    let mut shown: Vec<_> = app
+        .floating
+        .panes
+        .iter()
+        .filter(|f| f.visible)
+        .map(|f| f.pane)
+        .collect();
+    shown.sort_unstable();
+    shown
+}
+
+#[test]
+fn toggling_all_floats_restores_the_set_hidden_together_and_its_focus() {
+    let mut app = app();
+    app.new_float();
+    let first = app.active_pane;
+    app.new_float();
+    let second = app.active_pane;
+    app.new_float();
+    let third = app.active_pane;
+    // Hidden on its own, so it stays hidden when the others come back.
+    app.hide_float(third);
+    app.focus_placement(first);
+    keys(&mut app, "Ctrl-w p");
+    assert!(shown_floats(&app).is_empty());
+    assert_eq!(app.active_pane, 0);
+    keys(&mut app, "Ctrl-w p");
+    assert_eq!(shown_floats(&app), vec![first, second]);
+    assert_eq!(app.active_pane, first);
+    // Every float shown has its bounds at once, not only the focused one.
+    assert!(app.areas.contains_key(&second));
+    // The stacking order among the restored floats is kept.
+    let order: Vec<_> = app.floating.panes.iter().map(|f| f.pane).collect();
+    assert_eq!(order, vec![third, second, first]);
+}
+
+#[test]
+fn hiding_all_again_after_showing_one_float_keeps_the_hidden_group() {
+    let mut app = app();
+    app.new_float();
+    let first = app.active_pane;
+    app.new_float();
+    let second = app.active_pane;
+    keys(&mut app, "Ctrl-w p");
+    assert!(shown_floats(&app).is_empty());
+    // A third float appears while the group is hidden, then all hide again.
+    keys(&mut app, "Ctrl-w P");
+    let third = app.active_pane;
+    keys(&mut app, "Ctrl-w p");
+    keys(&mut app, "Ctrl-w p");
+    assert_eq!(shown_floats(&app), vec![first, second, third]);
+    assert_eq!(app.active_pane, third);
+    // Hiding one on its own takes it out of the group.
+    keys(&mut app, "Ctrl-w c");
+    keys(&mut app, "Ctrl-w p");
+    keys(&mut app, "Ctrl-w p");
+    assert_eq!(shown_floats(&app), vec![first, second]);
+}
+
+#[test]
+fn shifted_window_p_opens_a_scratch_float_from_insert_and_terminal_insert() {
+    let mut editor = app();
+    editor.enter_named_binding_mode("insert");
+    keys(&mut editor, "Ctrl-w P");
+    assert!(editor.is_floating(editor.active_pane));
+    assert_eq!(editor.active_buffer().kind, BufferKind::Scratch);
+    assert_ne!(editor.active().buffer, editor.panes[&0].buffer);
+    // The program ends in Normal from every mode, as `Space b n` does.
+    assert_eq!(editor.mode, Mode::Normal);
+
+    let mut app = app();
+    let id = app.terminals.insert_test_session(80, 24);
+    app.show_terminal(id);
+    assert_eq!(app.mode, Mode::Insert);
+    keys(&mut app, "Ctrl-w P");
+    assert!(app.is_floating(app.active_pane));
+    assert_eq!(app.active_terminal(), None);
+    assert_eq!(app.active_buffer().kind, BufferKind::Scratch);
+    assert_eq!(app.mode, Mode::Normal);
+    // The docked terminal is untouched.
+    assert_eq!(app.panes[&0].terminal, Some(id));
+}
+
+#[test]
+fn merging_docked_panes_never_lists_a_visible_float_as_closing() {
+    let mut app = app();
+    app.split(Axis::Horizontal, None).unwrap();
+    app.new_float();
+    app.focus_placement(0);
+    app.prepare_view(geometry());
+    app.execute_command("merge").unwrap();
+    let view = app.prepare_view(geometry());
+    let detail = app.snapshot(&view).resize.unwrap().detail;
+    assert!(detail.starts_with("Choose a direction"), "{detail}");
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.floating.panes.len(), 1);
+    assert_eq!(shown_floats(&app).len(), 1);
+}
+
+#[test]
+fn toggling_all_floats_creates_a_scratch_float_or_shows_every_hidden_one() {
+    let mut app = app();
+    let docked_buffer = app.active().buffer;
+    app.execute_command("floating-toggle-all").unwrap();
+    let first = app.active_pane;
+    assert!(app.is_floating(first));
+    assert_ne!(app.active().buffer, docked_buffer);
+    assert_eq!(app.active_buffer().kind, BufferKind::Scratch);
+    app.new_float();
+    let second = app.active_pane;
+    app.hide_float(second);
+    app.hide_float(first);
+    // Nothing was hidden together, so every float comes back.
+    app.execute_command("floating-toggle-all").unwrap();
+    assert_eq!(shown_floats(&app), vec![first, second]);
+    assert_eq!(app.floating.panes.len(), 2);
+}
+
+#[test]
+fn shifted_window_p_always_opens_a_new_scratch_float_in_one_program() {
+    let mut app = app();
+    seed(&mut app, "docked text");
+    let docked_buffer = app.active().buffer;
+    keys(&mut app, "Ctrl-w P");
+    let first = app.active_pane;
+    let first_buffer = app.active().buffer;
+    assert!(app.is_floating(first));
+    assert_ne!(first_buffer, docked_buffer);
+    assert_eq!(app.active_buffer().kind, BufferKind::Scratch);
+    keys(&mut app, "Ctrl-w P");
+    assert_ne!(app.active_pane, first);
+    assert!(app.is_floating(app.active_pane));
+    assert_ne!(app.active().buffer, first_buffer);
+    assert_eq!(shown_floats(&app).len(), 2);
+    // The primitive alone shows what the active pane showed.
+    app.focus_placement(0);
+    app.execute_command("floating-open").unwrap();
+    assert!(app.is_floating(app.active_pane));
+    assert_eq!(app.active().buffer, docked_buffer);
+}
+
+#[test]
+fn a_floating_terminal_leaves_no_scratch_buffer_behind() {
+    let mut app = app();
+    let buffers = app.buffers.len();
+    let id = app.terminals.insert_test_session(80, 24);
+    app.restore_floating_terminal(id);
+    assert!(app.is_floating(app.active_pane));
+    assert_eq!(app.active_terminal(), Some(id));
+    assert_eq!(app.buffers.len(), buffers);
+}
+
+#[test]
+fn window_w_no_longer_cycles_panes() {
+    let mut app = app();
+    app.new_float();
+    let float = app.active_pane;
+    keys(&mut app, "Ctrl-w w");
+    assert_eq!(app.active_pane, float);
+    app.set_editing_role(Mode::Normal);
+    keys(&mut app, "Space w w");
+    assert_eq!(app.active_pane, 0);
+}
+
+#[test]
+fn destination_marker_separates_docked_and_floating_presentations() {
+    let mut app = app();
+    let docked = app.active().buffer;
+    app.new_float();
+    let floating = app.active().buffer;
+    let float = app.active_pane;
+    app.hide_float(float);
+    let marker = |app: &mut App, buffer: usize| {
+        app.open_destination_list(DestinationScope::Buffers);
+        let list = app.list.take().unwrap();
+        list.items
+            .iter()
+            .find(|item| {
+                matches!(
+                    app.list_actions[item.index],
+                    ListAction::Destination(OpenDestination::Buffer(id)) if id == buffer
+                )
+            })
+            .unwrap()
+            .label
+            .chars()
+            .next()
+            .unwrap()
+    };
+    assert_eq!(marker(&mut app, docked), '*');
+    // A hidden float still holds its buffer, so it is marked, but as `f`.
+    assert_eq!(marker(&mut app, floating), 'f');
+    app.focus_placement(float);
+    app.switch_buffer(docked);
+    // A docked presentation wins over a floating one.
+    assert_eq!(marker(&mut app, docked), '*');
+    app.focus_placement(0);
+    app.switch_buffer(floating);
+    assert_eq!(marker(&mut app, floating), '*');
+    assert_eq!(marker(&mut app, docked), 'f');
+}

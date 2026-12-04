@@ -422,12 +422,13 @@ preview focus does not depend on the source editor's selection or link bindings.
 | `Space x o` | not a Helix namespace | `outline` / `syntax-document-outline` | Added · Primary | Opens the immediate Tree-sitter outline without requiring an LSP server; Enter resolves a revision-safe syntax target. |
 | `Space x x/f/u` | not a Helix namespace | toggle / fold all / unfold all syntax regions | Added · Primary | Folds are pane-local. The repeated `x` toggles the region at the cursor; the mnemonic `f` folds every region and `u` unfolds them. The former shifted `Space x F` spelling is unbound. |
 | `Space x [ f/c/p`, `Space x ] f/c/p` | not a Helix namespace | previous / next function, class, or parameter | Added · Primary | Bracket rows remain explorable prefixes with no exact-prefix ambiguity. |
-| `Space w x`; `Ctrl-w x` | no Helix binding; Vim uses `Ctrl-w x` | `pane-swap` | Added · Primary / Compatibility | Exchanges the active pane's complete content with the previously focused pane and follows that content to its new position. The split tree stays fixed, so unlike Vim the panes' positions are not exchanged; `Ctrl-w x` also works from Insert and Terminal Insert, following `Ctrl-w w`. |
-| `Ctrl-w w`, `Ctrl-w Ctrl-w` | rotate view | `pane-next` | Implemented · Compatibility | Cycles layout order. |
+| `Space w x`; `Ctrl-w x` | no Helix binding; Vim uses `Ctrl-w x` | `pane-swap` | Added · Primary / Compatibility | Exchanges the active pane's complete content with the previously focused pane and follows that content to its new position. The split tree stays fixed, so unlike Vim the panes' positions are not exchanged; `Ctrl-w x` also works from Insert and Terminal Insert. |
+| `Space w w` | rotate view | `pane-next` | Implemented · Primary · Deviation | Cycles layout order, then visible floats. The Vim `Ctrl-w w` and `Ctrl-w Ctrl-w` spellings were removed to shrink the `Ctrl-w` window namespace; `pane-next` remains bindable there under `keys`. |
 | `Ctrl-w v`, `Ctrl-w Ctrl-v` | vertical split | `pane-split-vertical` | Implemented · Compatibility | Side-by-side panes. |
 | `Ctrl-w s`, `Ctrl-w Ctrl-s` | horizontal split | `pane-split-horizontal` | Implemented · Compatibility | Stacked panes. |
 | `Ctrl-w h/j/k/l` | directional focus | matching focus commands | Implemented · Compatibility | Ctrl-key suffix aliases are also registered. Arrow suffixes remain unbound so Up and Down can scroll the modal `Ctrl-w` hint popup in Normal and Select. Refused while a pane is maximized by `:zen` or `:fullscreen`, as `next-window` already was: the maximized pane is the only pane keys can reach, so the refusal is stated rather than left to fall out of the frame's geometry. |
 | `Ctrl-w H/J/K/L`, `Space w H/J/K/L` | `swap_view_left/down/up/right` | `pane-move-left/down/up/right` | Added · Deviation | Follows Vim's move-to-edge behavior: moves the active pane to the left/bottom/top/right of the entire layout at full height or width, preserving pane identity and content. It does not swap with a directional neighbor as Helix does. Refused while maximized; an already positioned or lone pane is unchanged. `Ctrl-w` spellings also work in Insert, Replace, and Terminal Insert without leaving the current mode. |
+| `Ctrl-w p`, `Ctrl-w P` | not Helix bindings; Vim uses them for previous window and preview window | `pane-floating-toggle-all`; program `[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]` | Added · Compatibility · Deviation | `Ctrl-w p` hides every visible floating pane, or shows the group last hidden together, or creates a scratch float. `Ctrl-w P` always opens a new scratch buffer in a new float. Both work in Insert, Replace and Terminal Insert. Vim's meanings are not provided; `previous-destination` remains bindable. |
 | `Ctrl-w c` | close window | `pane-close` | Implemented · Compatibility | Quit-shaped `Ctrl-w q`, `Ctrl-w Ctrl-q`, and `Space w q` aliases were removed; `Space w c` remains canonical and `:window-close` / `:wc` is its typed spelling. |
 | `Ctrl-w o` | only window | `pane-only` | Implemented · Compatibility | Keeps buffers but removes other panes. |
 | `Space w =` | not a Helix binding | `pane-equalize` | Added · Primary | Levels the split tree without rearranging it: every pane is given the same width, and then every pane sharing a column the same height. Each boundary is placed by how many pane-wide slots lie on either side of it along its own axis, so one pane beside a stack of two lands a third of the way along. A pane spanning the full width of the editor keeps spanning it, because equalizing moves boundaries rather than panes. Vim's `Ctrl-w =` is the spelling it borrows; no `Ctrl-w` compatibility alias is registered. Normal and Select only, and not a typed command. |
@@ -436,6 +437,7 @@ preview focus does not depend on the source editor's selection or link bindings.
 | `Space w` + window key | window mode | matching window commands | Implemented · Primary | Three-key registry sequences; no hard-coded submode. |
 | `Ctrl-h/j/k/l` | not a Helix binding | matching focus commands | Added · Fast | Off unless `editor.fast_pane_keys` is `true`, in which case the four keys reach the same focus commands as their `Ctrl-w` prefixed spellings, in Normal, Select, Insert, Replace, and Terminal Insert alike. Both spellings focus the destination in the same keystroke without capturing or discarding review: a live Normal terminal destination starts Insert, a reviewed terminal stays in Normal/review, and a document reached from Terminal Insert starts Normal. It is a whole second registry rather than a dispatch exception, so key execution, help, and hints agree about what the keys do. Turning it on shadows Insert/Replace `Ctrl-j` (`insert-newline`) and `Ctrl-k` (`delete-to-line-end`), which leave the registry rather than merely losing dispatch, and removes all four keys from a terminal child. Both prefixed spellings are unaffected. |
 | `:resize` | not a Helix binding | pane resize preview | Added | Tab/Shift-Tab selects a movable edge; hjkl/arrows move it in cells. HJKL/Shift-arrows extends directionally using Shift-Alt-drag geometry. u undoes draft changes, Enter applies, Esc cancels. Replaces the four directional resize commands. UI actions and effective legends share `ui.pane-resize`. |
+| `:merge` | not a Helix binding | `pane-merge` | Added | Keyboard form of Shift-Alt-drag in the resize preview's merge-only variant: plain hjkl/arrows (and their shifted forms) absorb the neighbour on that side, repeated presses reach further, u or Backspace undoes a step, Enter applies, Esc cancels. Docked panes only; refused in a float, under fullscreen/Zen, from the directory tree and with one pane. UI actions share `ui.pane-merge`. No default key. |
 | `:path` | not a Helix binding | `path` | Added | Opens a read-only popup with the active buffer's absolute path, wrapped, for both file and directory buffers. `Tab` opens a nested mnemonic menu offering `s` (copy to the system clipboard) or `r` (copy to the unnamed Runyte register); `j`/`k`/arrows/Shift-Tab move the highlight and Enter runs it. Escape backs out one level at a time: out of the action menu first, then out of the popup. |
 | `Space e` | explorer | `directory-open` | Implemented · Fast | Opens the active buffer's directory as an editable directory buffer. From a file buffer it selects that file, so Enter returns to the same buffer. A rendered Markdown page uses its source document’s directory and selects the source file. A directory buffer uses its own directory; a pathless buffer falls back to the working directory. |
 | `Space E` | explorer | `directory-open-working-directory` | Added · Fast | Opens the editor working directory as an editable directory buffer. `:cd` changes that directory and retargets an active explorer, moving to the directory's workspace when discovery finds a different one. |
@@ -671,7 +673,8 @@ No new default keybinding is assigned.
 ## Session and destination navigation
 
 The Navigator (`Space n`), buffer list (`Space b b`) and terminal list
-(`Space t t`) share one destination list: `*` marks visibility in any pane,
+(`Space t t`) share one destination list: `*` marks a destination a docked pane
+shows and `f` one held only by floating panes (a docked presentation wins),
 TYPE names and colours the kind, NAME holds the path or name with middle
 elision, and STATE collects all applicable flags. All use recent activation
 order, fuzzy name/path filtering, Enter to visit, and a bounded contents
@@ -681,7 +684,7 @@ Tab retains the selected resource's actions. The terminal list includes
 exited terminals after running ones; the Navigator includes only running ones.
 Runyte adds `Space n` as a complete Navigator binding, with `Ctrl-w n` in all
 editor modes and Terminal Insert. Both read the shared registry; `keys.leader`
-and `keys.window` change dispatch, help and hints together. `Ctrl-w p` toggles a floating pane. The rebindable `previous-destination` action returns
+and `keys.window` change dispatch, help and hints together. `Ctrl-w p` shows or hides all floating panes. The rebindable `previous-destination` action returns
 to the previous open buffer/terminal in the active pane. `Ctrl-w a` returns to
 the previously visited persistent session. These are deliberate Runyte additions.
 
@@ -996,13 +999,18 @@ files. See [Repeating a change](../../docs/user-guide/key-bindings.md#repeating-
 ## Floating panes (issue #193)
 
 Floating panes are available for every buffer type and always use full frames.
-`Ctrl-w p` now runs `pane-floating-toggle`; its previous `previous-destination`
-action remains available for rebinding. `Ctrl-w t` and `Space t f` run
+`Ctrl-w p` runs `pane-floating-toggle-all`: it hides every visible float, or
+shows the set last hidden together (every hidden float when none was), or
+creates a scratch float when none exists. `Ctrl-w P` is the program
+`[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]` and always opens a new scratch float.
+`Ctrl-w c` hides one float. The earlier `pane-floating-toggle` (`:floating`)
+and `previous-destination` actions remain available for rebinding. `Ctrl-w t` and `Space t f` run
 `terminal-floating-toggle`; `Space t N` creates a new floating terminal and
 `Space t c` cycles floating terminals, including hidden presentations.
 `Space t n`, `:terminal`, and `terminal-open` preserve current-pane creation.
 Terminal Insert admits the floating toggles through the normal registry.
-`Ctrl-w w` cycles visible docked panes in layout order, then visible floats in
-creation order, independently of raising/z-order. Floats work above docked
-fullscreen/Zen. `:move` uses `ui.pane-move`; `:resize` retains `ui.pane-resize`.
+`Space w w` cycles visible docked panes in layout order, then visible floats in
+creation order, independently of raising/z-order; `Ctrl-w w` is unbound. Floats work above docked
+fullscreen/Zen. `:move` uses `ui.pane-move`; `:resize` retains `ui.pane-resize`;
+`:merge` uses `ui.pane-merge`.
 These are Runyte additions, not Helix compatibility claims.

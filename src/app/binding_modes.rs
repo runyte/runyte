@@ -958,7 +958,11 @@ keys:
         assert_eq!(app.key_binding_scope(), BindingScope::Markdown);
         app.activate_pane(source);
         app.enter_named_binding_mode("insert");
-        for key in KeySequence::parse("Ctrl-w w").unwrap().as_slice() {
+        // Directional focus reads pane geometry, so lay the panes out first.
+        app.prepare_view(crate::ui::frame_geometry(ratatui::layout::Rect::new(
+            0, 0, 100, 32,
+        )));
+        for key in KeySequence::parse("Ctrl-w j").unwrap().as_slice() {
             app.handle_input(InputEvent::Key(*key)).unwrap();
         }
         assert_eq!(app.active_pane, destination);
