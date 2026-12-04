@@ -1188,6 +1188,8 @@ enum Motion {
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    NextParagraphBoundary,
+    PreviousParagraphBoundary,
     NextParagraph,
     PreviousParagraph,
     FirstNonWhitespace,

@@ -666,12 +666,15 @@ editor_commands! {
     ),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
+    MoveLastLine => ("move-last-line", "Move to the last document line"),
     MoveWordForward => ("move-word-forward", "Move to next word start"),
     MoveWordBackward => ("move-word-backward", "Move to previous word start"),
     MoveWordEnd => ("move-word-end", "Move to next word end"),
     MoveLongWordForward => ("move-long-word-forward", "Move to next WORD start"),
     MoveLongWordBackward => ("move-long-word-backward", "Move to previous WORD start"),
     MoveLongWordEnd => ("move-long-word-end", "Move to next WORD end"),
+    GotoNextParagraphBoundary => ("goto-next-paragraph-boundary", "Go to the next blank paragraph boundary"),
+    GotoPreviousParagraphBoundary => ("goto-previous-paragraph-boundary", "Go to the previous blank paragraph boundary"),
     GotoNextParagraph => ("goto-next-paragraph", "Go to the next paragraph"),
     GotoPreviousParagraph => ("goto-previous-paragraph", "Go to the previous paragraph"),
     FindNextChar => ("find-next-char", "Find next character"),
@@ -1312,6 +1315,7 @@ impl EditorCommand {
             | Self::MoveFirstNonWhitespace
             | Self::MoveFileStart
             | Self::MoveFileEnd
+            | Self::MoveLastLine
             | Self::MoveWordForward
             | Self::MoveWordBackward
             | Self::MoveWordEnd
@@ -1319,6 +1323,8 @@ impl EditorCommand {
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
             | Self::GotoNextParagraph
+            | Self::GotoNextParagraphBoundary
+            | Self::GotoPreviousParagraphBoundary
             | Self::GotoPreviousParagraph
             | Self::FindNextChar
             | Self::FindPreviousChar

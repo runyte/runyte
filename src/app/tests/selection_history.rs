@@ -404,3 +404,26 @@ fn selection_history_search_from_lines_is_one_step_and_restores_line_behavior() 
     undo_selection(&mut app);
     assert_eq!(app.active().selection, Selection::point(0));
 }
+
+#[test]
+fn last_document_line_retires_temporary_selection() {
+    for count in [None, std::num::NonZeroUsize::new(2)] {
+        let mut app = document();
+        press(&mut app, 'x');
+        assert_eq!(app.mode, Mode::Select);
+        let execution = match count {
+            Some(count) => crate::command::CommandExecutionContext::resolved(count, None),
+            None => Default::default(),
+        };
+        app.execute(CommandInvocation::editor(EditorCommand::MoveLastLine, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(app.line_select.is_none());
+        assert_eq!(app.active().selection.len(), 1);
+        assert_eq!(app.active().selection.primary().anchor, app.active().head());
+        assert_eq!(
+            app.active_buffer().offset_to_row(app.active().head()),
+            if count.is_some() { 1 } else { 2 }
+        );
+    }
+}

@@ -28,6 +28,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLineEnd
         | C::MoveFirstNonWhitespace
         | C::MoveFileStart
+        | C::MoveLastLine
         | C::MoveFileEnd
         | C::MoveWordForward
         | C::MoveWordBackward
@@ -35,6 +36,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::GotoNextParagraphBoundary
+        | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph
         | C::FindNextChar

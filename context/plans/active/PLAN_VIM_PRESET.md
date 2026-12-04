@@ -57,3 +57,12 @@ measurements and review are complete. Do not merge the PR.
   deterministic precedence; imported tables do not leak retained specialized
   defaults. The prototype shares motion/object tables without YAML anchors.
   Final preset composition still needs to remove its modal-keys inheritance.
+- Gaps 4 and 9: opt-in `move-last-line` excludes the final newline sentinel,
+  interprets line counts and visits the first nonblank character (last
+  whitespace on a whitespace-only row). New paragraph-boundary actions stop
+  on empty separators. Existing motions are unchanged. Prototype coverage
+  includes trailing empty lines, counts, whitespace, paragraph runs and dG;
+  command tests cover temporary selection and terminal admission. Astra
+  review caught and verified fixes for command-lifecycle bypass and the
+  whitespace-only destination. The table now has 119 cases: 115 Vim matches,
+  two documented delimiter differences and two remaining gap-3 cases.

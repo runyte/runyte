@@ -820,6 +820,8 @@ fn move_offset_unsnapped(
         Motion::LongWordForward => word_forward_kind(buffer, offset, true),
         Motion::LongWordBack => word_back_kind(buffer, offset, true),
         Motion::LongWordEnd => word_end(buffer, offset, true),
+        Motion::NextParagraphBoundary => paragraph_boundary(buffer, offset, true),
+        Motion::PreviousParagraphBoundary => paragraph_boundary(buffer, offset, false),
         Motion::NextParagraph => next_paragraph(buffer, offset),
         Motion::PreviousParagraph => previous_paragraph(buffer, offset),
         Motion::FirstNonWhitespace => {
@@ -876,4 +878,42 @@ pub(super) fn previous_paragraph(buffer: &Buffer, offset: Offset) -> Offset {
         row -= 1;
     }
     buffer.line_to_offset(row)
+}
+
+/// Last logical line, excluding only the empty sentinel after a final newline.
+pub(super) fn last_document_row(buffer: &Buffer) -> usize {
+    let last = buffer.last_row();
+    if last > 0 && buffer.line_to_offset(last) == buffer.len_chars() {
+        last - 1
+    } else {
+        last
+    }
+}
+
+/// Paragraph boundaries are empty lines, not whitespace-only lines. Leave
+/// the current run of empty lines first, then stop at the next empty line.
+pub(super) fn paragraph_boundary(buffer: &Buffer, offset: Offset, forward: bool) -> Offset {
+    let last = last_document_row(buffer);
+    let mut row = buffer.offset_to_row(offset).min(last);
+    let mut in_text = buffer.line_len(row) > 0;
+    loop {
+        if forward {
+            if row == last {
+                return buffer.row_end_offset(last, false);
+            }
+            row += 1;
+        } else {
+            if row == 0 {
+                return 0;
+            }
+            row -= 1;
+        }
+        if buffer.line_len(row) == 0 {
+            if in_text {
+                return buffer.line_to_offset(row);
+            }
+        } else {
+            in_text = true;
+        }
+    }
 }

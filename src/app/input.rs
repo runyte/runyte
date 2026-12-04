@@ -4572,6 +4572,15 @@ impl App {
     }
 
     fn execute_editor_command_count(&mut self, command: EditorCommand, count: usize) -> Result<()> {
+        self.execute_editor_command_with_address(command, count, None)
+    }
+
+    fn execute_editor_command_with_address(
+        &mut self,
+        command: EditorCommand,
+        count: usize,
+        address: Option<usize>,
+    ) -> Result<()> {
         self.note_change_command(command);
         use EditorCommand as Command;
         let role = match command {
@@ -4755,6 +4764,7 @@ impl App {
                 self.push_jump();
                 self.motion(Motion::FileStart);
             }
+            Command::MoveLastLine => self.goto_document_line(address),
             Command::MoveFileEnd => {
                 self.push_jump();
                 self.motion(Motion::FileEnd);
@@ -4765,6 +4775,10 @@ impl App {
             Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward, command),
             Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
             Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
+            Command::GotoNextParagraphBoundary => self.motion(Motion::NextParagraphBoundary),
+            Command::GotoPreviousParagraphBoundary => {
+                self.motion(Motion::PreviousParagraphBoundary)
+            }
             Command::GotoNextParagraph => self.motion(Motion::NextParagraph),
             Command::GotoPreviousParagraph => self.motion(Motion::PreviousParagraph),
             Command::FindNextChar
@@ -6574,6 +6588,12 @@ impl App {
                 )?;
             }
             return Ok(());
+        }
+
+        if command == EditorCommand::MoveLastLine {
+            return self.with_selection_action(|app| {
+                app.execute_editor_command_with_address(command, 1, execution.count())
+            });
         }
 
         if let Some(line) = execution.count()

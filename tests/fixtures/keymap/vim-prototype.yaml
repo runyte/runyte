@@ -137,14 +137,14 @@ keys:
       $: move-line-end
       End: move-line-end
       g g: move-file-start # a count is a line number: 12gg
-      G: move-file-end # past a final newline: see the notes at the end
+      G: move-last-line
       f: find-next-char
       t: find-till-next-char
       F: find-previous-char
       T: find-till-previous-char
       '%': match-pair
-      '{': goto-previous-paragraph
-      '}': goto-next-paragraph
+      '{': goto-previous-paragraph-boundary
+      '}': goto-next-paragraph-boundary
       H: goto-window-top
       M: goto-window-center
       L: goto-window-bottom
@@ -304,7 +304,7 @@ keys:
     operator-pending:
       j: [{action: select-line, count: none}, extend-line-below]
       k: [{action: select-line, count: none}, extend-line-above]
-      G: [{action: select-line, count: none}, {action: move-file-end, extend: true}]
+      G: [{action: move-last-line, extend: true}, {action: select-line, count: none}]
       g g: [{action: move-file-start, extend: true}, {action: select-line, count: none}]
       l: [move-right, {action: move-left, count: none}]
       h: [move-left, selection-flip, {action: move-left, count: none}]
@@ -358,10 +358,6 @@ keys:
 #  * Counted x, s, ~, r and i: the count is dropped. Extending N characters
 #    right and back by one works mid-line but joins an empty line and runs
 #    into the next line or past the end of the buffer.
-#  * G lands past a final newline: Runyte treats that position as an empty last
-#    line, so G and Gdd act on it. 5G and 5gg go to line 5.
-#  * } and { go to the start of the next paragraph, not the blank line
-#    between paragraphs.
 #  * ; and , (repeat f/t), ge, ?, gu, gU, Ctrl-v (Visual block),
 #    @@, marks, and Insert-mode Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)

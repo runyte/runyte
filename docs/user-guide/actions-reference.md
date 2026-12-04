@@ -27,6 +27,18 @@ for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
 
+`move-last-line` visits the first nonblank character of the last logical
+line, or its last whitespace character when the line contains only whitespace.
+A count addresses a line, clamped to that same last line. The empty
+sentinel after a final newline is excluded, while actual trailing blank
+lines remain addressable. `move-file-end` keeps its existing behavior.
+
+`goto-next-paragraph-boundary` and `goto-previous-paragraph-boundary` stop on
+empty separator lines. They leave the current run of empty lines before
+finding another separator; whitespace-only lines count as paragraph text.
+At a document boundary they stop at its first or last character. The existing
+paragraph actions continue to move to paragraph starts.
+
 `match-pair` searches from the caret to the first `()`, `[]` or `{}` delimiter
 on the current line, then moves to its balanced partner. It works without a
 syntax tree. Candidate search and pair scanning are bounded to 65,536
@@ -120,12 +132,15 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
+| `move-last-line` | normal, select | address or extent | — | yes | — | any | Move to the last document line |
 | `move-word-forward` | normal, select | repeats | — | yes | — | any | Move to next word start |
 | `move-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous word start |
 | `move-word-end` | normal, select | repeats | — | yes | — | any | Move to next word end |
 | `move-long-word-forward` | normal, select | repeats | — | yes | — | any | Move to next WORD start |
 | `move-long-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous WORD start |
 | `move-long-word-end` | normal, select | repeats | — | yes | — | any | Move to next WORD end |
+| `goto-next-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the next blank paragraph boundary |
+| `goto-previous-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the previous blank paragraph boundary |
 | `goto-next-paragraph` | normal, select | repeats | — | yes | — | any | Go to the next paragraph |
 | `goto-previous-paragraph` | normal, select | repeats | — | yes | — | any | Go to the previous paragraph |
 | `find-next-char` | normal, select | — | — | yes | one character | any | Find next character |
@@ -749,12 +764,15 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
+| `move-last-line` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `move-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `goto-next-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `goto-previous-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-next-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `goto-previous-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `find-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |

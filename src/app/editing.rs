@@ -745,6 +745,28 @@ impl App {
         self.reveal_active_selection_from_folds();
     }
 
+    pub(super) fn goto_document_line(&mut self, one_based: Option<usize>) {
+        let last = super::movement::last_document_row(self.active_buffer());
+        let buffer = self.active_buffer();
+        let row = one_based.unwrap_or(last + 1).saturating_sub(1).min(last);
+        let head = buffer
+            .line_string(row)
+            .chars()
+            .position(|ch| !ch.is_whitespace())
+            .map(|column| buffer.grapheme_floor(buffer.line_to_offset(row) + column))
+            .unwrap_or_else(|| buffer.row_end_offset(row, false));
+        let selection = if self.motion_extends() {
+            self.active()
+                .selection
+                .transform(|range| range.extend_to(head))
+        } else {
+            Selection::point(head)
+        };
+        self.push_jump();
+        self.active_mut().replace_selection(selection);
+        self.reveal_active_selection_from_folds();
+    }
+
     pub(super) fn goto_line(&mut self, one_based: usize) {
         let buffer = self.active_buffer();
         let row = one_based.saturating_sub(1).min(buffer.last_row());

@@ -1130,3 +1130,26 @@ fn configured_terminal_macro_replays_into_the_live_pty_route() {
     );
     assert_eq!(app.mode, Mode::Insert);
 }
+
+#[test]
+fn text_boundary_actions_do_not_touch_the_buffer_behind_terminal_review() {
+    for command in [
+        EditorCommand::MoveLastLine,
+        EditorCommand::GotoNextParagraphBoundary,
+        EditorCommand::GotoPreviousParagraphBoundary,
+    ] {
+        for count in [None, std::num::NonZeroUsize::new(2)] {
+            let (mut app, _) = terminal_app("");
+            seed(&mut app, "first\n\nlast\n");
+            app.set_editing_role(Mode::Normal);
+            let before = app.active().selection.clone();
+            let execution = match count {
+                Some(count) => crate::command::CommandExecutionContext::resolved(count, None),
+                None => Default::default(),
+            };
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(app.active().selection, before, "{command:?}, {count:?}");
+        }
+    }
+}

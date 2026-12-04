@@ -324,6 +324,7 @@ impl EditorCommand {
                     | EditorCommand::MoveLineEnd
                     | EditorCommand::MoveFirstNonWhitespace
                     | EditorCommand::MoveFileStart
+                    | EditorCommand::MoveLastLine
                     | EditorCommand::MoveFileEnd
                     | EditorCommand::MoveWordForward
                     | EditorCommand::MoveWordBackward
@@ -331,6 +332,8 @@ impl EditorCommand {
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::GotoNextParagraphBoundary
+                    | EditorCommand::GotoPreviousParagraphBoundary
                     | EditorCommand::GotoNextParagraph
                     | EditorCommand::GotoPreviousParagraph
                     | EditorCommand::PageUp

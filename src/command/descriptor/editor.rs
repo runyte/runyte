@@ -118,7 +118,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::MoveFileStart | C::MoveFileEnd => ActionPolicy {
+        C::MoveFileStart | C::MoveLastLine | C::MoveFileEnd => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection, View],
             count: CountBehavior::Interpret,
@@ -132,6 +132,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::GotoNextParagraphBoundary
+        | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
