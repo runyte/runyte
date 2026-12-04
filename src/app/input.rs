@@ -2702,6 +2702,7 @@ impl App {
             let resuming_program = self.grammar.program_description().is_some();
             let context = GrammarContext::new(self.mode, self.key_binding_scope(), &self.keymap)
                 .with_binding_mode(self.current_binding_mode())
+                .with_submode(self.submode_return.is_some())
                 .with_recording_macro(self.recording_macro.is_some())
                 .with_register(self.selected_register)
                 .with_explicit_register(
@@ -2790,6 +2791,15 @@ impl App {
                             )
                         )
                     {
+                        if self.status_error
+                            || self.sequence_halted
+                            || matches!(
+                                command_outcome,
+                                Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
+                            )
+                        {
+                            self.leave_failed_submode();
+                        }
                         self.reset_program_input();
                         self.finish_deferred_program_undo();
                         if let Some(replay) = self.macro_replay.as_mut() {
@@ -3124,6 +3134,7 @@ impl App {
             }
             EditorIntent::Notice(notice) => {
                 match notice {
+                    GrammarNotice::BindingNoEffect => self.leave_failed_submode(),
                     GrammarNotice::PendingSequence(sequence) => {
                         self.status(format!("{sequence} …"))
                     }
@@ -3134,6 +3145,7 @@ impl App {
                     GrammarNotice::SequenceCancelled => self.status("key sequence cancelled"),
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
+                        self.leave_failed_submode();
                     }
                     GrammarNotice::AwaitingCharacter(_)
                     | GrammarNotice::AwaitingSecondCharacter { .. }

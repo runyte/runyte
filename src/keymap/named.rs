@@ -847,6 +847,7 @@ pub(super) fn plugin_bindings(
                         motions: None,
                         selection_extent: None,
                         after_each: None,
+                        leave_on_failure: None,
                     },
                 );
                 owners.insert(name);

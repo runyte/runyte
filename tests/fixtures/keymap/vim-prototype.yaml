@@ -60,7 +60,7 @@ modes:
   # and the load-time mode-flow analysis stays within its work bound.
   op-motions: {}
   op-objects: {inherits: op-motions}
-  operator-pending: {inherits: op-objects, motions: extend}
+  operator-pending: {inherits: op-objects, motions: extend, leave-on-failure: true}
   delete-pending:
     inherits: operator-pending
     display-name: d
@@ -249,7 +249,7 @@ keys:
         - cut-selection-for-change
         - {action: mode-enter, arg: insert}
         - selection-collapse-start
-      Y: [{action: move-line-end, extend: true}, yank, selection-collapse-start]
+      Y: yank-line
       r: replace-char
       J: join-lines
       '~': [toggle-case, move-right]

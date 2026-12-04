@@ -176,6 +176,7 @@ that supplies an inspected binding.
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
+| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -231,7 +232,11 @@ Leaving the mode skips its hook: inherited `a` enters Insert without deleting. I
 binding's count, register, undo group and execution bounds. It does not run
 between steps, recursively for its own steps, or for macro wrappers. Replayed
 bindings run their hooks. Failed, no-op and unbound input skips the hook and
-leaves the submode active. Prompt and background actions end execution.
+leaves the submode active by default. `leave-on-failure: true` instead returns
+to the captured source mode without running the hook or replaying the failed
+key. Pending counts, key prefixes and character operands keep waiting. A
+motion that moves only part of its count succeeds. The property is inherited;
+`false` overrides an inherited opt-in. Prompt and background actions end execution.
 
 ```yaml
 modes:

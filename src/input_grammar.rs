@@ -26,6 +26,7 @@ pub struct GrammarContext<'a> {
     scope: BindingScope,
     keymap: &'a Keymap,
     recording_macro: bool,
+    submode: bool,
     selected_register: char,
     explicit_register: bool,
 }
@@ -38,6 +39,7 @@ impl<'a> GrammarContext<'a> {
             scope,
             keymap,
             recording_macro: false,
+            submode: false,
             selected_register: '"',
             explicit_register: false,
         }
@@ -47,6 +49,20 @@ impl<'a> GrammarContext<'a> {
         self.binding_mode = mode;
         self
     }
+    pub(crate) fn with_submode(mut self, submode: bool) -> Self {
+        self.submode = submode;
+        self
+    }
+
+    fn leaves_on_unbound(self) -> bool {
+        self.submode
+            && self.binding_mode.is_some_and(|id| {
+                self.keymap
+                    .mode_graph()
+                    .is_some_and(|graph| graph.leave_on_failure(id))
+            })
+    }
+
     fn lookup(self, sequence: &KeySequence) -> Lookup<'a> {
         if let Some(mode) = self.binding_mode {
             self.keymap.lookup_named(mode, sequence)
@@ -123,6 +139,7 @@ pub enum RangeIntent {
 /// Presentation-neutral state change for status and error surfaces.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GrammarNotice {
+    BindingNoEffect,
     PendingSequence(KeySequence),
     Count(usize),
     SequenceCancelled,
@@ -713,6 +730,16 @@ impl RunyteGrammar {
             )
             .expect("effective binding and hook validated together");
         }
+        if hook_start.is_none()
+            && context.binding_mode.is_some_and(|id| {
+                context
+                    .keymap
+                    .mode_graph()
+                    .is_some_and(|graph| graph.leave_on_failure(id))
+            })
+        {
+            hook_start = Some(body.steps().len());
+        }
         let preflight_count = self.count;
         self.program = Some(ProgramExecution {
             program: body.clone(),
@@ -790,6 +817,13 @@ impl RunyteGrammar {
                         self.carried_register = None;
                     }
                     if !program.body_succeeded || !program.hook_mode_active {
+                        let failed = !program.body_succeeded && program.hook_mode_active;
+                        self.program = None;
+                        return Ok(
+                            failed.then_some(EditorIntent::Notice(GrammarNotice::BindingNoEffect))
+                        );
+                    }
+                    if boundary == program.program.steps().len() {
                         self.program = None;
                         return Ok(None);
                     }
@@ -992,7 +1026,9 @@ impl RunyteGrammar {
             Lookup::NoMatch => {
                 self.carried_count = None;
                 self.carried_register = None;
-                if context.unbound() == crate::keymap::mode_graph::UnboundKeys::Report {
+                if context.leaves_on_unbound()
+                    || context.unbound() == crate::keymap::mode_graph::UnboundKeys::Report
+                {
                     return Ok(GrammarOutput::one(EditorIntent::Notice(
                         GrammarNotice::NoBinding(candidate),
                     )));

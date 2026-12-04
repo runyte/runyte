@@ -79,6 +79,8 @@ pub struct Properties {
     pub motions: Option<Motions>,
     #[serde(default)]
     pub selection_extent: Option<SelectionExtent>,
+    #[serde(default)]
+    pub leave_on_failure: Option<bool>,
     #[serde(
         default,
         deserialize_with = "super::step::present",
@@ -198,6 +200,19 @@ impl ModeGraph {
         }
     }
 
+    pub fn leave_on_failure_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.leave_on_failure.is_some())
+        })
+    }
+
+    pub fn leave_on_failure(&self, id: ModeId) -> bool {
+        self.leave_on_failure_source(id)
+            .and_then(|id| self.get(id)?.authored.leave_on_failure)
+            .unwrap_or(false)
+    }
+
     pub fn after_each(&self, id: ModeId) -> Option<&super::program::Program> {
         self.chain(id)
             .find_map(|id| {
@@ -246,6 +261,7 @@ impl ModeGraph {
                     && a.authored.motions == b.authored.motions
                     && a.authored.selection_extent == b.authored.selection_extent
                     && a.authored.after_each == b.authored.after_each
+                    && a.authored.leave_on_failure == b.authored.leave_on_failure
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })
             && self.roles.len() == other.roles.len()

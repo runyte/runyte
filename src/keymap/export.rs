@@ -296,7 +296,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "modes: {normal: {motions: extend, selection-extent: linewise}, help: {motions: move}}\n",
+            "modes: {normal: {motions: extend, selection-extent: linewise, leave-on-failure: true}, help: {motions: move, leave-on-failure: false}}\n",
             false,
         );
     }

@@ -31,6 +31,9 @@ its rendering and asset limits.
 
 Active work:
 
+- [Vim-style preset](active/PLAN_VIM_PRESET.md): opt-in editing grammar and
+  embedded Vim-style bindings ([#182](https://github.com/runyte/runyte/issues/182)).
+
 - [Verified keymap cache](active/PLAN_VERIFIED_KEYMAP_CACHE.md): remember clean
   flow verification across processes ([#203](https://github.com/runyte/runyte/issues/203)).
 

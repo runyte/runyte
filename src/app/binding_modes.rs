@@ -203,6 +203,22 @@ impl App {
         self.reenter_carried_mode(mode, name);
     }
 
+    pub(super) fn leave_failed_submode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if !self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.leave_on_failure(id))
+        }) {
+            return;
+        }
+        if let Some(origin) = self.submode_return.take() {
+            self.reset_program_input();
+            self.selected_register = '"';
+            self.restore_binding_mode(origin.mode, origin.name.as_deref());
+        }
+    }
+
     pub(super) fn cancel_submode(&mut self, key: crate::input::KeyStroke) -> bool {
         if key != crate::input::KeyStroke::plain(crate::input::KeyCode::Escape)
             || !self.grammar.pending_sequence().is_empty()

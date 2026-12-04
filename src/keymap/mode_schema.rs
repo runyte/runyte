@@ -34,6 +34,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend.",
     },
     Property {
+        name: "leave-on-failure",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Return from a submode after failed, no-op or unbound input, without running its hook.",
+    },
+    Property {
         name: "after-each",
         values: "A program; null disables inheritance",
         default: "inherited value, or none",
