@@ -632,11 +632,7 @@ keys:
         role: compatibility
       Ctrl-w P:
         steps:
-          - pane-floating-open
-          - new-buffer
-          - action: mode-enter
-            arg: normal
-        description: Open a new scratch buffer in a floating pane
+          - pane-floating-new
         role: compatibility
       Ctrl-w a:
         steps:
@@ -1067,11 +1063,7 @@ keys:
         role: compatibility
       Ctrl-w P:
         steps:
-          - pane-floating-open
-          - new-buffer
-          - action: mode-enter
-            arg: normal
-        description: Open a new scratch buffer in a floating pane
+          - pane-floating-new
         role: compatibility
       Ctrl-w a:
         steps:

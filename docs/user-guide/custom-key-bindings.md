@@ -930,10 +930,14 @@ Floating actions are `pane-floating-toggle-all`, `pane-floating-open`,
 `pane-dock`, `pane-floating-hide`, `pane-floating-hide-all`,
 `terminal-floating-toggle`, `terminal-floating-new`, and
 `terminal-floating-next`. `pane-floating-open` opens a float showing the active
-buffer, so a program can fill it: the default `Ctrl-w P` is
-`[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]`. The
-existing `terminal-open` action retains current-pane creation and can replace the default `Ctrl-w t` toggle. `pane-move` opens the
-movement preview. These actions can be assigned in terminal input modes.
+buffer, so a program can fill it, such as
+`[pane-floating-open, open-navigator]`. Opening a float can change the mode, so
+a later step must be available in every mode; `open-file-picker`, for one, is
+refused there. The default `Ctrl-w P` runs `pane-floating-new`, which opens a
+scratch float in one action. The existing `terminal-open` action retains
+current-pane creation and can replace the default `Ctrl-w t` toggle.
+`pane-move` opens the movement preview. These actions can be assigned in
+terminal input modes.
 
 Pane drag gestures can be changed independently of keyboard bindings:
 

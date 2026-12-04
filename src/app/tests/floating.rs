@@ -613,8 +613,10 @@ fn shifted_window_p_opens_a_scratch_float_from_insert_and_terminal_insert() {
     assert!(editor.is_floating(editor.active_pane));
     assert_eq!(editor.active_buffer().kind, BufferKind::Scratch);
     assert_ne!(editor.active().buffer, editor.panes[&0].buffer);
-    // The program ends in Normal from every mode, as `Space b n` does.
-    assert_eq!(editor.mode, Mode::Normal);
+    // One action, not a program: Insert continues in the new scratch.
+    assert_eq!(editor.mode, Mode::Insert);
+    keys(&mut editor, "x");
+    assert_eq!(editor.active_buffer().text().to_string(), "x");
 
     let mut app = app();
     let id = app.terminals.insert_test_session(80, 24);
@@ -624,6 +626,7 @@ fn shifted_window_p_opens_a_scratch_float_from_insert_and_terminal_insert() {
     assert!(app.is_floating(app.active_pane));
     assert_eq!(app.active_terminal(), None);
     assert_eq!(app.active_buffer().kind, BufferKind::Scratch);
+    // Leaving a terminal for a text pane returns to Normal.
     assert_eq!(app.mode, Mode::Normal);
     // The docked terminal is untouched.
     assert_eq!(app.panes[&0].terminal, Some(id));
@@ -666,7 +669,7 @@ fn toggling_all_floats_creates_a_scratch_float_or_shows_every_hidden_one() {
 }
 
 #[test]
-fn shifted_window_p_always_opens_a_new_scratch_float_in_one_program() {
+fn shifted_window_p_always_opens_a_new_scratch_float() {
     let mut app = app();
     seed(&mut app, "docked text");
     let docked_buffer = app.active().buffer;
@@ -686,6 +689,45 @@ fn shifted_window_p_always_opens_a_new_scratch_float_in_one_program() {
     app.execute_command("floating-open").unwrap();
     assert!(app.is_floating(app.active_pane));
     assert_eq!(app.active().buffer, docked_buffer);
+}
+
+#[test]
+fn pane_floating_open_composes_in_a_configured_program() {
+    let config: Config = serde_yaml::from_str(
+        "keys:\n  bind:\n    normal:\n      F6:\n        steps: [pane-floating-open, open-navigator]\n",
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.prepare_view(geometry());
+    assert!(
+        app.key_configuration_errors().is_empty(),
+        "{:?}",
+        app.key_configuration_errors()
+    );
+    seed(&mut app, "docked text");
+    let docked_buffer = app.active().buffer;
+    keys(&mut app, "F6");
+    assert!(app.is_floating(app.active_pane));
+    assert_eq!(app.active().buffer, docked_buffer);
+    assert!(app.navigator_open());
+}
+
+#[test]
+fn a_step_after_pane_floating_open_must_be_available_in_every_mode() {
+    // Opening a float can change the mode (from a terminal, for one), so a
+    // following step limited to Normal and Select is refused, not run late.
+    let config: Config = serde_yaml::from_str(
+        "keys:\n  bind:\n    normal:\n      F6:\n        steps: [pane-floating-open, open-file-picker]\n",
+    )
+    .unwrap();
+    let app = App::new(config, None).unwrap();
+    assert!(
+        app.key_configuration_errors()
+            .iter()
+            .any(|error| error.contains("open-file-picker is unavailable")),
+        "{:?}",
+        app.key_configuration_errors()
+    );
 }
 
 #[test]
