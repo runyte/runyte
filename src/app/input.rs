@@ -4820,6 +4820,7 @@ impl App {
             | Command::FindTillNextChar
             | Command::FindTillPreviousChar
             | Command::ReplaceChar
+            | Command::ReplaceCharacters
             | Command::SurroundAdd
             | Command::SurroundReplace
             | Command::SurroundDelete
@@ -4859,6 +4860,10 @@ impl App {
             Command::OpenLineBelow => self.open_line(false),
             Command::OpenLineAbove => self.open_line(true),
             Command::ToggleCase => self.toggle_case(),
+            Command::CutCharacters => self.cut_characters(count, false),
+            Command::CutCharactersForChange => self.cut_characters(count, true),
+            Command::ToggleCaseCharacters => self.toggle_case_characters(count),
+            Command::YankLines => self.yank_lines(count),
             Command::SelectionUndo => self.restore_selection_history(false),
             Command::SelectionRedo => self.restore_selection_history(true),
             Command::Undo => self.undo(),
@@ -6572,7 +6577,7 @@ impl App {
                         )?;
                         return Ok(());
                     }
-                    EditorCommand::ReplaceChar => {
+                    EditorCommand::ReplaceChar | EditorCommand::ReplaceCharacters => {
                         self.action_failed(format!(
                             "replace character needs a buffer · {} shows this pane's again",
                             self.binding_label(EditorCommand::LeaveTerminal)
@@ -6593,6 +6598,13 @@ impl App {
             }
             match command {
                 EditorCommand::ReplaceChar => self.replace_with_char(character),
+                EditorCommand::ReplaceCharacters => {
+                    if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                        self.replace_characters(execution.repetitions(), character);
+                    } else {
+                        self.action_failed("replace characters needs a text buffer");
+                    }
+                }
                 EditorCommand::SurroundAdd => self.surround_add(character),
                 EditorCommand::SurroundReplace => {
                     let replacement = execution
@@ -6691,7 +6703,11 @@ impl App {
         }
         if matches!(
             command,
-            EditorCommand::TerminalPaste
+            EditorCommand::CutCharacters
+                | EditorCommand::CutCharactersForChange
+                | EditorCommand::ToggleCaseCharacters
+                | EditorCommand::YankLines
+                | EditorCommand::TerminalPaste
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
                 | EditorCommand::PasteAfterOrReplace

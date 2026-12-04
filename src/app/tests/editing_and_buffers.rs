@@ -4278,3 +4278,77 @@ fn clipboard_empty_error_and_refusal_preserve_mode_without_image_storage() {
         }
     }
 }
+
+#[test]
+fn counted_edits_restore_ordinary_caret_semantics() {
+    for semantics in [
+        SelectionSemantics::HalfOpen,
+        SelectionSemantics::ExclusiveMotion,
+    ] {
+        for (command, character, expected) in [
+            (EditorCommand::CutCharacters, None, "a\n"),
+            (EditorCommand::ReplaceCharacters, Some('X'), "aXd\n"),
+            (EditorCommand::ToggleCaseCharacters, None, "aBC\n"),
+        ] {
+            let mut app = App::new(Config::default(), None).unwrap();
+            seed(&mut app, "abcd\n");
+            app.active_mut().replace_selection(Selection::point(1));
+            app.active_mut().mark_selection_semantics(semantics);
+            let execution = crate::command::CommandExecutionContext::resolved(
+                std::num::NonZeroUsize::new(2).unwrap(),
+                character,
+            );
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(
+                app.active().selection_semantics(),
+                SelectionSemantics::Runyte
+            );
+            app.execute(
+                CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                app.active_buffer().to_string(),
+                expected,
+                "{command:?} {semantics:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn counted_actions_end_temporary_selection_without_changing_mode() {
+    for command in [
+        EditorCommand::YankLine,
+        EditorCommand::YankLines,
+        EditorCommand::ReplaceChar,
+        EditorCommand::ReplaceCharacters,
+        EditorCommand::CutCharacters,
+        EditorCommand::CutCharactersForChange,
+        EditorCommand::ToggleCaseCharacters,
+    ] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, "abcdef\n");
+        press(&mut app, 'x');
+        assert_eq!(app.mode, Mode::Select);
+        assert!(app.line_select.is_some());
+        let before = app.active().selection.clone();
+        let character = matches!(
+            command,
+            EditorCommand::ReplaceChar | EditorCommand::ReplaceCharacters
+        )
+        .then_some('X');
+        let execution = crate::command::CommandExecutionContext::resolved(
+            std::num::NonZeroUsize::MIN,
+            character,
+        );
+        app.execute(CommandInvocation::editor(command, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.mode, Mode::Select, "{command:?}");
+        assert!(app.line_select.is_none(), "{command:?}");
+        if matches!(command, EditorCommand::YankLine | EditorCommand::YankLines) {
+            assert_eq!(app.active().selection, before, "{command:?}");
+        }
+    }
+}

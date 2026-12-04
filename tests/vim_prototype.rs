@@ -179,14 +179,41 @@ const CASES: &[Case] = &[
     vim("di\"", "say \"hi there\"\n", 6, "d i \"", "say \"\"\n", N),
     vim("da[", "x[1, 2]y\n", 2, "d a [", "xy\n", N),
     vim("x", "abc\n", 0, "x", "bc\n", N),
-    gap(
-        "3: counts on single-key edits",
-        "3x",
-        "abcdef\n",
+    vim("3x", "abcdef\n", 0, "3 x", "def\n", N),
+    vim("3x register", "abcdef\n", 0, "3 x P", "abcdef\n", N),
+    vim("3x one undo", "abcdef\n", 0, "3 x u", "abcdef\n", N),
+    vim("3x dot", "abcdefghij\n", 0, "3 x .", "ghij\n", N),
+    vim(
+        "3x replacement dot count",
+        "abcdefghij\n",
         0,
-        "3 x",
-        "def\n",
-        "bcdef\n",
+        "3 x 2 .",
+        "fghij\n",
+        N,
+    ),
+    vim("3x stops at line end", "ab\ncd\n", 0, "3 x", "\ncd\n", N),
+    vim("3s", "abcdef\n", 0, "3 s Z Esc", "Zdef\n", N),
+    vim("3s one undo", "abcdef\n", 0, "3 s Z Esc u", "abcdef\n", N),
+    vim("s empty line", "\n", 0, "s Z Esc", "Z\n", N),
+    vim("3~", "abcdef\n", 0, "3 ~", "ABCdef\n", N),
+    vim("3~ advances", "abcdef\n", 0, "3 ~ x", "ABCef\n", N),
+    vim("3r", "abcdef\n", 0, "3 r Z", "ZZZdef\n", N),
+    vim("3r cursor", "abcdef\n", 0, "3 r Z x", "ZZdef\n", N),
+    vim(
+        "3r refuses short line",
+        "ab\ncd\n",
+        0,
+        "3 r Z",
+        "ab\ncd\n",
+        N,
+    ),
+    vim("3r one undo", "abcdef\n", 0, "3 r Z u", "abcdef\n", N),
+    vim(
+        "2Y",
+        "one\ntwo\nthree\n",
+        1,
+        "2 Y P",
+        "one\ntwo\none\ntwo\nthree\n",
         N,
     ),
     vim("X", "abc\n", 2, "X", "ac\n", N),
@@ -707,4 +734,46 @@ fn pair_motion_keeps_grapheme_boundaries() {
     let (_root, mut editor) = self::editor("(\u{0600})\n", 0);
     press(&mut editor, "v %");
     assert_eq!(editor.active_selection().primary().head, 1);
+}
+
+#[test]
+fn counted_character_edits_keep_graphemes_and_one_undo_unit() {
+    use runyte::selection::Range;
+    for (text, heads, keys, expected) in [
+        ("a\u{301}👩\u{200d}💻z\n", vec![0], "2 x", "z\n"),
+        ("a\u{301}👩\u{200d}💻z\n", vec![0], "2 r X", "XXz\n"),
+        ("ßab\n", vec![0], "~", "SSab\n"),
+        ("abcdef\nABCDEFG\n", vec![0, 7], "3 x", "def\nDEFG\n"),
+        ("ab\nABCDEF\n", vec![0, 3], "3 r X", "ab\nABCDEF\n"),
+    ] {
+        let (_root, mut editor) = editor(text, heads[0]);
+        let original = Selection::new(heads.into_iter().map(Range::point).collect(), 0);
+        editor.set_active_selection(original.clone());
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        if expected != text {
+            press(&mut editor, "u");
+            assert_eq!(editor.active_text(), text, "undo {keys}");
+        }
+    }
+    let (_root, mut editor) = editor("ßab\n", 0);
+    press(&mut editor, "~ x");
+    assert_eq!(editor.active_text(), "SSb\n");
+}
+
+#[test]
+fn runyte_selection_edits_still_leave_the_count_for_a_later_motion() {
+    let root = OwnedTempDir::new().unwrap();
+    let config: Config = serde_yaml::from_str(
+        "editor: {scratch_markdown: false}\nkeys: {bind: {normal: {F6: [cut-selection, move-right]}}}",
+    ).unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
+    assert!(editor.key_configuration_errors().is_empty());
+    editor
+        .apply_transaction(Transaction::insert(0, "abcdefgh\n"))
+        .unwrap();
+    editor.set_active_selection(Selection::point(0));
+    press(&mut editor, "3 F6");
+    assert_eq!(editor.active_text(), "bcdefgh\n");
+    assert_eq!(editor.active_selection().primary().head, 3);
 }

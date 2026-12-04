@@ -217,9 +217,9 @@ keys:
       g ~: {action: mode-enter, arg: case-pending, keep-count: true, keep-register: true}
 
       # Single-key edits
-      x: [cut-selection, selection-collapse]
+      x: cut-characters
       X: [move-left, cut-selection, selection-collapse]
-      s: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       S: [select-line, cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       D: [{action: move-line-end, extend: true}, cut-selection, selection-collapse]
       C:
@@ -227,10 +227,10 @@ keys:
         - cut-selection-for-change
         - {action: mode-enter, arg: insert}
         - selection-collapse-start
-      Y: yank-line
-      r: replace-char
+      Y: yank-lines
+      r: replace-characters
       J: join-lines
-      '~': [toggle-case, move-right]
+      '~': toggle-case-characters
       p: [paste-after, selection-collapse]
       P: [paste-before, selection-collapse]
       u: undo

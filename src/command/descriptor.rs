@@ -290,6 +290,9 @@ impl EditorCommand {
                 EditorCommand::RepeatLastChange
                     | EditorCommand::Yank
                     | EditorCommand::YankLine
+                    | EditorCommand::YankLines
+                    | EditorCommand::CutCharacters
+                    | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
                     | EditorCommand::PasteAfter

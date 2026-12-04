@@ -3476,6 +3476,186 @@ impl App {
         self.normalize_buffer_for_insert(buffer_id, for_change);
     }
 
+    /// A count is a forward grapheme extent on each caret's logical line.
+    /// Build it once so a cut writes the whole extent to its register and a
+    /// case conversion cannot revisit a character it has already changed.
+    fn counted_character_selection(&self, count: usize, complete: bool) -> Option<Selection> {
+        let buffer = self.active_buffer();
+        let mut ranges = Vec::new();
+        for range in self.active().selection.ranges() {
+            let from = range.head;
+            let row = buffer.offset_to_row(from);
+            let end = buffer.line_to_offset(row) + buffer.line_len(row);
+            let mut to = from.min(end);
+            let mut remaining = count.max(1);
+            while remaining > 0 && to < end {
+                to = buffer.next_grapheme(to).min(end);
+                remaining -= 1;
+            }
+            if complete && remaining != 0 {
+                return None;
+            }
+            ranges.push(Range::new(from.min(end), to));
+        }
+        Some(Selection::new(
+            ranges,
+            self.active().selection.primary_index(),
+        ))
+    }
+
+    pub(super) fn cut_characters(&mut self, count: usize, for_change: bool) {
+        let selection = self.counted_character_selection(count, false).unwrap();
+        let buffer = self.active_buffer();
+        let spans: Vec<_> = selection
+            .ranges()
+            .iter()
+            .filter(|r| !r.is_empty())
+            .collect();
+        if spans.is_empty() {
+            self.sequence_halted = !for_change;
+            return;
+        }
+        let text = spans
+            .iter()
+            .map(|r| buffer.slice(r.from(), r.to()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let changes = spans
+            .iter()
+            .map(|r| Change::new(r.from(), r.to(), ""))
+            .collect();
+        self.write_selected_register(Register {
+            text,
+            linewise: false,
+            directory: None,
+        });
+        self.finish_delete(self.active().buffer, changes, for_change);
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
+    }
+
+    pub(super) fn replace_characters(&mut self, count: usize, replacement: char) {
+        let Some(selection) = self.counted_character_selection(count, true) else {
+            self.action_failed("not enough characters on the line");
+            return;
+        };
+        let buffer = self.active_buffer();
+        let changes = selection
+            .ranges()
+            .iter()
+            .map(|range| {
+                let mut at = range.from();
+                let mut text = String::new();
+                while at < range.to() {
+                    text.push(replacement);
+                    at = buffer.next_grapheme(at);
+                }
+                Change::new(range.from(), range.to(), text)
+            })
+            .collect();
+        let transaction = Transaction::new(changes);
+        let ends = selection
+            .transform(|range| Range::point(transaction.map_offset(range.to(), Assoc::After)));
+        if self.edit(transaction) {
+            let buffer = self.active_buffer();
+            let selection =
+                ends.transform(|range| Range::point(buffer.previous_grapheme(range.head)));
+            self.active_mut().replace_selection(selection);
+            self.active_mut()
+                .mark_selection_semantics(SelectionSemantics::Runyte);
+            self.normalize_buffer(self.active().buffer);
+        }
+    }
+
+    pub(super) fn toggle_case_characters(&mut self, count: usize) {
+        let selection = self.counted_character_selection(count, false).unwrap();
+        let buffer = self.active_buffer();
+        let changes = selection
+            .ranges()
+            .iter()
+            .filter(|range| !range.is_empty())
+            .map(|range| {
+                let text = buffer
+                    .slice(range.from(), range.to())
+                    .chars()
+                    .flat_map(|ch| {
+                        if ch.is_lowercase() {
+                            ch.to_uppercase().collect::<Vec<_>>()
+                        } else {
+                            ch.to_lowercase().collect::<Vec<_>>()
+                        }
+                    })
+                    .collect::<String>();
+                Change::new(range.from(), range.to(), text)
+            })
+            .collect();
+        let transaction = Transaction::new(changes);
+        let carets = selection
+            .transform(|range| Range::point(transaction.map_offset(range.to(), Assoc::After)));
+        self.edit(transaction);
+        self.active_mut().replace_selection(carets);
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
+        self.normalize_buffer(self.active().buffer);
+    }
+
+    /// Yank a counted run of lines from each caret without changing selection.
+    pub(super) fn yank_lines(&mut self, count: usize) {
+        let buffer = self.active_buffer();
+        let last = super::movement::last_document_row(buffer);
+        let mut rows = self
+            .active()
+            .selection
+            .ranges()
+            .iter()
+            .flat_map(|range| {
+                let first = buffer.offset_to_row(range.head).min(last);
+                first..=first.saturating_add(count.max(1) - 1).min(last)
+            })
+            .collect::<Vec<_>>();
+        rows.sort_unstable();
+        rows.dedup();
+        let directory = if buffer.is_directory() {
+            let entries = rows
+                .iter()
+                .map(|&row| buffer.directory_transfer_at(row))
+                .collect::<Result<Vec<_>>>();
+            match entries {
+                Ok(entries) => {
+                    let entries = entries.into_iter().flatten().collect::<Vec<_>>();
+                    (!entries.is_empty()).then_some(DirectoryRegister {
+                        entries,
+                        mode: TransferMode::Copy,
+                    })
+                }
+                Err(error) => {
+                    self.action_failed(error.to_string());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let text = rows
+            .into_iter()
+            .map(|row| {
+                format!(
+                    "{}{}",
+                    buffer.line_string(row),
+                    line_terminator(buffer, row)
+                        .map(|(terminator, _)| terminator)
+                        .unwrap_or_else(|| preferred_line_ending(buffer, row))
+                )
+            })
+            .collect();
+        self.write_selected_register(Register {
+            text,
+            linewise: true,
+            directory,
+        });
+        self.status("yanked");
+    }
+
     pub(super) fn replace_with_char(&mut self, replacement: char) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();

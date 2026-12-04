@@ -59,6 +59,21 @@ Regenerate the block below with `cargo run --example action_reference`.
 <a id="persistent-session-actions"></a>
 <a id="language-server-actions"></a>
 <a id="clipboard-register-and-macro-actions"></a>
+Counted caret edits are opt-in actions. `cut-characters`,
+`cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
+use the count as a forward extent of whole graphemes on each caret's line.
+Cuts stop at the line end and write the complete extent to the selected
+register. Replacement refuses the entire edit if any caret lacks enough
+characters. Case conversion advances past the changed extent; replacement
+lands on its last character. These actions leave ordinary carets afterward.
+`cut-characters-for-change` permits an insertion caret at the end of the line;
+follow it with `mode-enter` targeting `insert` to enter Insert.
+
+`yank-lines` copies the counted lines starting at each caret and preserves
+selection and mode. In directory buffers its file payload covers exactly the
+same rows as its text. Existing selection-wide actions retain their original
+count policies.
+
 <!-- action-reference:start -->
 
 Use these names in `keys.bind`. Modes are independent. Position is `any` when another
@@ -86,6 +101,11 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `surround-replace` | normal, select | — | — | — | two characters | any | Replace the surrounding pair |
 | `surround-delete` | normal, select | — | — | — | one character | any | Delete the surrounding pair |
 | `toggle-case` | normal, select | — | — | — | — | any | Switch case of the selection |
+| `cut-characters` | normal, select | address or extent | yes | — | — | any | Cut counted characters on this line |
+| `cut-characters-for-change` | normal, select | address or extent | yes | — | — | any | Change counted characters on this line |
+| `toggle-case-characters` | normal, select | address or extent | — | — | — | any | Toggle counted characters and advance |
+| `replace-characters` | normal, select | address or extent | — | — | one character | any | Replace counted characters on this line |
+| `yank-lines` | normal, select | address or extent | yes | — | — | any | Yank counted lines, keeping the caret |
 | `undo` | normal, select | repeats | — | — | — | any | Undo the last change |
 | `redo` | normal, select | repeats | — | — | — | any | Redo the last change |
 | `yank` | normal, select | — | yes | — | — | any | Yank the selection or character |
@@ -793,6 +813,11 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `surround-replace` | character input, text | not accepted | false | false | two characters | none | two Unicode scalars (old, new); replaces both operands |  | atomic operation |
 | `surround-delete` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `toggle-case` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters-for-change` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `toggle-case-characters` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `replace-characters` | character input, text, selection | interpreted as an address or extent | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `yank-lines` | register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
 | `selection-undo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `selection-redo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `undo` | text | repeats | false | false | none | none | palette argument, if any |  | atomic operation |

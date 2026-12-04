@@ -627,12 +627,15 @@ impl RunyteGrammar {
         let count = self.count.take();
         match availability {
             BindingAvailability::Implemented => {
-                let repetitions =
-                    if count.is_some_and(|count| count > 1) && runyte_repeats_for_count(command) {
-                        count.expect("checked count")
-                    } else {
-                        1
-                    };
+                let repetitions = if count.is_some_and(|count| count > 1)
+                    && (runyte_repeats_for_count(command)
+                        || command.descriptor().policy.count
+                            == crate::command::descriptor::CountBehavior::Interpret)
+                {
+                    count.expect("checked count")
+                } else {
+                    1
+                };
                 if command.takes_character() {
                     self.awaiting_character = Some((command, repetitions));
                     return Ok(EditorIntent::Notice(GrammarNotice::AwaitingCharacter(

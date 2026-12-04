@@ -696,6 +696,11 @@ editor_commands! {
     SurroundReplace => ("surround-replace", "Replace the surrounding pair"),
     SurroundDelete => ("surround-delete", "Delete the surrounding pair"),
     ToggleCase => ("toggle-case", "Switch case of the selection"),
+    CutCharacters => ("cut-characters", "Cut counted characters on this line"),
+    CutCharactersForChange => ("cut-characters-for-change", "Change counted characters on this line"),
+    ToggleCaseCharacters => ("toggle-case-characters", "Toggle counted characters and advance"),
+    ReplaceCharacters => ("replace-characters", "Replace counted characters on this line"),
+    YankLines => ("yank-lines", "Yank counted lines, keeping the caret"),
     SelectionUndo => ("selection-undo", "Undo the last selection change"),
     SelectionRedo => ("selection-redo", "Redo the last selection change"),
     Undo => ("undo", "Undo the last change"),
@@ -1353,6 +1358,11 @@ impl EditorCommand {
             | Self::SurroundReplace
             | Self::SurroundDelete
             | Self::ToggleCase
+            | Self::CutCharacters
+            | Self::CutCharactersForChange
+            | Self::ToggleCaseCharacters
+            | Self::ReplaceCharacters
+            | Self::YankLines
             | Self::Undo
             | Self::Redo
             | Self::Yank

@@ -50,6 +50,11 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::HalfPageDown
         | C::ReplaceChar
         | C::ToggleCase
+        | C::CutCharacters
+        | C::CutCharactersForChange
+        | C::ToggleCaseCharacters
+        | C::ReplaceCharacters
+        | C::YankLines
         | C::Undo
         | C::Redo
         | C::Yank

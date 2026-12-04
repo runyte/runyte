@@ -80,3 +80,14 @@ measurements and review are complete. Do not merge the PR.
   The prototype table now has 129 cases: 125 Vim matches, two delimiter
   differences and two remaining gap-3 cases; other requested areas still need
   acceptance coverage and implementation.
+- Gap 3, character-edit portion: new opt-in counted cut/change, replacement,
+  case conversion and line-yank actions build one extent and transaction.
+  They count whole graphemes, stop at logical line ends, preserve complete
+  register content and do not alter existing selection-action count policies.
+  Replacement refuses a short line before any mutation; line yanks preserve
+  matching directory transfer metadata. Operand dispatch now honors actions
+  that interpret counts. The table has 144 cases: 141 Vim matches, two
+  delimiter differences and one pinned counted-insertion gap. Counted
+  insertion and open-line repetition remain unfinished. Astra review found
+  hidden-buffer admission and stale half-open caret provenance; both received
+  explicit guards/restoration and regression coverage.
