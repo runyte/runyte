@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The Vim-style configuration prototype for #182, checked against Vim.
+//!
+//! `fixtures/keymap/vim-prototype.yaml` is ordinary user configuration, not a
+//! shipped preset. Each case is one of three kinds:
+//!
+//! - `vim`: the prototype gives Vim's result.
+//! - `differs`: a known difference the prototype keeps, with the reason.
+//! - `gap`: blocked on a model gap, tagged with its number in the "Model gaps"
+//!   list on #182, and pinned to what the prototype does today.
+//!
+//! All three are enforced. A regression fails, and so does any change in a
+//! gap's output: a gap that now matches Vim must lose its tag, and one whose
+//! wrong output changed must be looked at. Closing gaps 2 and 3 needs fixture
+//! changes as well as editor changes.
+//!
+//! Expectations assume Vim with `shiftwidth=2` (the config sets `tab_width: 2`)
+//! and `backspace=indent,eol,start`, as in `defaults.vim` and Neovim.
+//!
+//! `cargo test --test vim_prototype -- --nocapture` prints the whole table.
+//! The ignored tests are exploration probes that print what they see;
+//! `probe_compile_time` also asserts the configuration compiles.
+
+use std::time::Instant;
+
+use runyte::{
+    config::Config, headless::HeadlessEditor, input::InputEvent, keymap::KeySequence,
+    selection::Selection, test_support::OwnedTempDir, text::Transaction,
+};
+
+const VIM: &str = include_str!("fixtures/keymap/vim-prototype.yaml");
+
+fn config() -> Config {
+    serde_yaml::from_str(&format!(
+        "editor: {{scratch_markdown: false, tab_width: 2}}\n{VIM}"
+    ))
+    .unwrap()
+}
+
+/// An editor with the prototype loaded. Configuration errors fail here, so a
+/// partly rejected configuration cannot make an unrelated case fail.
+fn editor(text: &str, start: usize) -> (OwnedTempDir, HeadlessEditor) {
+    let root = OwnedTempDir::new().unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+    assert!(
+        editor.key_configuration_errors().is_empty(),
+        "{:#?}",
+        editor.key_configuration_errors()
+    );
+    editor
+        .apply_transaction(Transaction::insert(0, text))
+        .unwrap();
+    editor.set_active_selection(Selection::point(start));
+    editor.snapshot(100, 30);
+    (root, editor)
+}
+
+fn press(editor: &mut HeadlessEditor, keys: &str) {
+    for key in KeySequence::parse(keys).unwrap().as_slice() {
+        editor.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+
+enum Kind {
+    Vim,
+    /// A difference from Vim the prototype keeps; the expectation is its own.
+    Differs(&'static str),
+    /// Blocked on a #182 model gap; `now_*` is what the prototype does today.
+    Gap {
+        gap: &'static str,
+        now_text: &'static str,
+        now_mode: &'static str,
+    },
+}
+
+/// One key sequence: the text and caret before it, and the text and mode after.
+struct Case {
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+    kind: Kind,
+}
+
+const N: &str = "NORMAL";
+
+const fn vim(
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+) -> Case {
+    Case {
+        label,
+        text,
+        start,
+        keys,
+        expected,
+        mode,
+        kind: Kind::Vim,
+    }
+}
+
+const fn differs(
+    reason: &'static str,
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+) -> Case {
+    Case {
+        label,
+        text,
+        start,
+        keys,
+        expected,
+        mode,
+        kind: Kind::Differs(reason),
+    }
+}
+
+/// `expected` is Vim's result, which Vim reaches in Normal mode for every gap
+/// recorded so far.
+#[allow(clippy::too_many_arguments)]
+const fn gap(
+    gap: &'static str,
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    now_text: &'static str,
+    now_mode: &'static str,
+) -> Case {
+    Case {
+        label,
+        text,
+        start,
+        keys,
+        expected,
+        mode: N,
+        kind: Kind::Gap {
+            gap,
+            now_text,
+            now_mode,
+        },
+    }
+}
+
+const CASES: &[Case] = &[
+    vim("dw", "one two three\n", 0, "d w", "two three\n", N),
+    vim("de", "one two three\n", 0, "d e", " two three\n", N),
+    vim("cw acts as ce", "one two\n", 0, "c w X Esc", "X two\n", N),
+    vim("2d3w", "a b c d e f g h\n", 0, "2 d 3 w", "g h\n", N),
+    vim("dd", "one\ntwo\nthree\n", 0, "d d", "two\nthree\n", N),
+    vim("3dd", "1\n2\n3\n4\n", 0, "3 d d", "4\n", N),
+    vim("dj", "one\ntwo\nthree\n", 0, "d j", "three\n", N),
+    vim("d2j", "1\n2\n3\n4\n", 0, "d 2 j", "4\n", N),
+    vim("dk", "one\ntwo\nthree\n", 4, "d k", "three\n", N),
+    vim("dG", "one\ntwo\nthree\n", 4, "d G", "one\n", N),
+    vim("dgg", "one\ntwo\nthree\n", 4, "d g g", "three\n", N),
+    vim("dl (one char)", "abcd\n", 1, "d l", "acd\n", N),
+    vim("dh (char before)", "abcd\n", 2, "d h", "acd\n", N),
+    vim("db (exclusive)", "one two\n", 4, "d b", "two\n", N),
+    vim("d$", "one two\nnext\n", 0, "d $", "\nnext\n", N),
+    vim("d0 (exclusive)", "one two\n", 4, "d 0", "two\n", N),
+    vim("dfx", "abcxdef\n", 0, "d f x", "def\n", N),
+    vim("dtx", "abcxdef\n", 0, "d t x", "xdef\n", N),
+    vim("diw", "one two\n", 0, "d i w", " two\n", N),
+    vim("daw", "one two\n", 0, "d a w", "two\n", N),
+    vim("ci(", "f(a, b)\n", 3, "c i ( X Esc", "f(X)\n", N),
+    vim("di\"", "say \"hi there\"\n", 6, "d i \"", "say \"\"\n", N),
+    vim("da[", "x[1, 2]y\n", 2, "d a [", "xy\n", N),
+    vim("x", "abc\n", 0, "x", "bc\n", N),
+    gap(
+        "3: counts on single-key edits",
+        "3x",
+        "abcdef\n",
+        0,
+        "3 x",
+        "def\n",
+        "bcdef\n",
+        N,
+    ),
+    vim("X", "abc\n", 2, "X", "ac\n", N),
+    vim("D", "one two\nnext\n", 4, "D", "one \nnext\n", N),
+    vim("C", "one two\n", 4, "C X Esc", "one X\n", N),
+    vim("s", "abc\n", 1, "s X Esc", "aXc\n", N),
+    vim("S", "one\ntwo\n", 0, "S X Esc", "X\ntwo\n", N),
+    vim("r", "abc\n", 1, "r Z", "aZc\n", N),
+    vim("~", "abc\n", 0, "~ ~", "ABc\n", N),
+    vim("g~w", "one two\n", 0, "g ~ w", "ONE two\n", N),
+    vim("J", "one\ntwo\n", 0, "J", "one two\n", N),
+    vim("i", "abc\n", 1, "i X Esc", "aXbc\n", N),
+    vim("a", "abc\n", 1, "a X Esc", "abXc\n", N),
+    vim("I", "  abc\n", 4, "I X Esc", "  Xabc\n", N),
+    vim("A", "abc\nd\n", 0, "A X Esc", "abcX\nd\n", N),
+    vim("o", "abc\nd\n", 0, "o X Esc", "abc\nX\nd\n", N),
+    vim("O", "abc\nd\n", 4, "O X Esc", "abc\nX\nd\n", N),
+    vim("R", "abcd\n", 1, "R X Y Esc", "aXYd\n", N),
+    gap(
+        "2: Insert Ctrl-w is the window prefix",
+        "insert Ctrl-w",
+        "one two\n",
+        7,
+        "a Ctrl-w Esc",
+        "one \n",
+        "one two\n",
+        "INSERT",
+    ),
+    vim("insert Ctrl-u", "one two\n", 7, "a Ctrl-u Esc", "\n", N),
+    vim(
+        "yy p (linewise paste below)",
+        "one\ntwo\n",
+        0,
+        "y y p",
+        "one\none\ntwo\n",
+        N,
+    ),
+    vim("yw P", "one two\n", 0, "y w P", "one one two\n", N),
+    vim("dd p", "one\ntwo\n", 0, "d d p", "two\none\n", N),
+    vim(
+        "\"add \"aP",
+        "one\ntwo\nthree\n",
+        0,
+        "\" a d d j \" a P",
+        "two\none\nthree\n",
+        N,
+    ),
+    vim("dw .", "a b c d\n", 0, "d w .", "c d\n", N),
+    vim("u", "one two\n", 0, "d w u", "one two\n", N),
+    vim("v l d", "one two\n", 0, "v l d", "e two\n", N),
+    vim("v e y P", "one two\n", 0, "v e y P", "oneone two\n", N),
+    vim("V j d", "1\n2\n3\n", 0, "V j d", "3\n", N),
+    vim("V >", "one\ntwo\n", 0, "V >", "  one\ntwo\n", N),
+    vim("v i w c", "one two\n", 4, "v i w c X Esc", "one X\n", N),
+    vim("v ~", "abc\n", 0, "v l ~", "ABc\n", N),
+    vim("v Esc", "abc\n", 0, "v l Esc", "abc\n", N),
+    vim(
+        "V then v (visual-line to visual)",
+        "abc\n",
+        0,
+        "V v",
+        "abc\n",
+        "VISUAL",
+    ),
+    vim("d Esc", "abc\n", 0, "d Esc", "abc\n", N),
+    vim("2gg then dd", "1\n2\n3\n", 0, "2 g g d d", "1\n3\n", N),
+    gap(
+        "4: G lands past a final newline",
+        "G then dd",
+        "1\n2\n3\n",
+        0,
+        "G d d",
+        "1\n2\n",
+        "1\n2\n3",
+        N,
+    ),
+    vim("2G then dd", "1\n2\n3\n", 0, "2 G d d", "1\n3\n", N),
+    vim(
+        "w motion",
+        "one two three\n",
+        0,
+        "w w x",
+        "one two hree\n",
+        N,
+    ),
+    vim("e motion", "one two\n", 0, "e x", "on two\n", N),
+    vim("$ motion", "one two\n", 0, "$ x", "one tw\n", N),
+    vim("^ motion", "  abc\n", 5, "^ x", "  bc\n", N),
+    vim("0 motion", "  abc\n", 4, "0 x", " abc\n", N),
+    vim("f motion", "abcxdef\n", 0, "f x x", "abcdef\n", N),
+    gap(
+        "10: % needs a syntax tree",
+        "% motion",
+        "(abc)\n",
+        0,
+        "% x",
+        "(abc\n",
+        "abc)\n",
+        N,
+    ),
+    gap(
+        "9: } stops at the next paragraph",
+        "} motion",
+        "a\nb\n\nc\n",
+        0,
+        "} d d",
+        "a\nb\nc\n",
+        "a\nb\n\n",
+        N,
+    ),
+    vim(
+        "5j count",
+        "1\n2\n3\n4\n5\n6\n7\n",
+        0,
+        "5 j x",
+        "1\n2\n3\n4\n5\n\n7\n",
+        N,
+    ),
+    vim(
+        "n",
+        "foo bar foo baz foo\n",
+        0,
+        "* n x",
+        "foo bar foo baz oo\n",
+        N,
+    ),
+    vim(
+        "N",
+        "foo bar foo baz foo\n",
+        0,
+        "* N x",
+        "oo bar foo baz foo\n",
+        N,
+    ),
+    vim("qa ... q @a", "a\nb\nc\n", 0, "q a x j q @ a", "\n\nc\n", N),
+    vim("2dl", "abcd\n", 0, "2 d l", "cd\n", N),
+    vim("d2h", "abcd\n", 3, "d 2 h", "ad\n", N),
+    differs(
+        "Vim cancels the operator when h cannot move; Runyte keeps it pending",
+        "dh at col 0",
+        "abc\n",
+        0,
+        "d h",
+        "abc\n",
+        "d",
+    ),
+    vim("dB", "x foo.bar\n", 8, "d B", "x r\n", N),
+    vim("d^", "  abc\n", 4, "d ^", "  c\n", N),
+    vim("dFx", "axbcd\n", 4, "d F x", "ad\n", N),
+    vim("dTx", "axbcd\n", 4, "d T x", "axd\n", N),
+    vim("cb", "one two\n", 4, "c b X Esc", "Xtwo\n", N),
+    vim("yb P", "one two\n", 4, "y b P", "one one two\n", N),
+    vim("di'", "a 'bc' d\n", 3, "d i '", "a '' d\n", N),
+    vim("da{", "f {x} g\n", 3, "d a {", "f  g\n", N),
+    vim("ci}", "f {x} g\n", 3, "c i } Y Esc", "f {Y} g\n", N),
+    vim("yiw P", "one two\n", 5, "y i w P", "one twotwo\n", N),
+    vim(
+        "3yy P",
+        "1\n2\n3\n4\n",
+        0,
+        "3 y y j P",
+        "1\n1\n2\n3\n2\n3\n4\n",
+        N,
+    ),
+    vim(">j", "a\nb\nc\n", 0, "> j", "  a\n  b\nc\n", N),
+    vim("V j >", "a\nb\nc\n", 0, "V j >", "  a\n  b\nc\n", N),
+    vim("v o", "abcd\n", 1, "v l o h d", "d\n", N),
+    vim(
+        "v p replaces",
+        "one two\n",
+        0,
+        "y w w v e p",
+        "one one \n",
+        N,
+    ),
+    differs(
+        "Y yanks to the line end as in Neovim; Vim's Y yanks the whole line",
+        "Y P",
+        "one two\n",
+        4,
+        "Y 0 P",
+        "twoone two\n",
+        N,
+    ),
+    vim(
+        "visual y leaves cursor at start",
+        "one two\n",
+        0,
+        "v e y x",
+        "ne two\n",
+        N,
+    ),
+    vim(
+        "yw leaves cursor at start",
+        "one two\n",
+        4,
+        "y w x",
+        "one wo\n",
+        N,
+    ),
+    vim(
+        "c Esc undo once",
+        "one two\n",
+        0,
+        "c w X Esc u",
+        "one two\n",
+        N,
+    ),
+    vim("dw u Ctrl-r", "one two\n", 0, "d w u Ctrl-r", "two\n", N),
+    gap(
+        "3: counts on single-key edits",
+        "count i",
+        "\n",
+        0,
+        "3 i a b Esc",
+        "ababab\n",
+        "ab\n",
+        N,
+    ),
+];
+
+#[test]
+fn prototype_matches_vim_except_for_recorded_differences_and_gaps() {
+    let mut failures = Vec::new();
+    for case in CASES {
+        let (_root, mut editor) = editor(case.text, case.start);
+        press(&mut editor, case.keys);
+        let text = editor.active_text();
+        let mode = editor.mode_display_name().to_owned();
+        let matches = text == case.expected && mode == case.mode;
+        let verdict = match (&case.kind, matches) {
+            (Kind::Vim, true) => "PASS".to_owned(),
+            (Kind::Differs(reason), true) => format!("DIFFERS  {reason}"),
+            (Kind::Vim | Kind::Differs(_), false) => {
+                failures.push(format!(
+                    "{}: keys {:?} gave {text:?} in {mode}, expected {:?} in {}; status {:?}",
+                    case.label,
+                    case.keys,
+                    case.expected,
+                    case.mode,
+                    editor.status()
+                ));
+                "FAIL".to_owned()
+            }
+            (Kind::Gap { gap, .. }, true) => {
+                failures.push(format!(
+                    "{}: now matches Vim; remove its gap {gap} tag",
+                    case.label
+                ));
+                "NOW MATCHES VIM".to_owned()
+            }
+            (
+                Kind::Gap {
+                    gap,
+                    now_text,
+                    now_mode,
+                },
+                false,
+            ) => {
+                if text == *now_text && mode == *now_mode {
+                    format!("GAP  #182 gap {gap}")
+                } else {
+                    failures.push(format!(
+                        "{}: gap {gap} output changed to {text:?} in {mode}, was {now_text:?} \
+                         in {now_mode}; Vim gives {:?}",
+                        case.label, case.expected
+                    ));
+                    "GAP CHANGED".to_owned()
+                }
+            }
+        };
+        println!(
+            "{:34} {:20} {text:?} {mode}  {verdict}",
+            case.label, case.keys
+        );
+    }
+    let count = |wanted: fn(&Kind) -> bool| CASES.iter().filter(|case| wanted(&case.kind)).count();
+    println!(
+        "{} cases: {} match Vim, {} known differences, {} recorded gaps",
+        CASES.len(),
+        count(|kind| matches!(kind, Kind::Vim)),
+        count(|kind| matches!(kind, Kind::Differs(_))),
+        count(|kind| matches!(kind, Kind::Gap { .. })),
+    );
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Prints the mode, selections and status after each step, for exploring
+/// behaviour that the case table does not pin down. `files` are created in the
+/// editor's project root first.
+fn probe(text: &str, start: usize, files: &[&str], steps: &[&str]) {
+    let (root, mut editor) = editor(text, start);
+    for file in files {
+        std::fs::write(root.path().join(file), "").unwrap();
+    }
+    for keys in steps {
+        for key in KeySequence::parse(keys).unwrap().as_slice() {
+            let _ = editor.handle_input(InputEvent::Key(*key));
+        }
+        editor.snapshot(100, 30);
+        let ranges: Vec<_> = editor
+            .active_selection()
+            .ranges()
+            .iter()
+            .map(|range| (range.anchor, range.head))
+            .collect();
+        println!(
+            "after {keys:14} mode={:8} ranges={ranges:?} status={:?}",
+            editor.mode_display_name(),
+            editor.status()
+        );
+    }
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_search() {
+    probe(
+        "fa fb\nx f\nfc\n",
+        0,
+        &[],
+        &["/", "f", "Enter", "Esc", "j", "x"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_jumps() {
+    probe(
+        "1\n2\n3\n4\n",
+        0,
+        &[],
+        &["G", "Ctrl-o", "3 g g", "Ctrl-o", "Ctrl-i"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_directory() {
+    probe(
+        "x\n",
+        0,
+        &["alpha.txt", "beta.txt", "gamma.txt"],
+        &[
+            "Space e", "j", "k", "G", "g g", "v", "j", "Esc", "/", "Esc", "Ctrl-o",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_help() {
+    probe(
+        "x\n",
+        0,
+        &[],
+        &["Space ?", "j", "w", "v", "e", "y", "Esc", "q"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_insert_and_replace() {
+    probe(
+        "x\n",
+        0,
+        &[],
+        &["i", "a", "Esc", "R", "b", "Esc", "Space e", "i"],
+    );
+}
+
+/// #182 gap 5: Runyte keys showing through in Vim modes. Since the operator
+/// submodes stopped inheriting `modal-keys`, `d x` reports no binding.
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_runyte_keys_in_vim_modes() {
+    probe("one two\none\n", 0, &[], &["d x", "Esc", "v", "n", "Esc"]);
+}
+
+/// Starts on the last line so `Alt-C` has lines above to copy the cursor to.
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_multiple_cursors() {
+    probe(
+        "one\none\none\n",
+        8,
+        &[],
+        &[
+            "Alt-C", "Alt-C", "i", "X", "Esc", "Esc", "v", "e", "Space s", "Esc",
+        ],
+    );
+}
+
+/// Compile cost against a default configuration. Use `benchmarks/` for numbers
+/// worth recording; this is a quick comparison in the current profile.
+#[test]
+#[ignore = "timing probe; run with --release --ignored --nocapture"]
+fn probe_compile_time() {
+    let keymap = runyte::keymap::default_keymap();
+    for (label, config) in [
+        (
+            "defaults, one bind",
+            serde_yaml::from_str("keys: {bind: {normal: {F5: save}}}").unwrap(),
+        ),
+        ("vim prototype", config()),
+    ] {
+        let _ = runyte::keymap::configured::compile_configuration(&config, keymap);
+        let start = Instant::now();
+        let compiled = runyte::keymap::configured::compile_configuration(&config, keymap);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        println!(
+            "{label:20} {:>8.1} ms  {} bindings",
+            start.elapsed().as_secs_f64() * 1000.0,
+            compiled.keymap.bindings().len()
+        );
+    }
+}
