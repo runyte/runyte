@@ -26,7 +26,8 @@ so pressing it twice returns to the same arrangement. While such a group is
 remembered, a float hidden on its own with `Ctrl-w c` stays hidden. `Ctrl-w P`
 runs `pane-floating-new`. `pane-floating-open` opens a float showing the active
 buffer and composes with other actions in a program, such as
-`[pane-floating-open, open-file-picker]`.
+`[pane-floating-open, open-navigator]`. Opening a float can change the mode, so
+each later step must be available in every mode.
 
 Floats start centered at approximately 80% of the editor area. Hiding preserves
 content, selection, scrolling and geometry; restoring raises the pane above other
