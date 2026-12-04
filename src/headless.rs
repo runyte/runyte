@@ -119,6 +119,11 @@ impl HeadlessEditor {
         Ok(())
     }
 
+    /// Diagnostics from compiling this editor's key configuration.
+    pub fn key_configuration_errors(&self) -> &[String] {
+        self.app.key_configuration_errors()
+    }
+
     /// The active mode's configured display label.
     pub fn mode_display_name(&self) -> &str {
         self.app.mode_display_name()

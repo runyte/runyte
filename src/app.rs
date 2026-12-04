@@ -8,7 +8,7 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -5430,15 +5430,49 @@ pub(crate) struct ConfiguredKeymaps {
     pub rejected: usize,
 }
 
+// YAML mappings compare without order, but the first of two equivalent key
+// spellings wins during compilation. Preserve order at every nesting level.
+#[derive(Clone)]
+struct OrderedKeymapValue(serde_yaml::Value);
+
+impl PartialEq for OrderedKeymapValue {
+    fn eq(&self, other: &Self) -> bool {
+        fn ordered_eq(left: &serde_yaml::Value, right: &serde_yaml::Value) -> bool {
+            use serde_yaml::Value;
+            match (left, right) {
+                (Value::Mapping(left), Value::Mapping(right)) => {
+                    left.len() == right.len()
+                        && left
+                            .iter()
+                            .zip(right)
+                            .all(|((lk, lv), (rk, rv))| ordered_eq(lk, rk) && ordered_eq(lv, rv))
+                }
+                (Value::Sequence(left), Value::Sequence(right)) => {
+                    left.len() == right.len()
+                        && left.iter().zip(right).all(|(l, r)| ordered_eq(l, r))
+                }
+                (Value::Tagged(left), Value::Tagged(right)) => {
+                    left.tag == right.tag && ordered_eq(&left.value, &right.value)
+                }
+                _ => left == right,
+            }
+        }
+        ordered_eq(&self.0, &other.0)
+    }
+}
+
+// Keep this key in sync with every Config input read by compile_configuration.
+// Mode source locations affect diagnostics; YAML alone is not a sufficient key.
 #[derive(Clone, PartialEq)]
 struct KeymapConfiguration {
     mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
     selecting_motions: bool,
     selecting_motions_authored: bool,
     macro_errors: Vec<String>,
-    keys: Option<serde_yaml::Value>,
-    modes: Option<serde_yaml::Value>,
-    buffer_types: Option<serde_yaml::Value>,
+    macro_conflicts: BTreeMap<String, String>,
+    keys: Option<OrderedKeymapValue>,
+    modes: Option<OrderedKeymapValue>,
+    buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
     fn from(config: &Config) -> Self {
@@ -5453,13 +5487,18 @@ impl From<&Config> for KeymapConfiguration {
             selecting_motions: config.editor.selecting_motions,
             selecting_motions_authored: config.editor.selecting_motions_authored,
             macro_errors: config.macro_errors.clone(),
-            keys: config.keys.clone(),
-            modes: config.modes.clone(),
-            buffer_types: config.buffer_types.clone(),
+            macro_conflicts: config.macro_conflicts.clone(),
+            keys: config.keys.clone().map(OrderedKeymapValue),
+            modes: config.modes.clone().map(OrderedKeymapValue),
+            buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
 }
 impl App {
+    pub(crate) fn key_configuration_errors(&self) -> &[String] {
+        &self.keymap_compilation.1.errors
+    }
+
     fn keymaps_for_reload(&mut self, config: &Config) -> ConfiguredKeymaps {
         let source = KeymapConfiguration::from(config);
         if self.keymap_compilation.0 != source {
@@ -5469,12 +5508,57 @@ impl App {
     }
 }
 
+struct KeymapMemo {
+    entries: Mutex<VecDeque<(KeymapConfiguration, Arc<OnceLock<ConfiguredKeymaps>>)>>,
+}
+
+impl KeymapMemo {
+    const CAPACITY: usize = 8;
+
+    const fn new() -> Self {
+        Self {
+            entries: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    fn get_or_init(
+        &self,
+        key: KeymapConfiguration,
+        compile: impl FnOnce() -> ConfiguredKeymaps,
+    ) -> ConfiguredKeymaps {
+        let cell = {
+            let mut entries = self.entries.lock().expect("keymap memo lock poisoned");
+            let cell = if let Some(position) = entries.iter().position(|(stored, _)| *stored == key)
+            {
+                entries.remove(position).expect("located entry").1
+            } else {
+                if entries.len() == Self::CAPACITY {
+                    entries.pop_front();
+                }
+                Arc::new(OnceLock::new())
+            };
+            entries.push_back((key, Arc::clone(&cell)));
+            cell
+        };
+        // Compilation can recurse through fallbacks or panic. Neither holds
+        // the memo lock; a panic leaves this cell available for another try.
+        cell.get_or_init(compile).clone()
+    }
+}
+
 /// Compiles the `keys` section exactly as startup does.
 ///
 /// Startup and configuration reload share this so a binding accepted at one
 /// cannot be refused at the other, which is what keeps dispatch, help, and
 /// key hints reading the same registry after a reload.
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
+    static MEMO: KeymapMemo = KeymapMemo::new();
+    MEMO.get_or_init(KeymapConfiguration::from(config), || {
+        compile_configured_keymaps_uncached(config)
+    })
+}
+
+fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     let mut errors = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions

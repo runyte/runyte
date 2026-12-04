@@ -18,6 +18,31 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-03 — In-process configured-keymap memo
+
+[#202](https://github.com/runyte/runyte/pull/202) retains the eight most recently
+used configured compilations, including both fast-pane variants and their
+diagnostics. Three fresh-process debug samples on Linux x86-64, after a discarded
+warm-up, distinguish direct compilation from repeated application construction.
+[Raw samples](../../benchmarks/results/keymap-memo-2026-12-03.json) retain the
+configuration cases, machine load, and measurement limitations.
+
+| Median | Stock graph, defaults off | Preview configuration |
+| --- | ---: | ---: |
+| Direct compile (bypasses memo) | 819.376 ms | 709.286 ms |
+| First `App::new` | 1,593.700 ms | 1,046.939 ms |
+| Repeated `App::new` | 1.561 ms | 2.480 ms |
+| Repeated construction flow time | 0 ms | 0 ms |
+
+The 23 preset acceptance tests passed in 122.230 seconds before and 7.472
+seconds after, using four test threads and excluding compilation. This single
+before/after pair includes removal of the helper's redundant third compilation
+as well as the memo, and is about a 16-fold improvement. It is not a release
+startup-readiness measurement. First-time compilation remains separate work;
+there is no disk cache or cross-process reuse in this change. The changed-reload
+performance guard uses distinct configurations and asserts that flow work ran,
+so the memo cannot turn that guard into a cache-hit measurement.
+
 ## 2026-12-03 — Shared retained defaults on the stock mode graph
 
 Follow-up to [#198](https://github.com/runyte/runyte/pull/198). Three alternating

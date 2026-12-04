@@ -38,6 +38,12 @@ fn main() {
         let start = Instant::now();
         let mut app = App::new(isolated_startup_config(config.clone()), None).unwrap();
         let app_ns = start.elapsed().as_nanos();
+        configured::take_mode_flow_time_ns();
+        let start = Instant::now();
+        let cached_app = App::new(isolated_startup_config(config.clone()), None).unwrap();
+        let cached_app_ns = start.elapsed().as_nanos();
+        let cached_app_flow_ns = configured::take_mode_flow_time_ns();
+        std::hint::black_box(cached_app);
         // Measure an edit to a running fixture configuration, after startup
         // has validated both variants. Cold compilation remains separate above.
         if case == "preview" {
@@ -57,7 +63,7 @@ fn main() {
         let unchanged_reload_ns = start.elapsed().as_nanos();
         let unchanged_reload_flow_ns = configured::take_mode_flow_time_ns();
         println!(
-            "{{\"case\":\"{case}\",\"preset_ns\":{preset_ns},\"compile_ns\":{compile_ns},\"bindings\":{bindings},\"app_ns\":{app_ns},\"compile_flow_ns\":{compile_flow_ns},\"reload_ns\":{reload_ns},\"reload_flow_ns\":{reload_flow_ns},\"unchanged_reload_ns\":{unchanged_reload_ns},\"unchanged_reload_flow_ns\":{unchanged_reload_flow_ns}}}"
+            "{{\"case\":\"{case}\",\"preset_ns\":{preset_ns},\"compile_ns\":{compile_ns},\"bindings\":{bindings},\"app_ns\":{app_ns},\"cached_app_ns\":{cached_app_ns},\"cached_app_flow_ns\":{cached_app_flow_ns},\"compile_flow_ns\":{compile_flow_ns},\"reload_ns\":{reload_ns},\"reload_flow_ns\":{reload_flow_ns},\"unchanged_reload_ns\":{unchanged_reload_ns},\"unchanged_reload_flow_ns\":{unchanged_reload_flow_ns}}}"
         );
         std::hint::black_box(outcome);
     }
