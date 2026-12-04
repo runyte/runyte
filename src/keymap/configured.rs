@@ -73,9 +73,81 @@ pub struct CompiledKeymap {
     pub errors: Vec<String>,
 }
 
+/// One accumulator covers every candidate, retry and fast-pane variant.
+/// A discarded raw failure must still prevent recording a verification marker.
+pub(crate) enum FlowCheck {
+    Verify { ran: bool, clean: bool },
+    Trusted,
+}
+
+impl FlowCheck {
+    pub(crate) fn verifying() -> Self {
+        Self::Verify {
+            ran: false,
+            clean: true,
+        }
+    }
+
+    pub(crate) fn recordable(&self) -> bool {
+        matches!(
+            self,
+            Self::Verify {
+                ran: true,
+                clean: true
+            }
+        )
+    }
+
+    fn observe(&mut self, failures: &[super::flow::Failure]) {
+        if let Self::Verify { ran, clean } = self {
+            *ran = true;
+            *clean &= failures.is_empty();
+        }
+    }
+
+    fn reusing(&mut self, map: &Keymap, admission: &Keymap) -> Vec<super::flow::Failure> {
+        if matches!(self, Self::Trusted) {
+            return Vec::new();
+        }
+        let failures = super::flow::failures_reusing(map, admission);
+        self.observe(&failures);
+        failures
+    }
+
+    pub(super) fn remembered(
+        &mut self,
+        map: &mut Keymap,
+        admission: Arc<Keymap>,
+    ) -> Vec<super::flow::Failure> {
+        if matches!(self, Self::Trusted) {
+            return Vec::new();
+        }
+        let failures = super::flow::failures_remembered(map, admission);
+        self.observe(&failures);
+        failures
+    }
+}
+
+pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
+    config.modes.is_some()
+        || config.buffer_types.is_some()
+        || config
+            .keys
+            .as_ref()
+            .is_some_and(|keys| keys.get("bind").is_some())
+}
+
 /// Compile the root mode schema together with the keys section.
 pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) -> CompiledKeymap {
-    let mut result = compile_configuration_inner(config, built_in);
+    compile_configuration_checked(config, built_in, &mut FlowCheck::verifying())
+}
+
+pub(crate) fn compile_configuration_checked(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> CompiledKeymap {
+    let mut result = compile_configuration_inner(config, built_in, flow);
     let keymap = Arc::make_mut(&mut result.keymap);
     // Released first: it shares the mode tables, which the shorthand would
     // otherwise copy rather than change in place.
@@ -131,13 +203,14 @@ pub(crate) fn motion_shorthand_diagnostic(
 fn compile_configuration_inner(
     config: &crate::config::Config,
     built_in: &Keymap,
+    flow: &mut FlowCheck,
 ) -> CompiledKeymap {
     let empty = Value::Mapping(Mapping::new());
     let section = config.keys.as_ref().unwrap_or(&empty);
     // The embedded graph and its programs are validated as a fixture. An
     // unchanged graph needs only the authored-rule validation in compile().
-    if config.modes.is_none() && config.buffer_types.is_none() && section.get("bind").is_none() {
-        return compile(section, built_in);
+    if !may_run_flow(config) {
+        return compile_checked(section, built_in, flow);
     }
 
     match super::named::configure_graph(
@@ -148,7 +221,7 @@ fn compile_configuration_inner(
         Some(&config.key_sources),
     ) {
         Ok(base) => {
-            let result = compile(section, &base);
+            let result = compile_checked(section, &base, flow);
             // A configured graph can give the text Normal role a mode of its
             // own. If its keys were rejected, or never included one, that mode
             // may have no way to the command palette to repair the
@@ -157,7 +230,7 @@ fn compile_configuration_inner(
             if (config.modes.is_some() || config.buffer_types.is_some())
                 && !super::actions::reaches_command_palette(&result.keymap)
             {
-                let mut fallback = compile(section, built_in);
+                let mut fallback = compile_checked(section, built_in, flow);
                 if super::actions::reaches_command_palette(&fallback.keymap) {
                     for error in result.errors {
                         if !fallback.errors.contains(&error) {
@@ -173,14 +246,14 @@ fn compile_configuration_inner(
             }
             let mut violations = Vec::new();
             violations.extend(
-                super::flow::failures_reusing(&result.keymap, built_in)
+                flow.reusing(&result.keymap, built_in)
                     .into_iter()
                     .map(|f| f.message(&result.keymap)),
             );
             if violations.is_empty() {
                 result
             } else {
-                let mut fallback = compile(section, built_in);
+                let mut fallback = compile_checked(section, built_in, flow);
                 fallback.errors.extend(result.errors);
                 fallback.errors.extend(
                     violations.into_iter().map(|reason| {
@@ -189,7 +262,7 @@ fn compile_configuration_inner(
                 );
                 let mut remaining = Vec::new();
                 remaining.extend(
-                    super::flow::failures_reusing(&fallback.keymap, built_in)
+                    flow.reusing(&fallback.keymap, built_in)
                         .into_iter()
                         .map(|f| f.message(&fallback.keymap)),
                 );
@@ -201,7 +274,7 @@ fn compile_configuration_inner(
             }
         }
         Err(reason) => {
-            let mut result = compile(section, built_in);
+            let mut result = compile_checked(section, built_in, flow);
             result.errors.insert(
                 0,
                 format!("mode graph rejected; preset graph restored: {reason}"),
@@ -214,6 +287,10 @@ fn compile_configuration_inner(
 /// Compiles a section for one built-in keymap variant. Invalid entries are
 /// rejected independently and the returned keymap is always usable.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
+    compile_checked(section, built_in, &mut FlowCheck::verifying())
+}
+
+fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> CompiledKeymap {
     let mut errors = Vec::new();
     let expanded =
         match super::named::configure_graph(built_in, None, None, section.get("bind"), None) {
@@ -456,7 +533,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     keymap.rebuild_lookup_index();
     keymap.ui = super::ui::compile(section.get("ui"), keymap.leader(), &mut errors);
     let keymap = if keymap.overrides.1.is_some() {
-        super::named::apply(section.get("bind"), keymap, &mut errors, defer_policy)
+        super::named::apply(section.get("bind"), keymap, &mut errors, defer_policy, flow)
     } else {
         super::actions::apply(section.get("bind"), keymap, &mut errors, defer_policy)
     };
@@ -467,7 +544,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
         // they need to repair it, so the built-in bindings stay underneath.
         let mut overlay = section.as_mapping().cloned().unwrap_or_default();
         overlay.remove("defaults");
-        let mut compiled = compile(&Value::Mapping(overlay), built_in);
+        let mut compiled = compile_checked(&Value::Mapping(overlay), built_in, flow);
         // What went wrong without the defaults often explains what is
         // missing, as when the entry meant to reach the palette was rejected.
         let mut reported = vec![format!(
@@ -517,7 +594,7 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
                 ui.remove("grammar-prefix");
                 ui.remove("key-hints");
             }
-            let mut compiled = compile(&retry, built_in);
+            let mut compiled = compile_checked(&retry, built_in, flow);
             compiled.errors.insert(
                 0,
                 format!("ui.grammar-prefix/ui.key-hints rejected; defaults restored: {conflict}"),

@@ -5559,6 +5559,21 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
+    use crate::keymap::configured::FlowCheck;
+    let marker = match config.verified_keymaps.as_ref() {
+        Some(store) if crate::keymap::configured::may_run_flow(config) => {
+            crate::verified_keymaps::Store::key(config).map(|key| (store, key))
+        }
+        _ => None,
+    };
+    let mut flow = if marker
+        .as_ref()
+        .is_some_and(|(store, key)| store.contains(key))
+    {
+        FlowCheck::Trusted
+    } else {
+        FlowCheck::verifying()
+    };
     let mut errors = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
@@ -5569,8 +5584,10 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);
-        let normal = crate::keymap::configured::compile_configuration(config, &defaults);
-        let fast = crate::keymap::configured::compile_configuration(config, &fast);
+        let normal =
+            crate::keymap::configured::compile_configuration_checked(config, &defaults, &mut flow);
+        let fast =
+            crate::keymap::configured::compile_configuration_checked(config, &fast, &mut flow);
         if normal.errors == fast.errors {
             errors.extend(normal.errors.iter().cloned());
         } else {
@@ -5600,6 +5617,11 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         );
         [normal.keymap, fast.keymap]
     });
+    if flow.recordable()
+        && let Some((store, key)) = marker
+    {
+        store.record(&key);
+    }
     ConfiguredKeymaps {
         keymaps,
         errors,
