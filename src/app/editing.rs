@@ -2698,6 +2698,32 @@ impl App {
         pane.preserve_scroll = false;
     }
 
+    /// Text-only bracket motion, available even without a syntax tree.
+    pub(super) fn match_pair(&mut self) {
+        let text = self.buffers[self.active().buffer].text();
+        let extend = self.motion_extends();
+        let mut matched = false;
+        let selection = self.active().selection.transform(|range| {
+            let Some(target) = crate::text_object::matching_pair(text, range.head) else {
+                return range;
+            };
+            let target = text.grapheme_floor(target);
+            matched = true;
+            if extend {
+                range.extend_to(target)
+            } else {
+                Range::point(target)
+            }
+        });
+        if !matched {
+            self.action_failed("no matching delimiter");
+            return;
+        }
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.preserve_scroll = false;
+    }
+
     // -- Multi-selection commands -----------------------------------------
 
     pub(super) fn keep_primary_selection(&mut self) {

@@ -65,7 +65,6 @@ fn press(editor: &mut HeadlessEditor, keys: &str) {
 enum Kind {
     Vim,
     /// A difference from Vim the prototype keeps; the expectation is its own.
-    #[allow(dead_code)] // Retained for documented differences as the preset grows.
     Differs(&'static str),
     /// Blocked on a #182 model gap; `now_*` is what the prototype does today.
     Gap {
@@ -107,7 +106,6 @@ const fn vim(
     }
 }
 
-#[allow(dead_code)]
 const fn differs(
     reason: &'static str,
     label: &'static str,
@@ -274,21 +272,33 @@ const CASES: &[Case] = &[
         "one two hree\n",
         N,
     ),
+    vim("% from before a pair", "a (bc)\n", 0, "% x", "a (bc\n", N),
+    differs(
+        "% uses raw text-object pairing, including quoted delimiters",
+        "% quoted delimiter",
+        "(\"(\")\n",
+        0,
+        "% x",
+        "\"(\")\n",
+        N,
+    ),
+    differs(
+        "% uses text-object escaping and skips escaped delimiters",
+        "% escaped delimiters",
+        "\\( abc \\)\n",
+        1,
+        "% x",
+        "\\ abc \\)\n",
+        N,
+    ),
+    vim("% reverse", "(abc)\n", 4, "% x", "abc)\n", N),
+    vim("% operator", "(abc) tail\n", 0, "d %", " tail\n", N),
     vim("e motion", "one two\n", 0, "e x", "on two\n", N),
     vim("$ motion", "one two\n", 0, "$ x", "one tw\n", N),
     vim("^ motion", "  abc\n", 5, "^ x", "  bc\n", N),
     vim("0 motion", "  abc\n", 4, "0 x", " abc\n", N),
     vim("f motion", "abcxdef\n", 0, "f x x", "abcdef\n", N),
-    gap(
-        "10: % needs a syntax tree",
-        "% motion",
-        "(abc)\n",
-        0,
-        "% x",
-        "(abc\n",
-        "abc)\n",
-        N,
-    ),
+    vim("% motion", "(abc)\n", 0, "% x", "(abc\n", N),
     gap(
         "9: } stops at the next paragraph",
         "} motion",
@@ -607,4 +617,14 @@ fn probe_compile_time() {
             compiled.keymap.bindings().len()
         );
     }
+}
+
+#[test]
+fn pair_motion_keeps_grapheme_boundaries() {
+    let (_root, mut editor) = editor("(\u{0600})\n", 0);
+    press(&mut editor, "%");
+    assert_eq!(editor.active_selection().primary().head, 1);
+    let (_root, mut editor) = self::editor("(\u{0600})\n", 0);
+    press(&mut editor, "v %");
+    assert_eq!(editor.active_selection().primary().head, 1);
 }

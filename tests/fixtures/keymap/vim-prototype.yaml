@@ -162,7 +162,7 @@ keys:
       t: find-till-next-char
       F: find-previous-char
       T: find-till-previous-char
-      '%': match-bracket
+      '%': match-pair
       '{': goto-previous-paragraph
       '}': goto-next-paragraph
       H: goto-window-top
@@ -385,8 +385,6 @@ keys:
 #    line, so G and Gdd act on it. 5G and 5gg go to line 5.
 #  * } and { go to the start of the next paragraph, not the blank line
 #    between paragraphs.
-#  * % (match-bracket) needs a tree-sitter grammar; there is no plain-text
-#    bracket match.
 #  * ; and , (repeat f/t), ge, ?, gu, gU, Ctrl-v (Visual block),
 #    @@, marks, and Insert-mode Ctrl-w, Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)

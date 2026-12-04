@@ -33,3 +33,16 @@ Astra High reviews significant changes and the final diff. Run all AGENTS.md
 terminal and desktop gates before every push, preserve the coverage floor,
 and watch PR CI. Keep this plan active until implementation, documentation,
 measurements and review are complete. Do not merge the PR.
+
+## Implemented increments
+
+- Gap 13: inherited `leave-on-failure` cancels failed, unavailable, no-op and
+  unbound submode input while preserving Runyte's default behavior. Exact
+  return-mode ownership and pending operands are covered by regression tests.
+- `Y` uses the atomic whole-line yank and preserves the cursor column.
+  Counted `Y` remains part of the counted-edit work.
+- Gap 10: opt-in `match-pair` uses the bounded text-object scan without a
+  syntax tree. The prototype explicitly records quoted and escaped delimiter
+  differences; these remain visible in its acceptance table and action docs.
+  Grapheme endpoints use the shared helper, including corrected Unicode
+  Prepend handling around ASCII punctuation.

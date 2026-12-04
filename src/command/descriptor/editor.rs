@@ -1335,7 +1335,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::MatchBracket => ActionPolicy {
+        C::MatchBracket | C::MatchPair => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,

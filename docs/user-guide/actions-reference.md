@@ -27,6 +27,15 @@ for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
 
+`match-pair` searches from the caret to the first `()`, `[]` or `{}` delimiter
+on the current line, then moves to its balanced partner. It works without a
+syntax tree. Candidate search and pair scanning are bounded to 65,536
+characters; pairs beyond that reach are unavailable. It uses the text-object
+scanner's escaping rules, and treats strings and comments as ordinary text.
+`match-bracket` retains syntax-aware matching. Unlike Vim `%`, `match-pair`
+counts delimiters inside quotes and skips escaped delimiters. For example,
+it cannot match the outer pair in `("(")` or the escaped pair in `\( abc \)`.
+
 Regenerate the block below with `cargo run --example action_reference`.
 
 <a id="mode-and-page-actions"></a>
@@ -332,6 +341,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `trigger-completion` | normal, select, insert, replace | — | — | — | — | last | Ask the language server for completions |
 | `rename-symbol` | normal, select | — | — | — | — | last | Rename symbol |
 | `code-action` | normal, select | — | — | — | — | last | Apply a code action |
+| `match-pair` | normal, select | — | — | yes | — | any | Go to the matching text delimiter |
 | `match-bracket` | normal, select | — | — | yes | — | any | Go to the matching syntax bracket |
 
 ### Clipboard actions
@@ -1120,6 +1130,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `match-pair` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `match-bracket` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `cd` | file, configuration, prompt, background work, presentation, application | not accepted | false | false | none | cd [path] | palette argument, if any |  | atomic operation |
 | `init` | file, configuration, background work, presentation, application | not accepted | false | false | none | init [directory] | palette argument, if any |  | atomic operation |

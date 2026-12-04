@@ -4849,6 +4849,7 @@ impl App {
             Command::ExtendLineBelow => self.extend_line(true),
             Command::SelectAll => self.select_all(),
             Command::MatchBracket => self.match_bracket(),
+            Command::MatchPair => self.match_pair(),
             Command::CollapseSelectionStart => self.collapse_selection_raw(true),
             Command::CollapseSelectionHead => self.collapse_selection_raw(false),
             Command::CollapseSelection => self.collapse_selection(),

@@ -277,9 +277,70 @@ pub fn enclosing_pair(
     best
 }
 
+/// Match the first bracket at or after the caret on this line. Both the line
+/// search and the balanced-pair scan are bounded; quotes are ordinary text.
+pub fn matching_pair(text: &Text, offset: Offset) -> Option<Offset> {
+    if offset >= text.len_chars() {
+        return None;
+    }
+    let end = (text.line_to_offset(text.offset_to_row(offset))
+        + text.line_len(text.offset_to_row(offset)))
+    .min(offset.saturating_add(PAIR_REACH));
+    let (at, open, close) = text
+        .rope()
+        .chars_at(offset)
+        .take(end.saturating_sub(offset))
+        .enumerate()
+        .find_map(|(relative, ch)| {
+            let (open, close) = match ch {
+                '(' | ')' => ('(', ')'),
+                '[' | ']' => ('[', ']'),
+                '{' | '}' => ('{', '}'),
+                _ => return None,
+            };
+            Some((offset + relative, open, close))
+        })?;
+    let caret = Span::new(at, at);
+    let pair = enclosing_pair(
+        text,
+        pair_bounds(text, caret, open, close),
+        caret,
+        (open, close),
+        Part::Around,
+    )?;
+    if pair.from == at {
+        Some(pair.to - 1)
+    } else if pair.to - 1 == at {
+        Some(pair.from)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_pairs_find_both_ends_and_scan_only_the_current_line() {
+        let source = Text::from_str("xx (a[b]c)\n{d}");
+        for (start, target) in [(0, 9), (3, 9), (9, 3), (5, 7), (7, 5), (11, 13)] {
+            assert_eq!(matching_pair(&source, start), Some(target));
+        }
+        assert_eq!(matching_pair(&source, 10), None);
+        assert_eq!(matching_pair(&source, source.len_chars()), None);
+        assert_eq!(matching_pair(&Text::from_str("a\n(b)"), 0), None);
+        assert_eq!(matching_pair(&Text::from_str("(abc"), 0), None);
+    }
+
+    #[test]
+    fn matching_pairs_bound_the_partner_and_candidate_searches() {
+        let source = Text::from_str(&format!("({})", "x".repeat(PAIR_REACH)));
+        assert_eq!(matching_pair(&source, 0), None);
+        assert_eq!(matching_pair(&source, source.len_chars() - 1), None);
+        let source = Text::from_str(&format!("{}()", "x".repeat(PAIR_REACH)));
+        assert_eq!(matching_pair(&source, 0), None);
+    }
 
     fn text(source: &str) -> Text {
         Text::from_str(source)

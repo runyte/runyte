@@ -252,7 +252,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::ReplayDefaultMacro
         | C::ListMacros
         | C::ShellPipe
-        | C::MatchBracket => ActionClassification {
+        | C::MatchBracket
+        | C::MatchPair => ActionClassification {
             semantic: SemanticClass::Atomic,
             pending_split: None,
         },

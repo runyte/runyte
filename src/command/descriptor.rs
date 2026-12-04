@@ -345,6 +345,7 @@ impl EditorCommand {
                     | EditorCommand::FindTillNextChar
                     | EditorCommand::FindTillPreviousChar
                     | EditorCommand::MatchBracket
+                    | EditorCommand::MatchPair
             ),
             palette: palette(id),
             palette_context: id.context(),

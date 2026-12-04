@@ -1206,6 +1206,7 @@ editor_commands! {
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
+    MatchPair => ("match-pair", "Go to the matching text delimiter"),
     MatchBracket => ("match-bracket", "Go to the matching syntax bracket"),
 }
 
@@ -1611,7 +1612,8 @@ impl EditorCommand {
             | Self::TriggerCompletion
             | Self::RenameSymbol
             | Self::CodeAction
-            | Self::MatchBracket => CommandCategory::Language,
+            | Self::MatchBracket
+            | Self::MatchPair => CommandCategory::Language,
             Self::ClipboardPasteAfter
             | Self::ClipboardPasteBefore
             | Self::ClipboardPaste
