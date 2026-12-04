@@ -478,6 +478,8 @@ impl ActiveGrammar {
                     BindingTarget::Editor(
                         EditorCommand::RepeatLastChange
                             | EditorCommand::ReplayMacro
+                            | EditorCommand::ReplayMacroOrLast
+                            | EditorCommand::ReplayLastMacro
                             | EditorCommand::ReplayDefaultMacro
                     )
                 )
@@ -588,6 +590,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::Undo
             | Command::Redo
             | Command::ReplayMacro
+            | Command::ReplayMacroOrLast
+            | Command::ReplayLastMacro
             | Command::ExpandSyntaxSelection
             | Command::ShrinkSyntaxSelection
             | Command::SelectSyntaxParent

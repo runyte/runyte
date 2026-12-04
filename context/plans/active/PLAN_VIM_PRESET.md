@@ -100,3 +100,16 @@ measurements and review are complete. Do not merge the PR.
   beginning-of-file operator cancellation and dot repeat. The table now has
   168 cases: 165 Vim matches, two delimiter differences and one pinned
   counted-insertion gap. Other gap-8 actions remain unfinished.
+
+### Gap 8: last-replayed macro (increment)
+
+Added `macro-replay-or-last` and `macro-replay-last`. The prototype uses the
+former for `@`: its `@` operand resolves the last accepted recorded replay,
+including nested calls. Recording, configured macros, dot replay, missing
+registers, recursive calls and rejected work do not overwrite that state.
+Runyte's default-register actions retain their behavior. Tests cover counts,
+supplied operands, recording a different register, missing and oversized
+macros, nested replay, recursion and the default register. The prototype table
+now contains 173 cases: 170 Vim, two documented delimiter differences, and one
+remaining counted-insertion gap. Astra High reviewed this increment without
+findings; the suggested successful nested-replay case was added.

@@ -119,6 +119,8 @@ const MEDIA: &[C] = &[
     C::RecordDefaultMacro,
     C::StopMacroRecording,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ReplayDefaultMacro,
     C::ListMacros,
 ];
@@ -245,6 +247,8 @@ const TERMINAL: &[C] = &[
     C::RecordMacro,
     C::ReplayDefaultMacro,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ScrollViewDown,
     C::ScrollViewUp,
     C::SelectAll,

@@ -80,6 +80,14 @@ selection and mode. In directory buffers its file payload covers exactly the
 same rows as its text. Existing selection-wide actions retain their original
 count policies.
 
+`macro-replay-or-last` takes a macro register as its operand; `@` means the
+last replayed register. `macro-replay-last` repeats that register without an
+operand. Counts repeat the replay. Only an accepted recorded macro call updates
+the remembered register, including nested calls; recording another macro,
+configured macros, and dot repeat leave it alone. Before the first replay,
+these actions report that no macro has been replayed. `macro-replay` and
+`macro-replay-default` keep their existing register semantics.
+
 <!-- action-reference:start -->
 
 Use these names in `keys.bind`. Modes are independent. Position is `any` when another
@@ -407,6 +415,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `macro-record-default` | normal, select | — | — | — | — | any | Start recording the default macro |
 | `macro-stop-recording` | normal, select | — | — | — | — | any | Stop recording the current macro |
 | `macro-replay` | normal, select | repeats | — | — | one character | last | Replay the macro named by the next key |
+| `macro-replay-or-last` | normal, select | repeats | — | — | one character | last | Replay a named macro, or the last replayed macro with @ |
+| `macro-replay-last` | normal, select | repeats | — | — | — | last | Replay the last replayed macro |
 | `repeat-last-change` | normal, select | repeats | yes | — | — | last | Repeat the last text change |
 | `macro-replay-default` | normal, select | repeats | — | — | — | last | Replay the default macro |
 | `macro-list` | normal, select | — | — | — | — | any | List the recorded macros |
@@ -1183,6 +1193,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-stop-recording` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-or-last` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-last` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

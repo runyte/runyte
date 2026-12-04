@@ -3300,3 +3300,31 @@ fn configured_macro_is_visible_in_custom_directory_tree_help() {
     );
     assert!(text(&app).contains("Configured tree movement"));
 }
+
+#[test]
+fn last_replayed_macro_actions_accept_operands_and_counts() {
+    let mut app = configured(
+        "bind: {normal: {F6: macro-replay-or-last, F7: macro-replay-last, F8: {action: macro-replay-or-last, arg: '@'}}}",
+    );
+    seed(&mut app, "abcdefghijklmnop");
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
+    press(&mut app, '2');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    press(&mut app, 'a');
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 2);
+    press(&mut app, '3');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    press(&mut app, '@');
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 5);
+    press(&mut app, '2');
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 7);
+    press(&mut app, '2');
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 9);
+}

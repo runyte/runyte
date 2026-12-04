@@ -1214,6 +1214,8 @@ editor_commands! {
     RecordDefaultMacro => ("macro-record-default", "Start recording the default macro"),
     StopMacroRecording => ("macro-stop-recording", "Stop recording the current macro"),
     ReplayMacro => ("macro-replay", "Replay the macro named by the next key"),
+    ReplayMacroOrLast => ("macro-replay-or-last", "Replay a named macro, or the last replayed macro with @"),
+    ReplayLastMacro => ("macro-replay-last", "Replay the last replayed macro"),
     RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
@@ -1647,6 +1649,8 @@ impl EditorCommand {
             | Self::RecordDefaultMacro
             | Self::StopMacroRecording
             | Self::ReplayMacro
+            | Self::ReplayMacroOrLast
+            | Self::ReplayLastMacro
             | Self::RepeatLastChange
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,

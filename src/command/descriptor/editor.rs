@@ -1347,7 +1347,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::ReplayMacro => ActionPolicy {
+        C::ReplayMacro | C::ReplayMacroOrLast => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Operand, Macro, Text, Background],
             count: CountBehavior::Repeat,
@@ -1355,7 +1355,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::RepeatLastChange | C::ReplayDefaultMacro => ActionPolicy {
+        C::RepeatLastChange | C::ReplayDefaultMacro | C::ReplayLastMacro => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Macro, Text, Background],
             count: CountBehavior::Repeat,

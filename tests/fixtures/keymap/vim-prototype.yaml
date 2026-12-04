@@ -267,7 +267,7 @@ keys:
         if: recording-macro
         then: [macro-stop-recording]
         else: [macro-record]
-      '@': macro-replay
+      '@': macro-replay-or-last
 
       # Scrolling and jumps
       Ctrl-e: view-scroll-down

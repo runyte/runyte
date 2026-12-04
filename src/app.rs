@@ -3351,6 +3351,7 @@ pub struct App {
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
     last_recorded_macro: Option<char>,
+    last_replayed_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -4141,6 +4142,7 @@ impl App {
             macros: HashMap::new(),
             recording_macro: None,
             last_recorded_macro: None,
+            last_replayed_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,

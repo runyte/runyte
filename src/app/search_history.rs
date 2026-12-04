@@ -228,6 +228,14 @@ impl App {
         self.status(format!("recorded macro @{register}; {length} input(s)"));
     }
 
+    pub(super) fn replay_last_macro(&mut self, count: usize) -> Result<()> {
+        let Some(register) = self.last_replayed_macro else {
+            self.action_failed("no macro has been replayed");
+            return Ok(());
+        };
+        self.replay_macro(register, count)
+    }
+
     pub(super) fn replay_macro(&mut self, register: char, count: usize) -> Result<()> {
         let Some(inputs) = self.macros.remove(&register) else {
             self.action_failed(if register == DEFAULT_MACRO_REGISTER {
@@ -327,6 +335,11 @@ impl App {
             return Ok(());
         }
 
+        // Only an admitted recorded replay changes the remembered register.
+        // Recording, configured macros, failed admission and dot leave it alone.
+        if let MacroReplayIdentity::Recorded(register) = &register {
+            self.last_replayed_macro = Some(*register);
+        }
         let frame = MacroReplayFrame {
             register: register.clone(),
             inputs: inputs.to_vec(),

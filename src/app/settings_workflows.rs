@@ -1299,6 +1299,9 @@ impl App {
                 EditorCommand::RecordMacro | EditorCommand::ReplayMacro => {
                     "type a macro register (a-z)"
                 }
+                EditorCommand::ReplayMacroOrLast => {
+                    "type a macro register (a-z), or @ for the last replayed macro"
+                }
                 _ => "type a character",
             };
             return Some(format!(

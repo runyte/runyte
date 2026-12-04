@@ -260,6 +260,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::RecordDefaultMacro
         | C::StopMacroRecording
         | C::ReplayMacro
+        | C::ReplayMacroOrLast
+        | C::ReplayLastMacro
         | C::RepeatLastChange
         | C::ReplayDefaultMacro
         | C::ListMacros

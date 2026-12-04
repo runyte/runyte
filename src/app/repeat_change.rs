@@ -155,7 +155,10 @@ impl App {
 
     pub(super) fn note_change_command(&mut self, command: EditorCommand) {
         use EditorCommand::*;
-        if matches!(command, ReplayMacro | ReplayDefaultMacro) {
+        if matches!(
+            command,
+            ReplayMacro | ReplayDefaultMacro | ReplayMacroOrLast | ReplayLastMacro
+        ) {
             self.change_unit = None;
         } else if matches!(
             command,

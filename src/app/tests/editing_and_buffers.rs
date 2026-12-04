@@ -4352,3 +4352,53 @@ fn counted_actions_end_temporary_selection_without_changing_mode() {
         }
     }
 }
+
+#[test]
+fn last_replayed_macro_tracks_admitted_registers_and_ignores_recordings() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.replay_last_macro(1).unwrap();
+    assert!(app.status_error);
+    assert!(app.last_replayed_macro.is_none());
+    seed(&mut app, "abcdef");
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.start_macro_recording('b');
+    app.stop_macro_recording();
+    assert_eq!(app.last_recorded_macro, Some('b'));
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_macro('z', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.macros.insert(
+        'c',
+        vec![InputEvent::Text("x".repeat(MAX_MACRO_REPLAY_WORK + 1))],
+    );
+    app.replay_macro('c', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_last_macro(2).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 3);
+    app.macros.insert(
+        DEFAULT_MACRO_REGISTER,
+        vec![InputEvent::Key(KeyStroke::char('h'))],
+    );
+    app.replay_macro(DEFAULT_MACRO_REGISTER, 1).unwrap();
+    finish_macro_replay(&mut app);
+    app.replay_last_macro(1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some(DEFAULT_MACRO_REGISTER));
+    assert_eq!(cursor(&app).col, 1);
+}
+
+#[test]
+fn last_replayed_macro_tracks_nested_calls_without_overwriting_on_recursion() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.macros.insert('a', replay_inputs('b'));
+    app.macros.insert('b', replay_inputs('a'));
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('b'));
+    assert!(app.status.contains("@a -> @b -> @a"));
+}

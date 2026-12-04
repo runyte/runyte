@@ -3026,6 +3026,8 @@ impl App {
                         crate::command::CommandId::Editor(
                             EditorCommand::RepeatLastChange
                                 | EditorCommand::ReplayMacro
+                                | EditorCommand::ReplayMacroOrLast
+                                | EditorCommand::ReplayLastMacro
                                 | EditorCommand::ReplayDefaultMacro
                         )
                     )
@@ -4826,7 +4828,8 @@ impl App {
             | Command::SurroundDelete
             | Command::SelectRegister
             | Command::RecordMacro
-            | Command::ReplayMacro => {
+            | Command::ReplayMacro
+            | Command::ReplayMacroOrLast => {
                 unreachable!("character-taking commands are intercepted before execution")
             }
             Command::StopMacroRecording => self.stop_macro_recording(),
@@ -4836,6 +4839,9 @@ impl App {
             }
             Command::ReplayDefaultMacro => {
                 self.replay_macro(DEFAULT_MACRO_REGISTER, 1)?;
+            }
+            Command::ReplayLastMacro => {
+                self.replay_last_macro(1)?;
             }
             Command::ListMacros => self.open_macro_list(),
             Command::PageUp => self.motion(Motion::PageUp),
@@ -6657,8 +6663,12 @@ impl App {
                 }
                 EditorCommand::SelectRegister => self.select_register(character),
                 EditorCommand::RecordMacro => self.start_macro_recording(character),
-                EditorCommand::ReplayMacro => {
-                    self.replay_macro(character, execution.repetitions())?;
+                EditorCommand::ReplayMacro | EditorCommand::ReplayMacroOrLast => {
+                    if command == EditorCommand::ReplayMacroOrLast && character == '@' {
+                        self.replay_last_macro(execution.repetitions())?;
+                    } else {
+                        self.replay_macro(character, execution.repetitions())?;
+                    }
                 }
                 _ => unreachable!("validated invocation owns a character-taking command"),
             }
@@ -6700,9 +6710,16 @@ impl App {
         if command == EditorCommand::RepeatLastChange {
             return self.repeat_last_change(execution.count());
         }
-        if command == EditorCommand::ReplayDefaultMacro {
+        if matches!(
+            command,
+            EditorCommand::ReplayDefaultMacro | EditorCommand::ReplayLastMacro
+        ) {
             self.change_unit = None;
-            self.replay_macro(DEFAULT_MACRO_REGISTER, execution.repetitions())?;
+            if command == EditorCommand::ReplayLastMacro {
+                self.replay_last_macro(execution.repetitions())?;
+            } else {
+                self.replay_macro(DEFAULT_MACRO_REGISTER, execution.repetitions())?;
+            }
             return Ok(());
         }
         if matches!(
