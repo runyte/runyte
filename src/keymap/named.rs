@@ -655,19 +655,35 @@ fn apply_candidate(
                 .modes
                 .iter()
                 .copied()
-                .filter_map(|mode| {
-                    let reachable =
-                        candidate
-                            .bindings_for_scope(mode, namespace.scope)
-                            .any(|binding| {
-                                binding.sequence.len() > namespace.sequence.len()
-                                    && binding.sequence.starts_with(&namespace.sequence)
-                            });
-                    reachable.then(|| {
-                        let mut copy = namespace.clone();
-                        copy.modes = super::actions::mode_slice(mode);
-                        copy
-                    })
+                .flat_map(|mode| {
+                    let reachable = |scope| {
+                        candidate.bindings_for_scope(mode, scope).any(|binding| {
+                            binding.sequence.len() > namespace.sequence.len()
+                                && binding.sequence.starts_with(&namespace.sequence)
+                        })
+                    };
+                    let scopes = if reachable(namespace.scope) {
+                        vec![namespace.scope]
+                    } else if namespace.scope == BindingScope::Global {
+                        // A text-mode leaf can replace this menu while another
+                        // buffer type (notably live terminals) still owns it.
+                        BindingScope::ALL
+                            .iter()
+                            .copied()
+                            .filter(|&scope| scope != BindingScope::Global && reachable(scope))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    scopes
+                        .into_iter()
+                        .map(|scope| {
+                            let mut copy = namespace.clone();
+                            copy.modes = super::actions::mode_slice(mode);
+                            copy.scope = scope;
+                            copy
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()
         })
@@ -947,6 +963,80 @@ mod tests {
         let config = serde_yaml::from_str(source).unwrap();
         configured::compile_configuration(&config, default_keymap())
     }
+    #[test]
+    fn retained_scope_menus_have_one_effective_label() {
+        let map = compile(
+            "modes: {custom: {}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {':': open-command-palette}}}",
+        );
+        assert!(map.errors.is_empty(), "{:?}", map.errors);
+        let prefix = KeySequence::parse("Space b").unwrap();
+        assert_eq!(
+            map.keymap
+                .namespaces_for_scope(Mode::Normal, BindingScope::GitConflictMarkdown)
+                .filter(|namespace| namespace.sequence == prefix)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn insert_leaf_replaces_only_its_inherited_window_menu() {
+        use crate::command::EditorCommand;
+        use crate::keymap::BindingTarget;
+        for window in ["Ctrl-w", "Ctrl-a"] {
+            let source = format!(
+                "modes:\n  typing: {{inherits: insert, unbound-keys: pass-to-buffer}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: typing, replace: replace}}\nkeys:\n  window: {window}\n  bind:\n    typing: {{Ctrl-w: delete-word-backward}}\n"
+            );
+            let compiled = compile(&source);
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            let exported = super::super::export::yaml(&compiled.keymap).unwrap();
+            let copy = compile(&exported);
+            assert!(copy.errors.is_empty(), "{:?}", copy.errors);
+            for map in [&compiled.keymap, &copy.keymap] {
+                assert!(
+                    matches!(map.lookup(Mode::Insert, &KeySequence::parse("Ctrl-w").unwrap()),
+                    Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::DeleteWordBackward))
+                );
+                let prefix = KeySequence::parse(window).unwrap();
+                for (mode, scope) in [
+                    (Mode::Normal, BindingScope::Global),
+                    (Mode::Select, BindingScope::Global),
+                    (Mode::Insert, BindingScope::Terminal),
+                ] {
+                    assert!(matches!(
+                        map.lookup_in(mode, scope, &prefix),
+                        Lookup::Prefix(_)
+                    ));
+                    assert!(
+                        map.namespaces_for_scope(mode, scope)
+                            .any(|namespace| namespace.sequence == prefix)
+                    );
+                }
+            }
+        }
+        // A preset already containing the leaf keeps its physical command
+        // when a user's window setting moves only the menu prefixes.
+        let preset = compile("keys: {bind: {insert: {Ctrl-w: delete-word-backward}}}");
+        assert!(preset.errors.is_empty(), "{:?}", preset.errors);
+        let remap = serde_yaml::from_str("keys: {window: Ctrl-a}").unwrap();
+        let remapped = configured::compile_configuration(&remap, &preset.keymap);
+        assert!(remapped.errors.is_empty(), "{:?}", remapped.errors);
+        assert!(
+            matches!(remapped.keymap.lookup(Mode::Insert, &KeySequence::parse("Ctrl-w").unwrap()),
+            Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::DeleteWordBackward))
+        );
+        assert!(matches!(
+            remapped
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("Ctrl-a").unwrap()),
+            Lookup::Prefix(_)
+        ));
+        let conflict = compile(
+            "keys: {bind: {insert: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
+        );
+        assert!(!conflict.errors.is_empty());
+    }
+
     #[test]
     fn missing_roles_are_checked_after_effective_removals_and_replacements() {
         let builtin = default_keymap();

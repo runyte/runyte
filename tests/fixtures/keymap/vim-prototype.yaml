@@ -365,12 +365,11 @@ keys:
       C: null
       Y: null
 
-    # ── Insert. Esc, Enter, Backspace, arrows, Tab, Ctrl-u and the Ctrl-w
-    #    window menu come from Runyte's insert-keys.
+    # ── Insert. The local Ctrl-w leaf replaces the inherited window menu.
     insert:
+      Ctrl-w: delete-word-backward
       Ctrl-n: trigger-completion
-      # Not expressible yet: Ctrl-w (the window prefix in every mode),
-      # Ctrl-r {reg}, Ctrl-t and Ctrl-d (register-select, indent and
+      # Not expressible yet: Ctrl-r {reg}, Ctrl-t and Ctrl-d (register-select, indent and
       # unindent are not admitted in the Insert role), Ctrl-o.
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
@@ -386,6 +385,6 @@ keys:
 #  * } and { go to the start of the next paragraph, not the blank line
 #    between paragraphs.
 #  * ; and , (repeat f/t), ge, ?, gu, gU, Ctrl-v (Visual block),
-#    @@, marks, and Insert-mode Ctrl-w, Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
+#    @@, marks, and Insert-mode Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)
 #    with the match selected, and nothing can follow a prompt in a program.

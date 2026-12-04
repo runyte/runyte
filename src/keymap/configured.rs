@@ -435,7 +435,15 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             };
             let modal = [Mode::Normal, Mode::Select];
             let all = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
-            if window_active && let Some(binding) = executable(candidate.window, &all) {
+            if window_active
+                && let Some(binding) = executable(candidate.window, &all)
+                && !(candidate.window == base.window_prefix()
+                    && base.bindings().iter().any(|original| {
+                        original.sequence == binding.sequence
+                            && original.binding_mode == binding.binding_mode
+                            && original.program == binding.program
+                    }))
+            {
                 window_active = false;
                 errors.push(format!(
                     "window prefix rejected; the default Ctrl-w prefix was restored: {} is executable in {:?}",
@@ -861,7 +869,7 @@ fn resolve(
         .filter(|rule| active.contains(&rule.source))
         .collect::<Vec<_>>();
 
-    let rewrite = |default: &KeySequence| -> (KeySequence, Provenance) {
+    let rewrite = |default: &KeySequence, namespace: bool| -> (KeySequence, Provenance) {
         let matched = rules
             .iter()
             .filter(|rule| default.starts_with(&rule.from))
@@ -890,7 +898,7 @@ fn resolve(
                 if *first == Key::char(' ') {
                     *first = leader;
                     provenance.leader = leader_active;
-                } else if *first == Key::ctrl('w') {
+                } else if *first == Key::ctrl('w') && (namespace || default.len() > 1) {
                     *first = window;
                     provenance.window = window_active;
                 }
@@ -905,7 +913,7 @@ fn resolve(
     let mut bindings = built_in.bindings().to_vec();
     for binding in &mut bindings {
         let default = binding.sequence.clone();
-        let (rewritten, source) = rewrite(&default);
+        let (rewritten, source) = rewrite(&default, false);
         spelling.insert(default.clone(), rewritten.clone());
         provenance_by_default
             .entry(default.clone())
@@ -930,7 +938,7 @@ fn resolve(
         binding.sequence = rewritten;
         if let Some(alias) = &mut binding.alias {
             let default = alias.clone();
-            let (rewritten, source) = rewrite(&default);
+            let (rewritten, source) = rewrite(&default, false);
             spelling.insert(default.clone(), rewritten.clone());
             provenance_by_default
                 .entry(default.clone())
@@ -946,7 +954,7 @@ fn resolve(
     let mut namespaces = built_in.namespaces().to_vec();
     for namespace in &mut namespaces {
         let default = namespace.sequence.clone();
-        let (rewritten, source) = rewrite(&default);
+        let (rewritten, source) = rewrite(&default, true);
         spelling.insert(default.clone(), rewritten.clone());
         provenance_by_default
             .entry(default.clone())

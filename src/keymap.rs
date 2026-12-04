@@ -1337,11 +1337,13 @@ impl Keymap {
         mode: Mode,
         scope: BindingScope,
     ) -> impl Iterator<Item = &BindingNamespace> {
+        let mut seen = std::collections::HashSet::new();
         self.namespaces.iter().filter(move |namespace| {
             namespace.is_active_in(mode)
                 && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
                     || scope_includes(scope, namespace.scope))
                 && self.has_prefix_in(mode, scope, &namespace.sequence)
+                && seen.insert(&namespace.sequence)
         })
     }
 

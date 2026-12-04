@@ -46,3 +46,9 @@ measurements and review are complete. Do not merge the PR.
   differences; these remain visible in its acceptance table and action docs.
   Grapheme endpoints use the shared helper, including corrected Unicode
   Prepend handling around ASCII punctuation.
+
+- Gap 2: a named-mode leaf can replace an inherited window prefix. Insert
+  `Ctrl-w` deletes a word; Normal, Select and terminal input retain their
+  menus. Remapping moves menu prefixes without moving a bare command.
+  Export/reload, custom Insert roles, aliases and per-buffer menu labels
+  are covered by compiler and prototype tests.

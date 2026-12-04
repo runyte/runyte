@@ -1697,5 +1697,15 @@ actions menu offers YAML copy, and recorded entries also offer save with an
 editable name in the command palette. Contextual help continues to show macro
 bindings in its normal key table.
 
+### Replacing a menu in one mode
+
+A binding in a child mode replaces inherited bindings with that key prefix.
+For example, `keys.bind.insert: {Ctrl-w: delete-word-backward}` makes Insert
+`Ctrl-w` delete a word, while Normal and Select keep the window menu. The
+separate terminal input mode retains its window menu too. A leaf and longer
+bindings with that prefix in the same table remain a configuration error.
+`keys.window` remaps window menu prefixes; it does not move a bare `Ctrl-w`
+command authored for a mode.
+
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Bindable action reference](actions-reference.md)

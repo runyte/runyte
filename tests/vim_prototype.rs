@@ -205,15 +205,14 @@ const CASES: &[Case] = &[
     vim("o", "abc\nd\n", 0, "o X Esc", "abc\nX\nd\n", N),
     vim("O", "abc\nd\n", 4, "O X Esc", "abc\nX\nd\n", N),
     vim("R", "abcd\n", 1, "R X Y Esc", "aXYd\n", N),
-    gap(
-        "2: Insert Ctrl-w is the window prefix",
-        "insert Ctrl-w",
+    vim("insert Ctrl-w", "one two\n", 7, "a Ctrl-w Esc", "one \n", N),
+    vim(
+        "insert Ctrl-w then text",
         "one two\n",
         7,
-        "a Ctrl-w Esc",
-        "one \n",
-        "one two\n",
-        "INSERT",
+        "a Ctrl-w X Esc",
+        "one X\n",
+        N,
     ),
     vim("insert Ctrl-u", "one two\n", 7, "a Ctrl-u Esc", "\n", N),
     vim(
