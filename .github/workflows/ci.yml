@@ -85,6 +85,9 @@ jobs:
           key: windows-msvc
       - name: Check formatting
         run: cargo fmt --check
+      - name: Check keymap build identity freshness
+        run: python3 contrib/check_keymap_build_identity.py
+
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
       # Catch ownership/SQLite initialization failures before linking the full

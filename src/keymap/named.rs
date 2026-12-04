@@ -350,6 +350,7 @@ pub(super) fn apply(
     base: super::Keymap,
     errors: &mut Vec<String>,
     defer_policy: bool,
+    flow: &mut super::configured::FlowCheck,
 ) -> super::Keymap {
     let mut remaining = section.cloned();
     loop {
@@ -361,6 +362,7 @@ pub(super) fn apply(
             &mut diagnostics,
             defer_policy,
             &mut applied,
+            flow,
         );
         for diagnostic in diagnostics {
             if !errors.contains(&diagnostic) {
@@ -426,6 +428,7 @@ fn apply_candidate(
     errors: &mut Vec<String>,
     defer_policy: bool,
     applied: &mut Vec<(String, String, KeySequence)>,
+    flow: &mut super::configured::FlowCheck,
 ) -> Result<super::Keymap, Box<(super::Keymap, Vec<super::validate::Violation>)>> {
     use super::{BindingTarget, actions};
     let Some(section) = section else {
@@ -684,7 +687,7 @@ fn apply_candidate(
         Vec::new()
     } else {
         let admission = super::keymap_for(candidate.fast_pane_keys());
-        super::flow::failures_remembered(&mut candidate, admission)
+        flow.remembered(&mut candidate, admission)
     }
     .into_iter()
     .filter(|failure| {

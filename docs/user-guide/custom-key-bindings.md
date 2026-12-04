@@ -25,6 +25,21 @@ The `keys` section configures keyboard actions and pane gestures:
 - `:help key-actions` lists every bindable action inside the editor. The same
   list is in [Bindable action reference](actions-reference.md#bindable-action-reference).
 
+### Remembered verification
+
+Runyte remembers clean keymap flow checks across launches in the private
+`keymaps/verified` file under its per-user cache root. A matching build, target
+platform and merged configuration can skip those checks; keymap construction,
+structural validation and diagnostics still run. Invalid or unavailable cache
+files fall back to verification. The file holds at most 64 markers and cache
+hits do not rewrite it.
+
+Delete `keymaps/verified` to force fresh flow verification. Development builds
+identify the compiler by package version and Git commit; uncommitted compiler
+changes can reuse an existing marker. Packaged sources without Git metadata use
+the package version. See [storage roots](configuration.md#keymap-verification-cache)
+for the cache locations.
+
 ### Quick examples
 
 **Save with `Ctrl-s` in every mode:**

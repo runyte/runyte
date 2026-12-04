@@ -247,6 +247,11 @@ and the order of the push. Do not infer any of those from the commit history.
   identity code.
 - `src/private_storage.rs`: descriptor-relative private runtime files for logs,
   pasted images, and LSP permission records.
+- `src/verified_keymaps.rs`: bounded private clean-flow markers. Production CLI
+  explicitly injects storage; constructors, headless APIs and benchmarks default
+  to no store. Reload retains the injected store, and test stores use temporary
+  directories. Only raw-clean verification across every candidate and both
+  fast-pane variants can record a marker.
 - `src/lsp_trust.rs`: bounded, per-user, exact-workspace LSP permission records.
 - `src/path_safety.rs`: canonical project-path containment checks shared by
   editor integrations.

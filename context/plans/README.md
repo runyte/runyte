@@ -29,6 +29,11 @@ Current desktop ownership, supported behavior and measurements are recorded in
 [document preview reference](../reference/native-document-preview.md) retaining
 its rendering and asset limits.
 
+Active work:
+
+- [Verified keymap cache](active/PLAN_VERIFIED_KEYMAP_CACHE.md): remember clean
+  flow verification across processes ([#203](https://github.com/runyte/runyte/issues/203)).
+
 Proposed work:
 
 - [Browser panes](proposed/PLAN_BROWSER_PANES.md): a design stub for interactive
