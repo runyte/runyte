@@ -12,8 +12,8 @@
 //!
 //! All three are enforced. A regression fails, and so does any change in a
 //! gap's output: a gap that now matches Vim must lose its tag, and one whose
-//! wrong output changed must be looked at. Closing gaps 2 and 3 needs fixture
-//! changes as well as editor changes.
+//! wrong output changed must be looked at. Closing gaps 2, 3 and 13 needs
+//! fixture changes as well as editor changes.
 //!
 //! Expectations assume Vim with `shiftwidth=2` (the config sets `tab_width: 2`)
 //! and `backspace=indent,eol,start`, as in `defaults.vim` and Neovim.
@@ -86,6 +86,12 @@ struct Case {
 }
 
 const N: &str = "NORMAL";
+
+/// Vim cancels an operator whose motion cannot move at all, or whose next key
+/// is not a motion. Runyte keeps every submode active after failed or unbound
+/// input (composable bindings decision 63), so the next key still runs the
+/// operator.
+const GAP_13: &str = "13: failed or unbound input leaves the operator pending";
 
 const fn vim(
     label: &'static str,
@@ -324,14 +330,43 @@ const CASES: &[Case] = &[
     vim("qa ... q @a", "a\nb\nc\n", 0, "q a x j q @ a", "\n\nc\n", N),
     vim("2dl", "abcd\n", 0, "2 d l", "cd\n", N),
     vim("d2h", "abcd\n", 3, "d 2 h", "ad\n", N),
-    differs(
-        "Vim cancels the operator when h cannot move; Runyte keeps it pending",
+    gap(
+        GAP_13,
         "dh at col 0",
         "abc\n",
         0,
         "d h",
         "abc\n",
+        "abc\n",
         "d",
+    ),
+    gap(
+        GAP_13,
+        "d x (x is not a motion)",
+        "abc\n",
+        0,
+        "d x",
+        "abc\n",
+        "abc\n",
+        "d",
+    ),
+    gap(
+        GAP_13,
+        "dh at col 0 then j",
+        "one\ntwo\nthree\n",
+        0,
+        "d h j",
+        "one\ntwo\nthree\n",
+        "three\n",
+        N,
+    ),
+    vim(
+        "d3h from col 1 (partial move)",
+        "abcd\n",
+        1,
+        "d 3 h",
+        "bcd\n",
+        N,
     ),
     vim("dB", "x foo.bar\n", 8, "d B", "x r\n", N),
     vim("d^", "  abc\n", 4, "d ^", "  c\n", N),
@@ -465,7 +500,7 @@ fn prototype_matches_vim_except_for_recorded_differences_and_gaps() {
     }
     let count = |wanted: fn(&Kind) -> bool| CASES.iter().filter(|case| wanted(&case.kind)).count();
     println!(
-        "{} cases: {} match Vim, {} known differences, {} recorded gaps",
+        "{} cases: {} match Vim, known differences {}, recorded gaps {}",
         CASES.len(),
         count(|kind| matches!(kind, Kind::Vim)),
         count(|kind| matches!(kind, Kind::Differs(_))),
