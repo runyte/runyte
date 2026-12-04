@@ -919,12 +919,25 @@ previous directional resize command bindings must be updated to it.
 motion, undo, apply and cancel keys. Its bindings are independent of resizing.
 Floating panes use the same `ui.pane-resize` owner as docked panes for `:resize`.
 
-Floating actions are `pane-floating-toggle`, `pane-floating-new`, `pane-float`,
+`ui.pane-merge` owns the `:merge` preview. It offers
+`extend-left/right/up/down` (h/l/k/j and arrows; the shifted forms work too),
+`back` (u or Backspace, undo), `accept` (Enter), and `cancel` (Esc). It inherits
+no leader alias, and its legend uses the effective bindings. `pane-merge` opens
+the preview.
+
+Floating actions are `pane-floating-toggle-all`, `pane-floating-open`,
+`pane-floating-toggle`, `pane-floating-new`, `pane-float`,
 `pane-dock`, `pane-floating-hide`, `pane-floating-hide-all`,
 `terminal-floating-toggle`, `terminal-floating-new`, and
-`terminal-floating-next`. The existing `terminal-open` action retains current-pane
-creation and can replace the default `Ctrl-w t` toggle. `pane-move` opens the
-movement preview. These actions can be assigned in terminal input modes.
+`terminal-floating-next`. `pane-floating-open` opens a float showing the active
+buffer, so a program can fill it, such as
+`[pane-floating-open, open-navigator]`. Opening a float can change the mode, so
+a later step must be available in every mode; `open-file-picker`, for one, is
+refused there. The default `Ctrl-w P` runs `pane-floating-new`, which opens a
+scratch float in one action. The existing `terminal-open` action retains
+current-pane creation and can replace the default `Ctrl-w t` toggle.
+`pane-move` opens the movement preview. These actions can be assigned in
+terminal input modes.
 
 Pane drag gestures can be changed independently of keyboard bindings:
 

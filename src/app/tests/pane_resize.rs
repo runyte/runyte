@@ -312,3 +312,127 @@ fn resize_preview_keeps_focus_when_absorbing_a_temporary_comparison_side() {
         proposed
     );
 }
+
+fn begin_merge(app: &mut App) {
+    let outcome = app.execute_command("merge").unwrap();
+    assert!(app.pane_resize.is_some(), "{outcome:?}: {}", app.status);
+}
+
+/// Three side-by-side panes, the middle one active.
+fn three_columns() -> App {
+    let mut app = split_app();
+    app.active_pane = 1;
+    app.split(Axis::Horizontal, None).unwrap();
+    app.active_pane = 1;
+    app.prepare_view(geometry());
+    app
+}
+
+#[test]
+fn merge_preview_absorbs_neighbours_with_plain_directions_and_applies_on_enter() {
+    let mut app = three_columns();
+    let original = app.layout.clone();
+    let buffers = app.buffers.len();
+    begin_merge(&mut app);
+    let opening = preview(&mut app);
+    assert!(opening.selected_edge.is_none());
+    assert!(
+        opening.detail.contains("Choose a direction"),
+        "{}",
+        opening.detail
+    );
+    assert!(opening.controls.contains("merge"), "{}", opening.controls);
+    press(&mut app, 'l');
+    let proposed = preview(&mut app);
+    assert_eq!(proposed.panes.len(), 2);
+    assert!(
+        proposed.detail.starts_with("Closes "),
+        "{}",
+        proposed.detail
+    );
+    assert_eq!(app.layout, original, "the live layout waits for Enter");
+    key(&mut app, KeyCode::Left, Modifiers::NONE);
+    assert_eq!(preview(&mut app).panes.len(), 1);
+    // Undo steps back one merge at a time, with u or Backspace.
+    key(&mut app, KeyCode::Backspace, Modifiers::NONE);
+    assert_eq!(preview(&mut app).panes.len(), 2);
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(app.pane_resize.is_none());
+    assert_eq!(app.status, "Panes merged");
+    assert_eq!(app.panes.len(), 2);
+    assert!(!app.panes.contains_key(&2));
+    assert_eq!(app.active_pane, 1);
+    assert_eq!(app.buffers.len(), buffers);
+}
+
+#[test]
+fn merge_preview_cancels_without_touching_the_layout() {
+    let mut app = three_columns();
+    let original = app.layout.clone();
+    begin_merge(&mut app);
+    press(&mut app, 'h');
+    press(&mut app, 'l');
+    assert_eq!(preview(&mut app).panes.len(), 1);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(app.status, "Merge cancelled");
+    assert_eq!(app.layout, original);
+    assert_eq!(app.panes.len(), 3);
+}
+
+#[test]
+fn merge_preview_reports_a_direction_with_nothing_to_merge() {
+    let mut app = split_app();
+    begin_merge(&mut app);
+    press(&mut app, 'h');
+    assert_eq!(
+        preview(&mut app).detail,
+        "No valid extension in that direction"
+    );
+    press(&mut app, 'u');
+    assert_eq!(preview(&mut app).detail, "Nothing to undo");
+}
+
+#[test]
+fn merge_refuses_a_single_pane_a_float_and_a_maximized_layout() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.prepare_view(geometry());
+    app.execute_command("merge").unwrap();
+    assert!(app.pane_resize.is_none());
+    assert!(app.status.contains("Only one pane"), "{}", app.status);
+
+    let mut app = split_app();
+    app.new_float();
+    app.execute_command("merge").unwrap();
+    assert!(app.pane_resize.is_none());
+    assert!(app.status.contains("only docked panes"), "{}", app.status);
+
+    let mut app = split_app();
+    app.toggle_maximized(MaximizedView::Fullscreen);
+    app.execute_command("merge").unwrap();
+    assert!(app.pane_resize.is_none());
+    assert!(app.status.contains("fullscreen"), "{}", app.status);
+}
+
+#[test]
+fn merge_preview_keys_are_remappable_and_drive_the_legend() {
+    let mut app = split_app();
+    let config =
+        serde_yaml::from_str("ui: {pane-merge: {extend-right: [e], accept: [a]}}").unwrap();
+    let compiled = crate::keymap::configured::compile(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    begin_merge(&mut app);
+    press(&mut app, 'l');
+    assert_eq!(preview(&mut app).panes.len(), 2);
+    press(&mut app, 'e');
+    let snapshot = preview(&mut app);
+    assert_eq!(snapshot.panes.len(), 1);
+    assert!(
+        snapshot.controls.contains("e merge"),
+        "{}",
+        snapshot.controls
+    );
+    assert!(snapshot.decisions.contains("a apply"));
+    press(&mut app, 'a');
+    assert_eq!(app.panes.len(), 1);
+}

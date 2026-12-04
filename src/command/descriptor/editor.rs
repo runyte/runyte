@@ -1027,6 +1027,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::FocusWindowRight
         | C::ToggleFloatingPane
         | C::NewFloatingPane
+        | C::OpenFloatingPane
+        | C::ToggleAllFloatingPanes
         | C::FloatPane
         | C::DockPane
         | C::HideFloatingPane
@@ -1040,7 +1042,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::MovePane => ActionPolicy {
+        C::MovePane | C::MergePane => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Prompt, Pane],
             count: CountBehavior::Reject,

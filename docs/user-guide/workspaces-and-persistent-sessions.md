@@ -520,12 +520,13 @@ terminals, including retained exited ones. They all use these columns:
     [file]      /tmp/prompt-8e155cfe…90d4.md   [STALE]
     [explorer]  .
   * [terminal]  ✳ Article usage in mode descriptions
+  f [terminal]  user@host:~/code/runyte         unread
     [terminal]  user@host:~/code/runyte-dev    exited
 ```
 
 | Column | Shows |
 | --- | --- |
-| `*` | A pane is showing it |
+| `*` / `f` | `*`: a docked pane shows it. `f`: only floating panes hold it, shown or hidden; Enter brings that pane back. `*` wins when both apply. |
 | TYPE | The bracketed kind a pane title uses, coloured by kind: file, explorer, generated page (`[about]`, `[config]`, `[help]`), scratch, terminal. A rendered Markdown page is `[rendered]`, with its source name in NAME. |
 | NAME | A path relative to the workspace, under `~` inside your home, or absolute; or a terminal's name. Too-long names are shortened in the middle, keeping the file name. |
 | STATE | Every flag that applies: `[+]`, `[STALE]`, `[RO]` for buffers; `exited`, `unread`, `bell` for terminals. A conflicting edit reads `[+] [STALE]`. |

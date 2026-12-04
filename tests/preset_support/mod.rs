@@ -48,6 +48,8 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
             // Their current behavior is exercised by keymap and floating tests;
             // this fixture continues to protect the unchanged pre-YAML preset.
             if line.contains("ToggleFloatingPane")
+                || line.contains("ToggleAllFloatingPanes")
+                || line.contains("NewFloatingPane")
                 || line.contains("ToggleFloatingTerminal")
                 || line.contains("NewFloatingTerminal")
                 || line.contains("NextFloatingTerminal")
@@ -129,6 +131,8 @@ pub fn assert_preferred(mut rows: Vec<String>) {
     let unchanged = |line: &str| {
         ![
             "pane-floating-toggle",
+            "pane-floating-toggle-all",
+            "pane-floating-new",
             "terminal-floating-toggle",
             "terminal-floating-new",
             "terminal-floating-next",

@@ -2364,6 +2364,29 @@ impl App {
         }
         let cancelled_program = self.grammar.awaiting_character().is_some();
         let old = self.active_pane;
+        let new = self.duplicate_pane(old);
+        if let Some(float) = self.floating.panes.iter().find(|f| f.pane == old) {
+            let mut bounds = float.bounds;
+            bounds.x = bounds.x.saturating_add(2);
+            bounds.y = bounds.y.saturating_add(1);
+            self.add_floating_placement(new, super::floating::clamp(bounds, self.floating.editor));
+        } else {
+            self.layout.split(old, new, axis);
+        }
+        self.activate_pane(new);
+        if let Some(path) = path {
+            self.open_file(path)?;
+        }
+        self.status(split_status(axis));
+        if cancelled_program {
+            self.report_program_focus_cancellation();
+        }
+        Ok(())
+    }
+
+    /// Adds an unplaced pane showing what `old` shows, as a split makes it.
+    /// The caller decides where it goes and whether it takes focus.
+    pub(super) fn duplicate_pane(&mut self, old: usize) -> usize {
         self.refresh_background_buffer(self.panes[&old].buffer);
         let new = self.next_pane;
         self.next_pane += 1;
@@ -2391,23 +2414,7 @@ impl App {
         pane.covered_terminal = None;
         self.panes.insert(new, pane);
         self.record_pane_opened(new);
-        if let Some(float) = self.floating.panes.iter().find(|f| f.pane == old) {
-            let mut bounds = float.bounds;
-            bounds.x = bounds.x.saturating_add(2);
-            bounds.y = bounds.y.saturating_add(1);
-            self.add_floating_placement(new, super::floating::clamp(bounds, self.floating.editor));
-        } else {
-            self.layout.split(old, new, axis);
-        }
-        self.activate_pane(new);
-        if let Some(path) = path {
-            self.open_file(path)?;
-        }
-        self.status(split_status(axis));
-        if cancelled_program {
-            self.report_program_focus_cancellation();
-        }
-        Ok(())
+        new
     }
 
     /// The split the `Space w v/s` and `Ctrl-w v/s` commands make.

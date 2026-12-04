@@ -459,6 +459,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::FocusWindowRight
         | C::ToggleFloatingPane
         | C::NewFloatingPane
+        | C::OpenFloatingPane
+        | C::ToggleAllFloatingPanes
         | C::FloatPane
         | C::DockPane
         | C::HideFloatingPane
@@ -467,6 +469,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::NewFloatingTerminal
         | C::NextFloatingTerminal
         | C::MovePane
+        | C::MergePane
         | C::NextWindow
         | C::CloseWindow
         | C::OpenTerminal

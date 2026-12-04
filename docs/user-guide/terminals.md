@@ -32,7 +32,7 @@ one, creating a terminal if none exists. The shell keeps running while hidden.
 `Space t N` creates another floating terminal. `Space t c` cycles floating
 terminals, including hidden ones, in creation order; it never creates a terminal.
 
-`Ctrl-w w` cycles all visible panes. `Space t q` hides a floating terminal and
+Outside Terminal Insert, `Space w w` cycles all visible panes. `Space t q` hides a floating terminal and
 returns focus; in a docked pane it retains its previous behavior of revealing
 the buffer. Escape in terminal Insert still goes to the child program.
 
@@ -185,7 +185,6 @@ the output as a snapshot. New output keeps arriving behind it.
 | `Tab`, then Force kill in `Space t t` | Kill the selected terminal's process group and discard its output after confirmation; Enter confirms, Escape cancels |
 | `Ctrl-w h/j/k/l` or `Ctrl-w Ctrl-h/j/k/l` in Terminal Insert | Move directly without capturing or discarding review; a live terminal destination starts Insert, a reviewed terminal stays in review, and a document destination starts Normal |
 | `Ctrl-h/j/k/l` in Terminal Insert | The exact same destination behavior without the prefix, when `editor.fast_pane_keys` is on; the child stops receiving those four keys |
-| `Ctrl-w w` in Terminal Insert | Cycle panes with the same live-terminal/reviewed-terminal/document destination behavior |
 | `Ctrl-w v/s` in Terminal Insert | Create a vertical/horizontal split showing the working-directory explorer, while leaving the terminal child live without review |
 | `Ctrl-\` in a terminal | First leave INSERT for live NORMAL, then enter review on the second press. Reported as `Ctrl-4` by terminals without the enhanced keyboard protocol, and both work |
 | `i` / `a` in a terminal | Type again, returning to the live screen first |

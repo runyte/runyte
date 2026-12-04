@@ -9,13 +9,25 @@ Floating panes always have full framed boundaries, even with compact pane style.
 
 | Key or command | Action |
 | --- | --- |
-| `Ctrl-w p` / `:floating` | Hide the focused float, or restore and focus the last float; create a scratch float if none exists |
-| `:floating-new` | Create another floating scratch pane |
+| `Ctrl-w p` / `:floating-toggle-all` | Hide every visible float; otherwise show the floats last hidden together (every hidden float if none were); create a scratch float if none exists |
+| `Ctrl-w P` / `:floating-new` | Open a new scratch buffer in a new float, every time |
+| `Ctrl-w c` / `:floating-hide` | Hide the focused float without closing its content |
+| `:floating-open` | Open the active buffer in a new float, as a split would |
+| `:floating` | Hide the focused float, or restore and focus the topmost float |
 | `:float` / `:dock` | Convert the active pane between floating and docked placement |
-| `:floating-hide` / `:floating-hide-all` | Hide one or all floats without closing their content |
-| `Ctrl-w w` | Cycle visible docked panes and floats; hidden floats are skipped |
+| `:floating-hide-all` | Hide all floats without closing their content |
+| `Space w w` | Cycle visible docked panes and floats; hidden floats are skipped |
 | `:move` | Preview moving the active pane; Enter applies, Escape cancels |
 | `:resize` | Preview resizing; Tab cycles edges, Enter applies, Escape cancels |
+| `:merge` | Preview merging docked neighbours into the active pane; Enter applies, Escape cancels |
+
+`Ctrl-w p` remembers which floats it hid together and which of them had focus,
+so pressing it twice returns to the same arrangement. While such a group is
+remembered, a float hidden on its own with `Ctrl-w c` stays hidden. `Ctrl-w P`
+runs `pane-floating-new`. `pane-floating-open` opens a float showing the active
+buffer and composes with other actions in a program, such as
+`[pane-floating-open, open-navigator]`. Opening a float can change the mode, so
+each later step must be available in every mode.
 
 Floats start centered at approximately 80% of the editor area. Hiding preserves
 content, selection, scrolling and geometry; restoring raises the pane above other
@@ -46,7 +58,19 @@ The preview shows the selected placement. `u` undoes a preview step.
 `:resize` retains its edge selection controls; floating edges move independently
 of docked panes. Keyboard previews apply terminal dimensions only on acceptance.
 
-`Ctrl-w p` previously ran `previous-destination`; that action remains bindable.
+`:merge` is the keyboard form of Shift-Alt-drag. h/j/k/l or arrows grow the
+active pane to the far edge of the neighbour on that side; pressing again
+reaches the next neighbour. The interaction line names the panes that would
+close. `u` or Backspace undoes a step, Enter applies and Escape cancels. Covered
+panes close as with `:wc`; their buffers and terminal sessions stay open.
+Floating panes overlap rather than tile, so `:merge` applies to docked panes
+only, and it is refused under fullscreen or Zen. `:resize` offers the same
+extension on Shift+direction.
+
+`Ctrl-w p` previously ran `previous-destination`, and later toggled the last
+float, which `:floating` (`pane-floating-toggle`) still does; both actions
+remain bindable. `Ctrl-w w` no longer cycles panes; `Space w w` does, and
+`pane-next` can be bound to `Ctrl-w w` again under `keys`.
 All floating commands and terminal shortcuts are registered actions. See
 [custom bindings](custom-key-bindings.md) for remapping and geometry controls.
 

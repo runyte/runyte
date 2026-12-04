@@ -20,6 +20,11 @@ pub(super) struct FloatingPanes {
     pub last_terminal: Option<TerminalId>,
     pub editor: Rect,
     pub drag: Option<FloatingDrag>,
+    /// The floats one hide-all put away together, back to front, and the one
+    /// that had focus, so showing them again restores that arrangement
+    /// without also bringing back floats hidden one at a time.
+    pub stashed: Vec<usize>,
+    pub stashed_focus: Option<usize>,
 }
 
 pub(super) fn clamp(mut bounds: Rect, area: Rect) -> Rect {
@@ -126,14 +131,54 @@ impl App {
         ids
     }
 
-    pub(super) fn new_float(&mut self) {
-        let pane = self.next_pane;
-        self.next_pane += 1;
-        self.panes.insert(pane, Pane::new(self.active().buffer));
-        self.record_pane_opened(pane);
+    /// Opens a centred float showing what the active pane shows, as a split
+    /// would, and focuses it. The primitive the floating scratchpad and
+    /// floating terminal are built from: they replace its content next.
+    pub(super) fn open_floating_pane(&mut self) {
+        let pane = self.duplicate_pane(self.active_pane);
         self.add_floating_placement(pane, self.floating_bounds());
         self.focus_placement(pane);
+    }
+
+    pub(super) fn new_float(&mut self) {
+        self.open_floating_pane();
         self.open_scratch_buffer();
+    }
+
+    /// Hides every visible float, or shows the floats last hidden together.
+    ///
+    /// With nothing stashed, every hidden float comes back; with no float at
+    /// all, a scratch float is created, so the key always produces something.
+    pub(super) fn toggle_all_floats(&mut self) {
+        if self.floating.panes.iter().any(|f| f.visible) {
+            self.hide_all_floats();
+            return;
+        }
+        if self.floating.panes.is_empty() {
+            self.new_float();
+            return;
+        }
+        let stashed: Vec<usize> = std::mem::take(&mut self.floating.stashed)
+            .into_iter()
+            .filter(|pane| self.is_floating(*pane))
+            .collect();
+        let focus = self.floating.stashed_focus.take();
+        let showing = if stashed.is_empty() {
+            self.floating.panes.iter().map(|f| f.pane).collect()
+        } else {
+            stashed
+        };
+        for &pane in &showing {
+            self.raise_float(pane);
+            if let Some(float) = self.floating.panes.iter().find(|f| f.pane == pane) {
+                self.areas.insert(pane, float.bounds);
+            }
+        }
+        let target = focus
+            .filter(|pane| showing.contains(pane))
+            .or_else(|| showing.last().copied())
+            .expect("at least one float to show");
+        self.focus_placement(target);
     }
 
     pub(super) fn toggle_float(&mut self) {
@@ -154,6 +199,9 @@ impl App {
         float.visible = false;
         float.maximized = None;
         self.areas.remove(&pane);
+        // Hidden on its own, it no longer belongs to the group `Ctrl-w p`
+        // brings back.
+        self.floating.stashed.retain(|other| *other != pane);
         if self.active_pane == pane {
             let visible = self.visible_pane_ids();
             let target = self
@@ -172,6 +220,23 @@ impl App {
     }
 
     pub(super) fn hide_all_floats(&mut self) {
+        // The floats visible now join those an earlier hide-all put away and
+        // that are still hidden, so showing one float in between and hiding
+        // all again does not lose the rest of the group. Back to front.
+        let stashed = &self.floating.stashed;
+        let group: Vec<usize> = self
+            .floating
+            .panes
+            .iter()
+            .filter(|f| f.visible || stashed.contains(&f.pane))
+            .map(|f| f.pane)
+            .collect();
+        if self.floating.panes.iter().any(|f| f.visible) {
+            self.floating.stashed_focus = self
+                .is_floating(self.active_pane)
+                .then_some(self.active_pane);
+        }
+        self.floating.stashed = group;
         for float in &mut self.floating.panes {
             float.visible = false;
             float.maximized = None;
@@ -236,7 +301,7 @@ impl App {
             self.mark_unavailable(crate::service_health::EDITOR_MODE_REASON);
             return;
         }
-        self.new_float();
+        self.open_floating_pane();
         self.open_terminal(None);
         if let Some(id) = self.active_terminal() {
             if !self.floating.terminals.contains(&id) {
@@ -259,7 +324,7 @@ impl App {
                 .get(&id)
                 .and_then(|pane| self.floating.panes.iter().find(|f| f.pane == *pane))
                 .map(|f| f.bounds);
-            self.new_float();
+            self.open_floating_pane();
             if let Some(bounds) = bounds {
                 let float = self.floating.panes.last_mut().unwrap();
                 float.bounds = clamp(bounds, self.floating.editor);

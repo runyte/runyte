@@ -1048,6 +1048,8 @@ editor_commands! {
     FocusWindowRight => ("pane-focus-right", "Focus the pane to the right"),
     ToggleFloatingPane => ("pane-floating-toggle", "Toggle the last floating pane"),
     NewFloatingPane => ("pane-floating-new", "Create a floating scratch pane"),
+    OpenFloatingPane => ("pane-floating-open", "Open this buffer in a new floating pane"),
+    ToggleAllFloatingPanes => ("pane-floating-toggle-all", "Show or hide all floating panes"),
     FloatPane => ("pane-float", "Float the active pane"),
     DockPane => ("pane-dock", "Dock the active floating pane"),
     HideFloatingPane => ("pane-floating-hide", "Hide the active floating pane"),
@@ -1056,6 +1058,7 @@ editor_commands! {
     NewFloatingTerminal => ("terminal-floating-new", "Create a floating terminal"),
     NextFloatingTerminal => ("terminal-floating-next", "Focus the next floating terminal"),
     MovePane => ("pane-move", "Preview moving the active pane"),
+    MergePane => ("pane-merge", "Preview merging neighbours into this pane"),
     NextWindow => ("pane-next", "Focus the next pane"),
     SwapWindow => ("pane-swap", "Swap this pane's content with the previously focused pane"),
     MoveWindowLeft => (
@@ -1576,6 +1579,8 @@ impl EditorCommand {
             | Self::FocusWindowRight
             | Self::ToggleFloatingPane
             | Self::NewFloatingPane
+            | Self::OpenFloatingPane
+            | Self::ToggleAllFloatingPanes
             | Self::FloatPane
             | Self::DockPane
             | Self::HideFloatingPane
@@ -1584,6 +1589,7 @@ impl EditorCommand {
             | Self::NewFloatingTerminal
             | Self::NextFloatingTerminal
             | Self::MovePane
+            | Self::MergePane
             | Self::NextWindow
             | Self::SwapWindow
             | Self::MoveWindowLeft
@@ -2222,6 +2228,20 @@ pub const COMMANDS: &[CommandSpec] = &[
         "floating-new",
         NoArguments
     ),
+    editor_spec!(
+        Editor::OpenFloatingPane,
+        "floating-open",
+        [],
+        "floating-open",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::ToggleAllFloatingPanes,
+        "floating-toggle-all",
+        [],
+        "floating-toggle-all",
+        NoArguments
+    ),
     editor_spec!(Editor::FloatPane, "float", [], "float", NoArguments),
     editor_spec!(Editor::DockPane, "dock", [], "dock", NoArguments),
     editor_spec!(
@@ -2260,6 +2280,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         NoArguments
     ),
     editor_spec!(Editor::MovePane, "move", [], "move", NoArguments),
+    editor_spec!(Editor::MergePane, "merge", [], "merge", NoArguments),
     editor_spec!(Editor::ShowAbout, "about", [], "about", NoArguments),
     editor_spec!(
         Editor::ShowTutorial,
@@ -4091,6 +4112,8 @@ fn invocation_from_parts(
             | (EditorCommand::OpenExplorerWorkspace, ParsedArgument::None)
             | (EditorCommand::ToggleFloatingPane, ParsedArgument::None)
             | (EditorCommand::NewFloatingPane, ParsedArgument::None)
+            | (EditorCommand::OpenFloatingPane, ParsedArgument::None)
+            | (EditorCommand::ToggleAllFloatingPanes, ParsedArgument::None)
             | (EditorCommand::FloatPane, ParsedArgument::None)
             | (EditorCommand::DockPane, ParsedArgument::None)
             | (EditorCommand::HideFloatingPane, ParsedArgument::None)
@@ -4099,6 +4122,7 @@ fn invocation_from_parts(
             | (EditorCommand::NewFloatingTerminal, ParsedArgument::None)
             | (EditorCommand::NextFloatingTerminal, ParsedArgument::None)
             | (EditorCommand::MovePane, ParsedArgument::None)
+            | (EditorCommand::MergePane, ParsedArgument::None)
             | (EditorCommand::OpenTerminalList, ParsedArgument::None)
             | (EditorCommand::CopyTerminalOutput, ParsedArgument::None) => {
                 Ok(CommandInvocation::new(id, InvocationParameters::None))
