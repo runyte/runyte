@@ -89,6 +89,7 @@ pub mod tutorial;
 pub mod ui;
 #[cfg(any(unix, windows))]
 pub(crate) mod user_paths;
+pub mod verified_keymaps;
 #[cfg(windows)]
 mod windows_executable;
 #[cfg(windows)]

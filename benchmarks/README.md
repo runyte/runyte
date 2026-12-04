@@ -904,3 +904,32 @@ processes after a discarded warm-up for comparisons.
 
 The ignored `configured_reload_stays_responsive` test in `tests/performance.rs`
 guards both changed-binding and unchanged reloads in release builds.
+
+To measure cross-process verification explicitly, pass `--verified-cache DIR`
+to the compiled `config_reload` example, using a fixture-owned temporary
+directory. This also includes Vim with defaults on and off. Run once with an
+absent directory for a miss and again with the same directory for a hit; each
+invocation is a fresh process. `--verification-baseline` runs the same expanded
+case set without any store injection for miss-overhead comparisons.
+`app_flow_ns` distinguishes skipped flow work
+from the in-process memo. Direct compilation still verifies on every invocation.
+The ordinary invocation does not read or write any verification store. Delete
+only the fixture's marker between alternating cold/warm pairs. Record the build
+profile, target, machine load, and all samples; these synchronous construction
+measurements do not replace frontend readiness measurements.
+
+`verified_keymaps.py --binary PATH --profile debug --runs 10 --json OUTPUT`
+automates a discarded warm-up and ten fresh-process baseline/miss/hit rounds,
+alternating whether the baseline precedes or follows each miss/hit pair. It
+retains raw samples, machine load and the binary hash. Use the same command
+with the release example and `--profile release`. All marker storage is owned
+by a temporary directory removed after the run.
+
+`verified_keymap_readiness.py --baseline BASE --candidate NEW --profile release
+--runs 10 --json OUTPUT` uses ordinary CLI binaries and the existing decoded-PTY
+edit-and-save contract to compare startup readiness for Vim with defaults on and
+off. It alternates baseline/miss/hit rounds, verifies that a hit never rewrites
+the marker, and isolates all configuration, cache and account selectors. Its
+baseline is the pre-cache `3125a4fc` build; compile both binaries in the same
+profile. Run after compilation and other CPU-heavy work finishes. This harness
+requires the same `pyte` environment as `startup.py`.

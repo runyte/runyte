@@ -528,6 +528,15 @@ Details:
 - `0` turns off both event-driven and periodic refresh. `:git-refresh`, and
   the refresh that follows Runyte's own Git operations, still work.
 
+#### Keymap verification cache
+
+Clean keymap flow checks are remembered in `keymaps/verified` beneath Runyte's
+per-user cache root: `$XDG_CACHE_HOME/runyte` (or `~/.cache/runyte`) on Linux and
+other Unix systems, `~/Library/Caches/runyte` on macOS, and
+`%LOCALAPPDATA%\runyte\cache` on Windows. An absolute `XDG_CACHE_HOME` overrides
+these defaults on every platform. This disposable file contains only
+verification hashes; deleting it causes verification on the next launch.
+
 #### Where workspace state lives
 
 `workspace.state` may be absolute, or relative to the workspace directory.

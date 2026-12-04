@@ -146,6 +146,7 @@ impl App {
             .err()
             .map(|error| format!("{requested}: {error:#}"));
         let theme = resolved.ok().map(|theme| (requested, theme));
+        effective.verified_keymaps = self.config.verified_keymaps.clone();
         let keys = self.keymaps_for_reload(&effective);
 
         let plugins_changed = effective.plugins != self.config.plugins;

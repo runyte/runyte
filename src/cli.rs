@@ -1671,6 +1671,7 @@ async fn run(
         ))
     });
     config.startup_safety = startup_safety.clone();
+    config.verified_keymaps = crate::verified_keymaps::Store::for_user().map(std::sync::Arc::new);
     // `--init` makes a workspace and stops there. Opening one is a separate
     // launch, so initializing never also decides how to edit in it.
     if let Some(requested) = arguments.init.take() {

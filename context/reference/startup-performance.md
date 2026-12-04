@@ -18,6 +18,65 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-04 — Cross-process keymap verification (in progress)
+
+[PR #204](https://github.com/runyte/runyte/pull/204) remembers only raw-clean
+flow verification across both fast-pane variants and all intermediate candidates.
+Ten fresh-process baseline/miss/hit rounds alternate the baseline position after
+a discarded miss/hit warm-up. These Linux x86-64 measurements use the same
+instrumented binary with no injected store for the baseline, a cleared temporary
+marker for misses, and the same marker for hits.
+[Debug samples](../../benchmarks/results/verified-keymaps-debug-2026-12-04.json)
+and [release samples](../../benchmarks/results/verified-keymaps-release-2026-12-04.json)
+retain every value, binary hashes and host load. The source is based on `38817cc5`;
+the release build additionally disables storage when build identity is unavailable.
+
+First application construction, median milliseconds:
+
+| Profile | Configuration | No store | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | stock-without-defaults | 1661.907 | 1705.227 | 985.946 |
+| debug | preview | 1101.377 | 1105.198 | 672.931 |
+| debug | vim-defaults-off | 1751.963 | 1728.057 | 1018.529 |
+| debug | vim-defaults-on | 1431.829 | 1374.562 | 629.645 |
+| release | stock-without-defaults | 162.076 | 161.423 | 91.775 |
+| release | preview | 103.257 | 105.266 | 61.661 |
+| release | vim-defaults-off | 165.817 | 167.787 | 96.245 |
+| release | vim-defaults-on | 132.162 | 132.782 | 61.208 |
+
+Hits performed zero measured flow work in every flow-using case. Direct public
+compilation remained verifying. Median miss overhead for these four cases was
+at most 2.61% in debug and 1.95% in release. The empty configuration performs no
+flow or store I/O; its roughly 1–3 ms construction samples are dominated by
+small absolute run variation and do not establish a percentage regression.
+
+This is synchronous construction, not frontend readiness. Debug one-minute
+load averages ranged from 3.48 to 107.03 during sampling, so the results do not
+establish an idle-machine latency bound. ARM samples and the plan's repeated CI
+duration comparison remain pending. The marker file is bounded to 4,186 bytes
+at 64 entries, with an 8 KiB read limit; process memo capacity remains eight.
+
+Terminal readiness uses separately built ordinary CLI binaries from baseline
+`3125a4fc` and the candidate implementation, with matching profiles and isolated
+configuration/cache/account roots. Ten alternating rounds follow a discarded
+warm-up. Each run observes a visible edit and then saves and verifies exact file
+contents using the existing PTY contract. Compilation finished before sampling.
+
+| Profile | Configuration | Baseline | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | vim-defaults-off | 1931.031 | 1930.094 | 1127.735 |
+| debug | vim-defaults-on | 1564.609 | 1576.027 | 738.578 |
+| release | vim-defaults-off | 214.136 | 208.780 | 130.787 |
+| release | vim-defaults-on | 173.056 | 174.497 | 92.853 |
+
+Values are median milliseconds. The largest median miss increase is 0.84%,
+within the plan's 5% bound on this host. Warm markers reduce release readiness
+by 38.9% and 46.3% respectively. All warm runs leave the marker's modification
+time unchanged. [Debug readiness samples](../../benchmarks/results/verified-keymap-readiness-debug-2026-12-04.json)
+and [release readiness samples](../../benchmarks/results/verified-keymap-readiness-release-2026-12-04.json)
+include binary hashes and load. Debug one-minute load ranged from 1.37 to 1.89;
+these are Linux x86-64 results, not ARM results or a cross-machine guarantee.
+
 ## 2026-12-03 — In-process configured-keymap memo
 
 [#202](https://github.com/runyte/runyte/pull/202) retains the eight most recently

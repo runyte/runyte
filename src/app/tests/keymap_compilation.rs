@@ -196,3 +196,160 @@ fn memo_key_tracks_compiler_inputs_and_diagnostic_locations() {
     unrelated.editor.scratch_markdown = !unrelated.editor.scratch_markdown;
     assert!(key == KeymapConfiguration::from(&unrelated));
 }
+
+#[test]
+fn disk_verification_preserves_compilation_and_skips_no_flow_configs() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let directory = root.path().join("keymaps");
+    let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+        directory.clone(),
+    ));
+    let empty = Config {
+        verified_keymaps: Some(store.clone()),
+        ..Config::default()
+    };
+    compile_configured_keymaps_uncached(&empty);
+    assert!(!directory.exists());
+
+    for source in [
+        "keys: {bind: {normal: {F6: move-left}}}",
+        include_str!("../../../tests/fixtures/keymap/no-select-acceptance.yaml"),
+        include_str!("../../../tests/fixtures/keymap/vim-acceptance.yaml"),
+        "keys: {bind: {normal: {Ctrl-Alt-F6: move-left, Alt-Ctrl-F6: move-right}}}",
+    ] {
+        let mut config: Config = serde_yaml::from_str(source).unwrap();
+        config.verified_keymaps = Some(store.clone());
+        let cold = compile_configured_keymaps_uncached(&config);
+        let key = crate::verified_keymaps::Store::key(&config).unwrap();
+        assert!(
+            store.contains(&key),
+            "clean fixture did not record: {:?}",
+            cold.errors
+        );
+        let warm = compile_configured_keymaps_uncached(&config);
+        assert_eq!(cold.errors, warm.errors);
+        assert_eq!(cold.rejected, warm.rejected);
+        for (verified, trusted) in cold
+            .keymaps
+            .unwrap()
+            .iter()
+            .zip(warm.keymaps.unwrap().iter())
+        {
+            assert_eq!(
+                crate::keymap::export::yaml(verified).unwrap(),
+                crate::keymap::export::yaml(trusted).unwrap()
+            );
+            for binding in verified.bindings() {
+                assert_eq!(
+                    format!("{:?}", verified.lookup(Mode::Normal, &binding.sequence)),
+                    format!("{:?}", trusted.lookup(Mode::Normal, &binding.sequence))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn discarded_flow_failures_never_record_a_marker() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+        root.path().join("keymaps"),
+    ));
+    for program in [
+        "[{action: mode-enter, arg: normal}, insert-newline]",
+        "[insert-newline, {action: mode-enter, arg: insert}]",
+    ] {
+        let mut config: Config = serde_yaml::from_str(&format!(
+            "keys: {{bind: {{normal: {{F6: {program}, F7: move-left}}}}}}"
+        ))
+        .unwrap();
+        config.verified_keymaps = Some(store.clone());
+        let compiled = compile_configured_keymaps_uncached(&config);
+        assert!(!compiled.errors.is_empty());
+        assert!(!store.contains(&crate::verified_keymaps::Store::key(&config).unwrap()));
+        assert!(!root.path().join("keymaps").exists());
+    }
+}
+
+#[test]
+fn disk_verification_fresh_process() {
+    const CHILD: &str = "RUNYTE_VERIFIED_KEYMAP_TEST_ROOT";
+    if let Some(directory) = std::env::var_os(CHILD) {
+        let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+            directory.into(),
+        ));
+        let mut config: Config =
+            serde_yaml::from_str("keys: {bind: {normal: {F9: move-left}}}").unwrap();
+        config.verified_keymaps = Some(store.clone());
+        let key = crate::verified_keymaps::Store::key(&config).unwrap();
+        let warm = std::env::var_os("RUNYTE_VERIFIED_KEYMAP_TEST_WARM").is_some();
+        assert_eq!(store.contains(&key), warm);
+        let compiled = compile_configured_keymaps_uncached(&config);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert!(store.contains(&key));
+        return;
+    }
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    for warm in [false, true] {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args([
+            "--exact",
+            "app::tests::keymap_compilation::disk_verification_fresh_process",
+            "--nocapture",
+        ]);
+        crate::test_support::isolate_user_paths(&mut command, root.path());
+        command.env(CHILD, root.path().join("keymaps"));
+        if warm {
+            command.env("RUNYTE_VERIFIED_KEYMAP_TEST_WARM", "1");
+        } else {
+            command.env_remove("RUNYTE_VERIFIED_KEYMAP_TEST_WARM");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn reload_retains_explicit_store_and_uses_new_configuration_identity() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+        root.path().join("keymaps"),
+    ));
+    let path = root.path().join("config.yaml");
+    let config = Config {
+        verified_keymaps: Some(store.clone()),
+        ..Config::default()
+    };
+    let mut app = App::new(crate::test_support::isolated_startup_config(config), None).unwrap();
+    app.note_loaded_config(&path);
+    // Distinct from other process-memo fixtures so this reload must compile.
+    std::fs::write(
+        &path,
+        "keys: {bind: {normal: {Ctrl-Alt-F11: move-word-forward}}}",
+    )
+    .unwrap();
+    app.execute(crate::command::parse_colon_command("config-reload").unwrap())
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        app.config.verified_keymaps.as_ref().unwrap(),
+        &store
+    ));
+    let first = crate::verified_keymaps::Store::key(&app.config).unwrap();
+    assert!(store.contains(&first));
+    std::fs::write(
+        &path,
+        "keys: {bind: {normal: {Ctrl-Alt-F11: move-word-backward}}}",
+    )
+    .unwrap();
+    app.execute(crate::command::parse_colon_command("config-reload").unwrap())
+        .unwrap();
+    let second = crate::verified_keymaps::Store::key(&app.config).unwrap();
+    assert_ne!(first, second);
+    assert!(store.contains(&second));
+    assert!(store.contains(&first));
+}

@@ -418,6 +418,7 @@ pub(super) async fn run(
     }
     let safety = std::sync::Arc::new(crate::workspace_state::StartupSafety::capture(&reserved));
     config.startup_safety = Some(safety.clone());
+    config.verified_keymaps = crate::verified_keymaps::Store::for_user().map(std::sync::Arc::new);
     startup.mark(StartupPhase::ProjectResolutionStarted);
     let mut workspace_origin = None;
     let project = match arguments.project_root.as_deref() {

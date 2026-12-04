@@ -52,6 +52,10 @@ impl Reloaded {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
+    /// Explicit startup cache injection; never selected by ordinary constructors.
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub verified_keymaps: Option<std::sync::Arc<crate::verified_keymaps::Store>>,
     /// Startup-only safety admission. CLI owns capture; App takes and closes it
     /// before retaining configuration. Never serialized or reused on reload.
     #[doc(hidden)]
@@ -1241,6 +1245,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             startup_safety: None,
+            verified_keymaps: None,
             mode: None,
             editor: EditorConfig::default(),
             terminal: TerminalConfig::default(),
