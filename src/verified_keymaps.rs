@@ -24,12 +24,7 @@ impl Store {
     }
 
     pub(crate) fn key(config: &crate::config::Config) -> Option<String> {
-        let yaml = config.to_yaml().ok()?;
-        Some(key_for(
-            &yaml,
-            env!("RUNYTE_BUILD_ID"),
-            env!("RUNYTE_BUILD_TARGET"),
-        ))
+        configured_key(config, env!("RUNYTE_BUILD_ID"), env!("RUNYTE_BUILD_TARGET"))
     }
 
     fn read(&self) -> io::Result<Vec<String>> {
@@ -56,6 +51,13 @@ impl Store {
             let _ = directory.atomic_write("verified".as_ref(), bytes.as_bytes());
         }
     }
+}
+
+fn configured_key(config: &crate::config::Config, build: &str, target: &str) -> Option<String> {
+    if build.is_empty() {
+        return None;
+    }
+    Some(key_for(&config.to_yaml().ok()?, build, target))
 }
 
 fn key_for(yaml: &str, build: &str, target: &str) -> String {
@@ -164,6 +166,7 @@ mod tests {
 
     #[test]
     fn identity_preserves_nested_mapping_order_and_target() {
+        assert!(configured_key(&crate::config::Config::default(), "", "target").is_none());
         let first = serde_yaml::from_str::<crate::config::Config>(
             "keys:\n  bind:\n    normal:\n      'Ctrl-x': move-left\n      'C-x': move-right\n",
         )

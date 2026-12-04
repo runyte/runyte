@@ -38,11 +38,10 @@ fn main() {
         guide.push_str(&body);
         guide.push_str("\n\n");
     }
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("user-guide.md"),
-        guide,
-    )
-    .expect("assembled user guide");
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("user-guide.md");
+    if fs::read_to_string(&output).ok().as_deref() != Some(&guide) {
+        fs::write(output, guide).expect("assembled user guide");
+    }
 }
 
 // Git metadata is watched explicitly: a commit-only change must invalidate a
@@ -50,7 +49,14 @@ fn main() {
 fn build_identity() {
     use std::process::Command;
     fn git(args: &[&str]) -> Option<String> {
-        let output = Command::new("git").args(args).output().ok()?;
+        let output = Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .args(args)
+            .output()
+            .ok()?;
         output
             .status
             .success()
@@ -62,21 +68,49 @@ fn build_identity() {
     // Git directory/file belonging to this package enables commit identity.
     if PathBuf::from(".git").exists() {
         for name in ["HEAD", "packed-refs"] {
-            if let Some(path) = git(&["rev-parse", "--git-path", name]) {
+            if let Some(path) = git(&["rev-parse", "--git-path", name])
+                && PathBuf::from(&path).exists()
+            {
                 println!("cargo:rerun-if-changed={path}");
             }
         }
         if let Some(reference) = git(&["symbolic-ref", "-q", "HEAD"])
             && let Some(path) = git(&["rev-parse", "--git-path", &reference])
         {
-            println!("cargo:rerun-if-changed={path}");
+            let reference = PathBuf::from(&path);
+            if reference.exists() {
+                println!("cargo:rerun-if-changed={path}");
+            } else if let Some(parent) = reference.ancestors().skip(1).find(|path| path.exists()) {
+                // Packing removes the loose ref; a later commit recreates it.
+                // A missing-file watch makes Cargo rebuild on every invocation.
+                println!("cargo:rerun-if-changed={}", parent.display());
+            }
         }
         if let Some(commit) = git(&["rev-parse", "--verify", "HEAD"]) {
             identity.push('+');
             identity.push_str(&commit);
+        } else {
+            // A checkout with unreadable identity is not a packaged release.
+            // Disable markers rather than sharing a version-only identity.
+            identity.clear();
         }
     }
-    println!("cargo:rerun-if-changed=.git");
+    // A linked worktree uses a file; watch its presence so relocating packaged
+    // sources cannot retain absolute Git metadata paths from the old checkout.
+    // Ordinary checkouts already watch .git/HEAD and refs: do not recursively
+    // watch their entire object database and index on every Cargo invocation.
+    if PathBuf::from(".git").is_file() {
+        println!("cargo:rerun-if-changed=.git");
+    } else if !PathBuf::from(".git").exists() {
+        // Packaged sources have no Git metadata to watch. Missing-file watches
+        // force perpetual rebuilds. Refresh discovery on compiler/source edits
+        // as well, in case this packaged tree is later made into a checkout.
+        for path in ["src", "Cargo.toml", "Cargo.lock"] {
+            if PathBuf::from(path).exists() {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
     println!("cargo:rustc-env=RUNYTE_BUILD_ID={identity}");
     println!(
         "cargo:rustc-env=RUNYTE_BUILD_TARGET={}",
