@@ -175,3 +175,21 @@ missing-exit and deferred-policy retries. Preset fixture validation stays verify
 The build-identity probe exercises the production build script in a temporary Cargo
 package and verifies commit-only changes in ordinary and linked worktrees, packed
 refs, detached HEAD and packaged fallback inside an unrelated parent checkout.
+
+## Validation status (2026-12-04)
+
+The local core library suite passed (4,852 tests, 18 ignored), followed by the
+complete integration suite after updating the compiler role-use inventory.
+Core and desktop Clippy passed with warnings denied; desktop tests passed
+(176 tests, four ignored). Formatting, guide links, store regressions and the
+build-identity probe passed. The probe also asserts that unchanged ordinary,
+packed-ref and packaged builds do not rebuild their executable. Absent metadata
+paths must not be Cargo dependencies: the initial PR run rebuilt on each
+lifecycle invocation and exhausted the job deadline despite passing tests.
+
+Linux x86-64 debug/release construction measurements are recorded in the
+[performance register](../../reference/startup-performance.md). ARM measurements,
+three-run acceptance/CI duration comparisons and retained memo memory measurement
+remain outstanding. Cross-platform CI must pass on the final implementation;
+local Linux results do not replace macOS coverage or native Windows storage tests.
+This plan remains active and PR #204 remains draft until those checks are resolved.
