@@ -187,9 +187,10 @@ packed-ref and packaged builds do not rebuild their executable. Absent metadata
 paths must not be Cargo dependencies: the initial PR run rebuilt on each
 lifecycle invocation and exhausted the job deadline despite passing tests.
 
-Linux x86-64 debug/release construction measurements are recorded in the
-[performance register](../../reference/startup-performance.md). ARM measurements,
-three-run acceptance/CI duration comparisons and retained memo memory measurement
-remain outstanding. Cross-platform CI must pass on the final implementation;
-local Linux results do not replace macOS coverage or native Windows storage tests.
-This plan remains active and PR #204 remains draft until those checks are resolved.
+Linux x86-64 and Linux ARM64 debug/release construction and readiness
+measurements are recorded in the
+[performance register](../../reference/startup-performance.md); cold misses
+stayed within the 5% readiness bound on both. PR #204 merged after its
+cross-platform CI passed. Three-run acceptance/CI duration comparisons,
+retained memo/store size and build-identity rerun cost remain outstanding,
+and this plan remains active until they are recorded.

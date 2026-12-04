@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# Verified-keymap cache measurements on Linux ARM (issue #203, PR #204).
+#
+# Builds the pre-cache baseline and the candidate in the same profile on the
+# same runner, finishes every build before timing, then runs the two
+# committed harnesses from the candidate tree. Raw JSON, exact source SHAs,
+# binary hashes, runner details and load are uploaded as artifacts; nothing
+# is committed by this workflow. Compare candidate against baseline within a
+# run, never absolute times across machines.
+#
+# Started by hand only, for example:
+#
+#   gh workflow run keymap-benchmark.yml --ref dev -f runs=10
+#
+# The default commits re-measure the configuration behind the ARM rows
+# recorded on 2026-12-04 in context/reference/startup-performance.md. Give
+# full 40-character SHAs; the candidate must contain both harnesses.
+# verified_keymap_readiness.py writes a fixed `baseline_commit` into its JSON,
+# so for any other baseline the uploaded metadata file is authoritative.
+
+name: Keymap benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Baseline commit, full SHA (before the verified-keymap cache)
+        required: true
+        default: 3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7
+      candidate:
+        description: Candidate commit, full SHA
+        required: true
+        default: 7b884b5e43dbe63fc970d22aa024d1c231a5e5dd
+      runs:
+        description: Measured rounds per harness
+        required: true
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keymap-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: ${{ matrix.profile }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm]
+        profile: [debug, release]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: always
+      BASELINE: ${{ inputs.baseline }}
+      CANDIDATE: ${{ inputs.candidate }}
+      RUNS: ${{ inputs.runs }}
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Source trees
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BASELINE"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE"
+          test "$(git -C "$RUNNER_TEMP/baseline" rev-parse HEAD)" = "$BASELINE"
+          test "$(git -C "$RUNNER_TEMP/candidate" rev-parse HEAD)" = "$CANDIDATE"
+
+      - name: Python environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r "$RUNNER_TEMP/candidate/benchmarks/requirements.txt"
+
+      # Each tree has its own target directory. A shared one is not safe:
+      # Cargo hashes path packages relative to their workspace and checks
+      # source freshness by mtime, so the second tree, checked out before the
+      # first was built, is taken as fresh and the first tree's binary is
+      # reused. The checks below refuse identical binaries, and a candidate
+      # without its own commit identity.
+      - name: Build
+        run: |
+          flag=""; [ "$PROFILE" = release ] && flag="--release"
+          out="$RUNNER_TEMP/bin"; mkdir -p "$out"
+          (cd "$RUNNER_TEMP/baseline" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-baseline" \
+            cargo build --locked $flag --bin runyte)
+          cp "$RUNNER_TEMP/target-baseline/$PROFILE/runyte" "$out/baseline-runyte"
+          (cd "$RUNNER_TEMP/candidate" && export CARGO_TARGET_DIR="$RUNNER_TEMP/target-candidate" \
+            && cargo build --locked $flag --bin runyte \
+            && cargo build --locked $flag --features startup-timing --example config_reload)
+          cp "$RUNNER_TEMP/target-candidate/$PROFILE/runyte" "$out/candidate-runyte"
+          cp "$RUNNER_TEMP/target-candidate/$PROFILE/examples/config_reload" "$out/candidate-config-reload"
+          sha256sum "$out"/* | tee "$out/SHA256SUMS"
+          if cmp -s "$out/baseline-runyte" "$out/candidate-runyte"; then
+            echo "::error::baseline and candidate binaries are identical"; exit 1
+          fi
+          for binary in candidate-runyte candidate-config-reload; do
+            grep -aq "+$CANDIDATE" "$out/$binary" || { echo "::error::$binary lacks $CANDIDATE"; exit 1; }
+          done
+
+      - name: Construction (baseline/miss/hit)
+        working-directory: ${{ runner.temp }}/candidate/benchmarks
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          "$RUNNER_TEMP/venv/bin/python" verified_keymaps.py \
+            --binary "$RUNNER_TEMP/bin/candidate-config-reload" --profile "$PROFILE" \
+            --runs "$RUNS" --json "$RUNNER_TEMP/results/verified-keymaps-$PROFILE.json" \
+            | tee "$RUNNER_TEMP/results/verified-keymaps-$PROFILE.txt"
+
+      - name: Readiness (baseline/miss/hit)
+        working-directory: ${{ runner.temp }}/candidate/benchmarks
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" verified_keymap_readiness.py \
+            --baseline "$RUNNER_TEMP/bin/baseline-runyte" \
+            --candidate "$RUNNER_TEMP/bin/candidate-runyte" --profile "$PROFILE" \
+            --runs "$RUNS" --json "$RUNNER_TEMP/results/verified-keymap-readiness-$PROFILE.json" \
+            | tee "$RUNNER_TEMP/results/verified-keymap-readiness-$PROFILE.txt"
+
+      - name: Run metadata
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          cp "$RUNNER_TEMP/bin/SHA256SUMS" "$RUNNER_TEMP/results/SHA256SUMS-$PROFILE" || true
+          python3 - > "$RUNNER_TEMP/results/metadata-$PROFILE.json" <<'EOF'
+          import json, os, platform, subprocess
+          print(json.dumps({
+              "baseline": os.environ["BASELINE"], "candidate": os.environ["CANDIDATE"],
+              "workflow_sha": os.environ["GITHUB_SHA"], "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "profile": os.environ["PROFILE"],
+              "runs": int(os.environ["RUNS"]), "runner_os": os.environ["RUNNER_OS"],
+              "runner_arch": os.environ["RUNNER_ARCH"], "platform": platform.platform(),
+              "machine": platform.machine(), "cpus": os.cpu_count(),
+              "load_after": list(os.getloadavg()),
+              "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+          }, indent=2))
+          EOF
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: keymap-benchmark-${{ matrix.os }}-${{ matrix.profile }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          retention-days: 30
