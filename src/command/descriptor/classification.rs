@@ -42,6 +42,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph
+        | C::FindNextCharOnLine
+        | C::FindPreviousCharOnLine
+        | C::FindTillNextCharOnLine
+        | C::FindTillPreviousCharOnLine
+        | C::RepeatFind
+        | C::RepeatFindReverse
         | C::FindNextChar
         | C::FindPreviousChar
         | C::FindTillNextChar

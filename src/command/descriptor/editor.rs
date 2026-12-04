@@ -163,6 +163,25 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
+        C::FindNextCharOnLine
+        | C::FindPreviousCharOnLine
+        | C::FindTillNextCharOnLine
+        | C::FindTillPreviousCharOnLine => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Operand, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::One,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::RepeatFind | C::RepeatFindReverse => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::HalfPageUp | C::HalfPageDown => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection, View],

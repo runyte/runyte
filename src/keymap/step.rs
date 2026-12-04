@@ -167,9 +167,11 @@ impl StepRecord {
             .map_err(E::custom)?,
             exclusive: self
                 .exclusive
-                .map(|v| {
-                    v.as_bool()
-                        .ok_or_else(|| E::custom("exclusive must be a boolean"))
+                .map(|v| match (v.as_bool(), v.as_str()) {
+                    (Some(true), _) => Ok(program::Exclusivity::Exclusive),
+                    (Some(false), _) => Ok(program::Exclusivity::Inclusive),
+                    (_, Some("backward")) => Ok(program::Exclusivity::Backward),
+                    _ => Err(E::custom("exclusive must be a boolean or backward")),
                 })
                 .transpose()?,
             extend: self
@@ -498,7 +500,14 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                     map.insert("keep-count".into(), true.into());
                 }
                 if let Some(v) = options.exclusive {
-                    map.insert("exclusive".into(), v.into());
+                    map.insert(
+                        "exclusive".into(),
+                        match v {
+                            program::Exclusivity::Inclusive => false.into(),
+                            program::Exclusivity::Exclusive => true.into(),
+                            program::Exclusivity::Backward => "backward".into(),
+                        },
+                    );
                 }
                 if let Some(v) = options.extend {
                     map.insert("extend".into(), v.into());
@@ -665,6 +674,7 @@ mod tests {
             "[{action: mode-enter, arg: review, temporary: false}, {if: {mode: review}, then: [move-right], else: [move-left]}]",
             "[{if: recording-macro, then: [macro-stop-recording], else: []}]",
             "[{if: {buffer-type: text}, then: [yank], else: []}, {if: selection-has-text, then: [yank], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]",
+            "[{action: repeat-find, exclusive: backward}, {action: move-right, exclusive: false}]",
             "[{action: find-next-char, arg: λ}, {action: surround-replace, arg: '(]'}]",
             "[{action: search, arg: abc}, {action: join-selections, arg: ''}]",
             "[{action: move-right, count: 3, extend: true}, {action: yank, register: a}]",

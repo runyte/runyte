@@ -20,7 +20,163 @@ use super::{
 };
 use crate::input::InputEvent;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CharacterFind {
+    character: char,
+    forward: bool,
+    till: bool,
+    line_local: bool,
+}
+
 impl App {
+    pub(super) fn resolve_motion_exclusivity(
+        &self,
+        option: Option<crate::keymap::program::Exclusivity>,
+        command: crate::command::CommandId,
+    ) -> bool {
+        use crate::command::descriptor::MotionDirection;
+        use crate::keymap::program::Exclusivity;
+        match option {
+            Some(Exclusivity::Exclusive) => true,
+            Some(Exclusivity::Backward) => {
+                let crate::command::CommandId::Editor(command) = command else {
+                    return false;
+                };
+                match command.motion_direction() {
+                    Some(MotionDirection::Forward) => false,
+                    Some(MotionDirection::Backward) => true,
+                    Some(MotionDirection::LastFind) => {
+                        self.last_character_find.is_some_and(|find| !find.forward)
+                    }
+                    Some(MotionDirection::ReverseLastFind) => {
+                        self.last_character_find.is_some_and(|find| find.forward)
+                    }
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn repeat_character_find(&mut self, reverse: bool, count: usize) {
+        let Some(mut find) = self.last_character_find else {
+            self.action_failed("no character find to repeat");
+            return;
+        };
+        find.forward ^= reverse;
+        self.run_character_find(find, count, true);
+    }
+
+    pub(super) fn find_character_on_line(
+        &mut self,
+        character: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) {
+        let find = CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: true,
+        };
+        self.last_character_find = Some(find);
+        self.run_character_find(find, count, false);
+    }
+
+    fn run_character_find(&mut self, find: CharacterFind, count: usize, repeated: bool) {
+        let buffer = self.active_buffer();
+        let extend = self.motion_extends();
+        let mut missed = false;
+        let mut matched = false;
+        let selection = self.active().selection.transform(|range| {
+            let row = buffer.offset_to_row(range.head);
+            let start = buffer.line_to_offset(row);
+            let end = start + buffer.line_len(row);
+            let destination = |offset| {
+                if find.till && !find.line_local {
+                    if find.forward {
+                        previous_offset(buffer, offset).unwrap_or(range.head)
+                    } else {
+                        next_offset(buffer, offset).unwrap_or(range.head)
+                    }
+                } else if find.till {
+                    if find.forward {
+                        buffer.previous_grapheme(offset)
+                    } else {
+                        buffer.next_grapheme(offset)
+                    }
+                } else {
+                    offset
+                }
+            };
+            let accepts = |offset: &usize| {
+                buffer.char_at(*offset) == Some(find.character)
+                    && !(repeated
+                        && count.max(1) == 1
+                        && find.till
+                        && destination(*offset) == range.head)
+            };
+            // Count delimiters, then adjust the final match once. Repeating
+            // till skips its adjacent delimiter rather than finding it again.
+            let found = if find.forward && find.line_local {
+                let mut position = buffer.next_grapheme(range.head).min(end);
+                crate::grapheme::clusters(buffer.text().rope().slice(position..end).chars())
+                    .map(|cluster| {
+                        let offset = position;
+                        position += cluster.chars;
+                        offset
+                    })
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            } else if find.line_local {
+                std::iter::successors(
+                    (range.head > start).then(|| buffer.previous_grapheme(range.head)),
+                    |offset| (*offset > start).then(|| buffer.previous_grapheme(*offset)),
+                )
+                .filter(accepts)
+                .nth(count.max(1) - 1)
+            } else if find.forward {
+                offsets_after(buffer, range.head)
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            } else {
+                offsets_before(buffer, range.head)
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            };
+            let Some(target) = found.map(destination) else {
+                missed = true;
+                return range;
+            };
+            matched = true;
+            if extend {
+                range.extend_to(target)
+            } else {
+                Range::point(target)
+            }
+        });
+        if missed {
+            self.action_failed(format!("character not found: {}", find.character));
+            return;
+        }
+        if !matched {
+            return;
+        }
+        let exclusive = self.step_exclusive && extend;
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(if exclusive {
+            SelectionSemantics::ExclusiveMotion
+        } else {
+            SelectionSemantics::Runyte
+        });
+        pane.preserve_scroll = false;
+        // An adjacent forward till target can leave the caret stationary yet
+        // successfully select the current character for an operator.
+        self.grammar.note_binding_effect();
+    }
+
     /// The keys a command is reached by, for a message that has to name one.
     pub(super) fn binding_label(&self, command: EditorCommand) -> String {
         self.keymap
@@ -1032,6 +1188,12 @@ impl App {
     }
 
     pub(super) fn find_character(&mut self, character: char, forward: bool, till: bool) {
+        self.last_character_find = Some(CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: false,
+        });
         let buffer = self.active_buffer();
         let extend = self.motion_extends();
         let mut missed = false;
@@ -1078,6 +1240,12 @@ impl App {
     /// it for `t` and `T`, as Helix's find motions do. Like the caret-moving
     /// finds, it takes no count.
     pub(super) fn select_to_character(&mut self, character: char, forward: bool, till: bool) {
+        self.last_character_find = Some(CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: false,
+        });
         let buffer = self.active_buffer();
         let mut missed = false;
         let mut matched = false;

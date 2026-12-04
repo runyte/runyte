@@ -22,6 +22,8 @@ fn invalid_step_options_roll_back_only_the_bad_binding() {
         "{action: yank, register: null}",
         "{action: yank, extend: true}",
         "{action: yank, exclusive: true}",
+        "{action: move-right, exclusive: backward}",
+        "{action: repeat-find, exclusive: sideways}",
         "{action: move-right, exclusive: null}",
         "{action: move-right, exclusive: 'true'}",
         "{if: {mode: normal}, then: [yank], else: [], exclusive: true}",
@@ -160,7 +162,7 @@ fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
 
 #[test]
 fn exclusive_motion_options_round_trip_and_reject_nontext_selections() {
-    let source = "modes: {custom: {inherits: normal}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {F6: [{action: move-right, exclusive: true, extend: true}, {action: move-left, exclusive: false, extend: false}]}}}";
+    let source = "modes: {custom: {inherits: normal}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {F6: [{action: move-right, exclusive: true, extend: true}, {action: move-left, exclusive: false, extend: false}, {action: repeat-find, exclusive: backward}]}}}";
     let config: Config = serde_yaml::from_str(source).unwrap();
     let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -171,6 +173,7 @@ fn exclusive_motion_options_round_trip_and_reject_nontext_selections() {
     let description = discovery::binding_steps(binding, BindingScope::Global);
     assert!(description.contains("exclusive: true"));
     assert!(description.contains("exclusive: false"));
+    assert!(description.contains("exclusive: backward"));
     let exported = runyte::keymap::export::yaml(&compiled.keymap).unwrap();
     let reloaded: Config = serde_yaml::from_str(&exported).unwrap();
     let roundtrip = configured::compile_configuration(&reloaded, default_keymap());

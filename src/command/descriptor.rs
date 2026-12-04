@@ -266,7 +266,33 @@ impl ActionDescriptor {
     }
 }
 
+/// Semantic motion direction, independent of a selection's orientation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MotionDirection {
+    Forward,
+    Backward,
+    LastFind,
+    ReverseLastFind,
+}
+
 impl EditorCommand {
+    pub const fn motion_direction(self) -> Option<MotionDirection> {
+        use MotionDirection::*;
+        match self {
+            Self::FindNextChar
+            | Self::FindTillNextChar
+            | Self::FindNextCharOnLine
+            | Self::FindTillNextCharOnLine => Some(Forward),
+            Self::FindPreviousChar
+            | Self::FindTillPreviousChar
+            | Self::FindPreviousCharOnLine
+            | Self::FindTillPreviousCharOnLine => Some(Backward),
+            Self::RepeatFind => Some(LastFind),
+            Self::RepeatFindReverse => Some(ReverseLastFind),
+            _ => None,
+        }
+    }
+
     pub const fn action_policy(self) -> ActionPolicy {
         editor::editor_policy(self)
     }
@@ -348,6 +374,12 @@ impl EditorCommand {
                     | EditorCommand::GotoWindowTop
                     | EditorCommand::GotoWindowCenter
                     | EditorCommand::GotoWindowBottom
+                    | EditorCommand::FindNextCharOnLine
+                    | EditorCommand::FindPreviousCharOnLine
+                    | EditorCommand::FindTillNextCharOnLine
+                    | EditorCommand::FindTillPreviousCharOnLine
+                    | EditorCommand::RepeatFind
+                    | EditorCommand::RepeatFindReverse
                     | EditorCommand::FindNextChar
                     | EditorCommand::FindPreviousChar
                     | EditorCommand::FindTillNextChar

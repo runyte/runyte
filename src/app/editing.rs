@@ -3441,7 +3441,7 @@ impl App {
     fn delete_selection_inner(&mut self, for_change: bool, linewise_extent: bool, yank: bool) {
         let buffer_id = self.active().buffer;
         let linewise = linewise_extent;
-        if yank {
+        if yank && !self.empty_exclusive_selection(linewise_extent) {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
             // its entries as a copy, so pasting them elsewhere reviews as a
@@ -3940,6 +3940,12 @@ impl App {
             .collect();
         self.edit(Transaction::new(changes));
         self.normalize_buffer(buffer_id);
+    }
+
+    fn empty_exclusive_selection(&self, linewise_extent: bool) -> bool {
+        !linewise_extent
+            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion
+            && self.active().selection.ranges().iter().all(Range::is_empty)
     }
 
     /// Writes the selection, or the character under each caret, to the

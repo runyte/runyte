@@ -3078,8 +3078,10 @@ impl App {
                 let before = (observable_editor_effect && self.grammar.has_pending_hook())
                     .then(|| self.binding_effect());
                 let previous_extend = std::mem::replace(&mut self.step_extend, extend);
+                let resolved_exclusive =
+                    self.resolve_motion_exclusivity(exclusive, invocation.id());
                 let previous_exclusive =
-                    std::mem::replace(&mut self.step_exclusive, exclusive == Some(true));
+                    std::mem::replace(&mut self.step_exclusive, resolved_exclusive);
                 let exclusive_origin = (self.step_exclusive && self.motion_extends()).then(|| {
                     (
                         self.active_pane,
@@ -4817,7 +4819,11 @@ impl App {
             }
             Command::GotoNextParagraph => self.motion(Motion::NextParagraph),
             Command::GotoPreviousParagraph => self.motion(Motion::PreviousParagraph),
-            Command::FindNextChar
+            Command::FindNextCharOnLine
+            | Command::FindPreviousCharOnLine
+            | Command::FindTillNextCharOnLine
+            | Command::FindTillPreviousCharOnLine
+            | Command::FindNextChar
             | Command::FindPreviousChar
             | Command::FindTillNextChar
             | Command::FindTillPreviousChar
@@ -4832,6 +4838,8 @@ impl App {
             | Command::ReplayMacroOrLast => {
                 unreachable!("character-taking commands are intercepted before execution")
             }
+            Command::RepeatFind => self.repeat_character_find(false, count),
+            Command::RepeatFindReverse => self.repeat_character_find(true, count),
             Command::StopMacroRecording => self.stop_macro_recording(),
             Command::RecordDefaultMacro => self.record_default_macro(),
             Command::RepeatLastChange => {
@@ -6609,6 +6617,29 @@ impl App {
                 }
             }
             match command {
+                EditorCommand::FindNextCharOnLine
+                | EditorCommand::FindPreviousCharOnLine
+                | EditorCommand::FindTillNextCharOnLine
+                | EditorCommand::FindTillPreviousCharOnLine => {
+                    if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                        self.find_character_on_line(
+                            character,
+                            matches!(
+                                command,
+                                EditorCommand::FindNextCharOnLine
+                                    | EditorCommand::FindTillNextCharOnLine
+                            ),
+                            matches!(
+                                command,
+                                EditorCommand::FindTillNextCharOnLine
+                                    | EditorCommand::FindTillPreviousCharOnLine
+                            ),
+                            execution.repetitions(),
+                        );
+                    } else {
+                        self.action_failed("line character find needs a text buffer");
+                    }
+                }
                 EditorCommand::ReplaceChar => self.replace_with_char(character),
                 EditorCommand::ReplaceCharacters => {
                     if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
@@ -6726,7 +6757,9 @@ impl App {
         }
         if matches!(
             command,
-            EditorCommand::SelectInsideTag
+            EditorCommand::RepeatFind
+                | EditorCommand::RepeatFindReverse
+                | EditorCommand::SelectInsideTag
                 | EditorCommand::SelectAroundTag
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange

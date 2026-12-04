@@ -681,6 +681,12 @@ editor_commands! {
     FindPreviousChar => ("find-previous-char", "Find previous character"),
     FindTillNextChar => ("find-till-next-char", "Find before next character"),
     FindTillPreviousChar => ("find-till-previous-char", "Find after previous character"),
+    FindNextCharOnLine => ("find-next-char-on-line", "Find the next character on this line"),
+    FindPreviousCharOnLine => ("find-previous-char-on-line", "Find the previous character on this line"),
+    FindTillNextCharOnLine => ("find-till-next-char-on-line", "Find before the next character on this line"),
+    FindTillPreviousCharOnLine => ("find-till-previous-char-on-line", "Find after the previous character on this line"),
+    RepeatFind => ("repeat-find", "Repeat the last character find"),
+    RepeatFindReverse => ("repeat-find-reverse", "Repeat the last character find in reverse"),
     PageUp => ("view-page-up", "Move one page up"),
     PageDown => ("view-page-down", "Move one page down"),
     HalfPageUp => ("view-page-up-half", "Move half a page up"),
@@ -1341,6 +1347,12 @@ impl EditorCommand {
             | Self::GotoNextParagraphBoundary
             | Self::GotoPreviousParagraphBoundary
             | Self::GotoPreviousParagraph
+            | Self::FindNextCharOnLine
+            | Self::FindPreviousCharOnLine
+            | Self::FindTillNextCharOnLine
+            | Self::FindTillPreviousCharOnLine
+            | Self::RepeatFind
+            | Self::RepeatFindReverse
             | Self::FindNextChar
             | Self::FindPreviousChar
             | Self::FindTillNextChar

@@ -3328,3 +3328,68 @@ fn last_replayed_macro_actions_accept_operands_and_counts() {
     finish_macro_replay(&mut app);
     assert_eq!(cursor(&app).col, 9);
 }
+
+#[test]
+fn line_character_finds_preserve_all_carets_on_partial_failure() {
+    let mut app = configured("{}");
+    seed(&mut app, "axb\nabc\n");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(0), Range::point(4)], 1));
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::HalfOpen);
+    let selection = app.active().selection.clone();
+    app.find_character_on_line('x', true, false, 1);
+    assert_eq!(app.active().selection, selection);
+    assert_eq!(
+        app.active().selection_semantics(),
+        SelectionSemantics::HalfOpen
+    );
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection, selection);
+}
+
+#[test]
+fn line_character_finds_count_whole_graphemes_and_exclude_crlf() {
+    let mut app = configured("{}");
+    seed(&mut app, "áx👩‍💻xq\r\nx\n");
+    app.find_character_on_line('x', true, true, 2);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+    app.find_character_on_line('\r', true, false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+    app.find_character_on_line('x', true, false, 2);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+    // Runyte's original action still crosses the line and supplies repeat state.
+    app.find_character('x', true, false);
+    assert_eq!(app.active().selection.primary(), Range::point(6));
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(10));
+}
+
+#[test]
+fn line_character_find_supplied_argument_counts_once_and_repeat_reverses() {
+    let mut app = configured(
+        "bind: {normal: {F6: {action: find-next-char-on-line, arg: x, count: 2}, F7: repeat-find-reverse}}",
+    );
+    seed(&mut app, "axbxcxd\n");
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    assert_eq!(app.active().selection.primary(), Range::point(1));
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+}
+
+#[test]
+fn line_character_find_repeat_preserves_legacy_cross_line_till_endpoints() {
+    let mut app = configured("{}");
+    seed(&mut app, "ax\nxz");
+    app.find_character('x', true, true);
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(1));
+    app.active_mut().replace_selection(Selection::point(4));
+    app.find_character('x', false, true);
+    app.repeat_character_find(false, 1);
+    assert_eq!(app.active().selection.primary(), Range::point(3));
+}

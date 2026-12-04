@@ -80,6 +80,16 @@ selection and mode. In directory buffers its file payload covers exactly the
 same rows as its text. Existing selection-wide actions retain their original
 count policies.
 
+`find-next-char-on-line`, `find-previous-char-on-line`,
+`find-till-next-char-on-line` and `find-till-previous-char-on-line` find the
+counted character on each caret’s logical line. Till motions stop one grapheme
+before it. A missing target leaves all selections unchanged. `repeat-find`
+repeats the last character find; `repeat-find-reverse` reverses its direction
+for this invocation. A till repeat with count one skips an adjacent delimiter that
+would leave the caret stationary. Failed finds are remembered too. The
+existing cross-line find actions retain their behavior and also establish
+the remembered find.
+
 `macro-replay-or-last` takes a macro register as its operand; `@` means the
 last replayed register. `macro-replay-last` repeats that register without an
 operand. Counts repeat the replay. Only an accepted recorded macro call updates
@@ -200,6 +210,12 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `find-previous-char` | normal, select | — | — | yes | one character | any | Find previous character |
 | `find-till-next-char` | normal, select | — | — | yes | one character | any | Find before next character |
 | `find-till-previous-char` | normal, select | — | — | yes | one character | any | Find after previous character |
+| `find-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the next character on this line |
+| `find-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the previous character on this line |
+| `find-till-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find before the next character on this line |
+| `find-till-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find after the previous character on this line |
+| `repeat-find` | normal, select | address or extent | — | yes | — | any | Repeat the last character find |
+| `repeat-find-reverse` | normal, select | address or extent | — | yes | — | any | Repeat the last character find in reverse |
 | `view-page-up` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page up |
 | `view-page-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page down |
 | `view-page-up-half` | normal, select | repeats | — | yes | — | any | Move half a page up |
@@ -838,6 +854,12 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `find-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
+| `find-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `repeat-find` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `repeat-find-reverse` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `view-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |

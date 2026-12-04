@@ -285,7 +285,7 @@ struct ProgramExecution {
     step_register_explicit: bool,
     step_register: Option<(char, bool)>,
     step_extend: Option<bool>,
-    step_exclusive: Option<bool>,
+    step_exclusive: Option<crate::keymap::program::Exclusivity>,
     frames: Vec<(crate::keymap::program::Program, usize)>,
     pending_branch: Option<(
         crate::keymap::program::Program,
@@ -382,7 +382,13 @@ impl ActiveGrammar {
             .is_some_and(|p| p.step_register_explicit)
     }
 
-    pub(crate) fn step_overrides(&self) -> (Option<(char, bool)>, Option<bool>, Option<bool>) {
+    pub(crate) fn step_overrides(
+        &self,
+    ) -> (
+        Option<(char, bool)>,
+        Option<bool>,
+        Option<crate::keymap::program::Exclusivity>,
+    ) {
         let Self::Runyte(grammar) = self;
         grammar
             .program

@@ -1079,7 +1079,7 @@ Action mappings accept these optional fields:
 | `count` | `inherit`, `none`, or an integer from 1 to 999999 | Reuse the binding-entry count, run without a count, or use a fixed count. Requires a count-accepting action. |
 | `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
 | `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
-| `exclusive` | `true` or `false` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
+| `exclusive` | `true`, `false` or `backward` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
 
 Without a field, the first eligible executed step consumes that pending prefix.
 Later eligible steps run without a count or use the unnamed register. Fixed,
@@ -1108,9 +1108,18 @@ support; describe-key and copy-key-binding retain the authored options.
 forward motion excludes its destination and a backward motion excludes its
 starting character. It applies once after the complete count. Word motions
 use their caret destinations, without the usual crossed-word adjustment.
+`exclusive: backward` excludes the higher endpoint only when the action’s
+semantic direction is backward. It is accepted for character-find actions
+and their repeats; reversing a repeat does not change the remembered find
+direction. This is useful for Vim-style operator motions, while Visual
+bindings can keep inclusive endpoints.
+
 The resulting range remains exclusive for edits and history; the next
-successful ordinary motion restores inclusive endpoints. A motion that does
-not move cannot trigger a submode hook. `false` or an
+successful ordinary motion restores inclusive endpoints. A failed motion
+cannot trigger a submode hook. A successful adjacent till motion can trigger
+it even without moving the caret: forward till selects the current character,
+while backward till yields an empty exclusive range. Empty exclusive cuts
+preserve the register; empty yanks clear it. `false` or an
 omitted field keeps existing behavior. Use it on operator motions while
 leaving Visual motions inclusive. Media, directory-tree and terminal
 selections do not support this option. Shared bindings remain valid in buffer

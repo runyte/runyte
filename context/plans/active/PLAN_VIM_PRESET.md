@@ -149,3 +149,29 @@ These are deterministic interpreter-work counts, not timing measurements.
 Both must stay below half the unchanged 2,000,000-unit limit. The final shipped
 preset must replace this prototype fixture in the headroom test. Required
 cold/warm compile, startup and reload timings on x86-64 and ARM64 remain open.
+
+### Gap 8: counted character finds and repeats (increment)
+
+Added line-local counted `find-*-char-on-line` actions and `repeat-find` /
+`repeat-find-reverse`. Existing cross-line find actions retain their behavior
+and also establish repeat state. Failed line-local finds leave all carets
+unchanged. The prototype now binds these actions to `f`/`t`/`F`/`T` and `;`/`,`,
+with `exclusive: backward` on operator repeats so direction is resolved from
+the remembered find rather than selection orientation. Visual remains
+inclusive. Explicit counts select the Nth delimiter before till adjustment;
+a count-one till repeat skips an adjacent delimiter. Reverse repeat leaves
+the remembered direction unchanged.
+
+Astra High found legacy cross-line till endpoints landing on LF, incorrect
+adjacent-delimiter skipping for counted till repeats, and empty backward-till
+cuts overwriting the register. Each has a regression and fix. Empty yanks
+still clear the register, while empty changes can enter Insert. The closure
+review found no remaining correctness issues. Tests cover supplied operands,
+counts, operators, Visual direction, dot, CRLF, graphemes, failed multi-caret
+finds and register preservation. The table now has 233 cases: 230 Vim, two
+known delimiter differences and one counted-insertion gap. The next Insert
+increment must also cover Vim's cursor placement on leaving Insert; the
+current prototype keeps Runyte's insertion-seam position in some cases.
+
+Flow work remains below half the unchanged limit: 966,254 / 967,614 for normal
+and fast pane keys (uncached: 1,085,221 / 1,086,485).

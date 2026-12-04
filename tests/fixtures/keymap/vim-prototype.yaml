@@ -148,10 +148,12 @@ keys:
       End: move-line-end
       g g: move-file-start # a count is a line number: 12gg
       G: move-last-line
-      f: find-next-char
-      t: find-till-next-char
-      F: find-previous-char
-      T: find-till-previous-char
+      ";": repeat-find
+      ",": repeat-find-reverse
+      f: find-next-char-on-line
+      t: find-till-next-char-on-line
+      F: find-previous-char-on-line
+      T: find-till-previous-char-on-line
       '%': match-pair
       '{': goto-previous-paragraph-boundary
       '}': goto-next-paragraph-boundary
@@ -319,14 +321,16 @@ keys:
       k: [{action: select-line, count: none}, extend-line-above]
       G: [{action: move-last-line, extend: true}, {action: select-line, count: none}]
       g g: [{action: move-file-start, extend: true}, {action: select-line, count: none}]
+      ";": {action: repeat-find, exclusive: backward}
+      ",": {action: repeat-find-reverse, exclusive: backward}
       l: {action: move-right, exclusive: true}
       h: {action: move-left, exclusive: true}
       b: {action: move-word-backward, exclusive: true}
       B: {action: move-long-word-backward, exclusive: true}
       '0': {action: move-line-start, exclusive: true}
       ^: {action: move-first-non-whitespace, exclusive: true}
-      F: {action: find-previous-char, exclusive: true}
-      T: {action: find-till-previous-char, exclusive: true}
+      F: {action: find-previous-char-on-line, exclusive: true}
+      T: {action: find-till-previous-char-on-line, exclusive: true}
     delete-pending:
       d: select-line
     change-pending:
@@ -372,7 +376,7 @@ keys:
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
 #  * Counted Insert and open-line commands still need repetition sessions.
-#  * ; and , (repeat f/t), ?, Ctrl-v (Visual block),
-#    @@, marks, and Insert-mode Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
+#  * ?, Ctrl-v (Visual block), marks, and Insert-mode Ctrl-r, Ctrl-t,
+#    Ctrl-d and Ctrl-o.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)
 #    with the match selected, and nothing can follow a prompt in a program.
