@@ -613,8 +613,10 @@ fn shifted_window_p_opens_a_scratch_float_from_insert_and_terminal_insert() {
     assert!(editor.is_floating(editor.active_pane));
     assert_eq!(editor.active_buffer().kind, BufferKind::Scratch);
     assert_ne!(editor.active().buffer, editor.panes[&0].buffer);
-    // The program ends in Normal from every mode, as `Space b n` does.
-    assert_eq!(editor.mode, Mode::Normal);
+    // One action, not a program: Insert continues in the new scratch.
+    assert_eq!(editor.mode, Mode::Insert);
+    keys(&mut editor, "x");
+    assert_eq!(editor.active_buffer().text().to_string(), "x");
 
     let mut app = app();
     let id = app.terminals.insert_test_session(80, 24);
@@ -624,6 +626,7 @@ fn shifted_window_p_opens_a_scratch_float_from_insert_and_terminal_insert() {
     assert!(app.is_floating(app.active_pane));
     assert_eq!(app.active_terminal(), None);
     assert_eq!(app.active_buffer().kind, BufferKind::Scratch);
+    // Leaving a terminal for a text pane returns to Normal.
     assert_eq!(app.mode, Mode::Normal);
     // The docked terminal is untouched.
     assert_eq!(app.panes[&0].terminal, Some(id));

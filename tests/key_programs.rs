@@ -64,7 +64,6 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
                 | C::SearchNext
                 | C::SearchPrevious => vec![command, C::ModeEnter],
                 C::SearchSetFromSelection => vec![command, C::SearchSelectAllMatches, C::ModeEnter],
-                C::OpenFloatingPane => vec![command, C::NewBuffer, C::ModeEnter],
                 C::SurroundAdd
                 | C::SurroundReplace
                 | C::SurroundDelete

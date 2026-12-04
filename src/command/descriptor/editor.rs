@@ -444,6 +444,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::AlignViewBottom
         | C::AlignViewMiddle
         | C::OpenTerminalList
+        | C::NewBuffer
         | C::OpenBufferPicker
         | C::Diagnostics
         | C::ListMacros => ActionPolicy {
@@ -1036,16 +1037,6 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::NextWindow => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Pane, Mode],
-            count: CountBehavior::Reject,
-            operands: OperandArity::Zero,
-            requires_writable_buffer: false,
-            buffer_mutation: BufferMutation::Unchanged,
-        },
-        // A new scratch buffer is pane content, like a split: `Ctrl-w P`
-        // follows `pane-floating-open` with it from every editing mode.
-        C::NewBuffer => ActionPolicy {
-            global_binding_modes: ALL,
-            effects: &[View],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,

@@ -10,11 +10,10 @@ Floating panes always have full framed boundaries, even with compact pane style.
 | Key or command | Action |
 | --- | --- |
 | `Ctrl-w p` / `:floating-toggle-all` | Hide every visible float; otherwise show the floats last hidden together (every hidden float if none were); create a scratch float if none exists |
-| `Ctrl-w P` | Open a new scratch buffer in a new float, every time |
+| `Ctrl-w P` / `:floating-new` | Open a new scratch buffer in a new float, every time |
 | `Ctrl-w c` / `:floating-hide` | Hide the focused float without closing its content |
 | `:floating-open` | Open the active buffer in a new float, as a split would |
 | `:floating` | Hide the focused float, or restore and focus the topmost float |
-| `:floating-new` | Create another floating scratch pane |
 | `:float` / `:dock` | Convert the active pane between floating and docked placement |
 | `:floating-hide-all` | Hide all floats without closing their content |
 | `Space w w` | Cycle visible docked panes and floats; hidden floats are skipped |
@@ -24,10 +23,10 @@ Floating panes always have full framed boundaries, even with compact pane style.
 
 `Ctrl-w p` remembers which floats it hid together and which of them had focus,
 so pressing it twice returns to the same arrangement. While such a group is
-remembered, a float hidden on its own with `Ctrl-w c` stays hidden. `Ctrl-w P` is a program,
-`[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]`, so the
-scratchpad opens in Normal from any mode. `pane-floating-open` composes with
-other actions the same way, such as `[pane-floating-open, open-file-picker]`.
+remembered, a float hidden on its own with `Ctrl-w c` stays hidden. `Ctrl-w P`
+runs `pane-floating-new`. `pane-floating-open` opens a float showing the active
+buffer and composes with other actions in a program, such as
+`[pane-floating-open, open-file-picker]`.
 
 Floats start centered at approximately 80% of the editor area. Hiding preserves
 content, selection, scrolling and geometry; restoring raises the pane above other

@@ -17,7 +17,7 @@ Defaults:
 | Binding | Action |
 | --- | --- |
 | Ctrl-w p | Hide all visible floats; else show the set last hidden together; create scratch if none exists |
-| Ctrl-w P | Program `[pane-floating-open, new-buffer, {action: mode-enter, arg: normal}]`: always a new scratch float |
+| Ctrl-w P | `pane-floating-new`: always a new scratch float. A single action rather than a `pane-floating-open` program, because each program step adds mode-flow analysis to every configured keymap compile |
 | Ctrl-w c | Hide the focused float |
 | Ctrl-w t / Space t f | Toggle last floating terminal; create if none exists |
 | Space t N | New floating terminal |

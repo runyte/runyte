@@ -260,7 +260,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `open-all-files-picker` | normal, select | — | — | — | — | last | Open the finder over the project, including files Git ignores |
 | `open-path-file-picker` | normal, select | — | — | — | optional path | last | Open the finder in a chosen path, including files Git ignores |
 | `save` | normal, select, insert, replace | — | — | — | optional path | last | Write the active buffer |
-| `new-buffer` | normal, select, insert, replace | — | — | — | — | any | Open a new scratch buffer |
+| `new-buffer` | normal, select | — | — | — | — | any | Open a new scratch buffer |
 | `open-navigator` | normal, select, insert, replace | — | — | — | — | any | Navigate open buffers and terminals |
 | `previous-destination` | normal, select, insert, replace | — | — | — | — | any | Return to the previous destination in this pane |
 | `session-previous` | normal, select, insert, replace | — | — | — | — | last | Return to the previously visited persistent session |
