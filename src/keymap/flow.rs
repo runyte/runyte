@@ -27,8 +27,8 @@ struct CountState {
     original: Option<bool>,
 }
 impl CountState {
-    fn entry(program: &Program, state: State) -> Vec<(State, Self)> {
-        if program.inherits_count() {
+    fn entry(inherits_count: bool, state: State) -> Vec<(State, Self)> {
+        if inherits_count {
             [false, true]
                 .into_iter()
                 .map(|present| {
@@ -833,7 +833,7 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
     admitted
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Reachability {
     states: BTreeSet<State>,
     history: BTreeSet<State>,
@@ -1029,14 +1029,44 @@ fn failures_with_limit(map: &Keymap, admission: &Keymap, work_limit: usize) -> V
     analyze(map, admission, work_limit, None).0
 }
 
+/// These actions depend only on immutable graph/admission and their input
+/// state. Fixed mode-enter is safe too; other mode/pane/history transitions
+/// may read destinations discovered later in the fixed-point iteration.
+fn independent_program(program: &Program) -> bool {
+    program.iter().all(|action| {
+        if matches!(action, Action::Invocation(invocation) if invocation.id() == CommandId::Editor(C::ModeEnter)) {
+            return true;
+        }
+        action.target().id().descriptor().is_some_and(|descriptor| {
+            !descriptor.policy.effects.iter().any(|effect| matches!(effect,
+                ActionEffect::Mode | ActionEffect::View | ActionEffect::Pane |
+                ActionEffect::Background | ActionEffect::Prompt))
+        }) && !matches!(action.target().id(), CommandId::Editor(
+            C::SelectionUndo | C::SelectionRedo | C::ShrinkSyntaxSelection))
+    })
+}
+
 fn analyze(
     map: &Keymap,
     admission: &Keymap,
     work_limit: usize,
     seed: Option<&Reachability>,
 ) -> (Vec<Failure>, Reachability) {
+    let (failures, reachability, _) = analyze_with_cache(map, admission, work_limit, seed, true);
+    (failures, reachability)
+}
+
+/// The uncached path is also kept available to behavior tests, so caching is
+/// checked against the same transition interpreter rather than a second model.
+fn analyze_with_cache(
+    map: &Keymap,
+    admission: &Keymap,
+    work_limit: usize,
+    seed: Option<&Reachability>,
+    memoize: bool,
+) -> (Vec<Failure>, Reachability, usize) {
     let Some(tables) = &map.overrides.1 else {
-        return (Vec::new(), Reachability::default());
+        return (Vec::new(), Reachability::default(), 0);
     };
     let kinds: Vec<_> = tables.buffer_types.keys().map(String::as_str).collect();
     // Every role is a possible initial state. Named entry expands reachability;
@@ -1108,33 +1138,14 @@ fn analyze(
         analysis.destinations = seed.destinations.clone();
     }
     let mut seen = HashSet::new();
-    // The same binding/state recurs when history grows. Programs without any
-    // mode effect have no dependency on that growing destination/history set.
+    // The same binding/state recurs when history grows. Fixed mode entry and
+    // ordinary actions have no dependency on growing destination/history sets.
     let independent: Vec<_> = map
         .bindings
         .iter()
-        .map(|b| {
-            b.program.iter().all(|a| {
-                a.target().id().descriptor().is_some_and(|d| {
-                    !d.policy.effects.iter().any(|effect| {
-                        matches!(
-                            effect,
-                            ActionEffect::Mode
-                                | ActionEffect::View
-                                | ActionEffect::Pane
-                                | ActionEffect::Background
-                                | ActionEffect::Prompt
-                        )
-                    })
-                }) && !matches!(
-                    a.target().id(),
-                    CommandId::Editor(
-                        C::SelectionUndo | C::SelectionRedo | C::ShrinkSyntaxSelection
-                    )
-                )
-            })
-        })
+        .map(|b| independent_program(&b.program))
         .collect();
+    let mut count_metadata: HashMap<(ModeId, usize), Result<bool, String>> = HashMap::new();
     let mut memo: HashMap<(State, usize), Result<Vec<State>, String>> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
@@ -1162,22 +1173,32 @@ fn analyze(
             } else {
                 let hook = tables.graph.after_each(state.mode);
                 let result = (|| {
-                    let combined = if let Some(hook) = hook {
-                        Program::from_steps(
-                            binding
-                                .program
-                                .steps()
-                                .iter()
-                                .chain(hook.steps())
-                                .cloned()
-                                .collect(),
-                        )?
-                    } else {
-                        binding.program.clone()
-                    };
+                    // This metadata is identical across buffer types and
+                    // history passes. Retain the combined program's length /
+                    // depth validation, but clone it only once per recipient.
+                    let inherits_count = count_metadata
+                        .entry((state.mode, index))
+                        .or_insert_with(|| {
+                            if let Some(hook) = hook {
+                                Program::from_steps(
+                                    binding
+                                        .program
+                                        .steps()
+                                        .iter()
+                                        .chain(hook.steps())
+                                        .cloned()
+                                        .collect(),
+                                )
+                                .map(|program| program.inherits_count())
+                                .map_err(str::to_owned)
+                            } else {
+                                Ok(binding.program.inherits_count())
+                            }
+                        })
+                        .clone()?;
                     let states = analysis.walk(
                         &binding.program,
-                        CountState::entry(&combined, state),
+                        CountState::entry(inherits_count, state),
                         "",
                         true,
                         false,
@@ -1207,7 +1228,7 @@ fn analyze(
                         .map(|(state, _)| state)
                         .collect::<Vec<_>>()
                 });
-                if independent[index] && hook.is_none() {
+                if memoize && independent[index] && hook.is_none_or(independent_program) {
                     memo.insert((state, index), result.clone());
                 }
                 result
@@ -1237,7 +1258,7 @@ fn analyze(
                 Err(_) => {}
             }
             if analysis.work > analysis.work_limit {
-                return (errors, Reachability::default());
+                return (errors, Reachability::default(), analysis.work);
             }
         }
         pending.extend(analysis.observed.drain(..));
@@ -1264,6 +1285,7 @@ fn analyze(
             history: analysis.history,
             destinations: analysis.destinations,
         },
+        analysis.work,
     )
 }
 
@@ -1452,7 +1474,7 @@ mod tests {
         let error = analysis
             .walk(
                 &program,
-                CountState::entry(&program, initial),
+                CountState::entry(program.inherits_count(), initial),
                 "",
                 true,
                 true,
@@ -1551,6 +1573,73 @@ mod tests {
                 preset_reachability(&result.keymap, &preset).is_some(),
                 "fast={fast}"
             );
+        }
+    }
+
+    #[test]
+    fn cached_operator_flow_matches_uncached_reachability_and_has_headroom() {
+        use super::*;
+        let config: Config = serde_yaml::from_str(include_str!(
+            "../../tests/fixtures/keymap/vim-prototype.yaml"
+        ))
+        .unwrap();
+        for fast in [false, true] {
+            let preset = super::super::keymap_for(fast);
+            let compiled = configured::compile_configuration(&config, &preset);
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            let (cached_errors, cached_states, cached_work) =
+                analyze_with_cache(&compiled.keymap, &preset, MAX_WORK, None, true);
+            let (plain_errors, plain_states, plain_work) =
+                analyze_with_cache(&compiled.keymap, &preset, usize::MAX, None, false);
+            assert_eq!(cached_errors, plain_errors, "fast={fast}");
+            assert_eq!(cached_states, plain_states, "fast={fast}");
+            eprintln!(
+                "Vim prototype flow fast={fast}: cached={cached_work}, uncached={plain_work}, limit={MAX_WORK}"
+            );
+            assert!(cached_work < plain_work);
+            assert!(
+                cached_work < MAX_WORK / 2,
+                "flow must retain substantial headroom: {cached_work}"
+            );
+            let first = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
+            let second = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
+            assert_eq!(first, second);
+            assert!(
+                first
+                    .0
+                    .iter()
+                    .any(|error| error.reason.contains("work bound"))
+            );
+        }
+    }
+
+    #[test]
+    fn cached_operator_flow_preserves_combined_program_validation() {
+        use super::*;
+        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [yank, {action: mode-enter, arg: normal}]}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right}}}").unwrap();
+        let preset = super::super::default_keymap();
+        let compiled = configured::compile_configuration(&config, preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        for program in [
+            Program::new(vec![Action::Editor(C::MoveRight); 16]).unwrap(),
+            Program::new(vec![
+                Action::Editor(C::SelectionUndo),
+                Action::Editor(C::InsertNewline),
+            ])
+            .unwrap(),
+        ] {
+            let mut map = (*compiled.keymap).clone();
+            let binding = map
+                .bindings
+                .iter_mut()
+                .find(|binding| binding.sequence.to_string() == "F7" && binding.configured_actions)
+                .unwrap();
+            binding.program = program;
+            let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+            let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+            assert!(!cached.0.is_empty());
+            assert_eq!(cached.0, plain.0);
+            assert_eq!(cached.1, plain.1);
         }
     }
 

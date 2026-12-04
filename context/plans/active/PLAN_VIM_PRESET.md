@@ -131,3 +131,21 @@ Astra review found grapheme boundaries, ordinary unquoted bracket attributes,
 and mixed failed empty-line carets; each received a fix and regression test.
 The scanner's bounds and lexical limitations are in the action reference;
 the final Vim guide still needs to include them.
+
+### Compiler flow caching (increment)
+
+Flow analysis now caches fixed mode-entry programs and independent operator
+hooks across history-expansion passes. Dynamic pane, background, prompt and
+selection-history transitions remain uncached. Combined body/hook count
+metadata is cached separately without weakening the combined program length
+or depth checks. Tests compare failures and complete reachable states against
+the uncached interpreter, including invalid combined programs, dynamic
+selection-history tails, both fast-pane variants and deterministic low-limit
+rejection. Astra High reviewed the increment without findings.
+
+The current prototype uses 964,647 work units (normal pane keys) or 966,007
+(fast pane keys), compared with 1,082,007 / 1,083,271 with memoization disabled.
+These are deterministic interpreter-work counts, not timing measurements.
+Both must stay below half the unchanged 2,000,000-unit limit. The final shipped
+preset must replace this prototype fixture in the headroom test. Required
+cold/warm compile, startup and reload timings on x86-64 and ARM64 remain open.
