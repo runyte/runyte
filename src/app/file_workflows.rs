@@ -2786,6 +2786,13 @@ impl App {
         self.status("no comparison is open");
     }
 
+    /// Whether `pane` is all that is left of the docked layout. Floating
+    /// panes, shown or hidden, lie over the layout and never make another
+    /// docked pane necessary, so they do not keep this one from being last.
+    pub(super) fn is_last_docked_pane(&self, pane: usize) -> bool {
+        !self.is_floating(pane) && self.layout == Layout::Pane(pane)
+    }
+
     pub(super) fn close_pane(&mut self) {
         if self.is_floating(self.active_pane) {
             self.hide_float(self.active_pane);
@@ -2798,7 +2805,7 @@ impl App {
             ));
             return;
         }
-        if self.panes.len() == 1 {
+        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
             self.status("Cannot close the last pane. To quit runyte type :quit");
             return;
         }

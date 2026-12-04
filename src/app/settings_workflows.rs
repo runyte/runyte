@@ -914,8 +914,9 @@ impl App {
     ///
     /// A pane's uniquely displayed buffer leaves with it, so dirty text needs
     /// the force spelling; a buffer shared by another pane stays open. A
-    /// terminal session survives the pane. The last pane is the application
-    /// boundary and uses the ordinary global quit guard. A commit message is a
+    /// terminal session survives the pane. The last docked pane is the
+    /// application boundary, whatever floating panes exist, and uses the
+    /// ordinary global quit guard, which covers the floating panes' buffers. A commit message is a
     /// workflow rather than a document that makes sense hidden: leaving its
     /// view cancels it, with force required when authored text would be lost.
     pub(super) fn request_view_quit(&mut self, force: bool) {
@@ -931,7 +932,7 @@ impl App {
         if self.quit_to_covered_terminal(force) {
             return;
         }
-        if self.panes.len() == 1 {
+        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
             if self.active_terminal().is_none() && self.buffers[buffer].is_commit_message() {
                 if self.buffers[buffer].dirty && !force {
                     self.action_warning(
