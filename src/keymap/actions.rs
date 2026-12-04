@@ -713,6 +713,12 @@ fn shared_tables(
     recipients: &[ModeId],
     bindings: &[Binding],
 ) -> HashSet<ModeId> {
+    // Imports are direct, so inheritance dominance cannot prove that a
+    // shared table is reached only through a retained-default recipient.
+    // Keep per-recipient retained rows instead, isolated from importers.
+    if tables.graph.has_binding_imports() {
+        return HashSet::new();
+    }
     let graph = &tables.graph;
     let mut entered = tables
         .buffer_types

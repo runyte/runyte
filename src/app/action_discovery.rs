@@ -56,6 +56,18 @@ impl App {
                 authored.inherits.is_some(),
             ),
             (
+                "use-bindings",
+                format!(
+                    "[{}]",
+                    authored
+                        .use_bindings
+                        .as_deref()
+                        .unwrap_or_default()
+                        .join(", ")
+                ),
+                authored.use_bindings.is_some(),
+            ),
+            (
                 "unbound-keys",
                 match mode.unbound_keys() {
                     crate::keymap::mode_graph::UnboundKeys::PassToBuffer => "pass-to-buffer",

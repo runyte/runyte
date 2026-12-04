@@ -143,7 +143,12 @@ impl Tables {
                     .chain(mode)
                     .find(|&id| {
                         let entry = self.graph.get(id).expect("same graph");
-                        owners.contains(entry.name())
+                        entry
+                            .authored()
+                            .use_bindings
+                            .as_ref()
+                            .is_some_and(|imports| !imports.is_empty())
+                            || owners.contains(entry.name())
                             || self
                                 .removed
                                 .get(entry.name())
@@ -164,7 +169,7 @@ impl Tables {
         let mut seen = HashSet::new();
         let mut leaves = HashSet::new();
         let mut result = Vec::new();
-        for id in self.graph.chain(mode) {
+        for id in self.graph.binding_chain(mode) {
             let name = self.graph.get(id).expect("same graph").name();
             if let Some(removed) = self.removed.get(name) {
                 seen.extend(removed.iter());
@@ -172,7 +177,11 @@ impl Tables {
             let mut own = bindings
                 .iter()
                 .enumerate()
-                .filter(|(_, binding)| binding.owned_by(name))
+                .filter(|(_, binding)| {
+                    binding.owned_by(name)
+                        && (!binding.retained_default
+                            || self.graph.chain(mode).any(|ancestor| ancestor == id))
+                })
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
             let mut added = Vec::new();
@@ -202,10 +211,11 @@ impl Tables {
                 Mode::Replace,
                 Mode::List,
             ] {
-                if self
-                    .mode_for(mode, scope)
-                    .is_some_and(|start| self.graph.chain(start).any(|ancestor| ancestor == id))
-                {
+                if self.mode_for(mode, scope).is_some_and(|start| {
+                    self.graph
+                        .binding_chain(start)
+                        .any(|ancestor| ancestor == id)
+                }) {
                     result.push((mode, scope));
                 }
             }
@@ -390,7 +400,7 @@ pub(super) fn apply(
                             {
                                 return binding.binding_mode.as_deref() == Some(owner.as_str());
                             }
-                            tables.graph.chain(id).find_map(|ancestor| {
+                            tables.graph.binding_chain(id).find_map(|ancestor| {
                                 let name = tables.graph.get(ancestor).unwrap().name();
                                 tables
                                     .removed
@@ -622,7 +632,7 @@ fn apply_candidate(
                 let Some(id) = tables.graph.id(owner) else {
                     return true;
                 };
-                !tables.graph.chain(id).any(|ancestor| {
+                !tables.graph.binding_chain(id).any(|ancestor| {
                     let table = tables.graph.get(ancestor).expect("same graph").name();
                     additions.iter().any(|assigned| {
                         assigned.binding_mode.as_deref() == Some(table)
@@ -864,6 +874,7 @@ pub(super) fn plugin_bindings(
                         selection_extent: None,
                         after_each: None,
                         leave_on_failure: None,
+                        use_bindings: None,
                     },
                 );
                 owners.insert(name);
@@ -931,7 +942,10 @@ pub(super) fn plugin_bindings(
                 .graph
                 .id(scoped.binding_mode.as_deref().unwrap())
                 .unwrap();
-            let shadows = tables.graph.chain(scoped_mode).any(|id| id == global_mode)
+            let shadows = tables
+                .graph
+                .binding_chain(scoped_mode)
+                .any(|id| id == global_mode)
                 && (scoped.sequence.starts_with(&global.sequence)
                     || global.sequence.starts_with(&scoped.sequence));
             anyhow::ensure!(
@@ -963,6 +977,116 @@ mod tests {
         let config = serde_yaml::from_str(source).unwrap();
         configured::compile_configuration(&config, default_keymap())
     }
+    #[test]
+    fn retained_supplier_ignores_imported_only_owners() {
+        let definitions =
+            serde_yaml::from_str("a: {}\nb: {}\nc: {inherits: a, use-bindings: [b]}").unwrap();
+        let graph = ModeGraph::compile(&definitions, &[], &[], &Default::default(), &[]).unwrap();
+        let child = graph.id("c").unwrap();
+        let mut binding = Binding::implemented(
+            &[Mode::Normal],
+            super::super::Key::char('h'),
+            crate::command::EditorCommand::MoveLeft,
+        );
+        binding.retained_default = true;
+        binding.retained_modes = Some(std::sync::Arc::from([
+            std::sync::Arc::from("a"),
+            std::sync::Arc::from("b"),
+        ]));
+        assert_eq!(binding.owner_in(&graph, child), Some("a"));
+        let tables = Tables {
+            graph,
+            definitions,
+            buffer_types: Default::default(),
+            removed: Default::default(),
+            plugin_modes: Default::default(),
+        };
+        assert_eq!(tables.indices(&[binding], child), [0]);
+    }
+
+    #[test]
+    fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
+        let map = compile(
+            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
+        );
+        assert!(map.errors.is_empty(), "{:?}", map.errors);
+        assert!(matches!(
+            map.keymap
+                .lookup(Mode::Normal, &KeySequence::parse("j").unwrap()),
+            Lookup::NoMatch
+        ));
+        assert!(matches!(
+            map.keymap.lookup_in(
+                Mode::Normal,
+                BindingScope::Directory,
+                &KeySequence::parse("j").unwrap()
+            ),
+            Lookup::Exact(_)
+        ));
+    }
+
+    #[test]
+    fn direct_imports_resolve_precedence_removals_and_export_without_properties() {
+        use crate::command::EditorCommand as C;
+        use crate::keymap::BindingTarget;
+        let source = r#"
+modes:
+  extra: {}
+  first: {inherits: extra, use-bindings: [second], motions: extend, after-each: [move-left]}
+  second: {}
+  custom: {inherits: normal, use-bindings: [first, second]}
+  child: {inherits: custom}
+buffer-types:
+  text: {normal: child, select: select, insert: insert, replace: replace}
+keys:
+  bind:
+    extra: {F9: move-down}
+    first: {F6: move-left, F7: move-right, F8: null}
+    second: {F6: move-right, F10: move-up}
+    custom: {F7: move-up}
+    normal: {F8: move-right}
+"#;
+        let compiled = compile(source);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let exported = super::super::export::yaml(&compiled.keymap).unwrap();
+        let copy = compile(&exported);
+        assert!(copy.errors.is_empty(), "{:?}", copy.errors);
+        for map in [&compiled.keymap, &copy.keymap] {
+            for (key, command) in [("F6", C::MoveLeft), ("F7", C::MoveUp), ("F10", C::MoveUp)] {
+                assert!(
+                    matches!(map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap()),
+                    Lookup::Exact(binding) if binding.target == BindingTarget::Editor(command))
+                );
+            }
+            for key in ["F8", "F9"] {
+                assert!(matches!(
+                    map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap()),
+                    Lookup::NoMatch
+                ));
+            }
+            let graph = map.mode_graph().unwrap();
+            let child = graph.id("child").unwrap();
+            assert!(graph.after_each(child).is_none());
+            assert_eq!(
+                graph.motions(child),
+                super::super::mode_graph::Motions::Select
+            );
+            let tables = map.overrides.1.as_ref().unwrap();
+            for (mode, cached) in tables.all_indices(&map.bindings) {
+                assert_eq!(cached, tables.indices(&map.bindings, mode));
+            }
+        }
+        // Importing first alone must not import its own second-table import.
+        let direct = compile(&source.replace("[first, second]", "[first]"));
+        assert!(direct.errors.is_empty(), "{:?}", direct.errors);
+        assert!(matches!(
+            direct
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("F10").unwrap()),
+            Lookup::NoMatch
+        ));
+    }
+
     #[test]
     fn retained_scope_menus_have_one_effective_label() {
         let map = compile(

@@ -173,6 +173,7 @@ that supplies an inspected binding.
 | Property | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
+| `use-bindings` | Up to 64 declared mode names; null or [] imports none | none | Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
@@ -1696,6 +1697,28 @@ recordings show the refusal reason. Enter replays the selected macro. The list's
 actions menu offers YAML copy, and recorded entries also offer save with an
 editable name in the command palette. Contextual help continues to show macro
 bindings in its normal key table.
+
+### Sharing binding tables
+
+`use-bindings` reuses a table without inheriting its mode properties or the
+rest of its ancestry. For example:
+
+```yaml
+modes:
+  motions: {}
+  normal: {use-bindings: [motions]}
+  operator: {use-bindings: [motions], motions: extend}
+keys:
+  bind:
+    motions: {h: move-left, l: move-right}
+```
+
+Lookup checks a mode's own bindings, then its imports in list order, then its
+parent using the same rule. The first occurrence of a table wins. Imports
+include direct entries and exact removals; they do not recursively import
+other tables, mode properties or compiler-retained defaults for unrelated
+buffer types. An empty list adds no imports at that node. Import names must
+exist; reciprocal imports are finite because they do not expand recursively.
 
 ### Replacing a menu in one mode
 

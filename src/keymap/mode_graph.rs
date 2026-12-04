@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub const MAX_MODES: usize = 256;
 pub const MAX_NAME_BYTES: usize = 64;
 pub const MAX_INHERITANCE_DEPTH: usize = 64;
+pub const MAX_BINDING_IMPORTS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ModeId {
@@ -71,6 +72,8 @@ impl SelectionExtent {
 pub struct Properties {
     #[serde(default)]
     pub inherits: Option<String>,
+    #[serde(default)]
+    pub use_bindings: Option<Vec<String>>,
     #[serde(default)]
     pub unbound_keys: Option<UnboundKeys>,
     #[serde(default)]
@@ -140,6 +143,7 @@ pub struct BindingMode {
     display_name: Option<String>,
     authored: Properties,
     after_each: Option<super::program::Program>,
+    binding_tables: Vec<ModeId>,
 }
 
 impl BindingMode {
@@ -258,6 +262,7 @@ impl ModeGraph {
                 a.name == b.name
                     && a.unbound_keys == b.unbound_keys
                     && a.display_name == b.display_name
+                    && a.authored.use_bindings == b.authored.use_bindings
                     && a.authored.motions == b.authored.motions
                     && a.authored.selection_extent == b.authored.selection_extent
                     && a.authored.after_each == b.authored.after_each
@@ -326,6 +331,7 @@ impl ModeGraph {
             graph.modes.push(BindingMode {
                 name: name.clone(),
                 parent: None,
+                binding_tables: Vec::new(),
                 unbound_keys: properties.unbound_keys.unwrap_or_default(),
                 after_each: properties
                     .after_each
@@ -377,9 +383,55 @@ impl ModeGraph {
                 next = graph.modes[id.index].parent;
             }
         }
+        // Imports expand only their direct table, never their parents,
+        // properties or further imports. Precompute this bounded order once.
+        for (name, properties) in &definitions {
+            let imports = properties.use_bindings.as_deref().unwrap_or_default();
+            if imports.len() > MAX_BINDING_IMPORTS {
+                return Err(format!(
+                    "modes.{name}.use-bindings exceeds {MAX_BINDING_IMPORTS} tables"
+                ));
+            }
+            for imported in imports {
+                if graph.id(imported).is_none() {
+                    return Err(format!(
+                        "modes.{name}.use-bindings names missing mode {imported:?}"
+                    ));
+                }
+            }
+        }
+        let orders: Vec<_> = graph
+            .modes()
+            .map(|(mode, _)| {
+                let mut seen = BTreeSet::new();
+                let mut order = Vec::new();
+                for ancestor in graph.chain(mode) {
+                    if seen.insert(ancestor) {
+                        order.push(ancestor);
+                    }
+                    for name in graph
+                        .get(ancestor)
+                        .unwrap()
+                        .authored
+                        .use_bindings
+                        .as_deref()
+                        .unwrap_or_default()
+                    {
+                        let imported = graph.id(name).expect("validated import");
+                        if seen.insert(imported) {
+                            order.push(imported);
+                        }
+                    }
+                }
+                order
+            })
+            .collect();
+        for (mode, order) in graph.modes.iter_mut().zip(orders) {
+            mode.binding_tables = order;
+        }
         for (id, mode) in graph.modes() {
             if !matches!(mode.name(), "list" | "session-manager")
-                && graph.chain(id).any(|ancestor| {
+                && graph.binding_chain(id).any(|ancestor| {
                     matches!(
                         graph.get(ancestor).unwrap().name(),
                         "list" | "session-manager"
@@ -519,6 +571,23 @@ impl ModeGraph {
     }
     /// The only binding search order: own table followed by each parent.
     /// The originating mode's unbound policy applies after this chain ends.
+    /// Binding lookup order; imports contribute only the referenced table.
+    /// Property inheritance continues to use `chain`.
+    pub fn binding_chain(&self, mode: ModeId) -> impl Iterator<Item = ModeId> + '_ {
+        self.get(mode)
+            .into_iter()
+            .flat_map(|mode| mode.binding_tables.iter().copied())
+    }
+
+    pub(crate) fn has_binding_imports(&self) -> bool {
+        self.modes.iter().any(|mode| {
+            mode.authored
+                .use_bindings
+                .as_ref()
+                .is_some_and(|imports| !imports.is_empty())
+        })
+    }
+
     pub fn chain(&self, mode: ModeId) -> impl Iterator<Item = ModeId> + '_ {
         std::iter::successors(self.get(mode).map(|_| mode), |id| {
             self.get(*id).and_then(BindingMode::parent)
@@ -528,6 +597,33 @@ impl ModeGraph {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn imports_are_bounded_direct_and_preserve_parent_expansion() {
+        let compile = |source: &str| {
+            let declarations = serde_yaml::from_str(source).unwrap();
+            super::ModeGraph::compile(&declarations, &[], &[], &Default::default(), &[])
+        };
+        let graph = compile(
+            "a: {inherits: b, use-bindings: [b]}\nb: {use-bindings: [c]}\nc: {use-bindings: [a]}",
+        )
+        .unwrap();
+        let names = |mode: &str| {
+            graph
+                .binding_chain(graph.id(mode).unwrap())
+                .map(|id| graph.get(id).unwrap().name())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("a"), ["a", "b", "c"]);
+        assert_eq!(names("c"), ["c", "a"]);
+        assert!(compile("a: {use-bindings: [missing]}").is_err());
+        let imports = vec!["a"; super::MAX_BINDING_IMPORTS + 1].join(", ");
+        assert!(compile(&format!("a: {{use-bindings: [{imports}]}}")).is_err());
+        assert!(compile("a: {use-bindings: [list]}\nlist: {}").is_err());
+        let changed = compile("a: {}\nb: {use-bindings: [a]}").unwrap();
+        let plain = compile("a: {}\nb: {}").unwrap();
+        assert!(!changed.same_structure(&plain));
+    }
+
     #[test]
     fn display_names_are_bounded_and_default_to_the_mode_identity() {
         let compile = |source: &str| {

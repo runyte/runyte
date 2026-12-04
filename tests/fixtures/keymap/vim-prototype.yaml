@@ -20,47 +20,27 @@
 # Runyte's own modes. Every program enters modes by role (normal, select,
 # insert, replace), so a key returns to the current buffer type's mode.
 
-# Mode graph:
-#
-#   modal-keys (Runyte's)
-#   └── vim-nav                 the Vim motions (a YAML alias of op-motions)
-#       ├── vim-normal          motions: move
-#       └── vim-visual-base     removes Runyte's i and a
-#           └── vim-visual-objects  the text objects (an alias of op-objects)
-#               └── visual          motions: extend     (the select role)
-#                   └── visual-line selection-extent: linewise
-#
-#   op-motions                  the Vim motions, without Runyte's keys
-#   └── op-objects              text objects (i w, a p, i ( ...)
-#       └── operator-pending    motions: extend, linewise j/k/G/gg
-#           ├── delete-pending  after-each: cut
-#           ├── change-pending  after-each: cut and enter Insert; w acts as e
-#           ├── yank-pending    after-each: yank
-#           ├── indent-pending / unindent-pending
-#           └── case-pending    g~
-#   vim-normal
-#   └── directory, directory-tree, help, git-*, terminal, media, markdown, ...
-#   visual
-#   └── directory-select, help-select, git-*-select, markdown-select, ...
-#   insert-keys (Runyte's)
-#   ├── insert                  unbound keys type text
-#   └── replace                 unbound keys overwrite text
+# Normal and Visual share op-motions through use-bindings; Visual also
+# imports op-objects. Operator submodes import those two direct tables without
+# inheriting Runyte's modal keys or any properties from the tables.
+# Specialized buffer types retain their own direct bindings above these
+# Vim tables. The final preset will give each its own Vim-style entry points.
 
 buffer-types:
   text: {normal: vim-normal, select: visual, insert: insert, replace: replace}
 
 modes:
-  vim-nav: {inherits: modal-keys}
+  vim-nav: {inherits: modal-keys, use-bindings: [op-motions]}
   vim-normal: {inherits: vim-nav, motions: move, display-name: NORMAL}
   vim-visual-base: {inherits: vim-nav}
-  vim-visual-objects: {inherits: vim-visual-base}
+  vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
   visual: {inherits: vim-visual-objects, motions: extend, display-name: VISUAL}
   visual-line: {inherits: visual, selection-extent: linewise, display-name: V-LINE}
   # Operators do not inherit Runyte's keys: a stray key cannot run inside d,
   # and the load-time mode-flow analysis stays within its work bound.
   op-motions: {}
   op-objects: {inherits: op-motions}
-  operator-pending: {inherits: op-objects, motions: extend, leave-on-failure: true}
+  operator-pending: {use-bindings: [op-motions, op-objects], motions: extend, leave-on-failure: true}
   delete-pending:
     inherits: operator-pending
     display-name: d
@@ -136,7 +116,7 @@ keys:
   bind:
     # ── Motions. The mode's `motions` property decides whether they move the
     #    cursor (Normal) or extend the selection (Visual, operators).
-    op-motions: &motions
+    op-motions:
       h: move-left
       j: move-down
       k: move-up
@@ -173,10 +153,9 @@ keys:
       Ctrl-f: view-page-down
       Ctrl-b: view-page-up
 
-    vim-nav: *motions
 
     # ── Text objects, for Visual and the operators.
-    op-objects: &objects
+    op-objects:
       i w: select-inside-word
       a w: select-around-word
       i W: select-inside-long-word
@@ -212,7 +191,6 @@ keys:
     vim-visual-base:
       i: null # Runyte's i and a would block the i- and a-prefixes
       a: null
-    vim-visual-objects: *objects
 
     # ── Normal mode.
     vim-normal:

@@ -16,6 +16,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Parent binding table searched after this mode's own bindings.",
     },
     Property {
+        name: "use-bindings",
+        values: "Up to 64 declared mode names; null or [] imports none",
+        default: "none",
+        meaning: "Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports.",
+    },
+    Property {
         name: "unbound-keys",
         values: "pass-to-buffer, overwrite, report; null resets to the default",
         default: "report",

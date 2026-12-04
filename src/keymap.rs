@@ -426,7 +426,10 @@ impl Binding {
         mode: mode_graph::ModeId,
     ) -> Option<&'a str> {
         graph
-            .chain(mode)
+            .binding_chain(mode)
+            .filter(|&id| {
+                !self.retained_default || graph.chain(mode).any(|ancestor| ancestor == id)
+            })
             .filter_map(|id| graph.get(id))
             .map(|mode| mode.name())
             .find(|name| self.owned_by(name))

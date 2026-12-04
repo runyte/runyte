@@ -52,3 +52,8 @@ measurements and review are complete. Do not merge the PR.
   menus. Remapping moves menu prefixes without moving a bare command.
   Export/reload, custom Insert roles, aliases and per-buffer menu labels
   are covered by compiler and prototype tests.
+- Gap 5 engine: `use-bindings` imports bounded direct tables independently of
+  parents and mode properties. Lookup, discovery and export share the same
+  deterministic precedence; imported tables do not leak retained specialized
+  defaults. The prototype shares motion/object tables without YAML anchors.
+  Final preset composition still needs to remove its modal-keys inheritance.

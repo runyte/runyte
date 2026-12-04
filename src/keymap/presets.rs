@@ -463,7 +463,10 @@ fn bindings(
                 }
                 for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
                     if tables.mode_for(mode, scope).is_some_and(|start| {
-                        tables.graph.chain(start).any(|ancestor| ancestor == id)
+                        tables
+                            .graph
+                            .binding_chain(start)
+                            .any(|ancestor| ancestor == id)
                     }) {
                         if tables.mode_for(mode, scope) == Some(id) && !owners.contains(&scope) {
                             owners.push(scope);

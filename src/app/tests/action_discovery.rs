@@ -347,3 +347,20 @@ fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
         Some("move-down")
     );
 }
+
+#[test]
+fn imported_binding_discovery_names_the_supplier() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {shared: {}, normal: {use-bindings: [shared]}}\nkeys: {bind: {shared: {Q: move-left}}}").unwrap();
+    let mut app = App::new(config.clone(), None).unwrap();
+    inspect(&mut app, &['Q']);
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Supplying mode: shared"), "{text}");
+    let mut app = App::new(config, None).unwrap();
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("use-bindings: [shared]"), "{text}");
+    assert!(
+        text.contains("configuration modes.normal.use-bindings"),
+        "{text}"
+    );
+}
