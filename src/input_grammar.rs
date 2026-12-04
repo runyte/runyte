@@ -572,6 +572,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::MoveWordForward
             | Command::MoveWordBackward
             | Command::MoveWordEnd
+            | Command::MoveWordEndBackward
+            | Command::MoveLongWordEndBackward
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd

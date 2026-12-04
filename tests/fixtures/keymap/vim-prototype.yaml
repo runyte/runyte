@@ -66,6 +66,14 @@ modes:
     inherits: operator-pending
     display-name: g~
     after-each: [toggle-case, {action: mode-enter, arg: normal}, selection-collapse-start]
+  lowercase-pending:
+    inherits: operator-pending
+    display-name: gu
+    after-each: [lowercase, {action: mode-enter, arg: normal}, selection-collapse-start]
+  uppercase-pending:
+    inherits: operator-pending
+    display-name: gU
+    after-each: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
   insert: {display-name: INSERT}
   replace: {display-name: REPLACE}
 
@@ -127,6 +135,8 @@ keys:
       Right: move-right
       w: move-word-forward
       b: move-word-backward
+      g e: move-word-end-backward
+      g E: move-long-word-end-backward
       e: move-word-end
       W: move-long-word-forward
       B: move-long-word-backward
@@ -215,6 +225,8 @@ keys:
       '>': {action: mode-enter, arg: indent-pending, keep-count: true, keep-register: true}
       '<': {action: mode-enter, arg: unindent-pending, keep-count: true, keep-register: true}
       g ~: {action: mode-enter, arg: case-pending, keep-count: true, keep-register: true}
+      g u: {action: mode-enter, arg: lowercase-pending, keep-count: true}
+      g U: {action: mode-enter, arg: uppercase-pending, keep-count: true}
 
       # Single-key edits
       x: cut-characters
@@ -285,6 +297,8 @@ keys:
       '>': [indent, {action: mode-enter, arg: normal}, selection-collapse]
       '<': [unindent, {action: mode-enter, arg: normal}, selection-collapse]
       '~': [toggle-case, {action: mode-enter, arg: normal}, selection-collapse-start]
+      u: [lowercase, {action: mode-enter, arg: normal}, selection-collapse-start]
+      U: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
       J: [join-lines, {action: mode-enter, arg: normal}, selection-collapse]
       r: replace-char
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
@@ -324,6 +338,12 @@ keys:
       '>': select-line
     unindent-pending:
       '<': select-line
+    lowercase-pending:
+      u: select-line
+      g u: select-line
+    uppercase-pending:
+      U: select-line
+      g U: select-line
     case-pending:
       '~': select-line
       g ~: select-line
@@ -349,10 +369,8 @@ keys:
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
-#  * Counted x, s, ~, r and i: the count is dropped. Extending N characters
-#    right and back by one works mid-line but joins an empty line and runs
-#    into the next line or past the end of the buffer.
-#  * ; and , (repeat f/t), ge, ?, gu, gU, Ctrl-v (Visual block),
+#  * Counted Insert and open-line commands still need repetition sessions.
+#  * ; and , (repeat f/t), ?, Ctrl-v (Visual block),
 #    @@, marks, and Insert-mode Ctrl-r, Ctrl-t, Ctrl-d and Ctrl-o.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)
 #    with the match selected, and nothing can follow a prompt in a program.

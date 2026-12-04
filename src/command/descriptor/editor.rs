@@ -129,6 +129,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd
+        | C::MoveWordEndBackward
+        | C::MoveLongWordEndBackward
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
@@ -241,7 +243,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::ToggleCase => ActionPolicy {
+        C::ToggleCase | C::Lowercase | C::Uppercase => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
             count: CountBehavior::Reject,

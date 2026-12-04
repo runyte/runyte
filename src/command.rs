@@ -695,6 +695,10 @@ editor_commands! {
     SurroundAdd => ("surround-add", "Surround selections with a pair"),
     SurroundReplace => ("surround-replace", "Replace the surrounding pair"),
     SurroundDelete => ("surround-delete", "Delete the surrounding pair"),
+    Lowercase => ("lowercase", "Lowercase the selection"),
+    Uppercase => ("uppercase", "Uppercase the selection"),
+    MoveWordEndBackward => ("move-word-end-backward", "Move to the previous word end"),
+    MoveLongWordEndBackward => ("move-long-word-end-backward", "Move to the previous long-word end"),
     ToggleCase => ("toggle-case", "Switch case of the selection"),
     CutCharacters => ("cut-characters", "Cut counted characters on this line"),
     CutCharactersForChange => ("cut-characters-for-change", "Change counted characters on this line"),
@@ -1324,6 +1328,8 @@ impl EditorCommand {
             | Self::MoveWordForward
             | Self::MoveWordBackward
             | Self::MoveWordEnd
+            | Self::MoveWordEndBackward
+            | Self::MoveLongWordEndBackward
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
@@ -1358,6 +1364,8 @@ impl EditorCommand {
             | Self::SurroundReplace
             | Self::SurroundDelete
             | Self::ToggleCase
+            | Self::Lowercase
+            | Self::Uppercase
             | Self::CutCharacters
             | Self::CutCharactersForChange
             | Self::ToggleCaseCharacters

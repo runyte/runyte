@@ -59,6 +59,12 @@ Regenerate the block below with `cargo run --example action_reference`.
 <a id="persistent-session-actions"></a>
 <a id="language-server-actions"></a>
 <a id="clipboard-register-and-macro-actions"></a>
+`lowercase` and `uppercase` convert every operative selection in one
+transaction. `move-word-end-backward` and `move-long-word-end-backward` move
+to the preceding word end, treating empty logical lines as stops. They accept
+counts and can extend selections; punctuation splits words only in the first
+variant. Existing word motions keep their behavior.
+
 Counted caret edits are opt-in actions. `cut-characters`,
 `cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
 use the count as a forward extent of whole graphemes on each caret's line.
@@ -100,6 +106,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `surround-add` | normal, select | — | — | — | one character | any | Surround selections with a pair |
 | `surround-replace` | normal, select | — | — | — | two characters | any | Replace the surrounding pair |
 | `surround-delete` | normal, select | — | — | — | one character | any | Delete the surrounding pair |
+| `lowercase` | normal, select | — | — | — | — | any | Lowercase the selection |
+| `uppercase` | normal, select | — | — | — | — | any | Uppercase the selection |
 | `toggle-case` | normal, select | — | — | — | — | any | Switch case of the selection |
 | `cut-characters` | normal, select | address or extent | yes | — | — | any | Cut counted characters on this line |
 | `cut-characters-for-change` | normal, select | address or extent | yes | — | — | any | Change counted characters on this line |
@@ -171,6 +179,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `view-page-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page down |
 | `view-page-up-half` | normal, select | repeats | — | yes | — | any | Move half a page up |
 | `view-page-down-half` | normal, select | repeats | — | yes | — | any | Move half a page down |
+| `move-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word end |
+| `move-long-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous long-word end |
 | `goto-window-top` | normal, select | — | — | yes | — | any | Move to the top of the view |
 | `goto-window-center` | normal, select | — | — | yes | — | any | Move to the center of the view |
 | `goto-window-bottom` | normal, select | — | — | yes | — | any | Move to the bottom of the view |
@@ -812,6 +822,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `surround-add` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `surround-replace` | character input, text | not accepted | false | false | two characters | none | two Unicode scalars (old, new); replaces both operands |  | atomic operation |
 | `surround-delete` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `lowercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `uppercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `move-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `move-long-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `toggle-case` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `cut-characters` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
 | `cut-characters-for-change` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |

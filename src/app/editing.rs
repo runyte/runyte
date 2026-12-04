@@ -3684,6 +3684,10 @@ impl App {
     }
 
     pub(super) fn toggle_case(&mut self) {
+        self.change_case(None);
+    }
+
+    pub(super) fn change_case(&mut self, uppercase: Option<bool>) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let changes = self
@@ -3695,7 +3699,7 @@ impl App {
                     .slice(from, to)
                     .chars()
                     .flat_map(|ch| {
-                        if ch.is_lowercase() {
+                        if uppercase.unwrap_or_else(|| ch.is_lowercase()) {
                             ch.to_uppercase().collect::<Vec<_>>()
                         } else {
                             ch.to_lowercase().collect::<Vec<_>>()

@@ -91,3 +91,12 @@ measurements and review are complete. Do not merge the PR.
   insertion and open-line repetition remain unfinished. Astra review found
   hidden-buffer admission and stale half-open caret provenance; both received
   explicit guards/restoration and regression coverage.
+- Gap 8, case and backward word-end actions: `lowercase`/`uppercase` share
+  the existing transactional case conversion without changing toggle behavior.
+  The prototype supplies Normal operators and Visual actions. Opt-in backward
+  word-end motions count graphemes and recognize empty logical lines, including
+  CRLF. Astra review and direct checks with installed Vim identified the blank
+  line boundary; coverage also includes counts, punctuation, Unicode expansion,
+  beginning-of-file operator cancellation and dot repeat. The table now has
+  168 cases: 165 Vim matches, two delimiter differences and one pinned
+  counted-insertion gap. Other gap-8 actions remain unfinished.

@@ -333,6 +333,25 @@ fn walk_word_backward(
     (anchor, head)
 }
 
+/// The previous word end is strictly before the current grapheme. Inspect
+/// whole graphemes so combining marks cannot become word ends on their own.
+pub(super) fn word_end_backward(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+    let mut at = buffer.grapheme_floor(offset);
+    while at > 0 {
+        at = buffer.previous_grapheme(at);
+        // Vim treats an empty logical line as a word-motion stop.
+        if buffer.line_len(buffer.offset_to_row(at)) == 0 {
+            return at;
+        }
+        let class = word_class_at(buffer, at, long).unwrap_or(0);
+        let next = buffer.next_grapheme(at);
+        if class != 0 && word_class_at(buffer, next, long) != Some(class) {
+            return at;
+        }
+    }
+    0
+}
+
 pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
     // The end found must lie past the whole character under the caret, not
     // on a mark of its own that reads as the end of its word.
@@ -817,6 +836,8 @@ fn move_offset_unsnapped(
         Motion::WordForward => word_forward_kind(buffer, offset, false),
         Motion::WordBack => word_back_kind(buffer, offset, false),
         Motion::WordEnd => word_end(buffer, offset, false),
+        Motion::WordEndBackward => word_end_backward(buffer, offset, false),
+        Motion::LongWordEndBackward => word_end_backward(buffer, offset, true),
         Motion::LongWordForward => word_forward_kind(buffer, offset, true),
         Motion::LongWordBack => word_back_kind(buffer, offset, true),
         Motion::LongWordEnd => word_end(buffer, offset, true),

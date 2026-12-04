@@ -54,6 +54,8 @@ pub(crate) fn discards_temporary(command: C) -> bool {
                 | C::CollapseSelectionStart
                 | C::CollapseSelectionHead
                 | C::ToggleCase
+                | C::Lowercase
+                | C::Uppercase
                 | C::ToggleCaseCharacters
                 | C::CutCharacters
                 | C::CutCharactersForChange

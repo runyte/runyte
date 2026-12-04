@@ -33,6 +33,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd
+        | C::MoveWordEndBackward
+        | C::MoveLongWordEndBackward
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
@@ -50,6 +52,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::HalfPageDown
         | C::ReplaceChar
         | C::ToggleCase
+        | C::Lowercase
+        | C::Uppercase
         | C::CutCharacters
         | C::CutCharactersForChange
         | C::ToggleCaseCharacters

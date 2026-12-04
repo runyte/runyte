@@ -332,6 +332,8 @@ impl EditorCommand {
                     | EditorCommand::MoveWordForward
                     | EditorCommand::MoveWordBackward
                     | EditorCommand::MoveWordEnd
+                    | EditorCommand::MoveWordEndBackward
+                    | EditorCommand::MoveLongWordEndBackward
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd

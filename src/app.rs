@@ -1185,6 +1185,8 @@ enum Motion {
     WordForward,
     WordBack,
     WordEnd,
+    WordEndBackward,
+    LongWordEndBackward,
     LongWordForward,
     LongWordBack,
     LongWordEnd,
