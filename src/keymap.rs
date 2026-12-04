@@ -436,7 +436,26 @@ impl Binding {
     }
 
     pub fn admitted_in(&self, scope: BindingScope) -> bool {
-        self.macro_binding.is_some() || admission::admits(scope, self.target)
+        if self.macro_binding.is_some() {
+            return true;
+        }
+        if let Some(program::Step::ActionWithOptions { action, options }) =
+            self.program.steps().first()
+        {
+            if options.exclusive.is_some() && !program::supports_exclusive(scope) {
+                return false;
+            }
+            if options.extend.is_some()
+                && !action
+                    .target()
+                    .id()
+                    .descriptor()
+                    .is_some_and(|d| d.supports_extend_in(scope))
+            {
+                return false;
+            }
+        }
+        admission::admits(scope, self.target)
     }
 
     /// Preserve authored labels; unnamed programs expose their ordered steps.

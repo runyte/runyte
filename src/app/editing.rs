@@ -656,6 +656,10 @@ impl App {
     /// The walk reads inclusive ranges, so a half-open one, such as a syntax
     /// expansion leaves, is converted first and the result is inclusive.
     pub(super) fn word_motion(&mut self, motion: Motion, command: EditorCommand) {
+        if self.step_exclusive && self.motion_extends() {
+            self.motion(motion);
+            return;
+        }
         let (target, long) = match motion {
             Motion::WordForward => (WordTarget::NextStart, false),
             Motion::WordEnd => (WordTarget::NextEnd, false),
@@ -2026,7 +2030,7 @@ impl App {
     /// Every press after that moves the head row up by one. `x` and `X` do not
     /// use this: they grow the outer edges through `extend_line`.
     pub(super) fn select_line_up(&mut self) {
-        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+        let original = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
@@ -2061,7 +2065,7 @@ impl App {
 
     /// Grow at an outer line boundary, never retract the existing selection.
     pub(super) fn extend_line(&mut self, down: bool) {
-        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+        let original = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
@@ -2115,10 +2119,7 @@ impl App {
 
     pub(super) fn collapse_selection(&mut self) {
         // Half-open endpoints sit beyond the last selected grapheme.
-        let selection = if matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        ) {
+        let selection = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
@@ -3012,10 +3013,7 @@ impl App {
     /// nothing but whitespace is emptied outright.
     pub(super) fn trim_trailing_whitespace_in_selection(&mut self) {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut rows: Vec<usize> = self
             .active()
             .selection
@@ -3114,10 +3112,7 @@ impl App {
     ///   out of the change.
     pub(super) fn join_selections(&mut self, delimiter: &str) {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         // `operative_spans` maps the ranges one for one and in order, so the two
         // stay aligned.
         let spans = self
@@ -3174,10 +3169,7 @@ impl App {
     /// joining it would take the file's last newline away.
     pub(super) fn join_lines(&mut self) {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let last_row = buffer.last_row();
         let last_joinable_row = if last_row > 0 && buffer.line_len(last_row) == 0 {
             last_row - 1
@@ -3426,10 +3418,7 @@ impl App {
         // row: that row holds no character, so the span stops at the break
         // before it and the row would be left behind while the register
         // still recorded it.
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut runs: Vec<(usize, usize)> = self
             .active()
             .selection
@@ -3757,10 +3746,7 @@ impl App {
     /// pastes as whole lines.
     fn line_register(&self) -> Register {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut rows: Vec<usize> = self
             .active()
             .selection
@@ -3922,10 +3908,7 @@ impl App {
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
         let clipboard = register.text.clone();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let line_selection = linewise_extent;
         // In Runyte's inclusive grammar a selected single character and a
         // Normal-mode caret both have equal endpoints. Select mode is what
@@ -4126,10 +4109,7 @@ impl App {
         let before = paste == Paste::Before;
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut clipboard = register
             .entries
             .iter()

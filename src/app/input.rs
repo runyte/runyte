@@ -3038,7 +3038,13 @@ impl App {
                     self.sequence_halted = true;
                     return Ok(None);
                 }
-                let (register, extend) = self.grammar.step_overrides();
+                let (register, extend, exclusive) = self.grammar.step_overrides();
+                if exclusive.is_some()
+                    && !crate::keymap::program::supports_exclusive(self.key_binding_scope())
+                {
+                    self.action_failed("exclusive is unavailable in this view");
+                    return Ok(None);
+                }
                 if extend.is_some()
                     && !invocation
                         .id()
@@ -3070,15 +3076,43 @@ impl App {
                 let before = (observable_editor_effect && self.grammar.has_pending_hook())
                     .then(|| self.binding_effect());
                 let previous_extend = std::mem::replace(&mut self.step_extend, extend);
+                let previous_exclusive =
+                    std::mem::replace(&mut self.step_exclusive, exclusive == Some(true));
+                let exclusive_origin = (self.step_exclusive && self.motion_extends()).then(|| {
+                    (
+                        self.active_pane,
+                        self.active().buffer,
+                        self.active().selection.clone(),
+                    )
+                });
                 let result = self.execute(invocation);
+                let exclusive_moved = exclusive_origin
+                    .as_ref()
+                    .filter(|_| self.motion_extends())
+                    .map(|(pane, buffer, selection)| {
+                        *pane == self.active_pane
+                            && *buffer == self.active().buffer
+                            && selection.ranges() != self.active().selection.ranges()
+                    });
+                if exclusive_moved == Some(true)
+                    && result.is_ok()
+                    && !self.status_error
+                    && !self.sequence_halted
+                {
+                    self.active_mut()
+                        .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
+                }
                 if result.is_ok()
                     && !self.status_error
                     && !self.sequence_halted
-                    && before.is_none_or(|before| before != self.binding_effect())
+                    && exclusive_moved.unwrap_or_else(|| {
+                        before.is_none_or(|before| before != self.binding_effect())
+                    })
                 {
                     self.grammar.note_binding_effect();
                 }
                 self.step_extend = previous_extend;
+                self.step_exclusive = previous_exclusive;
                 if extend == Some(false)
                     && result.is_ok()
                     && !self.status_error
@@ -6265,6 +6299,38 @@ impl App {
     }
 
     fn execute_editor_invocation(
+        &mut self,
+        command: EditorCommand,
+        parameters: InvocationParameters,
+        execution: CommandExecutionContext,
+    ) -> Result<()> {
+        let origin = (command.descriptor().supports_extend
+            && self.active_terminal().is_none()
+            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion)
+            .then(|| {
+                (
+                    self.active_pane,
+                    self.active().buffer,
+                    self.active().selection.clone(),
+                )
+            });
+        let result = self.execute_editor_invocation_inner(command, parameters, execution);
+        if let Some((pane, buffer, selection)) = origin
+            && !(self.step_exclusive && self.motion_extends())
+            && pane == self.active_pane
+            && buffer == self.active().buffer
+            && selection.ranges() != self.active().selection.ranges()
+            && result.is_ok()
+            && !self.status_error
+            && !self.sequence_halted
+        {
+            self.active_mut()
+                .mark_selection_semantics(SelectionSemantics::Runyte);
+        }
+        result
+    }
+
+    fn execute_editor_invocation_inner(
         &mut self,
         command: EditorCommand,
         parameters: InvocationParameters,

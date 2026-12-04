@@ -127,6 +127,8 @@ pub(super) struct StepRecord {
     pub register: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present")]
     pub extend: Option<serde_yaml::Value>,
+    #[serde(default, deserialize_with = "present")]
+    pub exclusive: Option<serde_yaml::Value>,
     #[serde(rename = "if", default, deserialize_with = "present")]
     pub condition: Option<ConditionDef>,
     #[serde(default, deserialize_with = "present")]
@@ -139,7 +141,10 @@ impl StepRecord {
         if self.command.is_some() || self.argument.is_some() {
             return Err(E::custom(SYNTAX_HINT));
         }
-        let has_options = self.count.is_some() || self.register.is_some() || self.extend.is_some();
+        let has_options = self.count.is_some()
+            || self.register.is_some()
+            || self.extend.is_some()
+            || self.exclusive.is_some();
         if has_options && self.action.is_none() {
             return Err(E::custom("step options require an action"));
         }
@@ -160,6 +165,13 @@ impl StepRecord {
                 })
             })
             .map_err(E::custom)?,
+            exclusive: self
+                .exclusive
+                .map(|v| {
+                    v.as_bool()
+                        .ok_or_else(|| E::custom("exclusive must be a boolean"))
+                })
+                .transpose()?,
             extend: self
                 .extend
                 .map(|v| {
@@ -484,6 +496,9 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                 }
                 if options.keep_count {
                     map.insert("keep-count".into(), true.into());
+                }
+                if let Some(v) = options.exclusive {
+                    map.insert("exclusive".into(), v.into());
                 }
                 if let Some(v) = options.extend {
                     map.insert("extend".into(), v.into());

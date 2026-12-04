@@ -66,3 +66,17 @@ measurements and review are complete. Do not merge the PR.
   review caught and verified fixes for command-lifecycle bypass and the
   whitespace-only destination. The table now has 119 cases: 115 Vim matches,
   two documented delimiter differences and two remaining gap-3 cases.
+- Gap 6: per-motion `exclusive` selects a half-open range after the complete
+  count; the prototype no longer flips and backtracks for backward operators.
+  Distinct motion provenance survives history and restores inclusive semantics
+  on the next ordinary motion without changing pointer/syntax ranges. Coverage
+  includes partial/no-op motions, words, graphemes, mixed selections, Visual,
+  macros, dot repeat, serialization and step lifetime. Astra review found and
+  verified fixes for retained exclusivity on ordinary and implicit caret moves.
+- Per-buffer admission finding: unavailable inherited motion options stop only
+  that buffer's execution path; explicit invalid scoped bindings still fail.
+  First-step admission feeds help/hints, and runtime refusal cannot run a tail
+  or hook. Mode constraints remain errors. No new flow states are introduced.
+  The prototype table now has 129 cases: 125 Vim matches, two delimiter
+  differences and two remaining gap-3 cases; other requested areas still need
+  acceptance coverage and implementation.

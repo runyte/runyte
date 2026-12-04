@@ -285,6 +285,7 @@ struct ProgramExecution {
     step_register_explicit: bool,
     step_register: Option<(char, bool)>,
     step_extend: Option<bool>,
+    step_exclusive: Option<bool>,
     frames: Vec<(crate::keymap::program::Program, usize)>,
     pending_branch: Option<(
         crate::keymap::program::Program,
@@ -381,12 +382,12 @@ impl ActiveGrammar {
             .is_some_and(|p| p.step_register_explicit)
     }
 
-    pub(crate) fn step_overrides(&self) -> (Option<(char, bool)>, Option<bool>) {
+    pub(crate) fn step_overrides(&self) -> (Option<(char, bool)>, Option<bool>, Option<bool>) {
         let Self::Runyte(grammar) = self;
         grammar
             .program
             .as_ref()
-            .map(|p| (p.step_register, p.step_extend))
+            .map(|p| (p.step_register, p.step_extend, p.step_exclusive))
             .unwrap_or_default()
     }
 
@@ -752,6 +753,7 @@ impl RunyteGrammar {
             step_register_explicit: false,
             step_register: None,
             step_extend: None,
+            step_exclusive: None,
             count: self.count.take(),
             frames: if body.has_conditions() || hook_start.is_some() {
                 vec![(body.clone(), 0)]
@@ -911,6 +913,7 @@ impl RunyteGrammar {
                 Prefix::Fixed(register) => (register, false),
             });
         program.step_extend = options.extend;
+        program.step_exclusive = options.exclusive;
         program.previous_continues = action.can_continue();
         program.next += 1;
         let availability = program.availability;

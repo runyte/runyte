@@ -562,7 +562,7 @@ pub(super) fn selection_span(
     semantics: super::SelectionSemantics,
     mode_linewise: bool,
 ) -> (Offset, Offset) {
-    let half_open = semantics == super::SelectionSemantics::HalfOpen;
+    let half_open = semantics.is_half_open();
     if mode_linewise {
         let last = if half_open && !range.is_empty() {
             range.to() - 1

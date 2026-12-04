@@ -260,6 +260,9 @@ fn render_program(
                         if let Some(v) = prefix(options.register) {
                             fields.push(format!("register: {v}"));
                         }
+                        if let Some(v) = options.exclusive {
+                            fields.push(format!("exclusive: {v}"));
+                        }
                         if let Some(v) = options.extend {
                             fields.push(format!("extend: {v}"));
                         }

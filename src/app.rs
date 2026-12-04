@@ -3345,6 +3345,7 @@ pub struct App {
     registers: HashMap<char, Register>,
     selected_register: char,
     step_extend: Option<bool>,
+    step_exclusive: bool,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
     last_recorded_macro: Option<char>,
@@ -4134,6 +4135,7 @@ impl App {
             registers: HashMap::new(),
             selected_register: '"',
             step_extend: None,
+            step_exclusive: false,
             macros: HashMap::new(),
             recording_macro: None,
             last_recorded_macro: None,
@@ -5011,7 +5013,9 @@ fn region_spans(buffer: &Buffer, region: &SearchRegion) -> Vec<(Offset, Offset)>
         .iter()
         .map(|range| match region.semantics {
             SelectionSemantics::Runyte => operative_span(buffer, range),
-            SelectionSemantics::HalfOpen => (range.from(), range.to()),
+            SelectionSemantics::HalfOpen | SelectionSemantics::ExclusiveMotion => {
+                (range.from(), range.to())
+            }
         })
         .collect()
 }

@@ -61,7 +61,7 @@ impl<'a> SelectionRoles<'a> {
         replacing: bool,
         semantics: crate::jumplist::SelectionSemantics,
     ) -> Self {
-        let half_open = matches!(semantics, crate::jumplist::SelectionSemantics::HalfOpen);
+        let half_open = semantics.is_half_open();
         Self {
             ranges,
             primary,
@@ -1679,10 +1679,7 @@ impl App {
         .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move);
         let linewise_primary = pane.selection.mode_imposed_linewise().then(|| {
             let range = pane.selection.primary();
-            let last = if pane.selection_semantics()
-                == crate::jumplist::SelectionSemantics::HalfOpen
-                && !range.is_empty()
-            {
+            let last = if pane.selection_semantics().is_half_open() && !range.is_empty() {
                 range.to() - 1
             } else {
                 range.to()
@@ -1694,10 +1691,7 @@ impl App {
         });
         let linewise_row_selected = pane.selection.mode_imposed_linewise()
             && pane.selection.ranges().iter().any(|range| {
-                let last = if pane.selection_semantics()
-                    == crate::jumplist::SelectionSemantics::HalfOpen
-                    && !range.is_empty()
-                {
+                let last = if pane.selection_semantics().is_half_open() && !range.is_empty() {
                     range.to() - 1
                 } else {
                     range.to()
@@ -2440,7 +2434,11 @@ mod tests {
             Selection::new(vec![Range::point(3), Range::point(8)], 0),
         ];
         for selection in &selections {
-            for semantics in [SelectionSemantics::Runyte, SelectionSemantics::HalfOpen] {
+            for semantics in [
+                SelectionSemantics::Runyte,
+                SelectionSemantics::HalfOpen,
+                SelectionSemantics::ExclusiveMotion,
+            ] {
                 for select_mode in [false, true] {
                     for pristine in [false, true] {
                         for replacing in [false, true] {

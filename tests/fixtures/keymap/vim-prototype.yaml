@@ -296,24 +296,21 @@ keys:
     # ── Operator-pending. j, k, G and gg are linewise under an operator, so
     #    dj deletes two whole lines and dG deletes to the end of the file.
     #
-    #    Backward motions and l are exclusive in Vim: dh, db, d0 and dFx leave
-    #    the character under the cursor alone. The cursor is a one-character
-    #    selection, so extending backward includes it; each program below
-    #    flips the selection and gives that character back. (#182 asks for
-    #    this as a motion rule rather than per-key programs.)
+    #    Exclusive motions omit the higher endpoint when extending for an
+    #    operator. Visual keeps its ordinary inclusive motion table.
     operator-pending:
       j: [{action: select-line, count: none}, extend-line-below]
       k: [{action: select-line, count: none}, extend-line-above]
       G: [{action: move-last-line, extend: true}, {action: select-line, count: none}]
       g g: [{action: move-file-start, extend: true}, {action: select-line, count: none}]
-      l: [move-right, {action: move-left, count: none}]
-      h: [move-left, selection-flip, {action: move-left, count: none}]
-      b: [move-word-backward, selection-flip, {action: move-left, count: none}]
-      B: [move-long-word-backward, selection-flip, {action: move-left, count: none}]
-      '0': [move-line-start, selection-flip, {action: move-left, count: none}]
-      ^: [move-first-non-whitespace, selection-flip, {action: move-left, count: none}]
-      F: [find-previous-char, selection-flip, {action: move-left, count: none}]
-      T: [find-till-previous-char, selection-flip, {action: move-left, count: none}]
+      l: {action: move-right, exclusive: true}
+      h: {action: move-left, exclusive: true}
+      b: {action: move-word-backward, exclusive: true}
+      B: {action: move-long-word-backward, exclusive: true}
+      '0': {action: move-line-start, exclusive: true}
+      ^: {action: move-first-non-whitespace, exclusive: true}
+      F: {action: find-previous-char, exclusive: true}
+      T: {action: find-till-previous-char, exclusive: true}
     delete-pending:
       d: select-line
     change-pending:
@@ -352,9 +349,6 @@ keys:
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
-#  * Inclusive/exclusive motions are worked around per key above
-#    (operator-pending h, l, b, B, 0, ^, F, T). A motion property would
-#    replace those programs.
 #  * Counted x, s, ~, r and i: the count is dropped. Extending N characters
 #    right and back by one works mid-line but joins an empty line and runs
 #    into the next line or past the end of the buffer.

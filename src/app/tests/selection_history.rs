@@ -427,3 +427,33 @@ fn last_document_line_retires_temporary_selection() {
         );
     }
 }
+
+#[test]
+fn motion_exclusivity_survives_history_without_changing_pointer_ranges() {
+    for semantics in [
+        SelectionSemantics::HalfOpen,
+        SelectionSemantics::ExclusiveMotion,
+    ] {
+        let mut app = document();
+        app.set_editing_role(Mode::Select);
+        app.active_mut()
+            .replace_selection(Selection::single(Range::new(0, 1)));
+        app.active_mut().mark_selection_semantics(semantics);
+        app.execute(
+            CommandInvocation::editor(EditorCommand::MoveRight, Default::default()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(app.active().head(), 2);
+        assert_eq!(
+            app.active().selection_semantics(),
+            if semantics == SelectionSemantics::ExclusiveMotion {
+                SelectionSemantics::Runyte
+            } else {
+                semantics
+            }
+        );
+        undo_selection(&mut app);
+        assert_eq!(app.active().selection.primary(), Range::new(0, 1));
+        assert_eq!(app.active().selection_semantics(), semantics);
+    }
+}

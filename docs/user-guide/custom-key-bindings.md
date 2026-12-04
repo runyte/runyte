@@ -1070,7 +1070,7 @@ retain each command's existing argument semantics. Unknown fields, `null`
 arguments and `{ name: arg }` shorthand are rejected. Replace the old
 `{ command: pipe, argument: sort }` syntax with
 `{ action: pipe, arg: sort }`; the old form is no longer accepted.
-### Per-step count, register and extension
+### Per-step count, register and motion selection
 
 Action mappings accept these optional fields:
 
@@ -1079,6 +1079,7 @@ Action mappings accept these optional fields:
 | `count` | `inherit`, `none`, or an integer from 1 to 999999 | Reuse the binding-entry count, run without a count, or use a fixed count. Requires a count-accepting action. |
 | `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
 | `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
+| `exclusive` | `true` or `false` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
 
 Without a field, the first eligible executed step consumes that pending prefix.
 Later eligible steps run without a count or use the unnamed register. Fixed,
@@ -1102,6 +1103,21 @@ Without `extend`, the motion uses its normal selection policy. With the field,
 that policy is overridden for this step, including in a preset without Select.
 The action browser and generated reference list count, register, and extension
 support; describe-key and copy-key-binding retain the authored options.
+
+`exclusive: true` retains the raw motion endpoints as a half-open range: a
+forward motion excludes its destination and a backward motion excludes its
+starting character. It applies once after the complete count. Word motions
+use their caret destinations, without the usual crossed-word adjustment.
+The resulting range remains exclusive for edits and history; the next
+successful ordinary motion restores inclusive endpoints. A motion that does
+not move cannot trigger a submode hook. `false` or an
+omitted field keeps existing behavior. Use it on operator motions while
+leaving Visual motions inclusive. Media, directory-tree and terminal
+selections do not support this option. Shared bindings remain valid in buffer
+types that admit their options. An unavailable inherited step stops that
+buffer's execution path, including any later steps or hook; an explicitly
+invalid scoped binding reports a configuration error. Help and hints omit
+bindings whose first action is unavailable on the current surface.
 
 UI owners (`list`, `session-manager`, `git-merge-review`,
 `git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,

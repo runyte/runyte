@@ -990,7 +990,7 @@ impl App {
         };
         let total = matches.len();
         let selection = if extend {
-            let existing = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+            let existing = if self.active().selection_semantics().is_half_open() {
                 self.half_open_to_inclusive(self.active().selection.clone())
             } else {
                 self.active().selection.clone()

@@ -654,6 +654,20 @@ impl Analysis<'_> {
                         _ => program::Prefix::Consume,
                     };
                     for (state, mut count_state) in states {
+                        if matches!(step, Step::ActionWithOptions { options, .. } if options.exclusive.is_some())
+                            && (!program::supports_exclusive(self.scope(state))
+                                || self.role(state) == Mode::List)
+                        {
+                            if self.role(state) == Mode::List
+                                || (self.configured && self.scope(state) == self.owner)
+                            {
+                                return Err(format!(
+                                    "step {path}: exclusive is unavailable in {}",
+                                    self.kinds[state.kind]
+                                ));
+                            }
+                            continue;
+                        }
                         if matches!(step, Step::ActionWithOptions { options, .. } if options.extend.is_some())
                             && (!action
                                 .target()
@@ -662,10 +676,15 @@ impl Analysis<'_> {
                                 .is_some_and(|d| d.supports_extend_in(self.scope(state)))
                                 || self.role(state) == Mode::List)
                         {
-                            return Err(format!(
-                                "step {path}: extend is unavailable in {}",
-                                self.kinds[state.kind]
-                            ));
+                            if self.role(state) == Mode::List
+                                || (self.configured && self.scope(state) == self.owner)
+                            {
+                                return Err(format!(
+                                    "step {path}: extend is unavailable in {}",
+                                    self.kinds[state.kind]
+                                ));
+                            }
+                            continue;
                         }
                         use program::Prefix;
                         let counted = match count {
