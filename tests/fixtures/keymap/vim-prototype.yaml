@@ -166,6 +166,8 @@ keys:
 
     # ── Text objects, for Visual and the operators.
     op-objects:
+      i t: select-inside-tag
+      a t: select-around-tag
       i w: select-inside-word
       a w: select-around-word
       i W: select-inside-long-word

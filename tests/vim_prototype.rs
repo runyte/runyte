@@ -537,6 +537,139 @@ const CASES: &[Case] = &[
         "ghijkl\n",
         N,
     ),
+    vim("dit", "<a>hello</a>\n", 4, "d i t", "<a></a>\n", N),
+    vim("dat", "x<a>hello</a>y\n", 5, "d a t", "xy\n", N),
+    vim("cit", "<a>hello</a>\n", 4, "c i t X Esc", "<a>X</a>\n", N),
+    vim(
+        "dit on opening tag",
+        "<a>hello</a>\n",
+        1,
+        "d i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "dit on closing tag",
+        "<a>hello</a>\n",
+        10,
+        "d i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "nested dit",
+        "<a><a>xy</a></a>\n",
+        6,
+        "d i t",
+        "<a><a></a></a>\n",
+        N,
+    ),
+    vim(
+        "counted dit",
+        "<a><b>xy</b></a>\n",
+        6,
+        "d 2 i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "counted dat",
+        "x<a><b>xy</b></a>y\n",
+        7,
+        "2 d a t",
+        "xy\n",
+        N,
+    ),
+    vim(
+        "tag count failure",
+        "<a>x</a>\n",
+        3,
+        "d 2 i t",
+        "<a>x</a>\n",
+        N,
+    ),
+    vim("empty dit", "<a></a>\n", 0, "d i t", "</a>\n", N),
+    vim(
+        "visual one character tag",
+        "<a><b>x</b></a>\n",
+        6,
+        "v i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual repeated inside tag",
+        "<a><b>xy</b></a>\n",
+        6,
+        "v i t i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual outer tag growth",
+        "<a><b>xy</b></a>\n",
+        6,
+        "v a t i t d",
+        "\n",
+        N,
+    ),
+    vim(
+        "visual tag count",
+        "<a><b>x</b></a>\n",
+        6,
+        "v 2 i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "tag case and quoted attribute",
+        "<A title='>'>hello</a>\n",
+        13,
+        "d i t",
+        "<A title='>'></a>\n",
+        N,
+    ),
+    vim("tag Unicode", "<a>é👩‍💻</a>\n", 3, "d i t", "<a></a>\n", N),
+    vim(
+        "tag failure cancels operator",
+        "hello\n",
+        0,
+        "d i t l",
+        "hello\n",
+        N,
+    ),
+    vim(
+        "tag undo",
+        "<a>hello</a>\n",
+        4,
+        "d i t u",
+        "<a>hello</a>\n",
+        N,
+    ),
+    vim(
+        "tag dot",
+        "<a>one</a><a>two</a>\n",
+        4,
+        "d i t f t .",
+        "<a></a><a></a>\n",
+        N,
+    ),
+    vim(
+        "visual line inside tag",
+        "<a>xy</a>\n",
+        4,
+        "V i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual line around tag",
+        "x<a>xy</a>y\n",
+        5,
+        "V a t d",
+        "xy\n",
+        N,
+    ),
     vim("3dl", "abcdef\n", 0, "3 d l", "def\n", N),
     vim("2d3h", "abcdefgh\n", 7, "2 d 3 h", "ah\n", N),
     vim("d2b", "one two three\n", 8, "d 2 b", "three\n", N),
@@ -896,4 +1029,23 @@ fn runyte_selection_edits_still_leave_the_count_for_a_later_motion() {
     press(&mut editor, "3 F6");
     assert_eq!(editor.active_text(), "bcdefgh\n");
     assert_eq!(editor.active_selection().primary().head, 3);
+}
+
+#[test]
+fn tag_objects_keep_whole_graphemes_at_markup_boundaries() {
+    for (text, start, keys, expected) in [
+        ("\u{600}<a>x</a>!", 4, "v a t", "!"),
+        ("<a>\u{301}x</a>", 4, "v i t", "<a</a>"),
+        ("<a>x</a>\u{301}!", 3, "v a t", "!"),
+    ] {
+        let (_root, mut editor) = editor(text, start);
+        press(&mut editor, keys);
+        let source = runyte::text::Text::from(text);
+        for range in editor.active_selection().ranges() {
+            assert_eq!(source.grapheme_floor(range.anchor), range.anchor);
+            assert_eq!(source.grapheme_floor(range.head), range.head);
+        }
+        press(&mut editor, "d");
+        assert_eq!(editor.active_text(), expected);
+    }
 }

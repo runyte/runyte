@@ -773,6 +773,8 @@ editor_commands! {
     SelectInsideSingleQuotes => ("select-inside-single-quotes", "Select inside single quotes"),
     SelectAroundBackticks => ("select-around-backticks", "Select around backticks"),
     SelectInsideBackticks => ("select-inside-backticks", "Select inside backticks"),
+    SelectInsideTag => ("select-inside-tag", "Select inside the enclosing tag pair"),
+    SelectAroundTag => ("select-around-tag", "Select the enclosing tag pair"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1442,6 +1444,8 @@ impl EditorCommand {
             | Self::SelectInsideBackticks
             | Self::SelectAroundClosestDelimiter
             | Self::SelectInsideClosestDelimiter
+            | Self::SelectInsideTag
+            | Self::SelectAroundTag
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord

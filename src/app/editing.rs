@@ -2313,6 +2313,73 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn select_tag_object(&mut self, part: TextObjectPart, count: usize) {
+        let text = self.active_buffer().text();
+        let visual = self.mode == Mode::Select;
+        let source = self.active().selection.clone();
+        let requests: Vec<_> = source
+            .ranges()
+            .iter()
+            .map(|&range| {
+                if visual && source.is_linewise() {
+                    Range::point(range.head)
+                } else if visual && range.is_empty() {
+                    Range::new(range.head, text.next_grapheme(range.head))
+                } else {
+                    self.half_open_object_range(range)
+                }
+            })
+            .collect();
+        // A shared budget prevents many carets multiplying the bounded scan
+        // into unbounded input latency. Refuse before installing any result.
+        let work = requests.iter().try_fold(0usize, |work, range| {
+            let span = text_object::Span::new(range.from(), range.to());
+            let cost = text_object::tag_scan_cost(text, span)?;
+            work.checked_add(cost)
+                .filter(|work| *work <= 3 * text_object::PAIR_REACH)
+        });
+        if work.is_none() {
+            self.action_failed("tag selection exceeds the scan budget");
+            return;
+        }
+        let mut found = false;
+        let mut requests = requests.into_iter();
+        let selection = source.transform(|original| {
+            let range = requests.next().unwrap();
+            match text_object::enclosing_tag(
+                text,
+                text_object::Span::new(range.from(), range.to()),
+                part,
+                count,
+            ) {
+                Some(span) => {
+                    found = true;
+                    if range.anchor > range.head {
+                        Range::new(span.to, span.from)
+                    } else {
+                        Range::new(span.from, span.to)
+                    }
+                }
+                None => {
+                    let (from, to) = self.operative_range(&original);
+                    if original.anchor > original.head {
+                        Range::new(to, from)
+                    } else {
+                        Range::new(from, to)
+                    }
+                }
+            }
+        });
+        if !found {
+            self.action_failed("no enclosing tag pair");
+            return;
+        }
+        if visual {
+            self.enter_mode_preserving_selection(Mode::Select);
+        }
+        self.install_inclusive_syntax_selection(selection);
+    }
+
     /// Selects the word under each caret, read from the text alone, so it
     /// works in every buffer whether or not a grammar covers it.
     pub(super) fn select_word_object(&mut self, long: bool, part: TextObjectPart) {

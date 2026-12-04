@@ -14,6 +14,9 @@
 
 use crate::text::{Offset, Text};
 
+mod tag;
+pub use tag::{enclosing_tag, tag_scan_cost};
+
 /// How far a balanced-bracket scan reaches on each side of the selection.
 ///
 /// A scan reads every character it covers, so an unbounded one would make a

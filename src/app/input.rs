@@ -4993,6 +4993,8 @@ impl App {
             Command::SelectInsideBackticks => {
                 self.select_delimiter(Some(DelimiterPair::Backticks), SyntaxObjectPart::Inside)?
             }
+            Command::SelectInsideTag => self.select_tag_object(TextObjectPart::Inside, count),
+            Command::SelectAroundTag => self.select_tag_object(TextObjectPart::Around, count),
             Command::SelectInsideWord => self.select_word_object(false, TextObjectPart::Inside),
             Command::SelectAroundWord => self.select_word_object(false, TextObjectPart::Around),
             Command::SelectInsideLongWord => self.select_word_object(true, TextObjectPart::Inside),
@@ -6724,7 +6726,9 @@ impl App {
         }
         if matches!(
             command,
-            EditorCommand::CutCharacters
+            EditorCommand::SelectInsideTag
+                | EditorCommand::SelectAroundTag
+                | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
                 | EditorCommand::YankLines

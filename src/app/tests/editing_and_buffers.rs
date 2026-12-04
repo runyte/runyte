@@ -4402,3 +4402,79 @@ fn last_replayed_macro_tracks_nested_calls_without_overwriting_on_recursion() {
     assert_eq!(app.last_replayed_macro, Some('b'));
     assert!(app.status.contains("@a -> @b -> @a"));
 }
+
+#[test]
+fn tag_objects_preserve_failed_ranges_direction_and_primary_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>xy</a> plain");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::new(4, 3), Range::point(11)], 1));
+    app.select_tag_object(TextObjectPart::Around, 1);
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::new(8, 0), Range::point(11)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    assert_eq!(text(&app), "<a>xy</a> plain");
+}
+
+#[test]
+fn tag_objects_refuse_total_scan_work_without_partial_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(
+        &mut app,
+        &format!("<a>{}</a>", "x".repeat(3 * text_object::PAIR_REACH)),
+    );
+    let selection = Selection::new(vec![Range::point(70_000), Range::point(80_000)], 0);
+    app.active_mut().replace_selection(selection.clone());
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.active().selection, selection);
+    assert!(app.status.contains("scan budget"));
+}
+
+#[test]
+fn tag_objects_select_read_only_text_and_refuse_hidden_media_text() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("tag-object-test".into()),
+        "[tags]".into(),
+        "<a>xy</a>",
+        ContentAlignment::default(),
+    );
+    assert!(app.active_buffer().is_read_only());
+    app.active_mut().replace_selection(Selection::point(3));
+    app.execute(
+        CommandInvocation::editor(EditorCommand::SelectInsideTag, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(app.active().selection.primary(), Range::new(3, 4));
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectInsideTag.into()
+        ));
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectAroundTag.into()
+        ));
+    }
+}
+
+#[test]
+fn tag_objects_preserve_failed_empty_line_carets_when_another_range_succeeds() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>x</a>\n\n");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(3), Range::point(9)], 1));
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.operative_spans(), vec![(3, 4), (9, 10)]);
+    app.execute(
+        CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(text(&app), "<a></a>\n");
+}

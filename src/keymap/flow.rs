@@ -379,6 +379,9 @@ impl Analysis<'_> {
             }
         }
         let fixed = match id {
+            CommandId::Editor(C::SelectInsideTag | C::SelectAroundTag) if mode == Mode::Select => {
+                Some("select")
+            }
             CommandId::Editor(C::Search | C::SearchRegex) if matches!(action, Action::Invocation(invocation) if matches!(invocation.parameters(), P::OptionalText(Some(_)))) => {
                 Some("select")
             }

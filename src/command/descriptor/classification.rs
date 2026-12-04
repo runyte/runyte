@@ -333,6 +333,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectInsideSingleQuotes
         | C::SelectAroundBackticks
         | C::SelectInsideBackticks
+        | C::SelectInsideTag
+        | C::SelectAroundTag
         | C::SelectInsideWord
         | C::SelectAroundWord
         | C::SelectInsideLongWord

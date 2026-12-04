@@ -88,6 +88,23 @@ configured macros, and dot repeat leave it alone. Before the first replay,
 these actions report that no macro has been replayed. `macro-replay` and
 `macro-replay-default` keep their existing register semantics.
 
+`select-inside-tag` and `select-around-tag` select the counted enclosing tag
+pair without requiring a syntax tree. Names use ASCII letters, digits,
+namespace colons, underscores, dots and hyphens, and compare without case.
+Quoted attributes, comments, CDATA and declarations are skipped; self-closing
+and unmatched tags do not form objects. Inside an empty pair selects its
+opening tag. Repeating an inside selection includes its tags before growing
+outwards; a count selects the corresponding enclosing pair and fails if there
+are not enough pairs. Visual-line becomes characterwise through the buffer's
+Select role. Every returned endpoint includes whole graphemes, even when a
+combining character or Unicode Prepend crosses a markup boundary.
+
+The scanner reaches at most 65,536 characters on either side of a selection,
+refuses selections wider than that, and shares a 196,608-character scan budget
+across all carets. Exhausting the budget leaves every selection unchanged.
+This bounded text scanner does not implement a browser's HTML repair rules,
+non-ASCII tag names, or language-specific embedded script parsing.
+
 <!-- action-reference:start -->
 
 Use these names in `keys.bind`. Modes are independent. Position is `any` when another
@@ -228,6 +245,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-inside-single-quotes` | normal, select | — | — | — | — | any | Select inside single quotes |
 | `select-around-backticks` | normal, select | — | — | — | — | any | Select around backticks |
 | `select-inside-backticks` | normal, select | — | — | — | — | any | Select inside backticks |
+| `select-inside-tag` | normal, select | address or extent | — | — | — | any | Select inside the enclosing tag pair |
+| `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -894,6 +913,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-inside-single-quotes` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

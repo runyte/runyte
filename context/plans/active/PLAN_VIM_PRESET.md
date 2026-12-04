@@ -113,3 +113,21 @@ macros, nested replay, recursion and the default register. The prototype table
 now contains 173 cases: 170 Vim, two documented delimiter differences, and one
 remaining counted-insertion gap. Astra High reviewed this increment without
 findings; the suggested successful nested-replay case was added.
+
+### Gap 8: tag text objects (increment)
+
+Added counted `select-inside-tag`/`select-around-tag` actions and prototype
+`it`/`at` bindings. The bounded text scanner handles nested case-insensitive
+ASCII tag names, quoted attributes, comments, CDATA, declarations, self-closing
+and unmatched tags. It has a shared per-action scan budget, preserves failed
+ranges and primary/direction, expands whole graphemes at markup boundaries,
+and changes Visual-line to the buffer's characterwise Select role. Counts
+choose nesting depth; repeated inside selections first include their tags.
+Tests cover empty interiors, nesting, growth, excessive counts, read-only and
+specialized-buffer admission, total budget refusal, Unicode, undo and dot.
+The prototype table now has 194 cases: 191 Vim, two documented delimiter
+differences and one counted-insertion gap, plus separate grapheme regressions.
+Astra review found grapheme boundaries, ordinary unquoted bracket attributes,
+and mixed failed empty-line carets; each received a fix and regression test.
+The scanner's bounds and lexical limitations are in the action reference;
+the final Vim guide still needs to include them.

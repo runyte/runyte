@@ -442,6 +442,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
+        C::SelectInsideTag | C::SelectAroundTag => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection, Mode],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::ShrinkSyntaxSelection => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection, Mode],
