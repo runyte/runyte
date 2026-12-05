@@ -1033,7 +1033,7 @@ fn draw_setting_prompt(frame: &mut Frame<'_>, app: &TuiApp<'_>, editor_area: Rec
             format!("integer {minimum}–{maximum}")
         }
         crate::settings::SettingType::Text => "text".to_owned(),
-        crate::settings::SettingType::Grammar
+        crate::settings::SettingType::KeyPreset
         | crate::settings::SettingType::Boolean
         | crate::settings::SettingType::Theme
         | crate::settings::SettingType::SessionStrip

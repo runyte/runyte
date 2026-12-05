@@ -4,7 +4,8 @@ use runyte::command::EditorCommand;
 use runyte::keymap::{BindingTarget, actions};
 
 // Every built-in identity follows the same effect rule, including colon-only
-// actions. Operands are resumable; prompts and deferred work own the tail.
+// actions. Operands are resumable, including a prompt that is a motion's
+// operand; other prompts and deferred work own the tail.
 #[test]
 fn continuation_follows_effects_for_every_builtin_action() {
     use runyte::command::{
@@ -17,11 +18,11 @@ fn continuation_follows_effects_for_every_builtin_action() {
         .chain(ColonCommand::ALL.iter().copied().map(CommandId::Colon))
     {
         let d = id.descriptor().unwrap();
-        let expected = !d
-            .policy
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, ActionEffect::Prompt | ActionEffect::Background));
+        let expected = !d.policy.effects.iter().any(|effect| match effect {
+            ActionEffect::Background => true,
+            ActionEffect::Prompt => !d.resumable_prompt(),
+            _ => false,
+        });
         assert_eq!(
             d.can_continue(&InvocationParameters::None),
             expected,

@@ -666,23 +666,53 @@ editor_commands! {
     ),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
+    MoveLastLine => ("move-last-line", "Move to the last document line"),
     MoveWordForward => ("move-word-forward", "Move to next word start"),
     MoveWordBackward => ("move-word-backward", "Move to previous word start"),
     MoveWordEnd => ("move-word-end", "Move to next word end"),
     MoveLongWordForward => ("move-long-word-forward", "Move to next WORD start"),
     MoveLongWordBackward => ("move-long-word-backward", "Move to previous WORD start"),
     MoveLongWordEnd => ("move-long-word-end", "Move to next WORD end"),
+    GotoNextParagraphBoundary => ("goto-next-paragraph-boundary", "Go to the next blank paragraph boundary"),
+    GotoPreviousParagraphBoundary => ("goto-previous-paragraph-boundary", "Go to the previous blank paragraph boundary"),
     GotoNextParagraph => ("goto-next-paragraph", "Go to the next paragraph"),
     GotoPreviousParagraph => ("goto-previous-paragraph", "Go to the previous paragraph"),
     FindNextChar => ("find-next-char", "Find next character"),
     FindPreviousChar => ("find-previous-char", "Find previous character"),
     FindTillNextChar => ("find-till-next-char", "Find before next character"),
     FindTillPreviousChar => ("find-till-previous-char", "Find after previous character"),
+    FindNextCharOnLine => ("find-next-char-on-line", "Find the next character on this line"),
+    FindPreviousCharOnLine => ("find-previous-char-on-line", "Find the previous character on this line"),
+    FindTillNextCharOnLine => ("find-till-next-char-on-line", "Find before the next character on this line"),
+    FindTillPreviousCharOnLine => ("find-till-previous-char-on-line", "Find after the previous character on this line"),
+    RepeatFind => ("repeat-find", "Repeat the last character find"),
+    RepeatFindReverse => ("repeat-find-reverse", "Repeat the last character find in reverse"),
     PageUp => ("view-page-up", "Move one page up"),
     PageDown => ("view-page-down", "Move one page down"),
     HalfPageUp => ("view-page-up-half", "Move half a page up"),
     HalfPageDown => ("view-page-down-half", "Move half a page down"),
 
+    InsertCounted => ("insert-counted", "Insert text with a repetition count"),
+    BlockSwitchCorner => ("block-switch-corner", "Move to the block's opposite corner"),
+    BlockSwitchCornerHorizontal => ("block-switch-corner-horizontal", "Move to the block's other column edge"),
+    BlockCut => ("block-cut", "Cut the visual block"),
+    BlockChange => ("block-change", "Change the visual block"),
+    BlockYank => ("block-yank", "Yank the visual block"),
+    BlockPut => ("block-put", "Replace the visual block with a register"),
+    BlockReplace => ("block-replace", "Replace every cell of the visual block"),
+    BlockInsert => ("block-insert", "Insert before the visual block on every row"),
+    BlockAppend => ("block-append", "Append after the visual block on every row"),
+    BlockLowercase => ("block-lowercase", "Lowercase the visual block"),
+    BlockUppercase => ("block-uppercase", "Uppercase the visual block"),
+    BlockToggleCase => ("block-toggle-case", "Switch case of the visual block"),
+    BlockIndent => ("block-indent", "Shift text right from the block's left edge"),
+    BlockUnindent => ("block-unindent", "Shift text left from the block's left edge"),
+    NumberIncrement => ("number-increment", "Add the count to the number at the cursor"),
+    NumberDecrement => ("number-decrement", "Subtract the count from the cursor's number"),
+    NumberIncrementProgressive => ("number-increment-progressive", "Add rising multiples of the count to numbers"),
+    NumberDecrementProgressive => ("number-decrement-progressive", "Subtract rising multiples of the count"),
+    SelectLastVisual => ("select-last-visual", "Reselect this buffer's last Visual area"),
+    InsertAtLastInsert => ("insert-at-last-insert", "Insert where Insert last ended"),
     AppendAfter => ("append-after", "Insert after the selection"),
     InsertLineStart => ("insert-line-start", "Insert at line start"),
     InsertLineEnd => ("insert-line-end", "Insert at line end"),
@@ -692,7 +722,16 @@ editor_commands! {
     SurroundAdd => ("surround-add", "Surround selections with a pair"),
     SurroundReplace => ("surround-replace", "Replace the surrounding pair"),
     SurroundDelete => ("surround-delete", "Delete the surrounding pair"),
+    Lowercase => ("lowercase", "Lowercase the selection"),
+    Uppercase => ("uppercase", "Uppercase the selection"),
+    MoveWordEndBackward => ("move-word-end-backward", "Move to the previous word end"),
+    MoveLongWordEndBackward => ("move-long-word-end-backward", "Move to the previous long-word end"),
     ToggleCase => ("toggle-case", "Switch case of the selection"),
+    CutCharacters => ("cut-characters", "Cut counted characters on this line"),
+    CutCharactersForChange => ("cut-characters-for-change", "Change counted characters on this line"),
+    ToggleCaseCharacters => ("toggle-case-characters", "Toggle counted characters and advance"),
+    ReplaceCharacters => ("replace-characters", "Replace counted characters on this line"),
+    YankLines => ("yank-lines", "Yank counted lines, keeping the caret"),
     SelectionUndo => ("selection-undo", "Undo the last selection change"),
     SelectionRedo => ("selection-redo", "Redo the last selection change"),
     Undo => ("undo", "Undo the last change"),
@@ -703,6 +742,7 @@ editor_commands! {
     PasteAfter => ("paste-after", "Paste after the selection or caret"),
     ReplaceWithRegister => ("replace-with-register", "Replace the selection or character"),
     PasteBefore => ("paste-before", "Paste before the selection"),
+    Reindent => ("reindent", "Reindent the selected lines"),
     Indent => ("indent", "Indent the selected lines"),
     Unindent => ("unindent", "Unindent the selected lines"),
     ToggleComments => ("toggle-comments", "Comment or uncomment the selected lines"),
@@ -761,6 +801,8 @@ editor_commands! {
     SelectInsideSingleQuotes => ("select-inside-single-quotes", "Select inside single quotes"),
     SelectAroundBackticks => ("select-around-backticks", "Select around backticks"),
     SelectInsideBackticks => ("select-inside-backticks", "Select inside backticks"),
+    SelectInsideTag => ("select-inside-tag", "Select inside the enclosing tag pair"),
+    SelectAroundTag => ("select-around-tag", "Select the enclosing tag pair"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -854,6 +896,12 @@ editor_commands! {
 
     Search => ("search", "Search for text, ignoring case"),
     SearchRegex => ("search-regex", "Search with a regular expression"),
+    SearchCursorForward => ("search-cursor-forward", "Move to the next regular-expression match"),
+    SearchCursorBackward => ("search-cursor-backward", "Move to the previous regular-expression match"),
+    SearchCursorWordForward => ("search-cursor-word-forward", "Search forward for the word at the primary caret"),
+    SearchCursorWordBackward => ("search-cursor-word-backward", "Search backward for the word at the primary caret"),
+    SearchCursorRepeat => ("search-cursor-repeat", "Repeat cursor search in its remembered direction"),
+    SearchCursorReverse => ("search-cursor-reverse", "Repeat cursor search in the opposite direction"),
     SearchNext => ("search-next", "Select only the next search match"),
     SearchPrevious => ("search-previous", "Select only the previous search match"),
     SearchExtendNext => ("search-extend-next", "Add the next search match as the primary selection"),
@@ -1197,15 +1245,19 @@ editor_commands! {
     ClipboardPasteBefore => ("clipboard-paste-before", "Paste before from the system clipboard"),
     ClipboardYank => ("clipboard-yank", "Yank to the system clipboard"),
     ClipboardPaste => ("clipboard-paste", "Paste an image or text from the clipboard"),
+    InsertRegister => ("insert-register", "Insert a register literally at each caret"),
     SelectRegister => ("register-select", "Select a register"),
     RecordMacro => ("macro-record", "Record a macro named by the next key"),
     RecordDefaultMacro => ("macro-record-default", "Start recording the default macro"),
     StopMacroRecording => ("macro-stop-recording", "Stop recording the current macro"),
     ReplayMacro => ("macro-replay", "Replay the macro named by the next key"),
+    ReplayMacroOrLast => ("macro-replay-or-last", "Replay a named macro, or the last replayed macro with @"),
+    ReplayLastMacro => ("macro-replay-last", "Replay the last replayed macro"),
     RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
+    MatchPair => ("match-pair", "Go to the matching text delimiter"),
     MatchBracket => ("match-bracket", "Go to the matching syntax bracket"),
 }
 
@@ -1311,14 +1363,25 @@ impl EditorCommand {
             | Self::MoveFirstNonWhitespace
             | Self::MoveFileStart
             | Self::MoveFileEnd
+            | Self::MoveLastLine
             | Self::MoveWordForward
             | Self::MoveWordBackward
             | Self::MoveWordEnd
+            | Self::MoveWordEndBackward
+            | Self::MoveLongWordEndBackward
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
             | Self::GotoNextParagraph
+            | Self::GotoNextParagraphBoundary
+            | Self::GotoPreviousParagraphBoundary
             | Self::GotoPreviousParagraph
+            | Self::FindNextCharOnLine
+            | Self::FindPreviousCharOnLine
+            | Self::FindTillNextCharOnLine
+            | Self::FindTillPreviousCharOnLine
+            | Self::RepeatFind
+            | Self::RepeatFindReverse
             | Self::FindNextChar
             | Self::FindPreviousChar
             | Self::FindTillNextChar
@@ -1336,7 +1399,25 @@ impl EditorCommand {
             | Self::JumpForward
             | Self::JumpBackwardBuffer
             | Self::JumpForwardBuffer => CommandCategory::Movement,
-            Self::AppendAfter
+            Self::InsertCounted
+            | Self::BlockCut
+            | Self::BlockChange
+            | Self::BlockYank
+            | Self::BlockPut
+            | Self::BlockReplace
+            | Self::BlockInsert
+            | Self::BlockAppend
+            | Self::BlockLowercase
+            | Self::BlockUppercase
+            | Self::BlockToggleCase
+            | Self::BlockIndent
+            | Self::BlockUnindent
+            | Self::NumberIncrement
+            | Self::NumberDecrement
+            | Self::NumberIncrementProgressive
+            | Self::NumberDecrementProgressive
+            | Self::InsertAtLastInsert
+            | Self::AppendAfter
             | Self::InsertLineStart
             | Self::InsertLineEnd
             | Self::OpenLineBelow
@@ -1346,6 +1427,13 @@ impl EditorCommand {
             | Self::SurroundReplace
             | Self::SurroundDelete
             | Self::ToggleCase
+            | Self::Lowercase
+            | Self::Uppercase
+            | Self::CutCharacters
+            | Self::CutCharactersForChange
+            | Self::ToggleCaseCharacters
+            | Self::ReplaceCharacters
+            | Self::YankLines
             | Self::Undo
             | Self::Redo
             | Self::Yank
@@ -1354,6 +1442,7 @@ impl EditorCommand {
             | Self::PasteAfter
             | Self::ReplaceWithRegister
             | Self::PasteBefore
+            | Self::Reindent
             | Self::Indent
             | Self::Unindent
             | Self::ToggleComments
@@ -1383,6 +1472,9 @@ impl EditorCommand {
             | Self::CollapseSelectionStart
             | Self::CollapseSelectionHead
             | Self::FlipSelection
+            | Self::BlockSwitchCorner
+            | Self::BlockSwitchCornerHorizontal
+            | Self::SelectLastVisual
             | Self::SplitSelectionAtLineEnds
             | Self::SplitSelectionAtLineStarts
             | Self::KeepPrimarySelection
@@ -1415,6 +1507,8 @@ impl EditorCommand {
             | Self::SelectInsideBackticks
             | Self::SelectAroundClosestDelimiter
             | Self::SelectInsideClosestDelimiter
+            | Self::SelectInsideTag
+            | Self::SelectAroundTag
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord
@@ -1452,6 +1546,12 @@ impl EditorCommand {
             | Self::UnfoldAllSyntax => CommandCategory::Syntax,
             Self::Search
             | Self::SearchRegex
+            | Self::SearchCursorForward
+            | Self::SearchCursorBackward
+            | Self::SearchCursorWordForward
+            | Self::SearchCursorWordBackward
+            | Self::SearchCursorRepeat
+            | Self::SearchCursorReverse
             | Self::SearchNext
             | Self::SearchPrevious
             | Self::SearchExtendNext
@@ -1611,16 +1711,20 @@ impl EditorCommand {
             | Self::TriggerCompletion
             | Self::RenameSymbol
             | Self::CodeAction
-            | Self::MatchBracket => CommandCategory::Language,
+            | Self::MatchBracket
+            | Self::MatchPair => CommandCategory::Language,
             Self::ClipboardPasteAfter
             | Self::ClipboardPasteBefore
             | Self::ClipboardPaste
             | Self::ClipboardYank => CommandCategory::Clipboard,
             Self::SelectRegister
+            | Self::InsertRegister
             | Self::RecordMacro
             | Self::RecordDefaultMacro
             | Self::StopMacroRecording
             | Self::ReplayMacro
+            | Self::ReplayMacroOrLast
+            | Self::ReplayLastMacro
             | Self::RepeatLastChange
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,
@@ -3129,6 +3233,7 @@ pub enum InvocationParameters {
     OptionalPath(Option<PathBuf>),
     OptionalText(Option<String>),
     TemporaryMode(String),
+    OneCommandMode(String),
     SessionRename { workspace: PathBuf, name: String },
     Grammar(Option<GrammarKind>),
     Help(HelpInvocation),
@@ -3283,7 +3388,7 @@ impl CommandInvocation {
                 ) && execution == CommandExecutionContext::default()
             }
             CommandId::Editor(EditorCommand::ModeEnter) => {
-                matches!(&parameters, InvocationParameters::OptionalText(Some(name)) | InvocationParameters::TemporaryMode(name) if crate::keymap::mode_graph::valid_name(name).is_ok())
+                matches!(&parameters, InvocationParameters::OptionalText(Some(name)) | InvocationParameters::TemporaryMode(name) | InvocationParameters::OneCommandMode(name) if crate::keymap::mode_graph::valid_name(name).is_ok())
                     && execution == CommandExecutionContext::default()
             }
             CommandId::Editor(EditorCommand::ShowHelp) => {
@@ -3350,10 +3455,12 @@ impl CommandInvocation {
                     false
                 }
             }
-            CommandId::Editor(EditorCommand::InsertText) => {
-                validate_editor_execution(EditorCommand::InsertText, execution)?;
+            CommandId::Editor(
+                command @ (EditorCommand::InsertText | EditorCommand::InsertCounted),
+            ) => {
+                validate_editor_execution(command, execution)?;
                 matches!(&parameters, InvocationParameters::OptionalText(Some(text))
-                    if supplied::SuppliedArgument::Literal.validate(text).is_ok())
+                    if command.supplied_argument().unwrap().validate(text).is_ok())
             }
             CommandId::Editor(command)
                 if command

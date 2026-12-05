@@ -228,7 +228,8 @@ use crate::workspace::{
 // Version 97 carries compact pane chrome and separator ownership.
 // Version 98 carries experimental focus fading settings.
 // Version 99 carries the optional inactive-pane focus palette.
-pub const VERSION: u32 = 101;
+// Version 102 carries directional cursor-search prompt identity.
+pub const VERSION: u32 = 102;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -737,6 +738,7 @@ impl From<CoreCommandOutcome> for CommandOutcome {
 pub enum PromptKind {
     Command,
     Search(SearchMode),
+    CursorSearch { backward: bool },
     TerminalSearch(SearchMode),
     GlobalSearch(SearchMode),
     FilterSelections { keep: bool },
@@ -768,6 +770,7 @@ impl From<CorePromptKind> for PromptKind {
         match value {
             CorePromptKind::Command => Self::Command,
             CorePromptKind::Search(mode) => Self::Search(mode.into()),
+            CorePromptKind::CursorSearch { backward } => Self::CursorSearch { backward },
             CorePromptKind::TerminalSearch(mode) => Self::TerminalSearch(mode.into()),
             CorePromptKind::GlobalSearch(mode) => Self::GlobalSearch(mode.into()),
             CorePromptKind::FilterSelections { keep } => Self::FilterSelections { keep },
@@ -1639,7 +1642,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 101);
+        assert_eq!(VERSION, 102);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

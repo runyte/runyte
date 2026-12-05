@@ -907,7 +907,8 @@ guards both changed-binding and unchanged reloads in release builds.
 
 To measure cross-process verification explicitly, pass `--verified-cache DIR`
 to the compiled `config_reload` example, using a fixture-owned temporary
-directory. This also includes Vim with defaults on and off. Run once with an
+directory. This also includes the Vim acceptance fixture with defaults on and
+off, and the shipped `keys.preset: vim` (`vim-preset`). Run once with an
 absent directory for a miss and again with the same directory for a hit; each
 invocation is a fresh process. `--verification-baseline` runs the same expanded
 case set without any store injection for miss-overhead comparisons.
@@ -932,4 +933,7 @@ off. It alternates baseline/miss/hit rounds, verifies that a hit never rewrites
 the marker, and isolates all configuration, cache and account selectors. Its
 baseline is the pre-cache `3125a4fc` build; compile both binaries in the same
 profile. Run after compilation and other CPU-heavy work finishes. This harness
-requires the same `pyte` environment as `startup.py`.
+requires the same `pyte` environment as `startup.py`. `--cases vim-preset`
+adds the shipped Vim-style preset; that case has no older binary to compare
+with, so its baseline is the candidate binary with the default Runyte keys,
+and its miss and hit columns show the preset's own cold and warm cost.

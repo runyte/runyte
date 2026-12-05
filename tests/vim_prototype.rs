@@ -1,0 +1,2509 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The Vim-style preset (`keys.preset: vim`, #182), checked against Vim.
+//!
+//! The preset lives in `src/keymap/presets/vim.yaml`. Each case is one of two
+//! kinds:
+//!
+//! - `vim`: the preset gives Vim's result.
+//! - `differs`: an accepted difference the preset keeps, with the reason.
+//!
+//! Both kinds are enforced. The original pinned gap cases now match Vim;
+//! unfinished areas of #182 still need additional acceptance coverage.
+//!
+//! Expectations assume Vim with `shiftwidth=2` (the config sets `tab_width: 2`)
+//! and `backspace=indent,eol,start`, as in `defaults.vim` and Neovim.
+//!
+//! `cargo test --test vim_prototype -- --nocapture` prints the whole table.
+//! The ignored tests are exploration probes that print what they see;
+//! `probe_compile_time` also asserts the configuration compiles.
+
+use std::time::Instant;
+
+use runyte::{
+    config::Config, headless::HeadlessEditor, input::InputEvent, keymap::KeySequence,
+    selection::Selection, test_support::OwnedTempDir, text::Transaction,
+};
+
+const VIM: &str = "keys:\n  preset: vim\n";
+
+fn config() -> Config {
+    serde_yaml::from_str(&format!(
+        "editor: {{scratch_markdown: false, tab_width: 2}}\n{VIM}"
+    ))
+    .unwrap()
+}
+
+/// An editor with the prototype loaded. Configuration errors fail here, so a
+/// partly rejected configuration cannot make an unrelated case fail.
+fn editor(text: &str, start: usize) -> (OwnedTempDir, HeadlessEditor) {
+    let root = OwnedTempDir::new().unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+    assert!(
+        editor.key_configuration_errors().is_empty(),
+        "{:#?}",
+        editor.key_configuration_errors()
+    );
+    editor
+        .apply_transaction(Transaction::insert(0, text))
+        .unwrap();
+    editor.set_active_selection(Selection::point(start));
+    editor.snapshot(100, 30);
+    (root, editor)
+}
+
+fn press(editor: &mut HeadlessEditor, keys: &str) {
+    for key in KeySequence::parse(keys).unwrap().as_slice() {
+        editor.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+
+enum Kind {
+    Vim,
+    /// A difference from Vim the prototype keeps; the expectation is its own.
+    Differs(&'static str),
+}
+
+/// One key sequence: the text and caret before it, and the text and mode after.
+struct Case {
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+    kind: Kind,
+}
+
+const N: &str = "NORMAL";
+
+const fn vim(
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+) -> Case {
+    Case {
+        label,
+        text,
+        start,
+        keys,
+        expected,
+        mode,
+        kind: Kind::Vim,
+    }
+}
+
+const fn differs(
+    reason: &'static str,
+    label: &'static str,
+    text: &'static str,
+    start: usize,
+    keys: &'static str,
+    expected: &'static str,
+    mode: &'static str,
+) -> Case {
+    Case {
+        label,
+        text,
+        start,
+        keys,
+        expected,
+        mode,
+        kind: Kind::Differs(reason),
+    }
+}
+
+const CASES: &[Case] = &[
+    vim(
+        "search preserves preceding newline",
+        "abc\none\n",
+        1,
+        "d / o n e Enter",
+        "a\none\n",
+        N,
+    ),
+    vim(
+        "search promotes whole lines",
+        "  abc\none\n",
+        1,
+        "d / o n e Enter",
+        "one\n",
+        N,
+    ),
+    vim(
+        "search changes whole line content",
+        "abc\none\n",
+        0,
+        "c / o n e Enter X Esc",
+        "X\none\n",
+        N,
+    ),
+    vim(
+        "search preserves CRLF",
+        "abc\r\none\r\n",
+        1,
+        "d / o n e Enter",
+        "a\r\none\r\n",
+        N,
+    ),
+    vim(
+        "backward search joins partial lines",
+        "one\nabc\n",
+        5,
+        "d ? o n e Enter",
+        "bc\n",
+        N,
+    ),
+    vim(
+        "forward cursor search",
+        "one two one",
+        0,
+        "/ o n e Enter x",
+        "one two ne",
+        N,
+    ),
+    vim(
+        "backward cursor search",
+        "one two one",
+        0,
+        "? o n e Enter x",
+        "one two ne",
+        N,
+    ),
+    vim(
+        "counted cursor search",
+        "one two one two one",
+        0,
+        "2 / o n e Enter x",
+        "one two one two ne",
+        N,
+    ),
+    vim(
+        "directional search repeat",
+        "one two one two one",
+        0,
+        "? o n e Enter n x",
+        "one two ne two one",
+        N,
+    ),
+    vim(
+        "reverse search repeat",
+        "one two one two one",
+        0,
+        "? o n e Enter N x",
+        "ne two one two one",
+        N,
+    ),
+    vim(
+        "counted directional repeat",
+        "one two one two one",
+        0,
+        "/ o n e Enter 2 n x",
+        "ne two one two one",
+        N,
+    ),
+    vim(
+        "search empty prompt repeats query",
+        "one two one two one",
+        0,
+        "/ o n e Enter / Enter x",
+        "one two one two ne",
+        N,
+    ),
+    vim(
+        "search delete operator",
+        "one two one",
+        0,
+        "d / o n e Enter",
+        "one",
+        N,
+    ),
+    vim(
+        "backward search delete operator",
+        "one two one",
+        8,
+        "d ? o n e Enter",
+        "one",
+        N,
+    ),
+    vim(
+        "counted search delete operator",
+        "one two one two one",
+        0,
+        "d 2 / o n e Enter",
+        "one",
+        N,
+    ),
+    vim(
+        "search change operator",
+        "one two one",
+        0,
+        "c / o n e Enter X Esc",
+        "Xone",
+        N,
+    ),
+    vim(
+        "search Visual includes destination",
+        "one two one",
+        0,
+        "v / o n e Enter d",
+        "ne",
+        N,
+    ),
+    vim(
+        "failed search cancels operator",
+        "one two one",
+        0,
+        "d / z Enter x",
+        "ne two one",
+        N,
+    ),
+    vim(
+        "cancelled search cancels operator",
+        "one two one",
+        0,
+        "d / o n e Esc x",
+        "ne two one",
+        N,
+    ),
+    vim(
+        "search operator dot",
+        "one two one two one",
+        0,
+        "d / o n e Enter .",
+        "one",
+        N,
+    ),
+    vim(
+        "search operator macro",
+        "one two one two one",
+        0,
+        "q a d / o n e Enter q @ a",
+        "one",
+        N,
+    ),
+    vim(
+        "search operator from Insert",
+        "one two one",
+        0,
+        "i Ctrl-o d / o n e Enter X Esc",
+        "Xone",
+        N,
+    ),
+    vim(
+        "word search skips larger words",
+        "one ones one",
+        0,
+        "* x",
+        "one ones ne",
+        N,
+    ),
+    vim(
+        "word search from whitespace",
+        "one two one two",
+        3,
+        "* x",
+        "one two one wo",
+        N,
+    ),
+    vim(
+        "word search remembers backward",
+        "one two one two one",
+        0,
+        "# n x",
+        "one two ne two one",
+        N,
+    ),
+    vim(
+        "Insert one Visual edit",
+        "abc def",
+        0,
+        "i Ctrl-o v l d Z Esc",
+        "Zc def",
+        N,
+    ),
+    vim(
+        "Insert one Replace entry",
+        "abc def",
+        0,
+        "i Ctrl-o R Z Esc",
+        "Zbc def",
+        N,
+    ),
+    vim(
+        "Insert one Normal motion",
+        "abc def",
+        0,
+        "i Ctrl-o w Z Esc",
+        "abc Zdef",
+        N,
+    ),
+    vim(
+        "Insert one Normal operator",
+        "abc def",
+        0,
+        "i Ctrl-o d w Z Esc",
+        "Zdef",
+        N,
+    ),
+    vim(
+        "Insert one counted Normal motion",
+        "a b c",
+        0,
+        "i Ctrl-o 2 w Z Esc",
+        "a b Zc",
+        N,
+    ),
+    vim(
+        "Insert one character find",
+        "abc def",
+        0,
+        "i Ctrl-o f d Z Esc",
+        "abc Zdef",
+        N,
+    ),
+    vim(
+        "Insert one failed character find",
+        "abc",
+        0,
+        "i Ctrl-o f z Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one cancelled operator",
+        "abc",
+        0,
+        "i Ctrl-o d Esc Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one failed operator",
+        "abc",
+        0,
+        "i Ctrl-o d h Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one cancelled prefix",
+        "abc",
+        0,
+        "i Ctrl-o g Esc Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one unbound key",
+        "abc",
+        0,
+        "i Ctrl-o F12 Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one registered yank",
+        "abc",
+        0,
+        "i Ctrl-o \" a y y Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one command reenters Insert",
+        "abc",
+        0,
+        "i Ctrl-o a Z Esc",
+        "aZbc",
+        N,
+    ),
+    vim(
+        "Insert one command clamps line end",
+        "abc",
+        2,
+        "a Ctrl-o h Z Esc",
+        "aZbc",
+        N,
+    ),
+    vim(
+        "Insert one cancelled prompt",
+        "abc",
+        0,
+        "i Ctrl-o : Esc Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one submitted command",
+        "abc",
+        0,
+        "i Ctrl-o : w Enter Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert one recorded macro",
+        "abc",
+        0,
+        "q a l q 0 i Ctrl-o @ a Z Esc",
+        "aZbc",
+        N,
+    ),
+    vim(
+        "Insert indent at whitespace start",
+        "    abc",
+        0,
+        "i Ctrl-t Z Esc",
+        "  Z    abc",
+        N,
+    ),
+    vim(
+        "Insert unindent inside whitespace",
+        "    abc",
+        1,
+        "i Ctrl-d Z Esc",
+        "Z  abc",
+        N,
+    ),
+    vim(
+        "Insert indent inside whitespace",
+        "    abc",
+        1,
+        "i Ctrl-t Z Esc",
+        "   Z   abc",
+        N,
+    ),
+    vim(
+        "Insert unindent mixed whitespace",
+        "\t  abc",
+        1,
+        "i Ctrl-d Z Esc",
+        "Z  abc",
+        N,
+    ),
+    vim(
+        "Insert indent rounds upward",
+        " abc",
+        1,
+        "i Ctrl-t Z Esc",
+        "  Zabc",
+        N,
+    ),
+    vim(
+        "Insert unindent rounds downward",
+        "   abc",
+        3,
+        "i Ctrl-d Z Esc",
+        "  Zabc",
+        N,
+    ),
+    vim(
+        "Insert named register",
+        "abc",
+        0,
+        "\" a y y i Ctrl-r a Esc",
+        "abc\nabc",
+        N,
+    ),
+    vim(
+        "Insert unnamed register",
+        "abc",
+        0,
+        "y y i Ctrl-r \" Esc",
+        "abc\nabc",
+        N,
+    ),
+    vim(
+        "Insert register and continue typing",
+        "ab",
+        0,
+        "y y i Ctrl-r \" Z Esc",
+        "ab\nZab",
+        N,
+    ),
+    vim(
+        "Insert missing register continues",
+        "ab",
+        0,
+        "i Ctrl-r z Z Esc",
+        "Zab",
+        N,
+    ),
+    vim(
+        "Insert register operand cancels",
+        "ab",
+        0,
+        "i Ctrl-r Esc Z Esc",
+        "Zab",
+        N,
+    ),
+    vim("Insert indent", "abc", 0, "i Ctrl-t Z Esc", "  Zabc", N),
+    vim("Insert unindent", "  abc", 2, "i Ctrl-d Z Esc", "Zabc", N),
+    vim("Insert indent blank row", "", 0, "i Ctrl-t Z Esc", "  Z", N),
+    vim(
+        "Insert indent and unindent",
+        "abc",
+        0,
+        "i Ctrl-t Ctrl-d Z Esc",
+        "Zabc",
+        N,
+    ),
+    vim(
+        "Insert register and indentation one undo",
+        "abc",
+        0,
+        "y y i Ctrl-r \" Ctrl-t Esc u",
+        "abc",
+        N,
+    ),
+    differs(
+        "reindent preserves text without supported syntax instead of copying the previous line's indent",
+        "== plain text",
+        "  one\ntwo\n",
+        6,
+        "= =",
+        "  one\ntwo\n",
+        N,
+    ),
+    vim(
+        "cTx permits insertion",
+        "axbc\n",
+        2,
+        "c T x Z Esc",
+        "axZbc\n",
+        N,
+    ),
+    vim(
+        "dTx preserves register",
+        "axbc\n",
+        0,
+        "y l l l d T x P",
+        "axabc\n",
+        N,
+    ),
+    vim(
+        "cTx preserves register",
+        "axbc\n",
+        0,
+        "y l l l c T x Esc P",
+        "aaxbc\n",
+        N,
+    ),
+    vim(
+        "yTx empties register",
+        "axbc\n",
+        0,
+        "y l l l y T x P",
+        "axbc\n",
+        N,
+    ),
+    vim(
+        "counted till repeat",
+        "axbx cxdx\n",
+        0,
+        "t x 2 ; x",
+        "axx cxdx\n",
+        N,
+    ),
+    vim(
+        "three till repeat",
+        "axbx cxdx\n",
+        0,
+        "t x 3 ; x",
+        "axbx xdx\n",
+        N,
+    ),
+    vim(
+        "counted reverse till repeat",
+        "axbx cxdxZ\n",
+        9,
+        "T x 2 ; x",
+        "axbx cxxZ\n",
+        N,
+    ),
+    vim(
+        "counted till operator",
+        "axbx cxdx\n",
+        0,
+        "t x d 2 ;",
+        "x cxdx\n",
+        N,
+    ),
+    vim("2fx", "axbxcd\n", 0, "2 f x x", "axbcd\n", N),
+    vim("2tx", "axbxcd\n", 0, "2 t x x", "axxcd\n", N),
+    vim("2Fx", "axbxcxd\n", 6, "2 F x x", "axbcxd\n", N),
+    vim("2Tx", "axbxcxd\n", 6, "2 T x x", "axbxxd\n", N),
+    vim("2d2fx", "axbxcxdxez\n", 0, "2 d 2 f x", "ez\n", N),
+    vim("f repeat", "axbxcxd\n", 0, "f x ; x", "axbcxd\n", N),
+    vim("t repeat", "axbxcxd\n", 0, "t x ; x", "axxcxd\n", N),
+    vim("F repeat", "axbxcxd\n", 6, "F x ; x", "axbcxd\n", N),
+    vim("T repeat", "axbxcxd\n", 6, "T x ; x", "axbxxd\n", N),
+    vim("f reverse", "axbxcxd\n", 0, "f x ; , x", "abxcxd\n", N),
+    vim("t reverse", "axbxcxd\n", 0, "t x ; ,", "axbxcxd\n", N),
+    vim("F reverse", "axbxcxd\n", 6, "F x ; , x", "axbxcd\n", N),
+    vim("T reverse", "axbxcxd\n", 6, "T x ; ,", "axbxcxd\n", N),
+    vim("f operator repeat", "axbxcxd\n", 0, "f x d ;", "acxd\n", N),
+    vim("t operator repeat", "axbxcxd\n", 0, "t x d ;", "xcxd\n", N),
+    vim("F operator repeat", "axbxcxd\n", 6, "F x d ;", "axbxd\n", N),
+    vim("T operator repeat", "axbxcxd\n", 6, "T x d ;", "axbxd\n", N),
+    vim(
+        "f operator reverse",
+        "axbxcxd\n",
+        0,
+        "2 f x d ,",
+        "axcxd\n",
+        N,
+    ),
+    vim(
+        "t operator reverse",
+        "axbxcxd\n",
+        0,
+        "2 t x d ,",
+        "axbxcxd\n",
+        N,
+    ),
+    vim(
+        "F operator reverse",
+        "axbxcxd\n",
+        6,
+        "2 F x d ,",
+        "axbd\n",
+        N,
+    ),
+    vim(
+        "T operator reverse",
+        "axbxcxd\n",
+        6,
+        "2 T x d ,",
+        "axbxcxd\n",
+        N,
+    ),
+    vim(
+        "reverse preserves find",
+        "axbxcxdxe\n",
+        0,
+        "2 f x , ; x",
+        "axbcxdxe\n",
+        N,
+    ),
+    vim(
+        "repeat count",
+        "axbxcxdxe\n",
+        0,
+        "f x 2 ; x",
+        "axbxcdxe\n",
+        N,
+    ),
+    vim("adjacent dt", "axbc\n", 0, "d t x", "xbc\n", N),
+    vim("adjacent dT", "axbc\n", 2, "d T x", "axbc\n", N),
+    vim(
+        "line local find",
+        "abc\nxdef\n",
+        0,
+        "d f x",
+        "abc\nxdef\n",
+        N,
+    ),
+    vim("missing repeat", "abcd\n", 0, "d ;", "abcd\n", N),
+    vim(
+        "failed find remembered",
+        "abcx\n",
+        0,
+        "f z d ;",
+        "abcx\n",
+        N,
+    ),
+    vim(
+        "visual reverse find",
+        "axbxcxd\n",
+        6,
+        "v h h F x d",
+        "axb\n",
+        N,
+    ),
+    vim(
+        "visual repeat forward",
+        "axbxcxd\n",
+        0,
+        "f x l l v h h ; d",
+        "axbcxd\n",
+        N,
+    ),
+    vim("find dot", "axbxcxd\n", 0, "d f x .", "cxd\n", N),
+    vim("dw", "one two three\n", 0, "d w", "two three\n", N),
+    vim("de", "one two three\n", 0, "d e", " two three\n", N),
+    vim("cw acts as ce", "one two\n", 0, "c w X Esc", "X two\n", N),
+    vim("2d3w", "a b c d e f g h\n", 0, "2 d 3 w", "g h\n", N),
+    vim("dd", "one\ntwo\nthree\n", 0, "d d", "two\nthree\n", N),
+    vim("3dd", "1\n2\n3\n4\n", 0, "3 d d", "4\n", N),
+    vim("dj", "one\ntwo\nthree\n", 0, "d j", "three\n", N),
+    vim("d2j", "1\n2\n3\n4\n", 0, "d 2 j", "4\n", N),
+    vim("dk", "one\ntwo\nthree\n", 4, "d k", "three\n", N),
+    vim("dG", "one\ntwo\nthree\n", 4, "d G", "one\n", N),
+    vim("dgg", "one\ntwo\nthree\n", 4, "d g g", "three\n", N),
+    vim("dl (one char)", "abcd\n", 1, "d l", "acd\n", N),
+    vim("dh (char before)", "abcd\n", 2, "d h", "acd\n", N),
+    vim("db (exclusive)", "one two\n", 4, "d b", "two\n", N),
+    vim("d$", "one two\nnext\n", 0, "d $", "\nnext\n", N),
+    vim("d0 (exclusive)", "one two\n", 4, "d 0", "two\n", N),
+    vim("dfx", "abcxdef\n", 0, "d f x", "def\n", N),
+    vim("dtx", "abcxdef\n", 0, "d t x", "xdef\n", N),
+    vim("diw", "one two\n", 0, "d i w", " two\n", N),
+    vim("daw", "one two\n", 0, "d a w", "two\n", N),
+    vim("ci(", "f(a, b)\n", 3, "c i ( X Esc", "f(X)\n", N),
+    vim("di\"", "say \"hi there\"\n", 6, "d i \"", "say \"\"\n", N),
+    vim("da[", "x[1, 2]y\n", 2, "d a [", "xy\n", N),
+    vim("x", "abc\n", 0, "x", "bc\n", N),
+    vim("3x", "abcdef\n", 0, "3 x", "def\n", N),
+    vim("3x register", "abcdef\n", 0, "3 x P", "abcdef\n", N),
+    vim("3x one undo", "abcdef\n", 0, "3 x u", "abcdef\n", N),
+    vim("3x dot", "abcdefghij\n", 0, "3 x .", "ghij\n", N),
+    vim(
+        "3x replacement dot count",
+        "abcdefghij\n",
+        0,
+        "3 x 2 .",
+        "fghij\n",
+        N,
+    ),
+    vim("3x stops at line end", "ab\ncd\n", 0, "3 x", "\ncd\n", N),
+    vim("3s", "abcdef\n", 0, "3 s Z Esc", "Zdef\n", N),
+    vim("3s one undo", "abcdef\n", 0, "3 s Z Esc u", "abcdef\n", N),
+    vim("s empty line", "\n", 0, "s Z Esc", "Z\n", N),
+    vim("3~", "abcdef\n", 0, "3 ~", "ABCdef\n", N),
+    vim("3~ advances", "abcdef\n", 0, "3 ~ x", "ABCef\n", N),
+    vim("3r", "abcdef\n", 0, "3 r Z", "ZZZdef\n", N),
+    vim("3r cursor", "abcdef\n", 0, "3 r Z x", "ZZdef\n", N),
+    vim(
+        "3r refuses short line",
+        "ab\ncd\n",
+        0,
+        "3 r Z",
+        "ab\ncd\n",
+        N,
+    ),
+    vim("3r one undo", "abcdef\n", 0, "3 r Z u", "abcdef\n", N),
+    vim(
+        "2Y",
+        "one\ntwo\nthree\n",
+        1,
+        "2 Y P",
+        "one\ntwo\none\ntwo\nthree\n",
+        N,
+    ),
+    vim("X", "abc\n", 2, "X", "ac\n", N),
+    vim("D", "one two\nnext\n", 4, "D", "one \nnext\n", N),
+    vim("C", "one two\n", 4, "C X Esc", "one X\n", N),
+    vim("s", "abc\n", 1, "s X Esc", "aXc\n", N),
+    vim("S", "one\ntwo\n", 0, "S X Esc", "X\ntwo\n", N),
+    vim("r", "abc\n", 1, "r Z", "aZc\n", N),
+    vim("~", "abc\n", 0, "~ ~", "ABc\n", N),
+    vim("guw", "ONE TWO\n", 0, "g u w", "one TWO\n", N),
+    vim("gUw", "one two\n", 0, "g U w", "ONE two\n", N),
+    vim("guu", "ONE TWO\nNEXT\n", 2, "g u u", "one two\nNEXT\n", N),
+    vim("gUU", "one two\nnext\n", 2, "g U U", "ONE TWO\nnext\n", N),
+    vim(
+        "2gUw",
+        "one two three\n",
+        0,
+        "2 g U w",
+        "ONE TWO three\n",
+        N,
+    ),
+    vim("guw dot", "ONE TWO\n", 0, "g u w w .", "one two\n", N),
+    vim("Visual u", "ABCDEF\n", 1, "v 2 l u", "AbcdEF\n", N),
+    vim("Visual U", "abcdef\n", 1, "v 2 l U", "aBCDef\n", N),
+    vim(
+        "ge blank line",
+        "one\n\nthree\n",
+        5,
+        "g e i X Esc",
+        "one\nX\nthree\n",
+        N,
+    ),
+    vim(
+        "ge punctuation boundary",
+        "one.two three\n",
+        4,
+        "g e x",
+        "onetwo three\n",
+        N,
+    ),
+    vim(
+        "2ge consecutive blanks",
+        "a\n\n\nb\n",
+        4,
+        "2 g e i X Esc",
+        "a\nX\n\nb\n",
+        N,
+    ),
+    vim(
+        "ge CRLF blank",
+        "a\r\n\r\nb\r\n",
+        5,
+        "g e i X Esc",
+        "a\r\nX\r\nb\r\n",
+        N,
+    ),
+    vim("dge blank line", "a\n\nbcd\n", 3, "d g e", "a\ncd\n", N),
+    vim("dge BOF no-op", "abc\n", 0, "d g e", "abc\n", N),
+    vim("dgE BOF no-op", "abc\n", 0, "d g E", "abc\n", N),
+    vim("2ge grapheme", "a\u{301} b c\n", 5, "2 g e x", " b c\n", N),
+    vim(
+        "gUw Unicode expansion",
+        "ß abc\n",
+        0,
+        "g U w",
+        "SS abc\n",
+        N,
+    ),
+    vim("ge", "one two three\n", 8, "g e x", "one tw three\n", N),
+    vim("2ge", "one two three\n", 8, "2 g e x", "on two three\n", N),
+    vim(
+        "ge punctuation",
+        "one.two three\n",
+        8,
+        "g e x",
+        "one.tw three\n",
+        N,
+    ),
+    vim(
+        "gE punctuation",
+        "one.two three\n",
+        8,
+        "g E x",
+        "one.tw three\n",
+        N,
+    ),
+    vim(
+        "ge within word",
+        "one two three\n",
+        6,
+        "g e x",
+        "on two three\n",
+        N,
+    ),
+    vim(
+        "gE within long word",
+        "one.two three\n",
+        6,
+        "g E x",
+        "ne.two three\n",
+        N,
+    ),
+    vim("dge", "one two three\n", 8, "d g e", "one twhree\n", N),
+    vim("g~w", "one two\n", 0, "g ~ w", "ONE two\n", N),
+    vim("J", "one\ntwo\n", 0, "J", "one two\n", N),
+    vim("i", "abc\n", 1, "i X Esc", "aXbc\n", N),
+    vim("a", "abc\n", 1, "a X Esc", "abXc\n", N),
+    vim("I", "  abc\n", 4, "I X Esc", "  Xabc\n", N),
+    vim("A", "abc\nd\n", 0, "A X Esc", "abcX\nd\n", N),
+    vim("o", "abc\nd\n", 0, "o X Esc", "abc\nX\nd\n", N),
+    vim("O", "abc\nd\n", 4, "O X Esc", "abc\nX\nd\n", N),
+    vim("R", "abcd\n", 1, "R X Y Esc", "aXYd\n", N),
+    vim("insert Ctrl-w", "one two\n", 7, "a Ctrl-w Esc", "one \n", N),
+    vim(
+        "insert Ctrl-w then text",
+        "one two\n",
+        7,
+        "a Ctrl-w X Esc",
+        "one X\n",
+        N,
+    ),
+    vim("insert Ctrl-u", "one two\n", 7, "a Ctrl-u Esc", "\n", N),
+    vim(
+        "yy p (linewise paste below)",
+        "one\ntwo\n",
+        0,
+        "y y p",
+        "one\none\ntwo\n",
+        N,
+    ),
+    vim("yw P", "one two\n", 0, "y w P", "one one two\n", N),
+    vim("dd p", "one\ntwo\n", 0, "d d p", "two\none\n", N),
+    vim(
+        "\"add \"aP",
+        "one\ntwo\nthree\n",
+        0,
+        "\" a d d j \" a P",
+        "two\none\nthree\n",
+        N,
+    ),
+    vim("dw .", "a b c d\n", 0, "d w .", "c d\n", N),
+    vim("u", "one two\n", 0, "d w u", "one two\n", N),
+    vim("v l d", "one two\n", 0, "v l d", "e two\n", N),
+    vim("v e y P", "one two\n", 0, "v e y P", "oneone two\n", N),
+    vim("V j d", "1\n2\n3\n", 0, "V j d", "3\n", N),
+    vim("V >", "one\ntwo\n", 0, "V >", "  one\ntwo\n", N),
+    vim("v i w c", "one two\n", 4, "v i w c X Esc", "one X\n", N),
+    vim("v ~", "abc\n", 0, "v l ~", "ABc\n", N),
+    vim("v Esc", "abc\n", 0, "v l Esc", "abc\n", N),
+    vim(
+        "V then v (visual-line to visual)",
+        "abc\n",
+        0,
+        "V v",
+        "abc\n",
+        "VISUAL",
+    ),
+    vim("d Esc", "abc\n", 0, "d Esc", "abc\n", N),
+    vim("2gg then dd", "1\n2\n3\n", 0, "2 g g d d", "1\n3\n", N),
+    vim("G then dd", "1\n2\n3\n", 0, "G d d", "1\n2\n", N),
+    vim(
+        "G keeps trailing empty logical line",
+        "one\n\n",
+        0,
+        "G d d",
+        "one\n",
+        N,
+    ),
+    vim(
+        "G without final newline",
+        "one\ntwo",
+        0,
+        "G x",
+        "one\nwo",
+        N,
+    ),
+    vim(
+        "G first nonblank",
+        "one\n  two\n",
+        0,
+        "G x",
+        "one\n  wo\n",
+        N,
+    ),
+    vim("oversized G", "one\ntwo\n", 0, "9 9 G x", "one\nwo\n", N),
+    vim(
+        "G whitespace line",
+        "one\n   \n",
+        0,
+        "G r X",
+        "one\n  X\n",
+        N,
+    ),
+    vim(
+        "d} preserves separator",
+        "a\nb\n\nc\n",
+        0,
+        "d }",
+        "\nc\n",
+        N,
+    ),
+    vim("G empty document", "", 0, "G", "", N),
+    vim("G single blank line", "\n", 0, "G", "\n", N),
+    vim(
+        "previous paragraph boundary",
+        "a\nb\n\nc\n",
+        5,
+        "{ d d",
+        "a\nb\nc\n",
+        N,
+    ),
+    vim(
+        "paragraph skips current blank run",
+        "a\n\n\nb\n\nc\n",
+        2,
+        "} d d",
+        "a\n\n\nb\nc\n",
+        N,
+    ),
+    vim(
+        "paragraph count",
+        "a\n\nb\n\nc\n",
+        0,
+        "2 } d d",
+        "a\n\nb\nc\n",
+        N,
+    ),
+    vim(
+        "paragraph whitespace is text",
+        "a\n  \nb\n\nc\n",
+        0,
+        "} d d",
+        "a\n  \nb\nc\n",
+        N,
+    ),
+    vim("2G then dd", "1\n2\n3\n", 0, "2 G d d", "1\n3\n", N),
+    vim(
+        "w motion",
+        "one two three\n",
+        0,
+        "w w x",
+        "one two hree\n",
+        N,
+    ),
+    vim("% from before a pair", "a (bc)\n", 0, "% x", "a (bc\n", N),
+    differs(
+        "% uses raw text-object pairing, including quoted delimiters",
+        "% quoted delimiter",
+        "(\"(\")\n",
+        0,
+        "% x",
+        "\"(\")\n",
+        N,
+    ),
+    differs(
+        "% uses text-object escaping and skips escaped delimiters",
+        "% escaped delimiters",
+        "\\( abc \\)\n",
+        1,
+        "% x",
+        "\\ abc \\)\n",
+        N,
+    ),
+    vim("% reverse", "(abc)\n", 4, "% x", "abc)\n", N),
+    vim("% operator", "(abc) tail\n", 0, "d %", " tail\n", N),
+    vim("e motion", "one two\n", 0, "e x", "on two\n", N),
+    vim("$ motion", "one two\n", 0, "$ x", "one tw\n", N),
+    vim("^ motion", "  abc\n", 5, "^ x", "  bc\n", N),
+    vim("0 motion", "  abc\n", 4, "0 x", " abc\n", N),
+    vim("f motion", "abcxdef\n", 0, "f x x", "abcdef\n", N),
+    vim("% motion", "(abc)\n", 0, "% x", "(abc\n", N),
+    vim("} motion", "a\nb\n\nc\n", 0, "} d d", "a\nb\nc\n", N),
+    vim(
+        "5j count",
+        "1\n2\n3\n4\n5\n6\n7\n",
+        0,
+        "5 j x",
+        "1\n2\n3\n4\n5\n\n7\n",
+        N,
+    ),
+    vim(
+        "n",
+        "foo bar foo baz foo\n",
+        0,
+        "* n x",
+        "foo bar foo baz oo\n",
+        N,
+    ),
+    vim(
+        "N",
+        "foo bar foo baz foo\n",
+        0,
+        "* N x",
+        "oo bar foo baz foo\n",
+        N,
+    ),
+    vim("qa ... q @a", "a\nb\nc\n", 0, "q a x j q @ a", "\n\nc\n", N),
+    vim("@@ before replay", "abc\n", 0, "@ @", "abc\n", N),
+    vim(
+        "@@ repeats replay",
+        "abcdef\n",
+        0,
+        "q a x q @ a @ @",
+        "def\n",
+        N,
+    ),
+    vim("counted @@", "abcdefg\n", 0, "q a x q @ a 3 @ @", "fg\n", N),
+    vim(
+        "recording does not replace @@",
+        "abcdefgh\n",
+        0,
+        "q a x q @ a q b l q @ @",
+        "cefgh\n",
+        N,
+    ),
+    vim(
+        "@@ after nested replay",
+        "abcdefghijkl\n",
+        0,
+        "q a x q q b @ a x q @ b @ @",
+        "ghijkl\n",
+        N,
+    ),
+    vim("dit", "<a>hello</a>\n", 4, "d i t", "<a></a>\n", N),
+    vim("dat", "x<a>hello</a>y\n", 5, "d a t", "xy\n", N),
+    vim("cit", "<a>hello</a>\n", 4, "c i t X Esc", "<a>X</a>\n", N),
+    vim(
+        "dit on opening tag",
+        "<a>hello</a>\n",
+        1,
+        "d i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "dit on closing tag",
+        "<a>hello</a>\n",
+        10,
+        "d i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "nested dit",
+        "<a><a>xy</a></a>\n",
+        6,
+        "d i t",
+        "<a><a></a></a>\n",
+        N,
+    ),
+    vim(
+        "counted dit",
+        "<a><b>xy</b></a>\n",
+        6,
+        "d 2 i t",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "counted dat",
+        "x<a><b>xy</b></a>y\n",
+        7,
+        "2 d a t",
+        "xy\n",
+        N,
+    ),
+    vim(
+        "tag count failure",
+        "<a>x</a>\n",
+        3,
+        "d 2 i t",
+        "<a>x</a>\n",
+        N,
+    ),
+    vim("empty dit", "<a></a>\n", 0, "d i t", "</a>\n", N),
+    vim(
+        "visual one character tag",
+        "<a><b>x</b></a>\n",
+        6,
+        "v i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual repeated inside tag",
+        "<a><b>xy</b></a>\n",
+        6,
+        "v i t i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual outer tag growth",
+        "<a><b>xy</b></a>\n",
+        6,
+        "v a t i t d",
+        "\n",
+        N,
+    ),
+    vim(
+        "visual tag count",
+        "<a><b>x</b></a>\n",
+        6,
+        "v 2 i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "tag case and quoted attribute",
+        "<A title='>'>hello</a>\n",
+        13,
+        "d i t",
+        "<A title='>'></a>\n",
+        N,
+    ),
+    vim("tag Unicode", "<a>é👩‍💻</a>\n", 3, "d i t", "<a></a>\n", N),
+    vim(
+        "tag failure cancels operator",
+        "hello\n",
+        0,
+        "d i t l",
+        "hello\n",
+        N,
+    ),
+    vim(
+        "tag undo",
+        "<a>hello</a>\n",
+        4,
+        "d i t u",
+        "<a>hello</a>\n",
+        N,
+    ),
+    vim(
+        "tag dot",
+        "<a>one</a><a>two</a>\n",
+        4,
+        "d i t f t .",
+        "<a></a><a></a>\n",
+        N,
+    ),
+    vim(
+        "visual line inside tag",
+        "<a>xy</a>\n",
+        4,
+        "V i t d",
+        "<a></a>\n",
+        N,
+    ),
+    vim(
+        "visual line around tag",
+        "x<a>xy</a>y\n",
+        5,
+        "V a t d",
+        "xy\n",
+        N,
+    ),
+    vim("3dl", "abcdef\n", 0, "3 d l", "def\n", N),
+    vim("2d3h", "abcdefgh\n", 7, "2 d 3 h", "ah\n", N),
+    vim("d2b", "one two three\n", 8, "d 2 b", "three\n", N),
+    vim("d0 no-op", "abc\n", 0, "d 0", "abc\n", N),
+    vim("d^ no-op", "  abc\n", 2, "d ^", "  abc\n", N),
+    vim("exclusive grapheme", "áb👩‍💻c\n", 2, "d h", "b👩‍💻c\n", N),
+    vim("exclusive case operator", "abcd\n", 2, "g ~ h", "aBcd\n", N),
+    vim("exclusive dot", "abcdef\n", 0, "d l .", "cdef\n", N),
+    vim(
+        "exclusive macro",
+        "abcdef\n",
+        0,
+        "q a d l q @ a",
+        "cdef\n",
+        N,
+    ),
+    vim(
+        "visual backward stays inclusive",
+        "one two\n",
+        4,
+        "v b d",
+        "wo\n",
+        N,
+    ),
+    vim("2dl", "abcd\n", 0, "2 d l", "cd\n", N),
+    vim("d2h", "abcd\n", 3, "d 2 h", "ad\n", N),
+    vim("dh at col 0", "abc\n", 0, "d h", "abc\n", N),
+    vim("d x (x is not a motion)", "abc\n", 0, "d x", "abc\n", N),
+    vim(
+        "dh at col 0 then j",
+        "one\ntwo\nthree\n",
+        0,
+        "d h j",
+        "one\ntwo\nthree\n",
+        N,
+    ),
+    vim(
+        "d3h from col 1 (partial move)",
+        "abcd\n",
+        1,
+        "d 3 h",
+        "bcd\n",
+        N,
+    ),
+    vim("dB", "x foo.bar\n", 8, "d B", "x r\n", N),
+    vim("d^", "  abc\n", 4, "d ^", "  c\n", N),
+    vim("dFx", "axbcd\n", 4, "d F x", "ad\n", N),
+    vim("dTx", "axbcd\n", 4, "d T x", "axd\n", N),
+    vim("cb", "one two\n", 4, "c b X Esc", "Xtwo\n", N),
+    vim("yb P", "one two\n", 4, "y b P", "one one two\n", N),
+    vim("di'", "a 'bc' d\n", 3, "d i '", "a '' d\n", N),
+    vim("da{", "f {x} g\n", 3, "d a {", "f  g\n", N),
+    vim("ci}", "f {x} g\n", 3, "c i } Y Esc", "f {Y} g\n", N),
+    vim("yiw P", "one two\n", 5, "y i w P", "one twotwo\n", N),
+    vim(
+        "3yy P",
+        "1\n2\n3\n4\n",
+        0,
+        "3 y y j P",
+        "1\n1\n2\n3\n2\n3\n4\n",
+        N,
+    ),
+    vim(">j", "a\nb\nc\n", 0, "> j", "  a\n  b\nc\n", N),
+    vim("V j >", "a\nb\nc\n", 0, "V j >", "  a\n  b\nc\n", N),
+    vim("v o", "abcd\n", 1, "v l o h d", "d\n", N),
+    vim(
+        "v p replaces",
+        "one two\n",
+        0,
+        "y w w v e p",
+        "one one \n",
+        N,
+    ),
+    vim("Y P", "one two\n", 4, "Y 0 P", "one two\none two\n", N),
+    vim("Y preserves column", "one two\n", 4, "Y x", "one wo\n", N),
+    vim(
+        "visual y leaves cursor at start",
+        "one two\n",
+        0,
+        "v e y x",
+        "ne two\n",
+        N,
+    ),
+    vim(
+        "yw leaves cursor at start",
+        "one two\n",
+        4,
+        "y w x",
+        "one wo\n",
+        N,
+    ),
+    vim(
+        "c Esc undo once",
+        "one two\n",
+        0,
+        "c w X Esc u",
+        "one two\n",
+        N,
+    ),
+    vim("dw u Ctrl-r", "one two\n", 0, "d w u Ctrl-r", "two\n", N),
+    vim("count i", "\n", 0, "3 i a b Esc", "ababab\n", N),
+    vim("count a", "abc\n", 1, "3 a X Esc", "abXXXc\n", N),
+    vim("count I", "  abc\n", 3, "3 I X Esc", "  XXXabc\n", N),
+    vim("count A", "abc\n", 1, "3 A X Esc", "abcXXX\n", N),
+    vim("count o", "abc\n", 0, "3 o X Esc", "abc\nX\nX\nX\n", N),
+    vim("count O", "abc\n", 0, "3 O X Esc", "X\nX\nX\nabc\n", N),
+    vim("count empty o", "abc\n", 0, "3 o Esc", "abc\n\n\n\n", N),
+    vim(
+        "count Insert backspace",
+        "  abc",
+        2,
+        "3 i x y Backspace z Esc",
+        "  xzxzxzabc",
+        N,
+    ),
+    vim(
+        "count Insert indent",
+        "  abc",
+        2,
+        "3 i x Ctrl-t y Esc",
+        "        xyxyxyabc",
+        N,
+    ),
+    vim(
+        "count Insert unindent",
+        "  abc",
+        2,
+        "3 i x Ctrl-d y Esc",
+        "xyxyxyabc",
+        N,
+    ),
+    vim(
+        "count Insert newline",
+        "abc",
+        0,
+        "3 i x Enter y Esc",
+        "x\nyx\nyx\nyabc",
+        N,
+    ),
+    vim(
+        "count stops on motion",
+        "abc",
+        1,
+        "3 i x Left y Esc",
+        "ayxbc",
+        N,
+    ),
+    vim(
+        "count stops outside insertion",
+        "abc",
+        2,
+        "3 i Backspace x Esc",
+        "axc",
+        N,
+    ),
+    // Visual-block. Expectations come from Vim 9.2 with tabstop=2.
+    vim(
+        "block delete",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l d",
+        "ad\nad\n",
+        N,
+    ),
+    vim(
+        "block delete reversed corners",
+        "abcd\nabcd\n",
+        7,
+        "Ctrl-v k h d",
+        "ad\nad\n",
+        N,
+    ),
+    vim("block x", "abcd\nabcd\n", 1, "Ctrl-v j l x", "ad\nad\n", N),
+    vim(
+        "block delete keeps short row",
+        "abcdef\nab\nabcdef\n",
+        3,
+        "Ctrl-v j j l d",
+        "abcf\nab\nabcf\n",
+        N,
+    ),
+    vim(
+        "block delete row inside block",
+        "abcdef\nabc\nabcdef\n",
+        2,
+        "Ctrl-v j j l l d",
+        "abf\nab\nabf\n",
+        N,
+    ),
+    vim(
+        "block dollar delete is ragged",
+        "abcdef\nab\nabcd\nx\n",
+        1,
+        "Ctrl-v $ j j d",
+        "a\na\na\nx\n",
+        N,
+    ),
+    vim(
+        "block D deletes to each end",
+        "abcdef\nabc\nabcd\n",
+        1,
+        "Ctrl-v j j D",
+        "a\na\na\n",
+        N,
+    ),
+    vim(
+        "block yank then P",
+        "abcd\nabcd\nxyz\nxyz\n",
+        1,
+        "Ctrl-v j l y j j P",
+        "abcd\nabcd\nxbcyz\nxbcyz\n",
+        N,
+    ),
+    vim(
+        "block yank then p",
+        "abcd\nabcd\nxyz\nxyz\n",
+        1,
+        "Ctrl-v j l y j j p",
+        "abcd\nabcd\nxybcz\nxybcz\n",
+        N,
+    ),
+    vim(
+        "block paste appends rows",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l y j p",
+        "abcd\nabbccd\n  bc\n",
+        N,
+    ),
+    vim(
+        "block paste pads short rows",
+        "abc\na\nab\n",
+        0,
+        "Ctrl-v j j l y $ p",
+        "abcab\na  a\nab ab\n",
+        N,
+    ),
+    vim(
+        "counted block paste",
+        "ab\nab\nxy\nxy\n",
+        0,
+        "Ctrl-v j l y 0 j j 3 p",
+        "ab\nab\nxabababy\nxabababy\n",
+        N,
+    ),
+    vim(
+        "block insert",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l I X Y Esc",
+        "aXYbcd\naXYbcd\n",
+        N,
+    ),
+    vim(
+        "block insert skips shorter rows",
+        "abcdef\nab\nabcdef\n",
+        3,
+        "Ctrl-v j j l I X Esc",
+        "abcXdef\nab\nabcXdef\n",
+        N,
+    ),
+    vim(
+        "block insert includes rows ending at the edge",
+        "abcd\nab\nabcd\n",
+        2,
+        "Ctrl-v j j I X Esc",
+        "abXcd\nabX\nabXcd\n",
+        N,
+    ),
+    vim(
+        "block insert into empty rows",
+        "abc\n\nabc\n",
+        0,
+        "Ctrl-v j j I X Esc",
+        "Xabc\nX\nXabc\n",
+        N,
+    ),
+    vim(
+        "block insert edits within the text",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j I X Left Y Esc",
+        "aYXbcd\naYXbcd\n",
+        N,
+    ),
+    vim(
+        "block insert backspace",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j I X Y Backspace Esc",
+        "aXbcd\naXbcd\n",
+        N,
+    ),
+    vim(
+        "block insert newline cancels copies",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j I X Enter Y Esc",
+        "aX\nYbcd\nabcd\n",
+        N,
+    ),
+    vim(
+        "block append pads short rows",
+        "abcdef\nab\nabcdef\n",
+        2,
+        "Ctrl-v j j l A X Esc",
+        "abcdXef\nab  X\nabcdXef\n",
+        N,
+    ),
+    vim(
+        "block dollar append",
+        "abcdef\nab\n\nabcd\n",
+        1,
+        "Ctrl-v $ j j j A X Esc",
+        "abcdefX\nabX\nX\nabcdX\n",
+        N,
+    ),
+    vim(
+        "block change",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l c X Y Esc",
+        "aXYd\naXYd\n",
+        N,
+    ),
+    vim(
+        "block change newline",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j c X Enter Y Esc",
+        "aX\nYcd\nacd\n",
+        N,
+    ),
+    vim(
+        "block change skips shorter rows",
+        "abcdef\na\nabcdef\n",
+        2,
+        "Ctrl-v j j l l c X Esc",
+        "abXf\na\nabXf\n",
+        N,
+    ),
+    vim(
+        "block dollar change",
+        "abcdef\nab\nabcd\n",
+        1,
+        "Ctrl-v $ j j c X Esc",
+        "aX\naX\naX\n",
+        N,
+    ),
+    vim(
+        "block replace",
+        "abcdef\nabc\nabcdef\n",
+        2,
+        "Ctrl-v j j l l r X",
+        "abXXXf\nabX\nabXXXf\n",
+        N,
+    ),
+    vim(
+        "block replace per cell over a tab",
+        "0123\n\tab\n0123\n",
+        0,
+        "Ctrl-v j j l r X",
+        "XX23\nXXab\nXX23\n",
+        N,
+    ),
+    vim(
+        "block toggle case",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l ~",
+        "aBCd\naBCd\n",
+        N,
+    ),
+    vim(
+        "block lowercase",
+        "ABCD\nABCD\n",
+        1,
+        "Ctrl-v j l u",
+        "AbcD\nAbcD\n",
+        N,
+    ),
+    vim(
+        "block uppercase",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l U",
+        "aBCd\naBCd\n",
+        N,
+    ),
+    vim(
+        "block shift right",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l >",
+        "a  bcd\na  bcd\n",
+        N,
+    ),
+    vim(
+        "counted block shift right",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l 2 >",
+        "a    bcd\na    bcd\n",
+        N,
+    ),
+    vim(
+        "block shift left",
+        "a    bcd\na    bcd\n",
+        1,
+        "Ctrl-v j l <",
+        "a  bcd\na  bcd\n",
+        N,
+    ),
+    vim(
+        "block corner switch",
+        "abcdef\nabcdef\nabcdef\n",
+        1,
+        "Ctrl-v l l j j o l d",
+        "abef\nabef\nabef\n",
+        N,
+    ),
+    vim(
+        "block horizontal corner switch",
+        "abcdef\nabcdef\nabcdef\n",
+        1,
+        "Ctrl-v l l j j O k d",
+        "aef\naef\nabcdef\n",
+        N,
+    ),
+    vim(
+        "block short row keeps desired column",
+        "abcdef\nab\nabcdef\n",
+        3,
+        "Ctrl-v j j d",
+        "abcef\nab\nabcef\n",
+        N,
+    ),
+    vim(
+        "block short row is the corner",
+        "abcdef\nab\nabcdef\n",
+        3,
+        "Ctrl-v j d",
+        "abef\nab\nabcdef\n",
+        N,
+    ),
+    vim(
+        "block to visual keeps corners",
+        "abcdef\nabcdef\n",
+        1,
+        "Ctrl-v j l v d",
+        "adef\n",
+        N,
+    ),
+    vim(
+        "block escape keeps cursor",
+        "abcdef\nab\nabcdef\n",
+        3,
+        "Ctrl-v j j l Esc x",
+        "abcdef\nab\nabcdf\n",
+        N,
+    ),
+    vim(
+        "block escape on short row",
+        "abcdef\nab\n",
+        3,
+        "Ctrl-v j Esc x",
+        "abcdef\na\n",
+        N,
+    ),
+    vim(
+        "block join",
+        "ab\ncd\nef\n",
+        0,
+        "Ctrl-v j J",
+        "ab cd\nef\n",
+        N,
+    ),
+    vim(
+        "block from visual",
+        "abcd\nabcd\n",
+        1,
+        "v j Ctrl-v l d",
+        "ad\nad\n",
+        N,
+    ),
+    vim(
+        "block keeps a partially covered wide glyph as a space",
+        "012345\n你abc\n012345\n",
+        1,
+        "Ctrl-v j j d",
+        "02345\n abc\n02345\n",
+        N,
+    ),
+    vim(
+        "block wide glyph endpoint widens",
+        "012345\n你abc\n012345\n",
+        7,
+        "Ctrl-v j d",
+        "012345\nabc\n2345\n",
+        N,
+    ),
+    vim(
+        "block partial tab",
+        "0123456789\n\tabc\n0123456789\n",
+        1,
+        "Ctrl-v j j l d",
+        "03456789\n bc\n03456789\n",
+        N,
+    ),
+    vim(
+        "block undo",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l d u",
+        "abcd\nabcd\n",
+        N,
+    ),
+    vim(
+        "block insert undo",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j I X Y Esc u",
+        "abcd\nabcd\n",
+        N,
+    ),
+    vim(
+        "block counted motion",
+        "abcdef\nabcdef\nabcdef\n",
+        0,
+        "Ctrl-v 2 j 2 l d",
+        "def\ndef\ndef\n",
+        N,
+    ),
+    vim(
+        "block word motion",
+        "ab cd\nab cd\n",
+        0,
+        "Ctrl-v j w d",
+        "d\nd\n",
+        N,
+    ),
+    vim(
+        "block delete repeats with dot",
+        "abcdef\nabcdef\nabcdef\nabcdef\n",
+        0,
+        "Ctrl-v j l d 0 j j .",
+        "cdef\ncdef\ncdef\ncdef\n",
+        N,
+    ),
+    vim(
+        "block insert repeats with dot",
+        "abcd\nabcd\nabcd\nabcd\n",
+        0,
+        "Ctrl-v j I X Esc j j .",
+        "Xabcd\nXabcd\nXabcd\nXabcd\n",
+        N,
+    ),
+    vim(
+        "block insert keeps a straddled wide glyph",
+        "0123\n界ab\n0123\n",
+        1,
+        "Ctrl-v j j I X Esc",
+        "0X123\n X界ab\n0X123\n",
+        N,
+    ),
+    vim(
+        "block append keeps a straddled wide glyph",
+        "0123\na界b\n0123\n",
+        1,
+        "Ctrl-v j j A X Esc",
+        "01X23\na X界b\n01X23\n",
+        N,
+    ),
+    vim(
+        "block put keeps a straddled wide glyph",
+        "xy\nxy\n0123\na界b\n",
+        0,
+        "Ctrl-v j l y j j l l P",
+        "xy\nxy\n01xy23\na xy界b\n",
+        N,
+    ),
+    vim(
+        "block shift starts at a straddled wide glyph",
+        "0123\na界b\n0123\n",
+        2,
+        "Ctrl-v j j >",
+        "01  23\na  界b\n01  23\n",
+        N,
+    ),
+    vim(
+        "block shift leaves whitespace after a straddled glyph",
+        "0123\na界  b\n0123\n",
+        2,
+        "Ctrl-v j j >",
+        "01  23\na  界  b\n01  23\n",
+        N,
+    ),
+    vim(
+        "block unindent scans after a straddled wide glyph",
+        "0123  x\na界    b\n0123  x\n",
+        2,
+        "Ctrl-v j j <",
+        "0123  x\na界  b\n0123  x\n",
+        N,
+    ),
+    vim(
+        "block insert copies the top row's growth after moving left",
+        "abcd\nabcd\n",
+        2,
+        "Ctrl-v j I Left Left Z Esc",
+        "Zabcd\nabbcd\n",
+        N,
+    ),
+    vim(
+        "block insert copies the top row's growth after moving right",
+        "abcd\nabcd\n",
+        2,
+        "Ctrl-v j I Q Right Z Esc",
+        "abQcZd\nabQccd\n",
+        N,
+    ),
+    vim(
+        "block search moves the corner",
+        "abcd\nabcd\nabxd\n",
+        0,
+        "Ctrl-v j / x Enter d",
+        "d\nd\nd\n",
+        N,
+    ),
+    vim(
+        "block backward search moves the corner",
+        "abxd\nabcd\nabcd\n",
+        10,
+        "Ctrl-v ? x Enter d",
+        "d\nd\nd\n",
+        N,
+    ),
+    vim(
+        "number increment leaves the caret on the last digit",
+        "x 41 y\n",
+        0,
+        "Ctrl-a x",
+        "x 4 y\n",
+        N,
+    ),
+    vim(
+        "number increment by a count",
+        "x 41 y\n",
+        0,
+        "5 Ctrl-a",
+        "x 46 y\n",
+        N,
+    ),
+    vim(
+        "number increment crosses zero",
+        "x -3 y\n",
+        0,
+        "5 Ctrl-a",
+        "x 2 y\n",
+        N,
+    ),
+    vim(
+        "number decrement below zero",
+        "x 3 y\n",
+        0,
+        "5 Ctrl-x",
+        "x -2 y\n",
+        N,
+    ),
+    vim(
+        "number increment keeps leading zeros",
+        "007\n",
+        0,
+        "Ctrl-a",
+        "008\n",
+        N,
+    ),
+    vim(
+        "number increment hexadecimal",
+        "0xff\n",
+        0,
+        "Ctrl-a",
+        "0x100\n",
+        N,
+    ),
+    vim(
+        "number increment binary",
+        "0b101\n",
+        0,
+        "Ctrl-a",
+        "0b110\n",
+        N,
+    ),
+    vim(
+        "number increment after a word",
+        "abc9\n",
+        0,
+        "Ctrl-a",
+        "abc10\n",
+        N,
+    ),
+    vim(
+        "number increment repeats with dot",
+        "1 2\n",
+        0,
+        "3 Ctrl-a .",
+        "7 2\n",
+        N,
+    ),
+    vim(
+        "visual number increment",
+        "1 1\n1 1\n1 1\n",
+        0,
+        "V j Ctrl-a x",
+        " 1\n2 1\n1 1\n",
+        N,
+    ),
+    vim(
+        "visual progressive increment",
+        "1\n1\n1\n",
+        0,
+        "V j j g Ctrl-a",
+        "2\n3\n4\n",
+        N,
+    ),
+    vim(
+        "block number increment",
+        "1 1\n1 1\n",
+        2,
+        "Ctrl-v j Ctrl-a x",
+        "1 \n1 2\n",
+        N,
+    ),
+    vim(
+        "visual increment without a number leaves visual",
+        "ab\nab\n",
+        0,
+        "v j Ctrl-a x",
+        "b\nab\n",
+        N,
+    ),
+    vim(
+        "gv reselects a characterwise area",
+        "abcd\nabcd\n",
+        1,
+        "v l Esc 0 g v d",
+        "ad\nabcd\n",
+        N,
+    ),
+    vim(
+        "gv reselects a linewise area",
+        "abcd\nabcd\nabcd\n",
+        0,
+        "V j Esc G g v d",
+        "abcd\n",
+        N,
+    ),
+    vim(
+        "gv reselects a block",
+        "abcd\nabcd\n",
+        1,
+        "Ctrl-v j l Esc 0 g v d",
+        "ad\nad\n",
+        N,
+    ),
+    vim(
+        "gv reselects a ragged block",
+        "abcd\nab\nabc\n",
+        1,
+        "Ctrl-v j j $ Esc 0 g v d",
+        "a\na\na\n",
+        N,
+    ),
+    vim(
+        "gv follows lines inserted above",
+        "abcd\nabcd\n",
+        6,
+        "v l Esc g g O Z Esc g v d",
+        "Z\nabcd\nad\n",
+        N,
+    ),
+    vim(
+        "gi inserts where Insert ended",
+        "abcd\n",
+        0,
+        "i X Esc 0 g i Y Esc",
+        "XYabcd\n",
+        N,
+    ),
+    vim(
+        "gi after appending at the line end",
+        "ab\n",
+        0,
+        "A X Esc 0 g i Y Esc",
+        "abXY\n",
+        N,
+    ),
+    differs(
+        "the last Visual area follows edits within its own line; Vim keeps its \
+         old columns",
+        "gv follows an insert on its line",
+        "abcd\n",
+        2,
+        "v l Esc 0 i X Esc g v d",
+        "Xab\n",
+        N,
+    ),
+    vim(
+        "block put replaces each row with a characterwise register",
+        "abcd\nabcd\nxy\n",
+        10,
+        "y i w g g 0 l Ctrl-v j l p",
+        "axyd\naxyd\nxy\n",
+        N,
+    ),
+    vim(
+        "block put of a linewise register puts the lines below",
+        "abcd\nabcd\nxy\n",
+        10,
+        "y y g g 0 l Ctrl-v j l p",
+        "ad\nad\nxy\nxy\n",
+        N,
+    ),
+    vim(
+        "block put of a block replaces row by row",
+        "abcd\nabcd\nxy\nzw\n",
+        10,
+        "Ctrl-v j l y g g 0 l Ctrl-v j l p",
+        "axyd\nazwd\nxy\nzw\n",
+        N,
+    ),
+    vim(
+        "visual line increment from mid-line",
+        "1 x\n2 y\n",
+        2,
+        "V j Ctrl-a x",
+        " x\n3 y\n",
+        N,
+    ),
+    vim(
+        "visual line progressive increment from mid-line",
+        "1 x\n2 y\n",
+        2,
+        "V j g Ctrl-a",
+        "2 x\n4 y\n",
+        N,
+    ),
+    vim(
+        "hexadecimal decrement keeps its width",
+        "0x10\n",
+        0,
+        "Ctrl-x",
+        "0x0f\n",
+        N,
+    ),
+    vim(
+        "binary decrement keeps its width",
+        "0b100\n",
+        0,
+        "Ctrl-x",
+        "0b011\n",
+        N,
+    ),
+    vim(
+        "hexadecimal with many leading zeros",
+        "0x00000000000000000001\n",
+        0,
+        "Ctrl-a",
+        "0x00000000000000000002\n",
+        N,
+    ),
+    vim(
+        "visual increment reads only the selected digits",
+        "12345\n",
+        2,
+        "v l Ctrl-a",
+        "12355\n",
+        N,
+    ),
+    vim(
+        "visual increment ignores an unselected sign",
+        "x -5\n",
+        3,
+        "v Ctrl-a",
+        "x -6\n",
+        N,
+    ),
+    vim(
+        "visual increment includes a selected sign",
+        "x -5\n",
+        2,
+        "v l Ctrl-a",
+        "x -4\n",
+        N,
+    ),
+    vim(
+        "progressive increment skips rows without numbers",
+        "1\nx\n1\n",
+        0,
+        "V j j g Ctrl-a",
+        "2\nx\n3\n",
+        N,
+    ),
+    vim(
+        "block put of a shorter block register",
+        "abcd\nabcd\nabcd\nX\nY\n",
+        15,
+        "Ctrl-v j y g g 0 l Ctrl-v j j l p",
+        "aXd\naYd\nad\nX\nY\n",
+        N,
+    ),
+    vim(
+        "block put of multi-line characterwise text",
+        "ab\ncd\nwxyz\nwxyz\nwxyz\n",
+        0,
+        "v j y 0 j j l Ctrl-v j l p",
+        "ab\ncd\nwab\ncz\nwz\nwxyz\n",
+        N,
+    ),
+    vim(
+        "block put of counted multi-line text",
+        "ab\ncd\nwxyz\nwxyz\n",
+        0,
+        "v j y 0 j j l Ctrl-v j l 2 p",
+        "ab\ncd\nwab\ncab\ncz\nwz\n",
+        N,
+    ),
+    vim(
+        "block put of multi-line text over a short row",
+        "ab\ncd\nwxyz\na\nwxyz\n",
+        0,
+        "v j y 0 j j l l Ctrl-v j j p",
+        "ab\ncd\nwxab\ncz\na\nwxz\n",
+        N,
+    ),
+    vim(
+        "block put of multi-line text from a short top row",
+        "ab\ncd\na\nwxyz\nwxyz\n",
+        0,
+        "v j y 0 j j j j l l Ctrl-v k k p",
+        "ab\ncd\naab\nc\nwz\nwz\n",
+        N,
+    ),
+    differs(
+        "`.` replays the keys that formed the block, so a word motion measures \
+         the new text; Vim repeats a block of the same size",
+        "block dot repeats the motions",
+        "abc de\nabc de\nab cdef\nab cdef\n",
+        0,
+        "Ctrl-v j w d j j .",
+        "e\ne\ndef\ndef\n",
+        N,
+    ),
+    vim(
+        "block yank register",
+        "abcd\nabcd\nx\n",
+        1,
+        "Ctrl-v j l \" a y j j \" a p",
+        "abcd\nabcd\nxbc\n bc\n",
+        N,
+    ),
+];
+
+#[test]
+fn prototype_matches_vim_except_for_recorded_differences_and_gaps() {
+    let mut failures = Vec::new();
+    for case in CASES {
+        let (_root, mut editor) = editor(case.text, case.start);
+        press(&mut editor, case.keys);
+        let text = editor.active_text();
+        let mode = editor.mode_display_name().to_owned();
+        let matches = text == case.expected && mode == case.mode;
+        let verdict = match (&case.kind, matches) {
+            (Kind::Vim, true) => "PASS".to_owned(),
+            (Kind::Differs(reason), true) => format!("DIFFERS  {reason}"),
+            (Kind::Vim | Kind::Differs(_), false) => {
+                failures.push(format!(
+                    "{}: keys {:?} gave {text:?} in {mode}, expected {:?} in {}; status {:?}",
+                    case.label,
+                    case.keys,
+                    case.expected,
+                    case.mode,
+                    editor.status()
+                ));
+                "FAIL".to_owned()
+            }
+        };
+        println!(
+            "{:34} {:20} {text:?} {mode}  {verdict}",
+            case.label, case.keys
+        );
+    }
+    let count = |wanted: fn(&Kind) -> bool| CASES.iter().filter(|case| wanted(&case.kind)).count();
+    println!(
+        "{} cases: {} match Vim, known differences {}",
+        CASES.len(),
+        count(|kind| matches!(kind, Kind::Vim)),
+        count(|kind| matches!(kind, Kind::Differs(_))),
+    );
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Prints the mode, selections and status after each step, for exploring
+/// behaviour that the case table does not pin down. `files` are created in the
+/// editor's project root first.
+fn probe(text: &str, start: usize, files: &[&str], steps: &[&str]) {
+    let (root, mut editor) = editor(text, start);
+    for file in files {
+        std::fs::write(root.path().join(file), "").unwrap();
+    }
+    for keys in steps {
+        for key in KeySequence::parse(keys).unwrap().as_slice() {
+            let _ = editor.handle_input(InputEvent::Key(*key));
+        }
+        editor.snapshot(100, 30);
+        let ranges: Vec<_> = editor
+            .active_selection()
+            .ranges()
+            .iter()
+            .map(|range| (range.anchor, range.head))
+            .collect();
+        println!(
+            "after {keys:14} mode={:8} ranges={ranges:?} status={:?}",
+            editor.mode_display_name(),
+            editor.status()
+        );
+    }
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_search() {
+    probe(
+        "fa fb\nx f\nfc\n",
+        0,
+        &[],
+        &["/", "f", "Enter", "Esc", "j", "x"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_jumps() {
+    probe(
+        "1\n2\n3\n4\n",
+        0,
+        &[],
+        &["G", "Ctrl-o", "3 g g", "Ctrl-o", "Ctrl-i"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_directory() {
+    probe(
+        "x\n",
+        0,
+        &["alpha.txt", "beta.txt", "gamma.txt"],
+        &[
+            "Space e", "j", "k", "G", "g g", "v", "j", "Esc", "/", "Esc", "Ctrl-o",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_help() {
+    probe(
+        "x\n",
+        0,
+        &[],
+        &["Space ?", "j", "w", "v", "e", "y", "Esc", "q"],
+    );
+}
+
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_insert_and_replace() {
+    probe(
+        "x\n",
+        0,
+        &[],
+        &["i", "a", "Esc", "R", "b", "Esc", "Space e", "i"],
+    );
+}
+
+/// #182 gap 5: Runyte keys showing through in Vim modes. Since the operator
+/// submodes stopped inheriting `modal-keys`, `d x` reports no binding.
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_runyte_keys_in_vim_modes() {
+    probe("one two\none\n", 0, &[], &["d x", "Esc", "v", "n", "Esc"]);
+}
+
+/// Starts on the last line so `Alt-C` has lines above to copy the cursor to.
+#[test]
+#[ignore = "exploration probe; run with --ignored --nocapture"]
+fn probe_multiple_cursors() {
+    probe(
+        "one\none\none\n",
+        8,
+        &[],
+        &[
+            "Alt-C", "Alt-C", "i", "X", "Esc", "Esc", "v", "e", "Space s", "Esc",
+        ],
+    );
+}
+
+/// Compile cost against a default configuration. Use `benchmarks/` for numbers
+/// worth recording; this is a quick comparison in the current profile.
+#[test]
+#[ignore = "timing probe; run with --release --ignored --nocapture"]
+fn probe_compile_time() {
+    let keymap = runyte::keymap::default_keymap();
+    for (label, config) in [
+        (
+            "defaults, one bind",
+            serde_yaml::from_str("keys: {bind: {normal: {F5: save}}}").unwrap(),
+        ),
+        ("vim prototype", config()),
+    ] {
+        let _ = runyte::keymap::configured::compile_configuration(&config, keymap);
+        let start = Instant::now();
+        let compiled = runyte::keymap::configured::compile_configuration(&config, keymap);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        println!(
+            "{label:20} {:>8.1} ms  {} bindings",
+            start.elapsed().as_secs_f64() * 1000.0,
+            compiled.keymap.bindings().len()
+        );
+    }
+}
+
+#[test]
+fn pair_motion_keeps_grapheme_boundaries() {
+    let (_root, mut editor) = editor("(\u{0600})\n", 0);
+    press(&mut editor, "%");
+    assert_eq!(editor.active_selection().primary().head, 1);
+    let (_root, mut editor) = self::editor("(\u{0600})\n", 0);
+    press(&mut editor, "v %");
+    assert_eq!(editor.active_selection().primary().head, 1);
+}
+
+#[test]
+fn counted_character_edits_keep_graphemes_and_one_undo_unit() {
+    use runyte::selection::Range;
+    for (text, heads, keys, expected) in [
+        ("a\u{301}👩\u{200d}💻z\n", vec![0], "2 x", "z\n"),
+        ("a\u{301}👩\u{200d}💻z\n", vec![0], "2 r X", "XXz\n"),
+        ("ßab\n", vec![0], "~", "SSab\n"),
+        ("abcdef\nABCDEFG\n", vec![0, 7], "3 x", "def\nDEFG\n"),
+        ("ab\nABCDEF\n", vec![0, 3], "3 r X", "ab\nABCDEF\n"),
+    ] {
+        let (_root, mut editor) = editor(text, heads[0]);
+        let original = Selection::new(heads.into_iter().map(Range::point).collect(), 0);
+        editor.set_active_selection(original.clone());
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        if expected != text {
+            press(&mut editor, "u");
+            assert_eq!(editor.active_text(), text, "undo {keys}");
+        }
+    }
+    let (_root, mut editor) = editor("ßab\n", 0);
+    press(&mut editor, "~ x");
+    assert_eq!(editor.active_text(), "SSb\n");
+}
+
+#[test]
+fn runyte_selection_edits_still_leave_the_count_for_a_later_motion() {
+    let root = OwnedTempDir::new().unwrap();
+    let config: Config = serde_yaml::from_str(
+        "editor: {scratch_markdown: false}\nkeys: {bind: {normal: {F6: [cut-selection, move-right]}}}",
+    ).unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
+    assert!(editor.key_configuration_errors().is_empty());
+    editor
+        .apply_transaction(Transaction::insert(0, "abcdefgh\n"))
+        .unwrap();
+    editor.set_active_selection(Selection::point(0));
+    press(&mut editor, "3 F6");
+    assert_eq!(editor.active_text(), "bcdefgh\n");
+    assert_eq!(editor.active_selection().primary().head, 3);
+}
+
+#[test]
+fn tag_objects_keep_whole_graphemes_at_markup_boundaries() {
+    for (text, start, keys, expected) in [
+        ("\u{600}<a>x</a>!", 4, "v a t", "!"),
+        ("<a>\u{301}x</a>", 4, "v i t", "<a</a>"),
+        ("<a>x</a>\u{301}!", 3, "v a t", "!"),
+    ] {
+        let (_root, mut editor) = editor(text, start);
+        press(&mut editor, keys);
+        let source = runyte::text::Text::from(text);
+        for range in editor.active_selection().ranges() {
+            assert_eq!(source.grapheme_floor(range.anchor), range.anchor);
+            assert_eq!(source.grapheme_floor(range.head), range.head);
+        }
+        press(&mut editor, "d");
+        assert_eq!(editor.active_text(), expected);
+    }
+}
+
+#[test]
+fn reindent_operators_use_selected_lines_and_one_undo_group() {
+    for (keys, expected) in [
+        ("= =", "fn f() {\n  if ready {\nwork();\n}\n}\n"),
+        ("= j", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("2 = =", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("V j =", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("= G", "fn f() {\n  if ready {\n    work();\n  }\n}\n"),
+    ] {
+        let root = OwnedTempDir::new().unwrap();
+        let original = "fn f() {\nif ready {\nwork();\n}\n}\n";
+        std::fs::write(root.path().join("indent.rs"), original).unwrap();
+        let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+        assert!(
+            editor.key_configuration_errors().is_empty(),
+            "{:?}",
+            editor.key_configuration_errors()
+        );
+        editor
+            .execute(runyte::command::parse_colon_command("open indent.rs").unwrap())
+            .unwrap();
+        editor.snapshot(100, 30);
+        editor.set_active_selection(Selection::point(9));
+        press(&mut editor, keys);
+        assert_eq!(
+            editor.active_text(),
+            expected,
+            "{keys}: {}",
+            editor.status()
+        );
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), original, "undo {keys}");
+    }
+}
+
+#[test]
+fn reindent_dot_repeats_the_operator_as_a_separate_undo_unit() {
+    let root = OwnedTempDir::new().unwrap();
+    let original = "fn f() {\na();\nb();\n}\n";
+    std::fs::write(root.path().join("indent.rs"), original).unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+    editor
+        .execute(runyte::command::parse_colon_command("open indent.rs").unwrap())
+        .unwrap();
+    editor.snapshot(100, 30);
+    editor.set_active_selection(Selection::point(9));
+    press(&mut editor, "= = j .");
+    assert_eq!(editor.active_text(), "fn f() {\n  a();\n  b();\n}\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), "fn f() {\n  a();\nb();\n}\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
+}

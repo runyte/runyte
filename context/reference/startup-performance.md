@@ -18,6 +18,89 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-05 — Vim-style preset
+
+[PR #207](https://github.com/runyte/runyte/pull/207) ships `keys.preset: vim`
+([#182](https://github.com/runyte/runyte/issues/182)). The preset adds its own
+modes for every buffer type, so a configuration that selects it runs mode-flow
+verification, and the verified-keymap marker from PR #204 applies to it as to
+any configured keymap: the first start after a configuration or editor-build
+change verifies in full, and later starts trust the marker. Both harnesses ran
+on Linux x86-64 against commit `10e70d34` with ten alternating rounds after a
+discarded warm-up. The preset has no older binary to compare with, so the
+readiness baseline is the same binary with the default Runyte keys.
+
+First application construction, median milliseconds (`vim-defaults-on`, the
+acceptance fixture, for comparison):
+
+| Profile | Configuration | No store | Miss | Hit | Miss flow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| debug | vim-defaults-on | 2358.962 | 2377.877 | 1873.074 | 494.510 |
+| debug | vim-preset | 5278.877 | 5338.930 | 790.605 | 4530.502 |
+| release | vim-defaults-on | 224.156 | 224.218 | 167.423 | 56.205 |
+| release | vim-preset | 573.663 | 569.898 | 77.206 | 491.210 |
+
+Terminal readiness, median milliseconds, through the decoded-PTY edit-and-save
+contract:
+
+| Profile | Default keys | Preset, miss | Preset, hit |
+| --- | ---: | ---: | ---: |
+| debug | 77.655 | 5558.536 | 893.835 |
+| release | 28.312 | 626.934 | 110.846 |
+
+Flow verification is most of a cold start: about 491 ms of the preset's
+570 ms construction in release, against 56 ms for the acceptance fixture,
+because each specialized buffer type's mode inherits the Vim keys and is
+analysed in both fast-pane variants. It is paid once per configuration and
+editor build; warm starts perform no flow work, and the preset's warm
+construction is faster than the acceptance fixture's. A trusted-preset
+shortcut that would skip the first verification was considered and not
+taken, so that every keymap is verified on the machine that runs it. Hits left
+the marker unchanged. One-minute load stayed between 0.96 and 2.41 across both
+harnesses. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-vim-preset-debug-2026-12-05.json),
+[release construction](../../benchmarks/results/verified-keymaps-vim-preset-release-2026-12-05.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-debug-2026-12-05.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-release-2026-12-05.json),
+with binary hashes.
+
+### Linux ARM64
+
+The same harnesses ran on a GitHub-hosted `ubuntu-24.04-arm` runner (4 CPUs,
+rustc 1.97.1) through `.github/workflows/keymap-benchmark.yml`, run
+[47510196398](https://github.com/runyte/runyte/actions/runs/47510196398), with
+candidate `fa0529a8` (the same source as `10e70d34` plus these records'
+harness metadata) and `cases=vim-preset`.
+
+First application construction, median milliseconds:
+
+| Profile | Configuration | No store | Miss | Hit | Miss flow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| debug | vim-defaults-on | 7024.529 | 7050.276 | 5726.578 | 1314.952 |
+| debug | vim-preset | 16105.887 | 16113.121 | 2353.842 | 13755.414 |
+| release | vim-defaults-on | 368.865 | 373.080 | 272.033 | 98.651 |
+| release | vim-preset | 970.880 | 976.287 | 126.120 | 847.484 |
+
+Terminal readiness, median milliseconds:
+
+| Profile | Default keys | Preset, miss | Preset, hit |
+| --- | ---: | ---: | ---: |
+| debug | 176.816 | 16873.468 | 2625.671 |
+| release | 37.436 | 1062.581 | 170.063 |
+
+The proportions match the x86-64 host: flow verification is about 87% of the
+preset's cold construction, paid once per configuration and build, and hits
+perform no flow work and leave the marker unchanged. One-minute load stayed
+between 1.05 and 1.64. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-vim-preset-arm64-debug-2026-12-05.json),
+[release construction](../../benchmarks/results/verified-keymaps-vim-preset-arm64-release-2026-12-05.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-arm64-debug-2026-12-05.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-arm64-release-2026-12-05.json),
+copied unmodified from the run's artifacts, with
+[run provenance](../../benchmarks/results/verified-keymaps-vim-preset-arm64-provenance-2026-12-05.json)
+holding the commits, runner details and binary hashes. Absolute times do not
+compare with the x86-64 host.
+
 ## 2026-12-04 — Cross-process keymap verification (in progress)
 
 [PR #204](https://github.com/runyte/runyte/pull/204) remembers only raw-clean

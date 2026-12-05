@@ -164,6 +164,7 @@ impl App {
         let outer = self.selection_action_depth == 0;
         if outer {
             self.check_append_insert();
+            self.check_counted_insert();
             self.finish_selection_drag();
             // Do not clone an oversized selection, or retain a history with
             // an unrecordable gap. Terminal visits leave buffer history alone.

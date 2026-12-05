@@ -20,7 +20,163 @@ use super::{
 };
 use crate::input::InputEvent;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CharacterFind {
+    character: char,
+    forward: bool,
+    till: bool,
+    line_local: bool,
+}
+
 impl App {
+    pub(super) fn resolve_motion_exclusivity(
+        &self,
+        option: Option<crate::keymap::program::Exclusivity>,
+        command: crate::command::CommandId,
+    ) -> bool {
+        use crate::command::descriptor::MotionDirection;
+        use crate::keymap::program::Exclusivity;
+        match option {
+            Some(Exclusivity::Exclusive) => true,
+            Some(Exclusivity::Backward) => {
+                let crate::command::CommandId::Editor(command) = command else {
+                    return false;
+                };
+                match command.motion_direction() {
+                    Some(MotionDirection::Forward) => false,
+                    Some(MotionDirection::Backward) => true,
+                    Some(MotionDirection::LastFind) => {
+                        self.last_character_find.is_some_and(|find| !find.forward)
+                    }
+                    Some(MotionDirection::ReverseLastFind) => {
+                        self.last_character_find.is_some_and(|find| find.forward)
+                    }
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn repeat_character_find(&mut self, reverse: bool, count: usize) {
+        let Some(mut find) = self.last_character_find else {
+            self.action_failed("no character find to repeat");
+            return;
+        };
+        find.forward ^= reverse;
+        self.run_character_find(find, count, true);
+    }
+
+    pub(super) fn find_character_on_line(
+        &mut self,
+        character: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) {
+        let find = CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: true,
+        };
+        self.last_character_find = Some(find);
+        self.run_character_find(find, count, false);
+    }
+
+    fn run_character_find(&mut self, find: CharacterFind, count: usize, repeated: bool) {
+        let buffer = self.active_buffer();
+        let extend = self.motion_extends();
+        let mut missed = false;
+        let mut matched = false;
+        let selection = self.active().selection.transform(|range| {
+            let row = buffer.offset_to_row(range.head);
+            let start = buffer.line_to_offset(row);
+            let end = start + buffer.line_len(row);
+            let destination = |offset| {
+                if find.till && !find.line_local {
+                    if find.forward {
+                        previous_offset(buffer, offset).unwrap_or(range.head)
+                    } else {
+                        next_offset(buffer, offset).unwrap_or(range.head)
+                    }
+                } else if find.till {
+                    if find.forward {
+                        buffer.previous_grapheme(offset)
+                    } else {
+                        buffer.next_grapheme(offset)
+                    }
+                } else {
+                    offset
+                }
+            };
+            let accepts = |offset: &usize| {
+                buffer.char_at(*offset) == Some(find.character)
+                    && !(repeated
+                        && count.max(1) == 1
+                        && find.till
+                        && destination(*offset) == range.head)
+            };
+            // Count delimiters, then adjust the final match once. Repeating
+            // till skips its adjacent delimiter rather than finding it again.
+            let found = if find.forward && find.line_local {
+                let mut position = buffer.next_grapheme(range.head).min(end);
+                crate::grapheme::clusters(buffer.text().rope().slice(position..end).chars())
+                    .map(|cluster| {
+                        let offset = position;
+                        position += cluster.chars;
+                        offset
+                    })
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            } else if find.line_local {
+                std::iter::successors(
+                    (range.head > start).then(|| buffer.previous_grapheme(range.head)),
+                    |offset| (*offset > start).then(|| buffer.previous_grapheme(*offset)),
+                )
+                .filter(accepts)
+                .nth(count.max(1) - 1)
+            } else if find.forward {
+                offsets_after(buffer, range.head)
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            } else {
+                offsets_before(buffer, range.head)
+                    .filter(accepts)
+                    .nth(count.max(1) - 1)
+            };
+            let Some(target) = found.map(destination) else {
+                missed = true;
+                return range;
+            };
+            matched = true;
+            if extend {
+                range.extend_to(target)
+            } else {
+                Range::point(target)
+            }
+        });
+        if missed {
+            self.action_failed(format!("character not found: {}", find.character));
+            return;
+        }
+        if !matched {
+            return;
+        }
+        let exclusive = self.step_exclusive && extend;
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(if exclusive {
+            SelectionSemantics::ExclusiveMotion
+        } else {
+            SelectionSemantics::Runyte
+        });
+        pane.preserve_scroll = false;
+        // An adjacent forward till target can leave the caret stationary yet
+        // successfully select the current character for an operator.
+        self.grammar.note_binding_effect();
+    }
+
     /// The keys a command is reached by, for a message that has to name one.
     pub(super) fn binding_label(&self, command: EditorCommand) -> String {
         self.keymap
@@ -60,6 +216,7 @@ impl App {
                         text,
                         linewise,
                         directory: None,
+                        block: None,
                     },
                     count,
                 ) else {
@@ -158,6 +315,7 @@ impl App {
                     text: reference,
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
                 super::editing::Paste::AfterOrReplace,
                 false,
@@ -226,6 +384,14 @@ impl App {
         self.last_recorded_macro = Some(register);
         let length = self.macros.get(&register).map_or(0, Vec::len);
         self.status(format!("recorded macro @{register}; {length} input(s)"));
+    }
+
+    pub(super) fn replay_last_macro(&mut self, count: usize) -> Result<()> {
+        let Some(register) = self.last_replayed_macro else {
+            self.action_failed("no macro has been replayed");
+            return Ok(());
+        };
+        self.replay_macro(register, count)
     }
 
     pub(super) fn replay_macro(&mut self, register: char, count: usize) -> Result<()> {
@@ -327,6 +493,11 @@ impl App {
             return Ok(());
         }
 
+        // Only an admitted recorded replay changes the remembered register.
+        // Recording, configured macros, failed admission and dot leave it alone.
+        if let MacroReplayIdentity::Recorded(register) = &register {
+            self.last_replayed_macro = Some(*register);
+        }
         let frame = MacroReplayFrame {
             register: register.clone(),
             inputs: inputs.to_vec(),
@@ -412,6 +583,7 @@ impl App {
                     let result = self.execute(invocation).map(|_| ());
                     self.capturing_change_input = false;
                     self.executing_program = previous;
+                    self.record_visual_mark();
                     if finished || result.is_err() || self.status_error || self.sequence_halted {
                         self.finish_program_undo(
                             result.is_ok() && !self.status_error && !self.sequence_halted,
@@ -430,11 +602,13 @@ impl App {
                     result
                 }
             };
+            self.settle_one_command_mode();
             self.finish_change_input(outcome.is_ok());
             if let Err(error) = outcome {
                 self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
+                self.command_mode = None;
                 self.reset_program_input();
                 return Err(error);
             }
@@ -445,6 +619,7 @@ impl App {
                 self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
+                self.command_mode = None;
                 self.reset_program_input();
                 return Ok(true);
             }
@@ -463,30 +638,40 @@ impl App {
         Ok(true)
     }
 
-    /// Drops exhausted top frames without consuming the next action, then
-    /// releases input ownership immediately when the complete root is done.
-    fn finish_macro_replay_if_exhausted(&mut self) -> bool {
-        let Some(replay) = self.macro_replay.as_mut() else {
-            return false;
-        };
-        if !replay.commands.is_empty() {
-            return false;
-        }
-        while replay
-            .frames
-            .last()
-            .is_some_and(|frame| frame.inputs.is_empty() || frame.repetitions_remaining == 0)
-        {
-            let repeated = replay
+    /// Drops exhausted top frames without consuming the caller's next action.
+    fn prune_exhausted_macro_frames(&mut self) {
+        loop {
+            let exhausted = self.macro_replay.as_ref().is_some_and(|replay| {
+                replay.commands.is_empty()
+                    && replay.frames.last().is_some_and(|frame| {
+                        frame.inputs.is_empty() || frame.repetitions_remaining == 0
+                    })
+            });
+            if !exhausted {
+                break;
+            }
+            let repeated = self
+                .macro_replay
+                .as_mut()
+                .unwrap()
                 .frames
                 .pop()
                 .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
             if repeated {
                 self.finish_repeat_undo();
-                return self.finish_macro_replay_if_exhausted();
             }
+            // Return before fetching the caller's next text or command.
+            self.settle_one_command_mode();
         }
-        if !replay.commands.is_empty() || !replay.frames.is_empty() {
+    }
+
+    fn finish_macro_replay_if_exhausted(&mut self) -> bool {
+        self.prune_exhausted_macro_frames();
+        if self
+            .macro_replay
+            .as_ref()
+            .is_none_or(|replay| !replay.commands.is_empty() || !replay.frames.is_empty())
+        {
             return false;
         }
         let replay = self
@@ -499,58 +684,45 @@ impl App {
                 replay.root_register, replay.processed_work
             ));
         }
+        self.settle_one_command_mode();
         true
     }
 
     fn next_macro_replay_action(&mut self) -> Option<(MacroReplayAction, usize)> {
-        loop {
-            let replay = self.macro_replay.as_mut()?;
-            if let Some(command) = replay.commands.last_mut() {
-                if replay.remaining_work == 0 {
-                    replay.abort_reason =
-                        Some(Self::macro_replay_limit_reason(replay.processed_work));
-                    return None;
-                }
-                let invocation = command.invocation.clone();
-                let owner = command.program_undo.take();
-                command.repetitions_remaining -= 1;
-                let finished = command.repetitions_remaining == 0;
-                if command.repetitions_remaining == 0 {
-                    replay.commands.pop();
-                }
-                return Some((MacroReplayAction::Command(invocation, owner, finished), 1));
-            }
-            let frame = replay.frames.last_mut()?;
-            if frame.inputs.is_empty() || frame.repetitions_remaining == 0 {
-                let repeated = replay
-                    .frames
-                    .pop()
-                    .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
-                if repeated {
-                    self.finish_repeat_undo();
-                }
-                continue;
-            }
-
-            if let Some((count, register)) = frame.prefix.take() {
-                self.grammar.set_repeat_count(count);
-                self.selected_register = register;
-                self.change_register_prefix = Some(register);
-            }
-            let work =
-                Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
-            if work > replay.remaining_work {
+        self.prune_exhausted_macro_frames();
+        let replay = self.macro_replay.as_mut()?;
+        if let Some(command) = replay.commands.last_mut() {
+            if replay.remaining_work == 0 {
                 replay.abort_reason = Some(Self::macro_replay_limit_reason(replay.processed_work));
                 return None;
             }
-            let input = frame.inputs[frame.next_input].clone();
-            frame.next_input += 1;
-            if frame.next_input == frame.inputs.len() {
-                frame.next_input = 0;
-                frame.repetitions_remaining -= 1;
+            let invocation = command.invocation.clone();
+            let owner = command.program_undo.take();
+            command.repetitions_remaining -= 1;
+            let finished = command.repetitions_remaining == 0;
+            if command.repetitions_remaining == 0 {
+                replay.commands.pop();
             }
-            return Some((MacroReplayAction::Input(input), work));
+            return Some((MacroReplayAction::Command(invocation, owner, finished), 1));
         }
+        let frame = replay.frames.last_mut()?;
+        if let Some((count, register)) = frame.prefix.take() {
+            self.grammar.set_repeat_count(count);
+            self.selected_register = register;
+            self.change_register_prefix = Some(register);
+        }
+        let work = Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
+        if work > replay.remaining_work {
+            replay.abort_reason = Some(Self::macro_replay_limit_reason(replay.processed_work));
+            return None;
+        }
+        let input = frame.inputs[frame.next_input].clone();
+        frame.next_input += 1;
+        if frame.next_input == frame.inputs.len() {
+            frame.next_input = 0;
+            frame.repetitions_remaining -= 1;
+        }
+        Some((MacroReplayAction::Input(input), work))
     }
 
     pub(super) fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
@@ -650,6 +822,7 @@ impl App {
             return false;
         };
         self.reset_program_input();
+        self.finish_one_command_mode();
         self.status(format!(
             "macro replay @{} cancelled after {} work unit(s)",
             replay.root_register, replay.processed_work
@@ -663,6 +836,7 @@ impl App {
         self.finish_deferred_program_undo();
         self.macro_replay = None;
         self.reset_program_input();
+        self.finish_one_command_mode();
         self.action_failed(reason);
     }
 
@@ -990,7 +1164,7 @@ impl App {
         };
         let total = matches.len();
         let selection = if extend {
-            let existing = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+            let existing = if self.active().selection_semantics().is_half_open() {
                 self.half_open_to_inclusive(self.active().selection.clone())
             } else {
                 self.active().selection.clone()
@@ -1019,6 +1193,12 @@ impl App {
     }
 
     pub(super) fn find_character(&mut self, character: char, forward: bool, till: bool) {
+        self.last_character_find = Some(CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: false,
+        });
         let buffer = self.active_buffer();
         let extend = self.motion_extends();
         let mut missed = false;
@@ -1065,6 +1245,12 @@ impl App {
     /// it for `t` and `T`, as Helix's find motions do. Like the caret-moving
     /// finds, it takes no count.
     pub(super) fn select_to_character(&mut self, character: char, forward: bool, till: bool) {
+        self.last_character_find = Some(CharacterFind {
+            character,
+            forward,
+            till,
+            line_local: false,
+        });
         let buffer = self.active_buffer();
         let mut missed = false;
         let mut matched = false;

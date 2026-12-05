@@ -426,14 +426,36 @@ impl Binding {
         mode: mode_graph::ModeId,
     ) -> Option<&'a str> {
         graph
-            .chain(mode)
+            .binding_chain(mode)
+            .filter(|&id| {
+                !self.retained_default || graph.chain(mode).any(|ancestor| ancestor == id)
+            })
             .filter_map(|id| graph.get(id))
             .map(|mode| mode.name())
             .find(|name| self.owned_by(name))
     }
 
     pub fn admitted_in(&self, scope: BindingScope) -> bool {
-        self.macro_binding.is_some() || admission::admits(scope, self.target)
+        if self.macro_binding.is_some() {
+            return true;
+        }
+        if let Some(program::Step::ActionWithOptions { action, options }) =
+            self.program.steps().first()
+        {
+            if options.exclusive.is_some() && !program::supports_exclusive(scope) {
+                return false;
+            }
+            if options.extend.is_some()
+                && !action
+                    .target()
+                    .id()
+                    .descriptor()
+                    .is_some_and(|d| d.supports_extend_in(scope))
+            {
+                return false;
+            }
+        }
+        admission::admits(scope, self.target)
     }
 
     /// Preserve authored labels; unnamed programs expose their ordered steps.
@@ -1337,11 +1359,13 @@ impl Keymap {
         mode: Mode,
         scope: BindingScope,
     ) -> impl Iterator<Item = &BindingNamespace> {
+        let mut seen = std::collections::HashSet::new();
         self.namespaces.iter().filter(move |namespace| {
             namespace.is_active_in(mode)
                 && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
                     || scope_includes(scope, namespace.scope))
                 && self.has_prefix_in(mode, scope, &namespace.sequence)
+                && seen.insert(&namespace.sequence)
         })
     }
 

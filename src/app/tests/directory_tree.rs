@@ -2058,3 +2058,28 @@ fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
     assert_eq!(app.directory_tree.selected, root);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn counted_text_edits_do_not_mutate_the_buffer_behind_the_tree() {
+    let (mut app, root) = isolated("tree-counted-edit-admission");
+    seed(&mut app, "abcdef\n");
+    app.directory_tree.focused = true;
+    for command in [
+        EditorCommand::CutCharacters,
+        EditorCommand::CutCharactersForChange,
+        EditorCommand::ToggleCaseCharacters,
+        EditorCommand::ReplaceCharacters,
+        EditorCommand::YankLines,
+    ] {
+        let before = app.active().selection.clone();
+        let execution = crate::command::CommandExecutionContext::resolved(
+            std::num::NonZeroUsize::new(2).unwrap(),
+            (command == EditorCommand::ReplaceCharacters).then_some('X'),
+        );
+        app.execute(CommandInvocation::editor(command, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.active_buffer().to_string(), "abcdef\n", "{command:?}");
+        assert_eq!(app.active().selection, before, "{command:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

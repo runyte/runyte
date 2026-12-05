@@ -863,3 +863,59 @@ fn mode_property_sources_follow_unchanged_declarations_on_reload() {
     assert_eq!(location(&app), Some(5));
     fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn saving_the_key_preset_switches_the_running_keys_without_a_preview() {
+    use crate::settings::KeyPreset;
+    // A directory of its own, so no other test's `keybinds.d` is read.
+    let root = config_path("key-preset");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("config.yaml");
+    fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
+    let (config, _) = Config::load(Some(&path)).unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.note_loaded_config(&path);
+    let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+    let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+
+    // Moving to a preset in the list changes nothing until it is saved.
+    app.open_setting_values(SettingId::KeysPreset);
+    app.list.as_mut().unwrap().selected = 1;
+    app.preview_selected_setting_value();
+    assert!(
+        app.status.contains("vim · Enter saves and applies"),
+        "{}",
+        app.status
+    );
+    assert_eq!(SettingId::KeysPreset.configured_value(&app.config), runyte);
+    app.cancel_settings_picker();
+
+    seed(&mut app, "one\ntwo\n");
+    assert!(app.persist_selected_setting(SettingId::KeysPreset, vim.clone()));
+    assert!(!app.status_error, "{}", app.status);
+    assert!(
+        app.status.contains("saved keys.preset: vim"),
+        "{}",
+        app.status
+    );
+    assert_eq!(SettingId::KeysPreset.configured_value(&app.config), vim);
+    // `dd` deletes the whole line only with the Vim-style keys.
+    press(&mut app, 'd');
+    press(&mut app, 'd');
+    assert_eq!(text(&app), "two\n");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
+    );
+
+    assert!(app.persist_selected_setting(SettingId::KeysPreset, runyte.clone()));
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(
+        SettingId::KeysPreset.configured_value(&app.persisted_config),
+        runyte
+    );
+    seed(&mut app, "one\n");
+    press(&mut app, 'd');
+    assert_eq!(text(&app), "ne\ntwo\n");
+    fs::remove_dir_all(root).unwrap();
+}

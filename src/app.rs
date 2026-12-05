@@ -277,6 +277,8 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod counted_insert;
+mod cursor_search;
 mod directory_tree;
 mod editing;
 mod external_opening;
@@ -309,6 +311,7 @@ mod context_privacy;
 mod diff_work;
 mod editor_mode;
 mod indentation_workflows;
+mod number_increment;
 mod picker_workflows;
 pub(crate) mod pipe;
 mod plugin_documents;
@@ -333,6 +336,8 @@ mod syntax_workflows;
 mod terminal_workflows;
 mod tutorial_workflows;
 mod view_position;
+mod visual_block;
+mod visual_marks;
 mod workspace_change;
 mod workspace_startup;
 mod workspace_workflows;
@@ -1185,9 +1190,13 @@ enum Motion {
     WordForward,
     WordBack,
     WordEnd,
+    WordEndBackward,
+    LongWordEndBackward,
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    NextParagraphBoundary,
+    PreviousParagraphBoundary,
     NextParagraph,
     PreviousParagraph,
     FirstNonWhitespace,
@@ -1278,6 +1287,10 @@ pub enum PromptKind {
     Command,
     /// Runyte's three search flavours, which select every match at once.
     Search(SearchMode),
+    /// A directional cursor motion whose accepted pattern resumes its program.
+    CursorSearch {
+        backward: bool,
+    },
     /// Search over an immutable retained terminal snapshot rather than the
     /// buffer hidden behind the pane.
     TerminalSearch(SearchMode),
@@ -1879,7 +1892,6 @@ struct SettingPreview {
     original_config: Config,
     original_theme: Theme,
     original_theme_name: String,
-    original_grammar: ActiveGrammar,
     original_mode: Mode,
     original_binding_mode: Option<String>,
 }
@@ -2296,6 +2308,8 @@ struct Register {
     text: String,
     linewise: bool,
     directory: Option<DirectoryRegister>,
+    /// Display width of a blockwise register; its lines paste as a rectangle.
+    block: Option<usize>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3032,6 +3046,16 @@ pub struct App {
     /// onto the last inserted character, as Helix does, instead of leaving it
     /// on the character after the insertion.
     append_insert: Option<AppendInsert>,
+    counted_insert: Option<counted_insert::Session>,
+    /// The active pane's Visual-block rectangle, while a block mode owns it.
+    visual_block: Option<visual_block::BlockState>,
+    /// A motion is running against the rectangle's corner alone.
+    block_motion: bool,
+    /// An Insert or Replace session whose end has not set `gi`'s mark yet.
+    insert_mark_pending: bool,
+    /// Replication owed to a block's other rows when Insert ends.
+    block_insert: Option<visual_block::BlockInsert>,
+    counted_insert_replay: Option<counted_insert::ReplayBudget>,
     /// A freshly converted empty Markdown item can lose its alignment in one
     /// further Backspace, including when no earlier sibling identifies it.
     list_alignments: Vec<editing::ListAlignment>,
@@ -3343,9 +3367,12 @@ pub struct App {
     registers: HashMap<char, Register>,
     selected_register: char,
     step_extend: Option<bool>,
+    step_exclusive: bool,
+    last_character_find: Option<search_history::CharacterFind>,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
     last_recorded_macro: Option<char>,
+    last_replayed_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -3374,6 +3401,7 @@ pub struct App {
     /// Holds the editing role and named binding identity to restore when the
     /// gesture ends. Whole-line extent lives independently on the selection.
     line_select: Option<binding_modes::TemporaryMode>,
+    command_mode: Option<binding_modes::OneCommandMode>,
     submode_return: Option<binding_modes::TemporaryMode>,
     carried_prefix_owner: Option<binding_modes::TemporaryMode>,
     selection_action_depth: usize,
@@ -3399,6 +3427,8 @@ pub struct App {
     /// visited, so the buffer cannot say which view belongs to which listing.
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
+    cursor_search_backward: bool,
+    prompt_operand: Option<cursor_search::PromptOperand>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -3960,6 +3990,12 @@ impl App {
             binding_mode: None,
             replace_session: None,
             append_insert: None,
+            counted_insert: None,
+            visual_block: None,
+            block_motion: false,
+            insert_mark_pending: false,
+            block_insert: None,
+            counted_insert_replay: None,
             list_alignments: Vec::new(),
             command: String::new(),
             command_cursor: 0,
@@ -4132,9 +4168,12 @@ impl App {
             registers: HashMap::new(),
             selected_register: '"',
             step_extend: None,
+            step_exclusive: false,
+            last_character_find: None,
             macros: HashMap::new(),
             recording_macro: None,
             last_recorded_macro: None,
+            last_replayed_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,
@@ -4148,6 +4187,7 @@ impl App {
             executing_program: false,
             jump: None,
             line_select: None,
+            command_mode: None,
             submode_return: None,
             carried_prefix_owner: None,
             selection_action_depth: 0,
@@ -4166,6 +4206,8 @@ impl App {
             grammar,
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
+            cursor_search_backward: false,
+            prompt_operand: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,
@@ -5009,7 +5051,9 @@ fn region_spans(buffer: &Buffer, region: &SearchRegion) -> Vec<(Offset, Offset)>
         .iter()
         .map(|range| match region.semantics {
             SelectionSemantics::Runyte => operative_span(buffer, range),
-            SelectionSemantics::HalfOpen => (range.from(), range.to()),
+            SelectionSemantics::HalfOpen | SelectionSemantics::ExclusiveMotion => {
+                (range.from(), range.to())
+            }
         })
         .collect()
 }

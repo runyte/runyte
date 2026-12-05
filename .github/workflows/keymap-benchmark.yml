@@ -36,6 +36,10 @@ on:
         description: Measured rounds per harness
         required: true
         default: "10"
+      cases:
+        description: Readiness cases (vim-defaults-off, vim-defaults-on, vim-preset)
+        required: true
+        default: vim-defaults-off vim-defaults-on
 
 permissions:
   contents: read
@@ -63,6 +67,7 @@ jobs:
       BASELINE: ${{ inputs.baseline }}
       CANDIDATE: ${{ inputs.candidate }}
       RUNS: ${{ inputs.runs }}
+      CASES: ${{ inputs.cases }}
       PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +128,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" verified_keymap_readiness.py \
             --baseline "$RUNNER_TEMP/bin/baseline-runyte" \
             --candidate "$RUNNER_TEMP/bin/candidate-runyte" --profile "$PROFILE" \
-            --runs "$RUNS" --json "$RUNNER_TEMP/results/verified-keymap-readiness-$PROFILE.json" \
+            --runs "$RUNS" --cases $CASES \
+            --json "$RUNNER_TEMP/results/verified-keymap-readiness-$PROFILE.json" \
             | tee "$RUNNER_TEMP/results/verified-keymap-readiness-$PROFILE.txt"
 
       - name: Run metadata
@@ -137,7 +143,8 @@ jobs:
               "baseline": os.environ["BASELINE"], "candidate": os.environ["CANDIDATE"],
               "workflow_sha": os.environ["GITHUB_SHA"], "run_id": os.environ["GITHUB_RUN_ID"],
               "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "profile": os.environ["PROFILE"],
-              "runs": int(os.environ["RUNS"]), "runner_os": os.environ["RUNNER_OS"],
+              "runs": int(os.environ["RUNS"]), "cases": os.environ["CASES"].split(),
+              "runner_os": os.environ["RUNNER_OS"],
               "runner_arch": os.environ["RUNNER_ARCH"], "platform": platform.platform(),
               "machine": platform.machine(), "cpus": os.cpu_count(),
               "load_after": list(os.getloadavg()),

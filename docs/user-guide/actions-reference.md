@@ -22,10 +22,50 @@ only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
 `keep-count` and `keep-register` apply only to `mode-enter`. See
-[Per-step count, register and extension](custom-key-bindings.md#per-step-count-register-and-extension)
+[Per-step count, register and motion selection](custom-key-bindings.md#per-step-count-register-and-motion-selection)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
+
+`move-last-line` visits the first nonblank character of the last logical
+line, or its last whitespace character when the line contains only whitespace.
+A count addresses a line, clamped to that same last line. The empty
+sentinel after a final newline is excluded, while actual trailing blank
+lines remain addressable. `move-file-end` keeps its existing behavior.
+
+`goto-next-paragraph-boundary` and `goto-previous-paragraph-boundary` stop on
+empty separator lines. They leave the current run of empty lines before
+finding another separator; whitespace-only lines count as paragraph text.
+At a document boundary they stop at its first or last character. The existing
+paragraph actions continue to move to paragraph starts.
+
+`match-pair` searches from the caret to the first `()`, `[]` or `{}` delimiter
+on the current line, then moves to its balanced partner. It works without a
+syntax tree. Candidate search and pair scanning are bounded to 65,536
+characters; pairs beyond that reach are unavailable. It uses the text-object
+scanner's escaping rules, and treats strings and comments as ordinary text.
+`match-bracket` retains syntax-aware matching. Unlike Vim `%`, `match-pair`
+counts delimiters inside quotes and skips escaped delimiters. For example,
+it cannot match the outer pair in `("(")` or the escaped pair in `\( abc \)`.
+
+`search-cursor-forward` and `search-cursor-backward` search the whole document
+with Runyte's regular-expression syntax and move each caret to a match start.
+A count chooses the nth match, wrapping at either end. Matches are normalized
+to whole graphemes before choosing the destination; the empty sentinel after a
+final newline is not a cursor destination. Select modes retain their anchors.
+The accepted prompt keeps the source mode and resumes its binding program.
+An empty prompt reuses the query. A valid unmatched query becomes the remembered
+query; invalid regular expressions preserve the previous query and direction.
+`search-cursor-repeat` follows the remembered direction;
+`search-cursor-reverse` reverses it for one motion without changing that memory.
+
+`search-cursor-word-forward` and `search-cursor-word-backward` establish the
+query from the primary caret's word, or the next keyword on its line. If no
+keyword remains, they use the next punctuation run. Keyword searches require
+whole-word boundaries, including combining marks. All carets then move with the
+same query. These actions share search state with ordinary Runyte searches,
+but ignore selection-scoped regions. The ordinary Runyte search actions retain
+their existing all-match selection and repeat behavior.
 
 Regenerate the block below with `cargo run --example action_reference`.
 
@@ -38,6 +78,160 @@ Regenerate the block below with `cargo run --example action_reference`.
 <a id="persistent-session-actions"></a>
 <a id="language-server-actions"></a>
 <a id="clipboard-register-and-macro-actions"></a>
+Visual-block actions act on the rectangle that a mode with
+`selection-extent: block` owns, and fail outside one. The rectangle is a
+range of display columns over a run of rows, projected as one selection per
+row; motions move its active corner, and `move-line-end` makes its right edge
+follow each row's end until a horizontal motion. Rows shorter than the left
+edge are skipped by edits, except that `block-append` pads them to the right
+edge. A tab or wide character that the rectangle covers in part becomes spaces
+when it is cut, keeping the cells outside it. Text inserted or put at an edge
+splits a tab there into spaces, but moves any other wide character to its
+right. `block-cut`, `block-change` and `block-yank` write a blockwise
+register, which `paste-after` and `paste-before` put back as a rectangle
+beside a single caret, padding short rows and adding rows at the end of the
+buffer. `block-put` cuts the block into the unnamed register and puts the
+register in its place: a blockwise register row by row (rows below a
+shorter register only lose their block), a one-line characterwise register
+on every row, a longer characterwise register as text at the block's top-left
+corner, and a linewise register below the block. `block-insert`,
+`block-append` and `block-change` enter Insert on the top row; when Insert
+ends, the text the top row gained is copied to the other rows, unless a new
+line was typed or the caret left that row. `block-replace` writes the
+character once per display cell. `block-indent` and `block-unindent` shift
+the text after the left edge by the indentation width times the count.
+Projections are bounded at 4096 rows, 65,536 columns, 262,144 scanned
+characters and about a million cells; larger blocks are refused.
+
+`number-increment` and `number-decrement` add the count to, or subtract it
+from, the first number that ends at or after each caret on its row, leaving
+the caret on its last digit; a caret with no number there is dropped. In a
+mode whose motions extend, such as Select or Visual, they read only the
+selected characters of each row (whole rows when the selection is linewise),
+change the first number found there and leave the caret at the area's start;
+the `-progressive` forms add one, two, three times the count on successive
+changed rows. Decimal numbers take a `-` written immediately before them, and
+in a selection only when it is selected too; `0x` hexadecimal and `0b` binary
+numbers wrap as unsigned 64-bit values, and decimal results beyond 38 digits
+are refused. Hexadecimal and binary numbers keep their digit count, decimal
+numbers keep it when written with a leading zero, and hexadecimal keeps the
+case of its last letter. Rows longer than 65,536 characters are not scanned.
+
+`select-last-visual` restores the last area selected in a Select-role mode of
+this buffer, in the mode that selected it, and `insert-at-last-insert` enters
+Insert where Insert or Replace last ended in this buffer. Both positions move
+with edits to the buffer, including undo and redo, and are forgotten when the
+buffer's whole text is replaced, as a reload does. Keys replayed by a macro
+or `.` leave a Visual area as typed keys do. When the mode that selected the
+area does not exist for the buffer type shown, the buffer type's Select role
+takes its place.
+
+`lowercase` and `uppercase` convert every operative selection in one
+transaction. `move-word-end-backward` and `move-long-word-end-backward` move
+to the preceding word end, treating empty logical lines as stops. They accept
+counts and can extend selections; punctuation splits words only in the first
+variant. Existing word motions keep their behavior.
+
+Counted caret edits are opt-in actions. `cut-characters`,
+`cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
+use the count as a forward extent of whole graphemes on each caret's line.
+Cuts stop at the line end and write the complete extent to the selected
+register. Replacement refuses the entire edit if any caret lacks enough
+characters. Case conversion advances past the changed extent; replacement
+lands on its last character. These actions leave ordinary carets afterward.
+`cut-characters-for-change` permits an insertion caret at the end of the line;
+follow it with `mode-enter` targeting `insert` to enter Insert.
+
+`yank-lines` copies the counted lines starting at each caret and preserves
+selection and mode. In directory buffers its file payload covers exactly the
+same rows as its text. Existing selection-wide actions retain their original
+count policies.
+
+`find-next-char-on-line`, `find-previous-char-on-line`,
+`find-till-next-char-on-line` and `find-till-previous-char-on-line` find the
+counted character on each caret’s logical line. Till motions stop one grapheme
+before it. A missing target leaves all selections unchanged. `repeat-find`
+repeats the last character find; `repeat-find-reverse` reverses its direction
+for this invocation. A till repeat with count one skips an adjacent delimiter that
+would leave the caret stationary. Failed finds are remembered too. The
+existing cross-line find actions retain their behavior and also establish
+the remembered find.
+
+`reindent` replaces leading whitespace on the selected rows in one undoable
+transaction, using the active indentation style and width. Absolute indentation
+currently supports Rust, JSON and Python with explicit syntax captures. Python
+keeps the nesting represented by its existing parse; it cannot infer intended
+nesting from malformed indentation. Unsupported syntax, injected code, blank
+rows, multiline literal content, captured continuations and parser-error layers
+keep their original whitespace. This differs from Vim's language indent scripts
+and `indentexpr`; it does not invoke an external formatter.
+
+Reindentation is bounded to a 4 MiB source, 16,384 selected rows, 262,144 scan
+work units, 128 structural levels and 1 MiB of replacement indentation. A limit
+failure leaves the entire document unchanged. Existing `indent` / `unindent`
+actions still add or remove one indentation unit in Normal and Select. In Insert,
+they round the current lines up or down to the next indentation-width boundary,
+including empty lines.
+
+`mode-enter` also accepts `temporary: command` in a binding step. It restores
+the originating mode after one complete command, including an operator,
+character operand, prompt or macro. This is separate from the existing
+`temporary: true` selection gesture. The [temporary mode contracts](custom-key-bindings.md)
+cover named submodes, explicit Insert/Replace entry and owner changes.
+
+`insert-counted` enters Insert at a supplied position: `before`, `after`,
+`line-start` (first non-whitespace), `line-end`, `above` or `below`. A count
+repeats the accepted insertion when it ends. Subsequent copies of an open-line
+insertion go below the previous copy, including when the first row was opened
+above. Accepted register payloads are frozen. Indentation, newline and deletion
+commands repeat their editing behavior. Moving a caret, deleting outside the
+inserted span, Ctrl-o, changing the owned surface, or reloading keys cancels
+remaining copies. Normal Insert-entry actions retain their existing behavior.
+
+Counts are bounded at 10,000 and generated text at 1 MiB. Plain text expands
+in one transaction. Other Insert edits admit at most 128 operations multiplied
+by the caret count, on documents up to 256 KiB, with a cumulative scan-work
+budget of 65,536 characters (document and payload sizes charged per caret).
+The recording retains at most 128 operation groups and 1 MiB of payload;
+consecutive ordinary ASCII input shares a group. Refusal before repetition
+retains the first copy. A limit reached during repetition stops immediately,
+reports the copy number and keeps all accepted edits, including a partial
+copy. The whole insertion remains one undo unit, and Escape still leaves
+Insert. These limits prevent a count from monopolizing the input loop.
+
+`insert-register` takes a printable register name and inserts its text literally
+at every caret, including a linewise register’s newline. It is available in Insert
+and Replace, does not overwrite existing text, and does not change the register.
+Uppercase names read the corresponding lowercase register. Missing registers
+report an error; Escape cancels the pending operand and keeps the input mode.
+The insertion belongs to the current input undo group and leaves carets on
+grapheme boundaries.
+
+`macro-replay-or-last` takes a macro register as its operand; `@` means the
+last replayed register. `macro-replay-last` repeats that register without an
+operand. Counts repeat the replay. Only an accepted recorded macro call updates
+the remembered register, including nested calls; recording another macro,
+configured macros, and dot repeat leave it alone. Before the first replay,
+these actions report that no macro has been replayed. `macro-replay` and
+`macro-replay-default` keep their existing register semantics.
+
+`select-inside-tag` and `select-around-tag` select the counted enclosing tag
+pair without requiring a syntax tree. Names use ASCII letters, digits,
+namespace colons, underscores, dots and hyphens, and compare without case.
+Quoted attributes, comments, CDATA and declarations are skipped; self-closing
+and unmatched tags do not form objects. Inside an empty pair selects its
+opening tag. Repeating an inside selection includes its tags before growing
+outwards; a count selects the corresponding enclosing pair and fails if there
+are not enough pairs. Visual-line becomes characterwise through the buffer's
+Select role. Every returned endpoint includes whole graphemes, even when a
+combining character or Unicode Prepend crosses a markup boundary.
+
+The scanner reaches at most 65,536 characters on either side of a selection,
+refuses selections wider than that, and shares a 196,608-character scan budget
+across all carets. Exhausting the budget leaves every selection unchanged.
+This bounded text scanner does not implement a browser's HTML repair rules,
+non-ASCII tag names, or language-specific embedded script parsing.
+
 <!-- action-reference:start -->
 
 Use these names in `keys.bind`. Modes are independent. Position is `any` when another
@@ -55,6 +249,24 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-counted` | normal, select | address or extent | — | — | required insert position | any | Insert text with a repetition count |
+| `block-cut` | normal, select | — | yes | — | — | any | Cut the visual block |
+| `block-change` | normal, select | — | yes | — | — | any | Change the visual block |
+| `block-yank` | normal, select | — | yes | — | — | any | Yank the visual block |
+| `block-put` | normal, select | address or extent | yes | — | — | any | Replace the visual block with a register |
+| `block-replace` | normal, select | — | — | — | one character | any | Replace every cell of the visual block |
+| `block-insert` | normal, select | — | — | — | — | any | Insert before the visual block on every row |
+| `block-append` | normal, select | — | — | — | — | any | Append after the visual block on every row |
+| `block-lowercase` | normal, select | — | — | — | — | any | Lowercase the visual block |
+| `block-uppercase` | normal, select | — | — | — | — | any | Uppercase the visual block |
+| `block-toggle-case` | normal, select | — | — | — | — | any | Switch case of the visual block |
+| `block-indent` | normal, select | address or extent | — | — | — | any | Shift text right from the block's left edge |
+| `block-unindent` | normal, select | address or extent | — | — | — | any | Shift text left from the block's left edge |
+| `number-increment` | normal, select | address or extent | — | — | — | any | Add the count to the number at the cursor |
+| `number-decrement` | normal, select | address or extent | — | — | — | any | Subtract the count from the cursor's number |
+| `number-increment-progressive` | normal, select | address or extent | — | — | — | any | Add rising multiples of the count to numbers |
+| `number-decrement-progressive` | normal, select | address or extent | — | — | — | any | Subtract rising multiples of the count |
+| `insert-at-last-insert` | normal, select | — | — | — | — | any | Insert where Insert last ended |
 | `append-after` | normal, select | — | — | — | — | any | Insert after the selection |
 | `insert-line-start` | normal, select | — | — | — | — | any | Insert at line start |
 | `insert-line-end` | normal, select | — | — | — | — | any | Insert at line end |
@@ -64,7 +276,14 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `surround-add` | normal, select | — | — | — | one character | any | Surround selections with a pair |
 | `surround-replace` | normal, select | — | — | — | two characters | any | Replace the surrounding pair |
 | `surround-delete` | normal, select | — | — | — | one character | any | Delete the surrounding pair |
+| `lowercase` | normal, select | — | — | — | — | any | Lowercase the selection |
+| `uppercase` | normal, select | — | — | — | — | any | Uppercase the selection |
 | `toggle-case` | normal, select | — | — | — | — | any | Switch case of the selection |
+| `cut-characters` | normal, select | address or extent | yes | — | — | any | Cut counted characters on this line |
+| `cut-characters-for-change` | normal, select | address or extent | yes | — | — | any | Change counted characters on this line |
+| `toggle-case-characters` | normal, select | address or extent | — | — | — | any | Toggle counted characters and advance |
+| `replace-characters` | normal, select | address or extent | — | — | one character | any | Replace counted characters on this line |
+| `yank-lines` | normal, select | address or extent | yes | — | — | any | Yank counted lines, keeping the caret |
 | `undo` | normal, select | repeats | — | — | — | any | Undo the last change |
 | `redo` | normal, select | repeats | — | — | — | any | Redo the last change |
 | `yank` | normal, select | — | yes | — | — | any | Yank the selection or character |
@@ -73,8 +292,9 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `paste-after` | normal, select | address or extent | yes | — | — | any | Paste after the selection or caret |
 | `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
-| `indent` | normal, select | — | — | — | — | any | Indent the selected lines |
-| `unindent` | normal, select | — | — | — | — | any | Unindent the selected lines |
+| `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
+| `indent` | normal, select, insert | — | — | — | — | any | Indent the selected lines |
+| `unindent` | normal, select, insert | — | — | — | — | any | Unindent the selected lines |
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
 | `cut-selection` | normal, select | — | yes | — | — | any | Yank, then delete the selection or character |
 | `cut-selection-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection or character |
@@ -111,22 +331,33 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
+| `move-last-line` | normal, select | address or extent | — | yes | — | any | Move to the last document line |
 | `move-word-forward` | normal, select | repeats | — | yes | — | any | Move to next word start |
 | `move-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous word start |
 | `move-word-end` | normal, select | repeats | — | yes | — | any | Move to next word end |
 | `move-long-word-forward` | normal, select | repeats | — | yes | — | any | Move to next WORD start |
 | `move-long-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous WORD start |
 | `move-long-word-end` | normal, select | repeats | — | yes | — | any | Move to next WORD end |
+| `goto-next-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the next blank paragraph boundary |
+| `goto-previous-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the previous blank paragraph boundary |
 | `goto-next-paragraph` | normal, select | repeats | — | yes | — | any | Go to the next paragraph |
 | `goto-previous-paragraph` | normal, select | repeats | — | yes | — | any | Go to the previous paragraph |
 | `find-next-char` | normal, select | — | — | yes | one character | any | Find next character |
 | `find-previous-char` | normal, select | — | — | yes | one character | any | Find previous character |
 | `find-till-next-char` | normal, select | — | — | yes | one character | any | Find before next character |
 | `find-till-previous-char` | normal, select | — | — | yes | one character | any | Find after previous character |
+| `find-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the next character on this line |
+| `find-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the previous character on this line |
+| `find-till-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find before the next character on this line |
+| `find-till-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find after the previous character on this line |
+| `repeat-find` | normal, select | address or extent | — | yes | — | any | Repeat the last character find |
+| `repeat-find-reverse` | normal, select | address or extent | — | yes | — | any | Repeat the last character find in reverse |
 | `view-page-up` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page up |
 | `view-page-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page down |
 | `view-page-up-half` | normal, select | repeats | — | yes | — | any | Move half a page up |
 | `view-page-down-half` | normal, select | repeats | — | yes | — | any | Move half a page down |
+| `move-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word end |
+| `move-long-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous long-word end |
 | `goto-window-top` | normal, select | — | — | yes | — | any | Move to the top of the view |
 | `goto-window-center` | normal, select | — | — | yes | — | any | Move to the center of the view |
 | `goto-window-bottom` | normal, select | — | — | yes | — | any | Move to the bottom of the view |
@@ -141,6 +372,9 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `block-switch-corner` | normal, select | — | — | — | — | any | Move to the block's opposite corner |
+| `block-switch-corner-horizontal` | normal, select | — | — | — | — | any | Move to the block's other column edge |
+| `select-last-visual` | normal, select | — | — | — | — | any | Reselect this buffer's last Visual area |
 | `selection-undo` | normal, select | repeats | — | — | — | any | Undo the last selection change |
 | `selection-redo` | normal, select | repeats | — | — | — | any | Redo the last selection change |
 | `select-line` | normal, select | repeats | — | — | — | any | Select the current line, then extend downward |
@@ -166,6 +400,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-inside-single-quotes` | normal, select | — | — | — | — | any | Select inside single quotes |
 | `select-around-backticks` | normal, select | — | — | — | — | any | Select around backticks |
 | `select-inside-backticks` | normal, select | — | — | — | — | any | Select inside backticks |
+| `select-inside-tag` | normal, select | address or extent | — | — | — | any | Select inside the enclosing tag pair |
+| `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -224,6 +460,12 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `search` | normal, select | — | — | — | pattern | last unless `arg` | Search for text, ignoring case |
 | `search-regex` | normal, select | — | — | — | pattern | last unless `arg` | Search with a regular expression |
+| `search-cursor-forward` | normal, select | address or extent | — | yes | pattern | any | Move to the next regular-expression match |
+| `search-cursor-backward` | normal, select | address or extent | — | yes | pattern | any | Move to the previous regular-expression match |
+| `search-cursor-word-forward` | normal, select | address or extent | — | yes | — | any | Search forward for the word at the primary caret |
+| `search-cursor-word-backward` | normal, select | address or extent | — | yes | — | any | Search backward for the word at the primary caret |
+| `search-cursor-repeat` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in its remembered direction |
+| `search-cursor-reverse` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in the opposite direction |
 | `search-next` | normal, select | — | — | — | — | any | Select only the next search match |
 | `search-previous` | normal, select | — | — | — | — | any | Select only the previous search match |
 | `search-extend-next` | normal, select | — | — | — | — | any | Add the next search match as the primary selection |
@@ -332,6 +574,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `trigger-completion` | normal, select, insert, replace | — | — | — | — | last | Ask the language server for completions |
 | `rename-symbol` | normal, select | — | — | — | — | last | Rename symbol |
 | `code-action` | normal, select | — | — | — | — | last | Apply a code action |
+| `match-pair` | normal, select | — | — | yes | — | any | Go to the matching text delimiter |
 | `match-bracket` | normal, select | — | — | yes | — | any | Go to the matching syntax bracket |
 
 ### Clipboard actions
@@ -347,11 +590,14 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-register` | insert, replace | — | — | — | one character | any | Insert a register literally at each caret |
 | `register-select` | normal, select | — | — | — | one character | any | Select a register |
 | `macro-record` | normal, select | — | — | — | one character | any | Record a macro named by the next key |
 | `macro-record-default` | normal, select | — | — | — | — | any | Start recording the default macro |
 | `macro-stop-recording` | normal, select | — | — | — | — | any | Stop recording the current macro |
 | `macro-replay` | normal, select | repeats | — | — | one character | last | Replay the macro named by the next key |
+| `macro-replay-or-last` | normal, select | repeats | — | — | one character | last | Replay a named macro, or the last replayed macro with @ |
+| `macro-replay-last` | normal, select | repeats | — | — | — | last | Replay the last replayed macro |
 | `repeat-last-change` | normal, select | repeats | yes | — | — | last | Repeat the last text change |
 | `macro-replay-default` | normal, select | repeats | — | — | — | last | Replay the default macro |
 | `macro-list` | normal, select | — | — | — | — | any | List the recorded macros |
@@ -739,22 +985,52 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
+| `move-last-line` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `move-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `goto-next-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `goto-previous-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-next-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `goto-previous-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `find-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
+| `find-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `repeat-find` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `repeat-find-reverse` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `view-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
+| `block-switch-corner` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-switch-corner-horizontal` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-cut` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-change` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-yank` | register, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-put` | register, text, selection, mode | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-replace` | character input, text, selection, mode | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-insert` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-append` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-lowercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-uppercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-toggle-case` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-indent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-unindent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `number-increment` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-increment-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `select-last-visual` | selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores a remembered area and the mode that owned it, which no single selection or mode step expresses. |
+| `insert-at-last-insert` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `append-after` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-start` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-end` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
@@ -764,7 +1040,16 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `surround-add` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `surround-replace` | character input, text | not accepted | false | false | two characters | none | two Unicode scalars (old, new); replaces both operands |  | atomic operation |
 | `surround-delete` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `lowercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `uppercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `move-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `move-long-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `toggle-case` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters-for-change` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `toggle-case-characters` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `replace-characters` | character input, text, selection | interpreted as an address or extent | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `yank-lines` | register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
 | `selection-undo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `selection-redo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `undo` | text | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -775,6 +1060,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `paste-after` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
 | `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
+| `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `indent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `unindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-comments` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -817,6 +1103,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-inside-single-quotes` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
+| `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -860,6 +1148,12 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `format-table` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the search prompt and enters Select only when its accepted search succeeds (decision 30). |
 | `search-regex` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the regular-expression search prompt and its selection-mode completion (decision 30). |
+| `search-cursor-forward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-backward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-word-forward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-word-backward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-repeat` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-reverse` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `search-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-previous` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-extend-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1111,15 +1405,19 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `clipboard-paste-before` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `clipboard-yank` | register | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the captured review selection to the system clipboard; media: Copy selected PDF text or an image region | atomic operation |
 | `clipboard-paste` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | decision: Chooses image insertion or text paste from clipboard content. |
+| `insert-register` | character input, text, selection | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `register-select` | character input, register | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record` | character input, macro | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-stop-recording` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-or-last` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-last` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `match-pair` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `match-bracket` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `cd` | file, configuration, prompt, background work, presentation, application | not accepted | false | false | none | cd [path] | palette argument, if any |  | atomic operation |
 | `init` | file, configuration, background work, presentation, application | not accepted | false | false | none | init [directory] | palette argument, if any |  | atomic operation |
@@ -1222,4 +1520,4 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 <!-- action-reference:end -->
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)
+[Contents](README.md) · [Previous: The Vim-style preset](vim-preset.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)

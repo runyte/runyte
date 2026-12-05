@@ -3405,7 +3405,7 @@ impl App {
                                 setting.descriptor().key
                             )
                         }
-                        SettingType::Grammar
+                        SettingType::KeyPreset
                         | SettingType::Boolean
                         | SettingType::Theme
                         | SettingType::SessionStrip

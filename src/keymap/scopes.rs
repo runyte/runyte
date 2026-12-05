@@ -193,10 +193,10 @@ pub(super) fn validate_keys(
     if scope == BindingScope::Global
         && !value.is_null()
         && sequence.len() == 1
-        && (first == base.window_prefix()
-            || (matches!(mode, Mode::Normal | Mode::Select) && first == base.leader()))
+        && matches!(mode, Mode::Normal | Mode::Select)
+        && first == base.leader()
     {
-        return Err("key is reserved for the leader or window prefix".into());
+        return Err("key is reserved for the leader prefix".into());
     }
 
     if matches!(mode, Mode::Normal | Mode::Select)

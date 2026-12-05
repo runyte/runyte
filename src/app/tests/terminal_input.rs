@@ -463,6 +463,7 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
             text: "x".into(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     for key in ["p", "P"] {
@@ -1129,4 +1130,77 @@ fn configured_terminal_macro_replays_into_the_live_pty_route() {
         before + 6
     );
     assert_eq!(app.mode, Mode::Insert);
+}
+
+#[test]
+fn text_boundary_actions_do_not_touch_the_buffer_behind_terminal_review() {
+    for command in [
+        EditorCommand::MoveLastLine,
+        EditorCommand::GotoNextParagraphBoundary,
+        EditorCommand::GotoPreviousParagraphBoundary,
+    ] {
+        for count in [None, std::num::NonZeroUsize::new(2)] {
+            let (mut app, _) = terminal_app("");
+            seed(&mut app, "first\n\nlast\n");
+            app.set_editing_role(Mode::Normal);
+            let before = app.active().selection.clone();
+            let execution = match count {
+                Some(count) => crate::command::CommandExecutionContext::resolved(count, None),
+                None => Default::default(),
+            };
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(app.active().selection, before, "{command:?}, {count:?}");
+        }
+    }
+}
+
+#[test]
+fn shared_exclusive_motion_is_admitted_per_buffer_without_running_a_refused_tail() {
+    let source = r#"
+modes:
+  shared: {}
+  normal: {use-bindings: [shared]}
+  terminal: {use-bindings: [shared], after-each: [toggle-zen]}
+  media: {use-bindings: [shared]}
+keys:
+  bind:
+    shared:
+      F6: [{action: move-right, extend: true, exclusive: true}, toggle-zen]
+"#;
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let sequence = crate::keymap::KeySequence::parse("F6").unwrap();
+    for scope in [
+        BindingScope::Global,
+        BindingScope::Terminal,
+        BindingScope::Media,
+    ] {
+        let crate::keymap::Lookup::Exact(binding) =
+            compiled.keymap.lookup_in(Mode::Normal, scope, &sequence)
+        else {
+            panic!("{scope:?}")
+        };
+        assert_eq!(binding.admitted_in(scope), scope == BindingScope::Global);
+    }
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abcd\n");
+    send(&mut app, "F6");
+    assert_eq!(app.active().head(), 1);
+    assert!(app.maximized.is_some());
+    app.maximized = None;
+    let terminal = app.terminals.insert_test_session(80, 24);
+    app.active_mut().terminal = Some(terminal);
+    app.set_editing_role(Mode::Normal);
+    let before = app.active().selection.clone();
+    send(&mut app, "F6");
+    assert_eq!(app.active().selection, before);
+    assert!(app.maximized.is_none());
+    assert!(
+        app.status.contains("exclusive is unavailable"),
+        "{}",
+        app.status
+    );
 }

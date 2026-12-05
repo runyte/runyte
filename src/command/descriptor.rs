@@ -220,9 +220,20 @@ impl ActionDescriptor {
             });
         !self.policy.effects.iter().any(|effect| match effect {
             ActionEffect::Background => true,
-            ActionEffect::Prompt => !supplies_prompt,
+            ActionEffect::Prompt => !supplies_prompt && !self.resumable_prompt(),
             _ => false,
         })
+    }
+
+    /// These prompts are operands of a motion, so acceptance resumes the same
+    /// bounded program. Ordinary application prompts remain terminal actions.
+    pub fn resumable_prompt(self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Editor(
+                EditorCommand::SearchCursorForward | EditorCommand::SearchCursorBackward
+            )
+        )
     }
 
     pub fn argument(self) -> Option<ActionArgument> {
@@ -266,7 +277,33 @@ impl ActionDescriptor {
     }
 }
 
+/// Semantic motion direction, independent of a selection's orientation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MotionDirection {
+    Forward,
+    Backward,
+    LastFind,
+    ReverseLastFind,
+}
+
 impl EditorCommand {
+    pub const fn motion_direction(self) -> Option<MotionDirection> {
+        use MotionDirection::*;
+        match self {
+            Self::FindNextChar
+            | Self::FindTillNextChar
+            | Self::FindNextCharOnLine
+            | Self::FindTillNextCharOnLine => Some(Forward),
+            Self::FindPreviousChar
+            | Self::FindTillPreviousChar
+            | Self::FindPreviousCharOnLine
+            | Self::FindTillPreviousCharOnLine => Some(Backward),
+            Self::RepeatFind => Some(LastFind),
+            Self::RepeatFindReverse => Some(ReverseLastFind),
+            _ => None,
+        }
+    }
+
     pub const fn action_policy(self) -> ActionPolicy {
         editor::editor_policy(self)
     }
@@ -290,8 +327,15 @@ impl EditorCommand {
                 EditorCommand::RepeatLastChange
                     | EditorCommand::Yank
                     | EditorCommand::YankLine
+                    | EditorCommand::YankLines
+                    | EditorCommand::CutCharacters
+                    | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
+                    | EditorCommand::BlockCut
+                    | EditorCommand::BlockChange
+                    | EditorCommand::BlockYank
+                    | EditorCommand::BlockPut
                     | EditorCommand::PasteAfter
                     | EditorCommand::PasteBefore
                     | EditorCommand::PasteAfterOrReplace
@@ -324,13 +368,18 @@ impl EditorCommand {
                     | EditorCommand::MoveLineEnd
                     | EditorCommand::MoveFirstNonWhitespace
                     | EditorCommand::MoveFileStart
+                    | EditorCommand::MoveLastLine
                     | EditorCommand::MoveFileEnd
                     | EditorCommand::MoveWordForward
                     | EditorCommand::MoveWordBackward
                     | EditorCommand::MoveWordEnd
+                    | EditorCommand::MoveWordEndBackward
+                    | EditorCommand::MoveLongWordEndBackward
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::GotoNextParagraphBoundary
+                    | EditorCommand::GotoPreviousParagraphBoundary
                     | EditorCommand::GotoNextParagraph
                     | EditorCommand::GotoPreviousParagraph
                     | EditorCommand::PageUp
@@ -340,11 +389,24 @@ impl EditorCommand {
                     | EditorCommand::GotoWindowTop
                     | EditorCommand::GotoWindowCenter
                     | EditorCommand::GotoWindowBottom
+                    | EditorCommand::FindNextCharOnLine
+                    | EditorCommand::FindPreviousCharOnLine
+                    | EditorCommand::FindTillNextCharOnLine
+                    | EditorCommand::FindTillPreviousCharOnLine
+                    | EditorCommand::SearchCursorForward
+                    | EditorCommand::SearchCursorBackward
+                    | EditorCommand::SearchCursorWordForward
+                    | EditorCommand::SearchCursorWordBackward
+                    | EditorCommand::SearchCursorRepeat
+                    | EditorCommand::SearchCursorReverse
+                    | EditorCommand::RepeatFind
+                    | EditorCommand::RepeatFindReverse
                     | EditorCommand::FindNextChar
                     | EditorCommand::FindPreviousChar
                     | EditorCommand::FindTillNextChar
                     | EditorCommand::FindTillPreviousChar
                     | EditorCommand::MatchBracket
+                    | EditorCommand::MatchPair
             ),
             palette: palette(id),
             palette_context: id.context(),

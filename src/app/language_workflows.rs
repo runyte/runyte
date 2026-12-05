@@ -3544,6 +3544,7 @@ impl App {
                     text: popup.path,
                     linewise: false,
                     directory: None,
+                    block: None,
                 });
                 if selected == '"' {
                     self.status("copied path to register");
