@@ -311,6 +311,7 @@ mod context_privacy;
 mod diff_work;
 mod editor_mode;
 mod indentation_workflows;
+mod number_increment;
 mod picker_workflows;
 pub(crate) mod pipe;
 mod plugin_documents;
@@ -335,6 +336,8 @@ mod syntax_workflows;
 mod terminal_workflows;
 mod tutorial_workflows;
 mod view_position;
+mod visual_block;
+mod visual_marks;
 mod workspace_change;
 mod workspace_startup;
 mod workspace_workflows;
@@ -2306,6 +2309,8 @@ struct Register {
     text: String,
     linewise: bool,
     directory: Option<DirectoryRegister>,
+    /// Display width of a blockwise register; its lines paste as a rectangle.
+    block: Option<usize>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3043,6 +3048,14 @@ pub struct App {
     /// on the character after the insertion.
     append_insert: Option<AppendInsert>,
     counted_insert: Option<counted_insert::Session>,
+    /// The active pane's Visual-block rectangle, while a block mode owns it.
+    visual_block: Option<visual_block::BlockState>,
+    /// A motion is running against the rectangle's corner alone.
+    block_motion: bool,
+    /// An Insert or Replace session whose end has not set `gi`'s mark yet.
+    insert_mark_pending: bool,
+    /// Replication owed to a block's other rows when Insert ends.
+    block_insert: Option<visual_block::BlockInsert>,
     counted_insert_replay: Option<counted_insert::ReplayBudget>,
     /// A freshly converted empty Markdown item can lose its alignment in one
     /// further Backspace, including when no earlier sibling identifies it.
@@ -3979,6 +3992,10 @@ impl App {
             replace_session: None,
             append_insert: None,
             counted_insert: None,
+            visual_block: None,
+            block_motion: false,
+            insert_mark_pending: false,
+            block_insert: None,
             counted_insert_replay: None,
             list_alignments: Vec::new(),
             command: String::new(),

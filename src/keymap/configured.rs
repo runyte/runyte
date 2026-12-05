@@ -129,7 +129,10 @@ impl FlowCheck {
 }
 
 pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
-    config.modes.is_some()
+    // The Vim-style preset brings its own modes, so it always runs flow
+    // analysis and may record a verified marker.
+    super::presets::layers_modes(config)
+        || config.modes.is_some()
         || config.buffer_types.is_some()
         || config
             .keys
@@ -142,17 +145,22 @@ pub fn compile_configuration(config: &crate::config::Config, built_in: &Keymap) 
     compile_configuration_checked(config, built_in, &mut FlowCheck::verifying())
 }
 
+/// Compiles the bindings and mode graph only, without the non-fatal
+/// diagnostics load adds about macros and the motion shorthand. Writing a
+/// configuration refuses these errors and no others.
+pub(crate) fn compile_configuration_bindings(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+) -> CompiledKeymap {
+    compile_bindings(config, built_in, &mut FlowCheck::verifying())
+}
+
 pub(crate) fn compile_configuration_checked(
     config: &crate::config::Config,
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let mut result = compile_configuration_inner(config, built_in, flow);
-    let keymap = Arc::make_mut(&mut result.keymap);
-    // Released first: it shares the mode tables, which the shorthand would
-    // otherwise copy rather than change in place.
-    keymap.analysed = None;
-    keymap.apply_motion_shorthand(config.editor.selecting_motions);
+    let mut result = compile_bindings(config, built_in, flow);
     for error in &mut result.errors {
         for (name, conflict) in &config.macro_conflicts {
             if error.contains(&format!("unknown macro {name:?}")) {
@@ -164,6 +172,23 @@ pub(crate) fn compile_configuration_checked(
         result.errors.push(message);
     }
     result.errors.extend(config.macro_errors.clone());
+    result
+}
+
+fn compile_bindings(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> CompiledKeymap {
+    let person = config;
+    let overlaid = super::presets::with_overlay(person);
+    let config = &*overlaid;
+    let mut result = compile_configuration_inner(config, person.modes.as_ref(), built_in, flow);
+    let keymap = Arc::make_mut(&mut result.keymap);
+    // Released first: it shares the mode tables, which the shorthand would
+    // otherwise copy rather than change in place.
+    keymap.analysed = None;
+    keymap.apply_motion_shorthand(config.editor.selecting_motions);
     result
 }
 
@@ -202,6 +227,7 @@ pub(crate) fn motion_shorthand_diagnostic(
 
 fn compile_configuration_inner(
     config: &crate::config::Config,
+    authored_modes: Option<&Value>,
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
@@ -216,6 +242,7 @@ fn compile_configuration_inner(
     match super::named::configure_graph(
         built_in,
         config.modes.as_ref(),
+        authored_modes,
         config.buffer_types.as_ref(),
         section.get("bind"),
         Some(&config.key_sources),
@@ -292,14 +319,20 @@ pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
 
 fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> CompiledKeymap {
     let mut errors = Vec::new();
-    let expanded =
-        match super::named::configure_graph(built_in, None, None, section.get("bind"), None) {
-            Ok(map) => map,
-            Err(reason) => {
-                errors.push(format!("mode graph rejected: {reason}"));
-                built_in.clone()
-            }
-        };
+    let expanded = match super::named::configure_graph(
+        built_in,
+        None,
+        None,
+        None,
+        section.get("bind"),
+        None,
+    ) {
+        Ok(map) => map,
+        Err(reason) => {
+            errors.push(format!("mode graph rejected: {reason}"));
+            built_in.clone()
+        }
+    };
     let built_in = &expanded;
     let Some(mut parsed) = parse_section(section, &mut errors) else {
         return CompiledKeymap {

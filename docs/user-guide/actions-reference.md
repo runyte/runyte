@@ -78,6 +78,54 @@ Regenerate the block below with `cargo run --example action_reference`.
 <a id="persistent-session-actions"></a>
 <a id="language-server-actions"></a>
 <a id="clipboard-register-and-macro-actions"></a>
+Visual-block actions act on the rectangle that a mode with
+`selection-extent: block` owns, and fail outside one. The rectangle is a
+range of display columns over a run of rows, projected as one selection per
+row; motions move its active corner, and `move-line-end` makes its right edge
+follow each row's end until a horizontal motion. Rows shorter than the left
+edge are skipped by edits, except that `block-append` pads them to the right
+edge. A tab or wide character that the rectangle covers in part becomes spaces
+when it is cut, keeping the cells outside it. Text inserted or put at an edge
+splits a tab there into spaces, but moves any other wide character to its
+right. `block-cut`, `block-change` and `block-yank` write a blockwise
+register, which `paste-after` and `paste-before` put back as a rectangle
+beside a single caret, padding short rows and adding rows at the end of the
+buffer. `block-put` cuts the block into the unnamed register and puts the
+register in its place: a blockwise register row by row (rows below a
+shorter register only lose their block), a one-line characterwise register
+on every row, a longer characterwise register as text at the block's top-left
+corner, and a linewise register below the block. `block-insert`,
+`block-append` and `block-change` enter Insert on the top row; when Insert
+ends, the text the top row gained is copied to the other rows, unless a new
+line was typed or the caret left that row. `block-replace` writes the
+character once per display cell. `block-indent` and `block-unindent` shift
+the text after the left edge by the indentation width times the count.
+Projections are bounded at 4096 rows, 65,536 columns, 262,144 scanned
+characters and about a million cells; larger blocks are refused.
+
+`number-increment` and `number-decrement` add the count to, or subtract it
+from, the first number that ends at or after each caret on its row, leaving
+the caret on its last digit; a caret with no number there is dropped. In a
+mode whose motions extend, such as Select or Visual, they read only the
+selected characters of each row (whole rows when the selection is linewise),
+change the first number found there and leave the caret at the area's start;
+the `-progressive` forms add one, two, three times the count on successive
+changed rows. Decimal numbers take a `-` written immediately before them, and
+in a selection only when it is selected too; `0x` hexadecimal and `0b` binary
+numbers wrap as unsigned 64-bit values, and decimal results beyond 38 digits
+are refused. Hexadecimal and binary numbers keep their digit count, decimal
+numbers keep it when written with a leading zero, and hexadecimal keeps the
+case of its last letter. Rows longer than 65,536 characters are not scanned.
+
+`select-last-visual` restores the last area selected in a Select-role mode of
+this buffer, in the mode that selected it, and `insert-at-last-insert` enters
+Insert where Insert or Replace last ended in this buffer. Both positions move
+with edits to the buffer, including undo and redo, and are forgotten when the
+buffer's whole text is replaced, as a reload does. Keys replayed by a macro
+or `.` leave a Visual area as typed keys do. When the mode that selected the
+area does not exist for the buffer type shown, the buffer type's Select role
+takes its place.
+
 `lowercase` and `uppercase` convert every operative selection in one
 transaction. `move-word-end-backward` and `move-long-word-end-backward` move
 to the preceding word end, treating empty logical lines as stops. They accept
@@ -202,6 +250,23 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `insert-counted` | normal, select | address or extent | — | — | required insert position | any | Insert text with a repetition count |
+| `block-cut` | normal, select | — | yes | — | — | any | Cut the visual block |
+| `block-change` | normal, select | — | yes | — | — | any | Change the visual block |
+| `block-yank` | normal, select | — | yes | — | — | any | Yank the visual block |
+| `block-put` | normal, select | address or extent | yes | — | — | any | Replace the visual block with a register |
+| `block-replace` | normal, select | — | — | — | one character | any | Replace every cell of the visual block |
+| `block-insert` | normal, select | — | — | — | — | any | Insert before the visual block on every row |
+| `block-append` | normal, select | — | — | — | — | any | Append after the visual block on every row |
+| `block-lowercase` | normal, select | — | — | — | — | any | Lowercase the visual block |
+| `block-uppercase` | normal, select | — | — | — | — | any | Uppercase the visual block |
+| `block-toggle-case` | normal, select | — | — | — | — | any | Switch case of the visual block |
+| `block-indent` | normal, select | address or extent | — | — | — | any | Shift text right from the block's left edge |
+| `block-unindent` | normal, select | address or extent | — | — | — | any | Shift text left from the block's left edge |
+| `number-increment` | normal, select | address or extent | — | — | — | any | Add the count to the number at the cursor |
+| `number-decrement` | normal, select | address or extent | — | — | — | any | Subtract the count from the cursor's number |
+| `number-increment-progressive` | normal, select | address or extent | — | — | — | any | Add rising multiples of the count to numbers |
+| `number-decrement-progressive` | normal, select | address or extent | — | — | — | any | Subtract rising multiples of the count |
+| `insert-at-last-insert` | normal, select | — | — | — | — | any | Insert where Insert last ended |
 | `append-after` | normal, select | — | — | — | — | any | Insert after the selection |
 | `insert-line-start` | normal, select | — | — | — | — | any | Insert at line start |
 | `insert-line-end` | normal, select | — | — | — | — | any | Insert at line end |
@@ -307,6 +372,9 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `block-switch-corner` | normal, select | — | — | — | — | any | Move to the block's opposite corner |
+| `block-switch-corner-horizontal` | normal, select | — | — | — | — | any | Move to the block's other column edge |
+| `select-last-visual` | normal, select | — | — | — | — | any | Reselect this buffer's last Visual area |
 | `selection-undo` | normal, select | repeats | — | — | — | any | Undo the last selection change |
 | `selection-redo` | normal, select | repeats | — | — | — | any | Redo the last selection change |
 | `select-line` | normal, select | repeats | — | — | — | any | Select the current line, then extend downward |
@@ -943,6 +1011,26 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
+| `block-switch-corner` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-switch-corner-horizontal` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-cut` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-change` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-yank` | register, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-put` | register, text, selection, mode | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-replace` | character input, text, selection, mode | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-insert` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-append` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-lowercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-uppercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-toggle-case` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-indent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-unindent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `number-increment` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-increment-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `select-last-visual` | selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores a remembered area and the mode that owned it, which no single selection or mode step expresses. |
+| `insert-at-last-insert` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `append-after` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-start` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-end` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
@@ -1015,8 +1103,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-inside-single-quotes` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
+| `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

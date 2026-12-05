@@ -148,6 +148,7 @@ fn register(app: &mut App, text: &str, linewise: bool) {
             text: text.into(),
             linewise,
             directory: None,
+            block: None,
         },
     );
 }
@@ -3045,6 +3046,7 @@ fn register_empty_accepts_an_empty_directory_payload() {
                 entries: Vec::new(),
                 mode: TransferMode::Copy,
             }),
+            block: None,
         },
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);

@@ -3564,6 +3564,7 @@ impl App {
                 text,
                 linewise,
                 directory,
+                block: None,
             });
         }
         let buffer = self.active_buffer();
@@ -3710,6 +3711,7 @@ impl App {
             text,
             linewise: false,
             directory: None,
+            block: None,
         });
         self.finish_delete(self.active().buffer, changes, for_change);
         self.active_mut()
@@ -3834,6 +3836,7 @@ impl App {
             text,
             linewise: true,
             directory,
+            block: None,
         });
         self.status("yanked");
     }
@@ -4320,6 +4323,7 @@ impl App {
             text: self.selection_text(),
             linewise: false,
             directory: None,
+            block: None,
         }
     }
 
@@ -4359,6 +4363,7 @@ impl App {
                 .collect(),
             linewise: true,
             directory: None,
+            block: None,
         }
     }
 
@@ -4377,6 +4382,18 @@ impl App {
             && register.directory.is_some()
         {
             self.action_failed("use directory-paste to stage directory entries");
+            return;
+        }
+        // A blockwise register pastes as a rectangle beside a lone caret.
+        if register.block.is_some()
+            && paste != Paste::Replace
+            && self.active_terminal().is_none()
+            && !self.active_buffer().is_directory()
+            && self.active().selection.len() == 1
+            && (self.active().selection.primary().is_empty()
+                || self.motion_policy() != crate::keymap::mode_graph::Motions::Extend)
+            && self.paste_block(&register, paste == Paste::Before, count)
+        {
             return;
         }
         let Some(register) = self.counted_register(register, count) else {
@@ -4801,6 +4818,9 @@ impl App {
             let target = self.registers.entry(name).or_default();
             target.text.push_str(&value.text);
             target.linewise |= value.linewise;
+            // Appending makes the register characterwise; its rows no longer
+            // describe one rectangle.
+            target.block = None;
             match (&mut target.directory, value.directory) {
                 (Some(target), Some(value)) if target.mode == value.mode => {
                     target.entries.extend(value.entries);

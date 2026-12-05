@@ -44,11 +44,11 @@ src/app/input.rs	handle_pointer_repeated	9	role adapter: public editing-role ide
 src/app/input.rs	open_pointer_link	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	handle_key_stroke	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	handle_command	2	role adapter: public editing-role identity, lookup or destination selection
-src/app/input.rs	execute_editor_command_count	4	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	execute_editor_command_with_address	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	finish_prompt	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	enter_normal_mode	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	enter_insert	2	role adapter: public editing-role identity, lookup or destination selection
-src/app/input.rs	execute_editor_invocation	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/input.rs	execute_editor_invocation_inner	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/language_workflows.rs	finish_global_search	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/mouse_autoscroll.rs	advance_pointer_autoscroll	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/navigation_workflows.rs	visit_destination	1	role adapter: public editing-role identity, lookup or destination selection
@@ -75,7 +75,7 @@ src/app/tutorial_workflows.rs	reconcile_tutorial	6	role adapter: bundled Runyte 
 src/app/tutorial_workflows.rs	prepare_tutorial_jump_history	1	role adapter: bundled Runyte tutorial checks its declared role outcomes
 src/app/tutorial_workflows.rs	reset_tutorial_scratch	2	role adapter: bundled Runyte tutorial checks its declared role outcomes
 src/app.rs	new_with_boundaries	2	role adapter: public editing-role identity, lookup or destination selection
-src/command/descriptor/editor.rs	<module>	8	role adapter: registry construction, admission or mode-flow validation
+src/command/descriptor/editor.rs	<module>	11	role adapter: registry construction, admission or mode-flow validation
 src/command/descriptor.rs	action_policy	2	role adapter: registry construction, admission or mode-flow validation
 src/help.rs	render_document_with_descriptions	3	role adapter: contextual prose and role-oriented help lookup
 src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallback
@@ -90,7 +90,7 @@ src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admissi
 src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/configured.rs	compile_checked	6	role adapter: registry construction, admission or mode-flow validation
-src/keymap/flow.rs	step_path	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/flow.rs	step_path	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
@@ -116,3 +116,15 @@ src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or m
 src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation
 src/ui.rs	terminal_preview_lines	1	role adapter: legacy theme color slots and inactive terminal presentation
 src/app/repeat_change.rs	modal_change_root	1	role adapter: decision 65 change-unit start and completion at named Normal role roots
+src/keymap/flow.rs	finish_command	5	role adapter: registry construction, admission or mode-flow validation
+src/app/binding_modes.rs	enter_one_command_mode	1	temporary restore: a Ctrl-o excursion from a text role enters Normal and remembers the role to return to
+src/app/binding_modes.rs	finish_one_command_mode	2	temporary restore: an excursion ends unless its command itself entered a text-input role
+src/app/binding_modes.rs	settle_one_command_mode	3	temporary restore: an excursion stays pending through prompts and Select until its command completes
+src/app/counted_insert.rs	check_counted_insert	1	role adapter: a counted insertion belongs to the Insert role it started in
+src/app/counted_insert.rs	start_counted_insert	2	role adapter: counted insertion enters the buffer type's Insert role and starts only once it is entered
+src/app/cursor_search.rs	discard_prompt_operand	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
+src/app/editing.rs	indent_unrecorded	2	role adapter: indentation typed in the Insert role keeps each caret's column on its row
+src/app/editing.rs	select_tag_object	2	role adapter: tag objects from a linewise Visual mode move to the buffer type's characterwise Select role
+src/app/visual_marks.rs	record_visual_mark	1	role adapter: the Select role identifies the Visual areas gv restores, excluding operator submodes
+src/app/visual_marks.rs	select_last_visual	2	role adapter: gv falls back to the buffer type's Select role when the remembered mode is unavailable
+src/app/visual_marks.rs	insert_at_last_insert	1	role adapter: public editing-role identity, lookup or destination selection

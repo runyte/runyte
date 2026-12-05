@@ -56,12 +56,16 @@ pub enum SelectionExtent {
     #[default]
     Characterwise,
     Linewise,
+    /// A rectangle of display columns, projected onto one range per row.
+    /// Only Select-role modes over text buffers honor it.
+    Block,
 }
 impl SelectionExtent {
     pub fn name(self) -> &'static str {
         match self {
             Self::Characterwise => "characterwise",
             Self::Linewise => "linewise",
+            Self::Block => "block",
         }
     }
 }

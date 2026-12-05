@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 
+const PRESET: &str = "keys:\n  preset: vim\n";
+
 fn editor(initial: &str, start: usize) -> App {
-    let mut config: Config = serde_yaml::from_str(include_str!(
-        "../../../tests/fixtures/keymap/vim-prototype.yaml"
-    ))
-    .unwrap();
+    let mut config: Config = serde_yaml::from_str(PRESET).unwrap();
     config.editor.scratch_markdown = false;
     config.editor.tab_width = 2;
     let mut app = App::new(config, None).unwrap();
@@ -108,6 +107,7 @@ fn counted_register_payloads_are_frozen_and_prepend_literals_are_not_lost() {
                 text: payload.into(),
                 linewise: false,
                 directory: None,
+                block: None,
             },
         );
         keys(&mut app, "3 i Ctrl-r a");

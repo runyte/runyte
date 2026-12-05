@@ -463,6 +463,7 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
             text: "x".into(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     for key in ["p", "P"] {

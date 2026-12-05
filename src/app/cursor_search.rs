@@ -17,6 +17,9 @@ pub(super) struct PromptOperand {
     count: usize,
     pub output: Option<GrammarOutput>,
     pub description: Option<String>,
+    /// The visual block a `/` or `?` started from, restored with the mode so
+    /// the search moves its corner rather than starting a new block.
+    pub block: Option<visual_block::BlockState>,
 }
 
 impl App {
@@ -42,6 +45,7 @@ impl App {
             count,
             output: None,
             description: None,
+            block: None,
         });
     }
 
@@ -61,6 +65,9 @@ impl App {
         self.finish_prompt();
         self.restore_binding_mode(operand.mode, operand.name.as_deref());
         self.submode_return = operand.submode.clone();
+        if let Some(state) = operand.block.clone() {
+            self.restore_block(state);
+        }
     }
 
     pub(super) fn discard_prompt_operand(&mut self) {
@@ -128,6 +135,8 @@ impl App {
             {
                 self.handle_editor_input(input)?;
             }
+        } else if operand.block.is_some() && self.valid_block().is_some() {
+            self.run_block_motion(Some(operand.command), |app| app.execute(invocation))?;
         } else {
             self.execute(invocation)?;
         }

@@ -719,6 +719,7 @@ impl App {
         let result = self.handle_frontend_input(input, true, true);
         self.plugin_physical_input = previous;
         self.apply_mode_selection_extent();
+        self.record_visual_mark();
         result
     }
 
@@ -947,7 +948,10 @@ impl App {
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
-        self.handle_input_inner(input, true)
+        let result = self.handle_input_inner(input, true);
+        // Macros and `.` leave Visual areas for `gv` as typed keys do.
+        self.record_visual_mark();
+        result
     }
 
     fn handle_input_inner(&mut self, input: InputEvent, replaying: bool) -> Result<()> {
@@ -3134,7 +3138,20 @@ impl App {
                         self.active().selection.clone(),
                     )
                 });
-                let result = self.execute(invocation);
+                let block_motion = self.block_extent_mode()
+                    && invocation
+                        .id()
+                        .descriptor()
+                        .is_some_and(|d| d.supports_extend);
+                let result = if block_motion {
+                    let command = match invocation.id() {
+                        crate::command::CommandId::Editor(command) => Some(command),
+                        _ => None,
+                    };
+                    self.run_block_motion(command, |app| app.execute(invocation))
+                } else {
+                    self.execute(invocation)
+                };
                 let exclusive_moved = exclusive_origin
                     .as_ref()
                     .filter(|_| self.motion_extends())
@@ -4894,6 +4911,7 @@ impl App {
             | Command::FindTillNextChar
             | Command::FindTillPreviousChar
             | Command::ReplaceChar
+            | Command::BlockReplace
             | Command::ReplaceCharacters
             | Command::SurroundAdd
             | Command::SurroundReplace
@@ -4996,6 +5014,31 @@ impl App {
             Command::CollapseSelectionHead => self.collapse_selection_raw(false),
             Command::CollapseSelection => self.collapse_selection(),
             Command::FlipSelection => self.flip_selection(),
+            Command::BlockSwitchCorner => self.block_switch_corner(false),
+            Command::BlockSwitchCornerHorizontal => self.block_switch_corner(true),
+            Command::BlockCut => self.block_cut(false),
+            Command::BlockChange => self.block_cut(true),
+            Command::BlockYank => self.block_yank(),
+            Command::BlockPut => self.block_put(count),
+            Command::BlockInsert => self.block_insert(false),
+            Command::BlockAppend => self.block_insert(true),
+            Command::BlockLowercase => {
+                self.block_change_case(super::visual_block::BlockCase::Lower)
+            }
+            Command::BlockUppercase => {
+                self.block_change_case(super::visual_block::BlockCase::Upper)
+            }
+            Command::BlockToggleCase => {
+                self.block_change_case(super::visual_block::BlockCase::Toggle)
+            }
+            Command::BlockIndent => self.block_shift(false, count),
+            Command::BlockUnindent => self.block_shift(true, count),
+            Command::NumberIncrement => self.add_to_numbers(count as i128, false),
+            Command::NumberDecrement => self.add_to_numbers(-(count as i128), false),
+            Command::NumberIncrementProgressive => self.add_to_numbers(count as i128, true),
+            Command::NumberDecrementProgressive => self.add_to_numbers(-(count as i128), true),
+            Command::SelectLastVisual => self.select_last_visual(),
+            Command::InsertAtLastInsert => self.insert_at_last_insert(),
             Command::ExpandSyntaxSelection => self.expand_syntax_selection()?,
             Command::ShrinkSyntaxSelection => self.shrink_syntax_selection()?,
             Command::SelectSyntaxParent => {
@@ -6150,8 +6193,11 @@ impl App {
             return true;
         }
         let buffer = self.active().buffer;
+        let mut block_return = None;
         if self.accepts_text_input() {
+            self.record_insert_mark();
             self.finish_counted_insert();
+            block_return = self.finish_block_insert();
             self.commit_edit_checkpoint(buffer);
         }
         self.replace_session = None;
@@ -6167,11 +6213,16 @@ impl App {
         }
         self.set_editing_role(mode);
         self.grammar.reset_prefix();
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
+        }
         true
     }
 
     fn fit_selection_for_normal_mode(&mut self) {
+        self.record_insert_mark();
         self.finish_counted_insert();
+        let block_return = self.finish_block_insert();
         let buffer = self.active().buffer;
         let selection = self.normal_mode_selection(
             buffer,
@@ -6183,11 +6234,16 @@ impl App {
         self.active_mut().replace_selection(selection);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
+        }
         self.dismiss_popups();
     }
 
     pub(super) fn enter_normal_mode(&mut self) {
+        self.record_insert_mark();
         self.finish_counted_insert();
+        let block_return = self.finish_block_insert();
         let buffer_id = self.active().buffer;
         if self.accepts_text_input() {
             self.commit_edit_checkpoint(buffer_id);
@@ -6207,6 +6263,9 @@ impl App {
             crate::command::GrammarKind::Runyte => self
                 .active_mut()
                 .mark_selection_semantics(SelectionSemantics::Runyte),
+        }
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
         }
         self.grammar.reset_prefix();
         self.dismiss_popups();
@@ -6714,7 +6773,9 @@ impl App {
                         )?;
                         return Ok(());
                     }
-                    EditorCommand::ReplaceChar | EditorCommand::ReplaceCharacters => {
+                    EditorCommand::ReplaceChar
+                    | EditorCommand::ReplaceCharacters
+                    | EditorCommand::BlockReplace => {
                         self.action_failed(format!(
                             "replace character needs a buffer · {} shows this pane's again",
                             self.binding_label(EditorCommand::LeaveTerminal)
@@ -6758,6 +6819,7 @@ impl App {
                     }
                 }
                 EditorCommand::ReplaceChar => self.replace_with_char(character),
+                EditorCommand::BlockReplace => self.block_replace(character),
                 EditorCommand::ReplaceCharacters => {
                     if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
                         self.replace_characters(execution.repetitions(), character);
@@ -6889,6 +6951,13 @@ impl App {
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
                 | EditorCommand::YankLines
+                | EditorCommand::BlockIndent
+                | EditorCommand::BlockUnindent
+                | EditorCommand::BlockPut
+                | EditorCommand::NumberIncrement
+                | EditorCommand::NumberDecrement
+                | EditorCommand::NumberIncrementProgressive
+                | EditorCommand::NumberDecrementProgressive
                 | EditorCommand::TerminalPaste
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
@@ -7884,6 +7953,7 @@ mod extent_parity_tests {
                     text: "R".into(),
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
                 super::super::editing::Paste::Replace,
                 line,

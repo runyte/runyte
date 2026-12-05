@@ -1,0 +1,113 @@
+# The Vim-style preset
+
+Runyte ships a second key preset for people whose hands know Vim:
+
+```yaml
+keys:
+  preset: vim
+```
+
+It is Vim-*style*, not Vim-compatible. Runyte is still a selection-first
+editor underneath, so the preset gives Vim's keys and, in the cases it covers,
+Vim's results, while keeping Runyte's own menus, pickers and buffer types.
+The differences it accepts are listed [below](#accepted-differences).
+
+## What the preset is
+
+The preset is ordinary configuration: a `buffer-types` section, a `modes`
+section and a `keys.bind` section, embedded in the editor. Selecting it
+layers those three sections *under* your own:
+
+- a mode you define in `modes` merges its properties over the preset's mode
+  of the same name;
+- a key you bind in a mode replaces the preset's binding for that key,
+  however you spell it, and the preset's keys that it is a prefix of, or that
+  are a prefix of it (binding `g` alone removes the preset's `g` keys in that
+  mode); the preset's other keys in that mode remain;
+- `keys.rebind`, `keys.leader`, `keys.window` and the other `keys` members
+  work as they do with the Runyte preset.
+
+Your configuration file is never rewritten to include the preset. Help and
+key hints read the same bindings the keys run, and the
+[action reference](actions-reference.md) describes each action the preset
+binds.
+
+## What stays from Runyte
+
+Normal and the Visual modes inherit Runyte's shared modal keys, so the
+`Space` menu, the `Ctrl-w` window menu, `Alt-o`/`Alt-i`, `Ctrl-s` and the
+multiple-cursor keys keep working wherever Vim does not use the key. In
+Insert, `Ctrl-w` deletes the previous word instead of opening the window
+menu. `:` opens the command palette.
+
+Specialized buffer types (directory listings, the directory tree, help,
+settings, the Git pages, terminal review, rendered Markdown, comparisons)
+keep their own preset mode, which now inherits the Vim keys. A buffer type's
+own keys, such as `Enter` or `-` in a directory listing, take precedence.
+Media and PDF pages keep their Runyte keys, which already
+follow Vim's: `h j k l`, `Ctrl-f Ctrl-b Ctrl-d Ctrl-u`, `gg`, `G`, and `q` or
+`Esc` to go back.
+
+## Keys
+
+The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
+
+| Area | Keys |
+| --- | --- |
+| Motions | `h j k l` `w b e W B E ge gE` `0 ^ $` `gg G` (with counts) `f t F T ; ,` `% { }` `H M L` `Ctrl-d Ctrl-u Ctrl-f Ctrl-b` |
+| Search | `/ ? n N * #` |
+| Operators | `d c y = > < g~ gu gU`, doubled for whole lines (`dd`, `>>`, …), with counts and registers |
+| Text objects | `iw aw iW aW ip ap it at` and the pair objects `( ) b { } B [ ] < > " ' `` ` `` |
+| Edits | `x X s S D C Y r J ~ p P u Ctrl-r .` |
+| Numbers | `Ctrl-a Ctrl-x`; in Visual also `g Ctrl-a g Ctrl-x` |
+| Insert | `i a I A o O R` with counts, `gi`; in Insert `Ctrl-w Ctrl-r Ctrl-t Ctrl-d Ctrl-n Ctrl-o` |
+| Visual | `v V Ctrl-v gv o`; Visual-block adds `O I A c s C r d x D y p P ~ u U > < J =` |
+| Registers and macros | `"x` before an operator, `q` to record, `@` to replay (`@@` replays the last) |
+| View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
+| Files | `ZZ ZQ` |
+
+### Visual-block
+
+`Ctrl-v` selects a rectangle of display columns. Runyte draws it as one
+selection per row, so the rectangle stays visible on short rows, rows with
+tabs and rows with wide characters. Motions move the active corner; `o` and
+`O` switch corners; `$` makes the right edge follow each row's end. `I`, `A`
+and `c` type on the top row and copy the insertion to the other rows when
+Insert ends. A yank remembers that it was a block, so `p` and `P` paste it
+back as a rectangle, padding short rows. In Visual-block, `p` and `P` replace
+the block with the register and put the block in the unnamed register. Wide characters across the block's
+edge become spaces when the block is cut, and move to the right of text
+inserted or pasted at that edge; a tab across the edge is split.
+
+## Accepted differences
+
+These differences are deliberate. Each one is pinned by the acceptance suite
+(`tests/vim_prototype.rs`), which checks every other case against Vim.
+
+- **The cursor is a selection.** In Normal mode the cursor is a one-character
+  selection, and the multiple-selection keys of the Runyte preset still work.
+  Visual-block is shown as one selection per row.
+- **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
+  `:normal`, `:s` and `:g` are not available.
+- **Search uses Runyte's regular expressions**, the syntax of the Rust
+  `regex` crate, not Vim's magic patterns.
+- **`=` reindents from syntax.** It uses syntax-tree indentation queries for
+  Rust, JSON and Python. For other text it keeps each row's indentation rather
+  than copying the previous row's.
+- **`%` and the pair objects use a bounded text scan** without a syntax tree:
+  quoted delimiters count as delimiters and escaped delimiters are skipped.
+  The `it`/`at` tag scanner is bounded too; its limits are listed in the
+  [action reference](actions-reference.md).
+- **No named marks.** `m`, `'` and `` ` `` are not bound. `gv` and `gi` use
+  positions the buffer keeps for them, which follow edits: an insert earlier
+  on the same line moves the remembered Visual area, where Vim keeps its old
+  columns.
+- **`.` after a Visual-block edit replays its keys**, so a block made with a
+  word motion is measured again against the current text; Vim repeats a
+  block of the same size.
+- **Number formats are fixed.** `Ctrl-a` and `Ctrl-x` read decimal, `0x`
+  hexadecimal and `0b` binary numbers, as Vim does with `nrformats=bin,hex`.
+  Decimal numbers beyond 38 digits are refused rather than clamped;
+  hexadecimal and binary numbers wrap as unsigned 64-bit values.
+- **Insert-mode completion** is Runyte's language-server completion on
+  `Ctrl-n`, not Vim's keyword completion.

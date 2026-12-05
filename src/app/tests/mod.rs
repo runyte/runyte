@@ -241,6 +241,7 @@ mod terminal_input;
 mod terminal_previews;
 mod tutorial;
 mod view_scrolling;
+mod visual_block;
 #[cfg(windows)]
 mod windows_session_manager;
 mod workspace;

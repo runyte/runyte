@@ -119,6 +119,7 @@ impl App {
 
     pub(super) fn enter_one_command_mode(&mut self, name: &str) {
         self.counted_insert = None;
+        self.block_insert = None;
         let from_text = self.accepts_text_input();
         let origin = self
             .command_mode
@@ -407,6 +408,7 @@ impl App {
 
     /// Explicit role entry, including Normal→Normal when leaving a submode.
     pub(super) fn set_editing_role(&mut self, mode: Mode) {
+        let from_text = self.accepts_text_input();
         if self.panes.contains_key(&self.active_pane) {
             self.discard_departed_temporary_mode();
         }
@@ -425,6 +427,13 @@ impl App {
             && let Some(id) = self.keymap.named_mode_for(mode, self.key_binding_scope())
         {
             self.remember_binding_mode(id);
+        }
+        // Paths that leave Insert without finishing it drop the copies, so a
+        // later, unrelated Insert on the same row cannot replicate.
+        if !self.accepts_text_input() {
+            self.block_insert = None;
+        } else if !from_text {
+            self.insert_mark_pending = true;
         }
     }
 
@@ -469,6 +478,22 @@ impl App {
             self.append_insert = None;
             self.dismiss_popups();
         }
+    }
+
+    /// Whether `enter_named_binding_mode` would find a mode called `name`
+    /// for the active buffer type.
+    pub(super) fn named_mode_available(&self, name: &str) -> bool {
+        let scope = self.key_binding_scope();
+        let kind = if scope == BindingScope::Global || matches!(scope, BindingScope::Plugin(_)) {
+            "text"
+        } else {
+            scope.name()
+        };
+        self.keymap.mode_graph().is_some_and(|graph| {
+            graph
+                .entry_mode(kind, name)
+                .is_some_and(|id| graph.editing_role(kind, id).is_some())
+        })
     }
 
     pub(super) fn enter_named_binding_mode(&mut self, argument: &str) {
@@ -530,6 +555,7 @@ impl App {
     }
 
     pub(super) fn apply_mode_selection_extent(&mut self) {
+        self.apply_block_extent();
         if self.mode_forces_linewise_extent()
             && self.active_terminal().is_none()
             && !self.directory_tree.focused
@@ -625,6 +651,7 @@ impl App {
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
         self.counted_insert = None;
+        self.block_insert = None;
         self.command_mode = None;
         self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();

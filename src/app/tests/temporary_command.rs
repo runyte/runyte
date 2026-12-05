@@ -2,10 +2,8 @@
 use super::*;
 
 fn editor() -> App {
-    let mut config: Config = serde_yaml::from_str(include_str!(
-        "../../../tests/fixtures/keymap/vim-prototype.yaml"
-    ))
-    .unwrap();
+    let mut config: Config =
+        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal: {}\n").unwrap();
     config.editor.scratch_markdown = false;
     for (key, action) in [("F6", "goto-word"), ("F7", "describe-key")] {
         config.keys.as_mut().unwrap()["bind"]["vim-normal"][key] = action.into();

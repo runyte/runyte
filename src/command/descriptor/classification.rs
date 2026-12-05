@@ -300,12 +300,52 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         C::TerminalEnterInput
         | C::ModeEnter
         | C::InsertCounted
+        | C::InsertAtLastInsert
         | C::AppendAfter
         | C::InsertLineStart
         | C::InsertLineEnd
         | C::OpenLineBelow
         | C::OpenLineAbove => ActionClassification {
             semantic: SemanticClass::ModeAction,
+            pending_split: None,
+        },
+        C::NumberIncrement
+        | C::NumberDecrement
+        | C::NumberIncrementProgressive
+        | C::NumberDecrementProgressive => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text.",
+            ),
+            pending_split: None,
+        },
+        C::SelectLastVisual => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Restores a remembered area and the mode that owned it, which no single selection or mode step expresses.",
+            ),
+            pending_split: None,
+        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionClassification {
+            semantic: SemanticClass::Atomic,
+            pending_split: None,
+        },
+        C::BlockCut
+        | C::BlockYank
+        | C::BlockPut
+        | C::BlockReplace
+        | C::BlockLowercase
+        | C::BlockUppercase
+        | C::BlockToggleCase
+        | C::BlockIndent
+        | C::BlockUnindent => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner.",
+            ),
+            pending_split: None,
+        },
+        C::BlockChange | C::BlockInsert | C::BlockAppend => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends.",
+            ),
             pending_split: None,
         },
         C::DeleteSelection | C::DeleteSelectionForChange => ActionClassification {
@@ -342,8 +382,6 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectInsideSingleQuotes
         | C::SelectAroundBackticks
         | C::SelectInsideBackticks
-        | C::SelectInsideTag
-        | C::SelectAroundTag
         | C::SelectInsideWord
         | C::SelectAroundWord
         | C::SelectInsideLongWord
@@ -351,6 +389,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectAroundClosestDelimiter
         | C::SelectInsideClosestDelimiter => ActionClassification {
             semantic: SemanticClass::Atomic,
+            pending_split: None,
+        },
+        C::SelectInsideTag | C::SelectAroundTag => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role.",
+            ),
             pending_split: None,
         },
         C::ShrinkSyntaxSelection => ActionClassification {

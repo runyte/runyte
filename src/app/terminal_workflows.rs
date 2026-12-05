@@ -944,6 +944,7 @@ impl App {
                     text,
                     linewise: linewise_extent,
                     directory: None,
+                    block: None,
                 });
                 self.status("terminal review selection yanked");
                 true
@@ -1003,6 +1004,7 @@ impl App {
                                 text,
                                 linewise: false,
                                 directory: None,
+                                block: None,
                             },
                             count,
                         ) else {

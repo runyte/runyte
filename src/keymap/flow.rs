@@ -1499,6 +1499,7 @@ mod tests {
         let base = super::super::named::configure_graph(
             &preset,
             config.modes.as_ref(),
+            config.modes.as_ref(),
             config.buffer_types.as_ref(),
             section.get("bind"),
             None,
@@ -1768,10 +1769,7 @@ mod tests {
     #[test]
     fn cached_operator_flow_matches_uncached_reachability_and_has_headroom() {
         use super::*;
-        let config: Config = serde_yaml::from_str(include_str!(
-            "../../tests/fixtures/keymap/vim-prototype.yaml"
-        ))
-        .unwrap();
+        let config: Config = serde_yaml::from_str("keys:\n  preset: vim\n").unwrap();
         for fast in [false, true] {
             let preset = super::super::keymap_for(fast);
             let compiled = configured::compile_configuration(&config, &preset);
@@ -1783,7 +1781,7 @@ mod tests {
             assert_eq!(cached_errors, plain_errors, "fast={fast}");
             assert_eq!(cached_states, plain_states, "fast={fast}");
             eprintln!(
-                "Vim prototype flow fast={fast}: cached={cached_work}, uncached={plain_work}, limit={MAX_WORK}"
+                "Vim preset flow fast={fast}: cached={cached_work}, uncached={plain_work}, limit={MAX_WORK}"
             );
             assert!(cached_work < plain_work);
             assert!(

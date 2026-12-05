@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod app;
+pub mod block_selection;
 pub mod buffer;
 pub mod cli;
 pub mod clipboard;

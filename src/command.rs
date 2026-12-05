@@ -693,6 +693,26 @@ editor_commands! {
     HalfPageDown => ("view-page-down-half", "Move half a page down"),
 
     InsertCounted => ("insert-counted", "Insert text with a repetition count"),
+    BlockSwitchCorner => ("block-switch-corner", "Move to the block's opposite corner"),
+    BlockSwitchCornerHorizontal => ("block-switch-corner-horizontal", "Move to the block's other column edge"),
+    BlockCut => ("block-cut", "Cut the visual block"),
+    BlockChange => ("block-change", "Change the visual block"),
+    BlockYank => ("block-yank", "Yank the visual block"),
+    BlockPut => ("block-put", "Replace the visual block with a register"),
+    BlockReplace => ("block-replace", "Replace every cell of the visual block"),
+    BlockInsert => ("block-insert", "Insert before the visual block on every row"),
+    BlockAppend => ("block-append", "Append after the visual block on every row"),
+    BlockLowercase => ("block-lowercase", "Lowercase the visual block"),
+    BlockUppercase => ("block-uppercase", "Uppercase the visual block"),
+    BlockToggleCase => ("block-toggle-case", "Switch case of the visual block"),
+    BlockIndent => ("block-indent", "Shift text right from the block's left edge"),
+    BlockUnindent => ("block-unindent", "Shift text left from the block's left edge"),
+    NumberIncrement => ("number-increment", "Add the count to the number at the cursor"),
+    NumberDecrement => ("number-decrement", "Subtract the count from the cursor's number"),
+    NumberIncrementProgressive => ("number-increment-progressive", "Add rising multiples of the count to numbers"),
+    NumberDecrementProgressive => ("number-decrement-progressive", "Subtract rising multiples of the count"),
+    SelectLastVisual => ("select-last-visual", "Reselect this buffer's last Visual area"),
+    InsertAtLastInsert => ("insert-at-last-insert", "Insert where Insert last ended"),
     AppendAfter => ("append-after", "Insert after the selection"),
     InsertLineStart => ("insert-line-start", "Insert at line start"),
     InsertLineEnd => ("insert-line-end", "Insert at line end"),
@@ -1380,6 +1400,23 @@ impl EditorCommand {
             | Self::JumpBackwardBuffer
             | Self::JumpForwardBuffer => CommandCategory::Movement,
             Self::InsertCounted
+            | Self::BlockCut
+            | Self::BlockChange
+            | Self::BlockYank
+            | Self::BlockPut
+            | Self::BlockReplace
+            | Self::BlockInsert
+            | Self::BlockAppend
+            | Self::BlockLowercase
+            | Self::BlockUppercase
+            | Self::BlockToggleCase
+            | Self::BlockIndent
+            | Self::BlockUnindent
+            | Self::NumberIncrement
+            | Self::NumberDecrement
+            | Self::NumberIncrementProgressive
+            | Self::NumberDecrementProgressive
+            | Self::InsertAtLastInsert
             | Self::AppendAfter
             | Self::InsertLineStart
             | Self::InsertLineEnd
@@ -1435,6 +1472,9 @@ impl EditorCommand {
             | Self::CollapseSelectionStart
             | Self::CollapseSelectionHead
             | Self::FlipSelection
+            | Self::BlockSwitchCorner
+            | Self::BlockSwitchCornerHorizontal
+            | Self::SelectLastVisual
             | Self::SplitSelectionAtLineEnds
             | Self::SplitSelectionAtLineStarts
             | Self::KeepPrimarySelection

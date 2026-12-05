@@ -9,8 +9,121 @@ use serde::{
 };
 use serde_yaml::Value;
 
-pub const NAMES: &[&str] = &["runyte"];
+pub const NAMES: &[&str] = &["runyte", "vim"];
 pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
+/// The Vim-style preset is ordinary configuration over the Runyte preset:
+/// modes, buffer-type roles and bindings, layered under the person's own.
+pub const VIM: &str = include_str!("presets/vim.yaml");
+static VIM_OVERLAY: LazyLock<Value> =
+    LazyLock::new(|| serde_yaml::from_str(VIM).expect("embedded Vim-style preset YAML"));
+
+/// The configuration a preset compiles: `keys.preset: vim` merges the
+/// embedded Vim-style `modes`, `buffer-types` and `keys.bind` under the
+/// person's sections. A mode or buffer type they define merges its members
+/// over the preset's, and a key they bind in a mode replaces the preset's.
+/// The person's own configuration value is never changed, so writing
+/// settings back cannot copy the preset into their file.
+pub(crate) fn with_overlay(
+    config: &crate::config::Config,
+) -> std::borrow::Cow<'_, crate::config::Config> {
+    if !layers_modes(config) {
+        return std::borrow::Cow::Borrowed(config);
+    }
+    let overlay = &*VIM_OVERLAY;
+    let mut merged = config.clone();
+    merged.modes = Some(layered(overlay.get("modes"), config.modes.as_ref(), 2));
+    merged.buffer_types = Some(layered(
+        overlay.get("buffer-types"),
+        config.buffer_types.as_ref(),
+        2,
+    ));
+    let mut keys = config
+        .keys
+        .clone()
+        .unwrap_or_else(|| Value::Mapping(Default::default()));
+    if let Value::Mapping(keys) = &mut keys {
+        let bind = layered_bind(
+            overlay.get("keys").and_then(|keys| keys.get("bind")),
+            keys.get("bind"),
+        );
+        keys.insert(Value::String("bind".into()), bind);
+    }
+    merged.keys = Some(keys);
+    std::borrow::Cow::Owned(merged)
+}
+
+/// Layers the person's `keys.bind` tables over the preset's. Keys compare as
+/// parsed sequences, so another spelling of the same key replaces it, and a
+/// key the person binds also removes the preset's keys that it prefixes or
+/// that prefix it, as a binding does over the built-in keys.
+fn layered_bind(preset: Option<&Value>, person: Option<&Value>) -> Value {
+    let (Some(Value::Mapping(preset)), Some(Value::Mapping(person))) = (preset, person) else {
+        return layered(preset, person, 2);
+    };
+    let person: serde_yaml::Mapping = person
+        .iter()
+        .filter(|(_, table)| !table.is_null())
+        .map(|(mode, table)| (mode.clone(), table.clone()))
+        .collect();
+    let person = &person;
+    let parse = |key: &Value| key.as_str().and_then(|key| KeySequence::parse(key).ok());
+    let mut merged = preset.clone();
+    for (mode, person_table) in person {
+        let (Some(Value::Mapping(preset_table)), Value::Mapping(person_table)) =
+            (preset.get(mode), person_table)
+        else {
+            merged.insert(mode.clone(), person_table.clone());
+            continue;
+        };
+        let bound: Vec<KeySequence> = person_table.keys().filter_map(parse).collect();
+        let mut table = serde_yaml::Mapping::new();
+        for (key, binding) in preset_table {
+            let shadowed = parse(key).is_some_and(|sequence| {
+                bound.iter().any(|own| {
+                    own.as_slice().starts_with(sequence.as_slice())
+                        || sequence.as_slice().starts_with(own.as_slice())
+                })
+            });
+            if !shadowed {
+                table.insert(key.clone(), binding.clone());
+            }
+        }
+        table.extend(person_table.clone());
+        merged.insert(mode.clone(), Value::Mapping(table));
+    }
+    Value::Mapping(merged)
+}
+
+/// Whether the selected preset adds modes and buffer types of its own.
+pub(crate) fn layers_modes(config: &crate::config::Config) -> bool {
+    config
+        .keys
+        .as_ref()
+        .and_then(|keys| keys.get("preset"))
+        .and_then(Value::as_str)
+        == Some("vim")
+}
+
+/// Merges `person` over `preset` for `depth` levels of mappings; below that,
+/// or where either side is not a mapping, the person's value wins whole.
+fn layered(preset: Option<&Value>, person: Option<&Value>, depth: usize) -> Value {
+    match (preset, person) {
+        (Some(Value::Mapping(preset)), Some(Value::Mapping(person))) if depth > 0 => {
+            let mut merged = preset.clone();
+            for (key, value) in person {
+                let below = layered(preset.get(key), Some(value), depth - 1);
+                merged.insert(key.clone(), below);
+            }
+            Value::Mapping(merged)
+        }
+        // An empty section, such as `bind:` with nothing under it, adds
+        // nothing and removes nothing.
+        (Some(preset), Some(Value::Null)) => preset.clone(),
+        (_, Some(person)) => person.clone(),
+        (Some(preset), None) => preset.clone(),
+        (None, None) => Value::Mapping(Default::default()),
+    }
+}
 static DOCUMENT: LazyLock<Preset> =
     LazyLock::new(|| serde_yaml::from_str(RUNYTE).expect("embedded preset YAML"));
 
@@ -679,8 +792,101 @@ mod tests {
     }
 
     #[test]
+    fn the_vim_preset_layers_under_the_persons_own_sections() {
+        let plain: crate::config::Config = serde_yaml::from_str("keys: {leader: Space}\n").unwrap();
+        assert!(matches!(
+            with_overlay(&plain),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let config: crate::config::Config = serde_yaml::from_str(
+            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      x: undo\n      F9: redo\n\
+             modes:\n  vim-normal: {display-name: MINE}\n",
+        )
+        .unwrap();
+        let merged = with_overlay(&config);
+        let modes = merged.modes.as_ref().unwrap();
+        // A mode the person defines keeps the preset's other properties.
+        assert_eq!(modes["vim-normal"]["display-name"], Value::from("MINE"));
+        assert_eq!(modes["vim-normal"]["inherits"], Value::from("vim-nav"));
+        assert!(modes.get("visual-block").is_some());
+        // A key the person binds replaces the preset's; the rest remain.
+        let bind = &merged.keys.as_ref().unwrap()["bind"]["vim-normal"];
+        assert_eq!(bind["x"], Value::from("undo"));
+        assert_eq!(bind["F9"], Value::from("redo"));
+        assert_eq!(bind["Ctrl-a"], Value::from("number-increment"));
+        assert!(merged.buffer_types.as_ref().unwrap().get("text").is_some());
+        // The person's own configuration is untouched.
+        assert!(config.buffer_types.is_none());
+        assert!(super::super::configured::may_run_flow(&config));
+        // Another spelling replaces the preset's key, and a key the person
+        // binds removes the preset's keys it prefixes.
+        let config: crate::config::Config = serde_yaml::from_str(
+            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      'g  i': undo\n      Z: redo\n",
+        )
+        .unwrap();
+        let merged = with_overlay(&config);
+        let bind = merged.keys.as_ref().unwrap()["bind"]["vim-normal"]
+            .as_mapping()
+            .unwrap();
+        assert!(bind.get("g i").is_none());
+        assert!(bind.get("Z Z").is_none() && bind.get("Z Q").is_none());
+        assert_eq!(bind["g v"], Value::from("select-last-visual"));
+        // Empty sections add nothing and remove nothing.
+        for empty in ["  bind:\n", "  bind:\n    vim-normal:\n"] {
+            let config: crate::config::Config =
+                serde_yaml::from_str(&format!("keys:\n  preset: vim\n{empty}")).unwrap();
+            let merged = with_overlay(&config);
+            assert_eq!(
+                merged.keys.as_ref().unwrap()["bind"]["vim-normal"]["g v"],
+                Value::from("select-last-visual"),
+                "{empty}"
+            );
+        }
+        // Preset properties are not the person's configuration, so the
+        // selecting-motions shorthand does not report them as conflicts.
+        let config: crate::config::Config =
+            serde_yaml::from_str("editor:\n  selecting_motions: true\nkeys:\n  preset: vim\n")
+                .unwrap();
+        for fast in [false, true] {
+            let compiled = super::super::configured::compile_configuration(
+                &config,
+                &super::super::keymap_for(fast),
+            );
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            // The preset's own motions survive the shorthand, whichever way
+            // it is set.
+            let graph = compiled.keymap.mode_graph().unwrap();
+            for mode in ["directory", "help", "markdown", "vim-normal"] {
+                let id = graph.id(mode).unwrap();
+                assert_eq!(
+                    graph.motions(id),
+                    super::super::mode_graph::Motions::Move,
+                    "{mode}"
+                );
+            }
+        }
+        // A person's own motions in a preset mode still meet the shorthand.
+        let config: crate::config::Config = serde_yaml::from_str(
+            "editor:\n  selecting_motions: true\nmodes:\n  directory: {motions: move}\nkeys:\n  preset: vim\n",
+        )
+        .unwrap();
+        let compiled = super::super::configured::compile_configuration(
+            &config,
+            &super::super::keymap_for(false),
+        );
+        assert!(
+            compiled
+                .errors
+                .iter()
+                .any(|error| error.contains("modes.directory.motions")),
+            "{:?}",
+            compiled.errors
+        );
+    }
+
+    #[test]
     fn every_embedded_preset_validates_in_both_variants() {
-        assert_eq!(NAMES, ["runyte"]);
+        assert_eq!(NAMES, ["runyte", "vim"]);
         for (platform, name) in [
             (Platform::Macos, "macos"),
             (Platform::Windows, "windows"),

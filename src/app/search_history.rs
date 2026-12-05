@@ -216,6 +216,7 @@ impl App {
                         text,
                         linewise,
                         directory: None,
+                        block: None,
                     },
                     count,
                 ) else {
@@ -314,6 +315,7 @@ impl App {
                     text: reference,
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
                 super::editing::Paste::AfterOrReplace,
                 false,
@@ -581,6 +583,7 @@ impl App {
                     let result = self.execute(invocation).map(|_| ());
                     self.capturing_change_input = false;
                     self.executing_program = previous;
+                    self.record_visual_mark();
                     if finished || result.is_err() || self.status_error || self.sequence_halted {
                         self.finish_program_undo(
                             result.is_ok() && !self.status_error && !self.sequence_halted,

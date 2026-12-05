@@ -59,11 +59,25 @@ pub(super) enum StepDef {
     Action(ActionDef),
     Conditional(Conditional),
 }
-#[derive(Deserialize, Debug, PartialEq)]
-#[serde(untagged)]
+#[derive(Debug, PartialEq)]
 pub(super) enum TemporaryDef {
     Flag(bool),
-    Duration(String),
+    /// `temporary: command`: one command, then back.
+    Command,
+}
+
+impl<'de> Deserialize<'de> for TemporaryDef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Decided here rather than at compilation, so the direct and value
+        // decoders refuse the same documents.
+        match serde_yaml::Value::deserialize(deserializer)? {
+            serde_yaml::Value::Bool(flag) => Ok(Self::Flag(flag)),
+            serde_yaml::Value::String(duration) if duration == "command" => Ok(Self::Command),
+            _ => Err(serde::de::Error::custom(
+                "temporary must be true, false, or command",
+            )),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -312,17 +326,10 @@ pub(super) fn compile(
                                             arg.clone(),
                                         )
                                     }
-                                    Some(TemporaryDef::Duration(duration))
-                                        if duration == "command" =>
-                                    {
+                                    Some(TemporaryDef::Command) => {
                                         crate::command::InvocationParameters::OneCommandMode(
                                             arg.clone(),
                                         )
-                                    }
-                                    Some(TemporaryDef::Duration(_)) => {
-                                        return Err(
-                                            "temporary must be true, false, or command".into()
-                                        );
                                     }
                                     _ => crate::command::InvocationParameters::OptionalText(Some(
                                         arg.clone(),

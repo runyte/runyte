@@ -1,15 +1,14 @@
-# Vim-style key bindings for Runyte, written as user configuration.
+# SPDX-License-Identifier: MPL-2.0
+# The Vim-style preset, selected with `keys.preset: vim`.
 #
-# An experiment toward runyte/runyte#182. Not a shipped preset: Vim-style,
-# never Vim-compatible. tests/vim_prototype.rs checks it against Vim's
-# behaviour, including the gaps it cannot close yet. Load it with
-#
-#     runyte --config tests/fixtures/keymap/vim-prototype.yaml
-#
-# or merge its three root sections (buffer-types, modes, keys) into your own
-# configuration. Built-in keys stay on: vim-nav inherits Runyte's shared
-# modal-keys table, so the Space and Ctrl-w menus, Alt-o/Alt-i, Ctrl-s and the
-# multi-cursor keys keep working. Runyte keys that Vim leaves free still work.
+# Vim-style, never Vim-compatible: docs/user-guide/vim-preset.md lists the
+# accepted differences, and tests/vim_prototype.rs checks these keys against
+# Vim's behaviour. This file is ordinary configuration. Its three sections
+# (buffer-types, modes, keys.bind) are layered under the person's own, so a
+# mode or key they define replaces the preset's. Built-in keys stay on:
+# vim-nav inherits Runyte's shared modal-keys table, so the Space and Ctrl-w
+# menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep working. Runyte
+# keys that Vim leaves free still work.
 #
 # Every buffer type uses the Vim keys. Text documents map their roles to
 # vim-normal and visual. Each specialized buffer type keeps its own preset
@@ -36,6 +35,7 @@ modes:
   vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
   visual: {inherits: vim-visual-objects, motions: extend, display-name: VISUAL}
   visual-line: {inherits: visual, selection-extent: linewise, display-name: V-LINE}
+  visual-block: {inherits: visual, selection-extent: block, display-name: V-BLOCK}
   # Operators do not inherit Runyte's keys: a stray key cannot run inside d,
   # and the load-time mode-flow analysis stays within its work bound.
   op-motions: {}
@@ -264,10 +264,16 @@ keys:
       Ctrl-r: redo
       '.': repeat-last-change
       '"': register-select
+      # Numbers: decimal, 0x hexadecimal and 0b binary, as nrformats=bin,hex.
+      Ctrl-a: number-increment
+      Ctrl-x: number-decrement
 
       # Visual
       v: {action: mode-enter, arg: select}
       V: {action: mode-enter, arg: visual-line}
+      Ctrl-v: {action: mode-enter, arg: visual-block}
+      g v: select-last-visual
+      g i: insert-at-last-insert
 
       # Directional cursor search keeps the active editing mode.
       /: search-cursor-forward
@@ -303,6 +309,7 @@ keys:
       Esc: [selection-keep-primary, selection-collapse, {action: mode-enter, arg: normal}]
       v: [selection-collapse, {action: mode-enter, arg: normal}]
       V: {action: mode-enter, arg: visual-line}
+      Ctrl-v: {action: mode-enter, arg: visual-block}
       o: selection-flip
       d: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
       x: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
@@ -319,9 +326,43 @@ keys:
       r: replace-char
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
       '"': register-select
+      Ctrl-a: [number-increment, {action: mode-enter, arg: normal}]
+      Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}]
+      g Ctrl-a: [number-increment-progressive, {action: mode-enter, arg: normal}]
+      g Ctrl-x: [number-decrement-progressive, {action: mode-enter, arg: normal}]
     visual-line:
       v: {action: mode-enter, arg: select}
       V: [selection-collapse, {action: mode-enter, arg: normal}]
+
+    # ── Visual-block. Motions move the active corner of a rectangle of
+    #    display columns; the edits read that rectangle, including short rows,
+    #    straddled tabs and the ragged edge $ leaves.
+    visual-block:
+      Esc: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-v: [{action: mode-enter, arg: normal}, selection-collapse]
+      v: {action: mode-enter, arg: select}
+      V: {action: mode-enter, arg: visual-line}
+      o: block-switch-corner
+      O: block-switch-corner-horizontal
+      d: block-cut
+      x: block-cut
+      D: [move-line-end, block-cut]
+      c: block-change
+      s: block-change
+      C: [move-line-end, block-change]
+      y: block-yank
+      p: block-put
+      P: block-put
+      r: block-replace
+      I: block-insert
+      A: block-append
+      '~': block-toggle-case
+      u: block-lowercase
+      U: block-uppercase
+      '>': block-indent
+      '<': block-unindent
+      J: [{action: mode-enter, arg: select}, join-lines, {action: mode-enter, arg: normal}, selection-collapse]
+      '=': [{action: mode-enter, arg: visual-line}, reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
 
     # ── Operator-pending. j, k, G and gg are linewise under an operator, so
     #    dj deletes two whole lines and dG deletes to the end of the file.
@@ -395,6 +436,5 @@ keys:
       Ctrl-d: unindent
       Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
 
-# ── Notes: what this file cannot express yet (model gaps for #182).
-#
-#  * Ctrl-v (Visual block), and marks.
+# ── Accepted differences are listed in docs/user-guide/vim-preset.md. Named
+#    marks (m, ', `) are one of them; gv and gi use marks the buffer keeps.

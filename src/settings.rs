@@ -1223,10 +1223,19 @@ pub fn write_config(
             .merge_prospective_fragments(path, fragments)
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
+    // Bindings may name modes that only `modes`, `buffer-types` or the
+    // Vim-style preset declare, so those are validated together.
+    let with_modes = prospective.modes.is_some()
+        || prospective.buffer_types.is_some()
+        || crate::keymap::presets::layers_modes(&prospective);
     if let Some(keys) = prospective.keys.as_ref() {
         for fast in [false, true] {
-            let compiled =
-                crate::keymap::configured::compile(keys, &crate::keymap::keymap_for(fast));
+            let built_in = crate::keymap::keymap_for(fast);
+            let compiled = if with_modes {
+                crate::keymap::configured::compile_configuration_bindings(&prospective, &built_in)
+            } else {
+                crate::keymap::configured::compile(keys, &built_in)
+            };
             if let Some(error) = compiled.errors.first() {
                 let remaining = compiled.errors.len() - 1;
                 let suffix = if remaining == 0 {
@@ -2598,6 +2607,38 @@ mod tests {
             fs::read_to_string(directory.path("keybinds.d/50-extra.yaml")).unwrap(),
             "# extra\n"
         );
+    }
+
+    #[test]
+    fn write_config_accepts_bindings_in_the_vim_presets_modes() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let mut config = Config::default().with_builtin_defaults();
+        config.keys = Some(
+            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: save\n").unwrap(),
+        );
+        let written = write_config(&path, &config, true).unwrap();
+        assert!(
+            written
+                .iter()
+                .any(|file| fs::read_to_string(file).unwrap().contains("vim-normal:"))
+        );
+        // Load reports a conflicting motion shorthand without refusing the
+        // file, so writing does not refuse it either.
+        config.editor.selecting_motions = true;
+        config.editor.selecting_motions_authored = true;
+        config.modes = Some(serde_yaml::from_str("directory: {motions: move}\n").unwrap());
+        write_config(&path, &config, true).unwrap();
+        config.modes = None;
+        // Bindings are still validated against the preset's graph.
+        config.keys = Some(
+            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: no-such-action\n")
+                .unwrap(),
+        );
+        assert!(matches!(
+            write_config(&path, &config, true),
+            Err(SettingError::InvalidConfig(message)) if message.contains("no-such-action")
+        ));
     }
 
     #[cfg(unix)]

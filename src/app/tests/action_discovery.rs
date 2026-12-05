@@ -367,3 +367,36 @@ fn imported_binding_discovery_names_the_supplier() {
         "{text}"
     );
 }
+
+#[test]
+fn preset_bindings_name_the_preset_and_can_be_copied() {
+    let config: Config =
+        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
+            .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    inspect(&mut app, &['x']);
+    let text = app.active_buffer().text().to_string();
+    assert!(
+        text.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        "{text}"
+    );
+    assert!(
+        app.described_binding
+            .as_ref()
+            .is_some_and(|yaml| yaml.contains("vim-normal")),
+        "{text}"
+    );
+    // The person's own binding keeps its configuration source.
+    let mut app = App::new(
+        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
+            .unwrap(),
+        None,
+    )
+    .unwrap();
+    inspect(&mut app, &['Z']);
+    let text = app.active_buffer().text().to_string();
+    assert!(
+        text.contains("Source: configuration keys.bind.vim-normal.Z"),
+        "{text}"
+    );
+}

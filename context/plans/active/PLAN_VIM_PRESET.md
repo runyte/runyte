@@ -316,3 +316,43 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   277 editing regressions, registry/reference/hint checks, formatting and
   all-target clippy pass. The bundled protocol version is 102 for the new prompt
   identity; desktop and complete coverage gates remain part of the final handoff.
+
+- Gap 11, Visual-block: `selection-extent: block` is honored for Select-role
+  modes over text. The editor owns the rectangle (corners, display columns,
+  desired column, ragged `$` edge) and projects it as one half-open range per
+  row; a foreign selection, edit, pane or buffer change restarts or discards
+  it instead of using stale offsets. Motions move the active corner as a
+  caret. Thirteen block actions cover corner switching, cut, change, yank,
+  put, replace, insert, append, case and shifts. Yanks are remembered as
+  blockwise registers and pasted as rectangles; appending to a named register
+  makes it characterwise. Block insert copies the top row's growth when Insert
+  ends, as Vim's op_insert does, and undoes as one step. Geometry is bounded
+  by rows, columns, scanned characters, selected cells and tab width; edits
+  bound replicated bytes including padding before allocating.
+  Straddled tabs split into spaces; other wide glyphs become spaces when cut
+  and move right of text inserted or put at an edge, as Vim does. Astra High
+  found destructive wide-glyph insertion, `/` and `?` losing the block,
+  stale block-insert sessions, padding outside the replication bound, an
+  unbounded shift allocation and LF-only appended rows; each received a fix and
+  a regression. `.` replays the keys that formed a block (recorded difference).
+- Gap 11, optional pieces: `Ctrl-a`/`Ctrl-x` (and Visual `g Ctrl-a`) edit
+  decimal, `0x` and `0b` numbers as `nrformats=bin,hex`. Visual reads only the
+  selected characters (whole rows for `V`); hexadecimal and binary keep their
+  digit count and decimal its leading zeros, as Vim's `do_addsub` does; decimal
+  values beyond 38 digits are refused. `gv` and `gi` read positions each
+  buffer keeps and maps through every applied transaction, including undo and
+  redo, and forgets on a whole-text replacement. They follow edits on their own
+  line where Vim keeps old columns (recorded difference). Named marks and
+  `:normal`/ex ranges remain accepted differences from #182.
+- Shipping: `keys.preset: vim` embeds `src/keymap/presets/vim.yaml` and layers
+  its `buffer-types`, `modes` and `keys.bind` under the person's own sections
+  (modes merge by property, bindings by parsed key sequence; a person's key
+  also drops preset keys it prefixes or extends) without changing their
+  configuration value. Only the person's own `modes` count as configured
+  properties for diagnostics and provenance, a bare `preset: vim` records the
+  verified flow marker, and `:write-config` validates bindings against the
+  preset's modes. The prototype fixture is removed; the acceptance
+  suite, unit tests and the flow headroom test load the shipped preset. The
+  user guide has a Vim-style preset page listing the accepted differences.
+  Decoding now rejects unknown `temporary` durations, so the direct and value
+  step decoders agree again.

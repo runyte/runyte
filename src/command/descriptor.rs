@@ -332,6 +332,10 @@ impl EditorCommand {
                     | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
+                    | EditorCommand::BlockCut
+                    | EditorCommand::BlockChange
+                    | EditorCommand::BlockYank
+                    | EditorCommand::BlockPut
                     | EditorCommand::PasteAfter
                     | EditorCommand::PasteBefore
                     | EditorCommand::PasteAfterOrReplace

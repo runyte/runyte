@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 
+const PRESET: &str = "keys:\n  preset: vim\n";
+
 fn editor(initial: &str, start: usize) -> App {
-    let mut config: Config = serde_yaml::from_str(include_str!(
-        "../../../tests/fixtures/keymap/vim-prototype.yaml"
-    ))
-    .unwrap();
+    let mut config: Config = serde_yaml::from_str(PRESET).unwrap();
     config.editor.scratch_markdown = false;
     let mut app = App::new(config, None).unwrap();
     assert!(
@@ -335,12 +334,10 @@ fn search_prompt_departure_and_macro_cancellation_discard_continuation() {
 
 #[test]
 fn interactive_and_supplied_search_resume_ordinary_program_tails() {
-    let yaml = include_str!("../../../tests/fixtures/keymap/vim-prototype.yaml").replace(
-        "    vim-normal:\n",
-        "    vim-normal:\n      F6: [{action: search-cursor-forward, extend: true, exclusive: true}, cut-selection]\n      F7: [{action: search-cursor-forward, arg: def, extend: true, exclusive: true}, cut-selection]\n",
-    );
+    // The person's own bindings layer over the preset's mode.
+    let yaml = "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: [{action: search-cursor-forward, extend: true, exclusive: true}, cut-selection]\n      F7: [{action: search-cursor-forward, arg: def, extend: true, exclusive: true}, cut-selection]\n";
     for input in ["F6 d e f Enter", "F7", "F6 z Enter", "F6 Esc"] {
-        let mut config: Config = serde_yaml::from_str(&yaml).unwrap();
+        let mut config: Config = serde_yaml::from_str(yaml).unwrap();
         config.editor.scratch_markdown = false;
         let mut app = App::new(config, None).unwrap();
         assert!(

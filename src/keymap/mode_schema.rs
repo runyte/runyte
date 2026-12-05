@@ -35,9 +35,9 @@ pub const PROPERTIES: &[Property] = &[
     },
     Property {
         name: "selection-extent",
-        values: "characterwise, linewise; null inherits",
+        values: "characterwise, linewise, block; null inherits",
         default: "inherited value, or characterwise",
-        meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend.",
+        meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend.",
     },
     Property {
         name: "leave-on-failure",

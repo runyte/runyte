@@ -225,9 +225,13 @@ impl Tables {
     }
 }
 
+/// `authored` is the person's own `modes` section. It differs from `modes`
+/// when an embedded preset layers its modes underneath, and only the
+/// person's properties are reported as configuration.
 pub(super) fn configure_graph(
     base: &super::Keymap,
     modes: Option<&serde_yaml::Value>,
+    authored: Option<&serde_yaml::Value>,
     buffer_types: Option<&serde_yaml::Value>,
     bind: Option<&serde_yaml::Value>,
     sources: Option<&crate::config::KeySources>,
@@ -285,7 +289,19 @@ pub(super) fn configure_graph(
         ModeGraph::compile(&definitions, &names, &[], &starts, &required_buffer_types())?;
     graph.configuration_properties = tables.graph.configuration_properties.clone();
     graph.motion_shorthand_modes = tables.graph.motion_shorthand_modes.clone();
-    if let Some(modes) = modes.and_then(serde_yaml::Value::as_mapping) {
+    // A preset that sets a mode's motions has decided them, as the person
+    // would: the editor.selecting_motions shorthand no longer reaches that
+    // mode, and its diagnostic does not mention it.
+    let declares_motions = |modes: Option<&serde_yaml::Value>, name: &str| {
+        modes
+            .and_then(|modes| modes.get(name))
+            .and_then(|properties| properties.get("motions"))
+            .is_some()
+    };
+    graph
+        .motion_shorthand_modes
+        .retain(|name| !declares_motions(modes, name) || declares_motions(authored, name));
+    if let Some(modes) = authored.and_then(serde_yaml::Value::as_mapping) {
         for (mode, properties) in modes {
             if let (Some(mode), Some(properties)) = (mode.as_str(), properties.as_mapping()) {
                 for property in properties.keys().filter_map(serde_yaml::Value::as_str) {

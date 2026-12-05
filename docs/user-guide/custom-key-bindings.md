@@ -6,7 +6,7 @@ The `keys` section configures keyboard actions and pane gestures:
 
 | Key | What it does |
 | --- | --- |
-| `keys.preset` | Selects an embedded semantic preset; currently `runyte` (the default). |
+| `keys.preset` | Selects an embedded semantic preset: `runyte` (the default) or `vim`, the [Vim-style preset](vim-preset.md). |
 | `keys.leader` | Replaces `Space` as the leader prefix. |
 | `keys.window` | Replaces `Ctrl-w` as the window prefix. |
 | `keys.rebind` | Moves bindings Runyte already ships to other keys. |
@@ -94,7 +94,9 @@ keys:
 ```
 
 Unknown preset names report a configuration error and keep the Runyte base.
-Preset names never identify files. The same mode-entry and conditional step
+Preset names never identify files. `vim` layers the embedded Vim-style
+`buffer-types`, `modes` and `keys.bind` under your own sections, so your
+modes and keys refine it; see [the Vim-style preset](vim-preset.md). The same mode-entry and conditional step
 syntax is available in embedded presets and configured bindings.
 
 ### Changing the leader and window keys
@@ -176,7 +178,7 @@ that supplies an inspected binding.
 | `use-bindings` | Up to 64 declared mode names; null or [] imports none | none | Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
-| `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
+| `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |

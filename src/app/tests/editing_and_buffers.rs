@@ -4531,6 +4531,7 @@ fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
                     text: value.into(),
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
             );
             app.selected_register = 'b';
@@ -4586,6 +4587,7 @@ fn insert_register_refuses_hidden_text_and_read_only_documents() {
             text: "X".into(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     app.mode = Mode::Insert;

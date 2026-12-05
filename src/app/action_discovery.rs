@@ -345,7 +345,25 @@ impl App {
                     } else if binding.source_paths.is_empty() {
                         text.push_str("Source: built-in keymap\n");
                     } else {
+                        let overlaid = crate::keymap::presets::with_overlay(&self.config);
+                        let in_keys = |keys: Option<&serde_yaml::Value>, path: &[String]| {
+                            keys.and_then(|keys| {
+                                path.iter()
+                                    .try_fold(keys, |value, step| value.get(step.as_str()))
+                            })
+                            .is_some()
+                        };
                         for path in &binding.source_paths {
+                            // A binding only the embedded preset declares.
+                            if !in_keys(self.config.keys.as_ref(), path)
+                                && in_keys(overlaid.keys.as_ref(), path)
+                            {
+                                text.push_str(&format!(
+                                    "Source: Vim-style preset (keys.{})\n",
+                                    path.join(".")
+                                ));
+                                continue;
+                            }
                             match self.config.key_sources.location(path) {
                                 Some(location) => text.push_str(&format!(
                                     "Source: {}{} (keys.{})\n",
@@ -368,7 +386,9 @@ impl App {
                     match discovery::binding_yaml(
                         binding,
                         capture.mode,
-                        self.config.keys.as_ref(),
+                        crate::keymap::presets::with_overlay(&self.config)
+                            .keys
+                            .as_ref(),
                         &capture.map,
                     ) {
                         Ok(yaml) => {
