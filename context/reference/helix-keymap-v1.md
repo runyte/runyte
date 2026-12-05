@@ -608,9 +608,14 @@ when none is attached: after discovery failed, and after it found the project
 outside Git, which may since have become a repository (#208). The shared
 registry keeps it unavailable only while discovery runs. Other Git commands
 keep their repository requirement and expose the retained failure, or the
-repository absence, with a `:git-refresh` hint. No discovery retry runs
-automatically or on persistent session reattachment. The service-health report
-includes Git discovery state.
+repository absence, with a `:git-refresh` hint; key-driven refusals carry it
+as well as the palette. A failed discovery is never retried automatically or
+on persistent session reattachment. After a clean absence, and while automatic
+Git refresh is on, the Git monitor watches the project root, and the `.git`
+directory once it exists, non-recursively. A change there starts a discovery
+whose result is not announced; a failure of that discovery counts as absence,
+and a change seen while a repeat discovery runs gets one more attempt. The
+service-health report includes Git discovery state.
 
 ## Configuration reload
 

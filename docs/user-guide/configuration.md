@@ -525,8 +525,12 @@ Details:
 - Showing a different Git view waits for the interval before fetching more
   automatically.
 - `:git-refresh` and Runyte's own Git operations are never rate-limited.
-- `0` turns off both event-driven and periodic refresh. `:git-refresh`, and
-  the refresh that follows Runyte's own Git operations, still work.
+- In a project found outside Git, Runyte watches the project root for `.git`
+  appearing, for example after `git init`, and then looks for the repository
+  again. This is not held to the interval and has no periodic check behind it.
+- `0` turns off both event-driven and periodic refresh, and that watch for
+  `.git`. `:git-refresh`, and the refresh that follows Runyte's own Git
+  operations, still work.
 
 #### Keymap verification cache
 

@@ -288,7 +288,7 @@ impl App {
     fn merge_repository(&mut self) -> Option<Repository> {
         let repository = self.git.repository().cloned();
         if repository.is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
         }
         repository
     }

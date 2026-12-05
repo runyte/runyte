@@ -823,14 +823,24 @@ undo anything.
 - Persistent sessions keep the discovery state and notifications when you
   detach and reattach. Reattaching does not start another attempt.
 
-**A project outside Git.** Runyte looks for the repository once, when the
-workspace starts. If the project is not in one, Git commands are unavailable
-and report `this project is not in a Git repository; use :git-refresh to
-look again`. After you run `git init` or clone into the project, run
-`:git-refresh` (`Space g r`). It looks for the repository again in the
-background, reports what it found, and reads the change marks of every open
-file. The Git commands then work without restarting the editor or the
-persistent session.
+**A project outside Git.** Runyte looks for the repository when the workspace
+starts. If the project is not in one, Git commands are unavailable and report
+`this project is not in a Git repository; use :git-refresh to look again`.
+
+- **Noticed automatically.** Runyte watches the project root for `.git`
+  appearing, so after `git init` or a clone into the project the branch shows
+  in the status line on its own. The Git commands then work without restarting
+  the editor or the persistent session.
+- **`:git-refresh` (`Space g r`)** looks again on request and reports what it
+  found. Use it when [automatic refresh](configuration.md#automatic-git-refresh)
+  is off, when the repository was created above the project root, where the
+  watch cannot see it, or whenever the branch has not appeared.
+- Either way, a newly found repository reads the change marks of every open
+  file, including files opened before it existed.
+- A failed discovery is never retried automatically, only by `:git-refresh`.
+  An automatic look that Git refuses counts as not yet a repository, because
+  `.git` is often still being written; the writes that follow ask again. If
+  the branch never appears, `:git-refresh` shows why Git refused.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Terminals](terminals.md) · [Next: Language support](language-support.md)

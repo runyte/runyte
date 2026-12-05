@@ -18,7 +18,7 @@ use crate::{
         GitOperation, GitRequestId, GitResponse, GitServiceEvent, GitServiceState, RefreshSpec,
         RepositoryGeneration,
     },
-    git_monitor::GitInvalidation,
+    git_monitor::{GitInvalidation, GitMonitorTarget},
     input::{InputEvent, PointerEvent},
     key_hints::{KeyHintState, key_hint_description, key_hint_keys, key_hint_layout},
     lsp::{LspEvent, LspHandle},
@@ -1842,6 +1842,10 @@ impl WorkspaceHost {
                 self.git_reconciled = None;
                 self.app.mark_git_snapshot_stale();
             }
+        } else if self.app.git_monitor_target().is_some_and(|target| {
+            target == GitMonitorTarget::UnattachedRoot(event.repository.clone())
+        }) {
+            let _ = self.app.request_automatic_git_discovery();
         }
     }
 
@@ -2145,6 +2149,59 @@ mod tests {
 
         assert!(host.git_dirty);
         assert!(host.git_reconciled.is_none());
+    }
+
+    /// `.git` appearing in a project found outside Git starts one silent
+    /// discovery; an invalidation for any other root does not.
+    #[test]
+    fn an_unattached_root_invalidation_starts_discovery_once() {
+        let mut host = host();
+        let (service, operations) = crate::git::GitServiceHandle::recording_for_test();
+        host.app.attach_git_service(service);
+        let initial = operations
+            .recv_timeout(Duration::from_secs(2))
+            .expect("initial discovery");
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(1),
+            operation: initial,
+            result: Box::new(Ok(GitResponse::Discovered(None))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
+        let root = host.project_root.clone();
+        assert_eq!(
+            host.app.git_monitor_target(),
+            Some(GitMonitorTarget::UnattachedRoot(root.clone()))
+        );
+
+        host.apply_event(HostEvent::GitInvalidation(GitInvalidation {
+            repository: root.join("elsewhere"),
+            observed_at: Instant::now(),
+            overflowed: false,
+        }));
+        assert!(operations.try_recv().is_err());
+
+        for _ in 0..2 {
+            host.apply_event(HostEvent::GitInvalidation(GitInvalidation {
+                repository: root.clone(),
+                observed_at: Instant::now(),
+                overflowed: false,
+            }));
+        }
+        assert!(matches!(
+            operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+            GitOperation::Discover { start } if start == root
+        ));
+        assert!(
+            operations.try_recv().is_err(),
+            "a discovery in flight answers for a second invalidation"
+        );
+        // The watch stays registered while that discovery runs.
+        assert_eq!(
+            host.app.git_monitor_target(),
+            Some(GitMonitorTarget::UnattachedRoot(root))
+        );
+        assert!(!host.git_dirty);
     }
 
     #[test]

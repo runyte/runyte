@@ -250,19 +250,10 @@ impl App {
             }
             Some(_) => CommandAvailability::Available,
         };
-        let git_project = if !self.has_git() {
-            CommandAvailability::Unavailable("no `git` executable was found".to_owned())
-        } else if let Some(message) = self.git_state.discovery_failure_message() {
-            CommandAvailability::Unavailable(message)
-        } else if self.git.repository().is_some() {
-            CommandAvailability::Available
-        } else if self.git_state.discovery_complete() {
-            CommandAvailability::Unavailable(NOT_A_REPOSITORY_REASON.to_owned())
-        } else {
-            CommandAvailability::Unavailable(
-                "Git repository discovery is still in progress".to_owned(),
-            )
-        };
+        let git_project = self.git_project_unavailable().map_or(
+            CommandAvailability::Available,
+            CommandAvailability::Unavailable,
+        );
         // Once discovery has answered, `:git-refresh` can always run: it
         // refreshes a repository, or asks again after a failure or after the
         // project was found outside Git.
