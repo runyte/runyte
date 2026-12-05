@@ -356,3 +356,9 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   user guide has a Vim-style preset page listing the accepted differences.
   Decoding now rejects unknown `temporary` durations, so the direct and value
   step decoders agree again.
+- Startup cost (`context/reference/startup-performance.md`, 2026-12-05): a
+  bare `keys.preset: vim` verifies its flow on the first start after a
+  configuration or build change (about 627 ms to readiness in release against
+  28 ms with the default keys), then trusts the verified-keymap marker (about
+  111 ms). Trusting the embedded preset without verification was declined so
+  every keymap is verified on the machine that runs it.

@@ -87,7 +87,10 @@ def main():
                     samples.append(sample(case, kind, index))
                 print(f"{args.profile} {case}: {index + 1}/{args.runs}", flush=True)
     result = {"platform": platform.platform(), "machine": platform.machine(), "profile": args.profile,
-              "baseline_commit": "3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7", "baseline_sha256": digest(baseline),
+              # Only the acceptance fixtures run the baseline binary.
+              "baseline_commit": "3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7"
+              if set(args.cases) - {"vim-preset"} else None,
+              "baseline_sha256": digest(baseline),
               "candidate_sha256": digest(candidate), "runs": args.runs, "samples": samples,
               "cases": args.cases,
               "contract": "Launch until a visible edit, subsequently verified by saving exact contents; ordinary CLI binaries, editor mode. "
