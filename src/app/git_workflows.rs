@@ -86,6 +86,10 @@ pub(super) struct GitWorkflowState {
     /// in flight. That discovery may have looked before the change, so one
     /// more automatic attempt follows an answer of "not a repository".
     automatic_discovery_pending: bool,
+    /// Automatic discoveries in a row that found no repository. At
+    /// `MAX_AUTOMATIC_DISCOVERY_MISSES` the monitor stops asking until
+    /// `:git-refresh`, a found repository, or a new Git service resets it.
+    automatic_discovery_misses: u8,
     generation: RepositoryGeneration,
     head_oid: Option<String>,
     progress: HashMap<GitRequestId, GitServiceProgress>,
@@ -157,6 +161,7 @@ impl Default for GitWorkflowState {
             discovery_error: None,
             discovery_origin: DiscoveryOrigin::Initial,
             automatic_discovery_pending: false,
+            automatic_discovery_misses: 0,
             generation: RepositoryGeneration::default(),
             head_oid: None,
             progress: HashMap::new(),
@@ -226,6 +231,13 @@ pub(super) enum DiscoveryOrigin {
     /// Applied silently: the branch appearing in the status line says enough.
     Automatic,
 }
+
+/// How many automatic discoveries in a row may find no repository before the
+/// monitor stops asking. `git init` or a clone misses once or twice while
+/// `HEAD` is still being written; a `.git` Git never accepts, with something
+/// writing in it, would otherwise be probed after every quiet period for as
+/// long as the writes go on.
+pub(super) const MAX_AUTOMATIC_DISCOVERY_MISSES: u8 = 5;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RequestedGitViews {
@@ -372,6 +384,7 @@ impl App {
         self.git_state.discovery_error = None;
         self.git_state.discovery_origin = DiscoveryOrigin::Initial;
         self.git_state.automatic_discovery_pending = false;
+        self.git_state.automatic_discovery_misses = 0;
         self.request_git_discovery();
     }
 
@@ -571,22 +584,43 @@ impl App {
         })
     }
 
-    /// Adds every live file buffer inside `repository` to `spec`'s staged
-    /// reads, visible or not.
-    fn include_open_files(&self, spec: &mut RefreshSpec, repository: &Repository) {
-        spec.staged_paths.extend(
-            self.buffers
-                .iter()
-                .enumerate()
-                .filter(|(index, buffer)| {
-                    !self.closed_buffers.contains(index) && buffer.kind == BufferKind::File
-                })
-                .filter_map(|(_, buffer)| buffer.path.as_ref())
-                .filter(|path| self.workspace_contains_path(path) && repository.contains(path))
-                .cloned(),
-        );
-        spec.staged_paths.sort();
-        spec.staged_paths.dedup();
+    /// Reads ahead the staged text of every live file buffer inside
+    /// `repository` that `spec` does not already read, as one best-effort
+    /// request beside the refresh. Files opened while the project was outside
+    /// Git never got a base, and one unreadable file must not fail the first
+    /// snapshot of a repository just found.
+    fn read_hidden_files(&mut self, spec: &RefreshSpec, repository: &Repository) {
+        let mut paths = self
+            .buffers
+            .iter()
+            .enumerate()
+            .filter(|(index, buffer)| {
+                !self.closed_buffers.contains(index) && buffer.kind == BufferKind::File
+            })
+            .filter_map(|(_, buffer)| buffer.path.as_ref())
+            .filter(|path| self.workspace_contains_path(path) && repository.contains(path))
+            .filter(|path| !spec.staged_paths.contains(path))
+            .cloned()
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths.dedup();
+        if !paths.is_empty() {
+            let _ = self.request_git(GitOperation::StagedContents {
+                repository: repository.clone(),
+                paths,
+            });
+        }
+    }
+
+    /// Installs one staged read, unless its buffer closed while it ran: the
+    /// asynchronous read may finish after that, and an otherwise unreferenced
+    /// base must not be resurrected.
+    fn apply_staged_read(&mut self, path: PathBuf, content: crate::git::BaseContent) {
+        if self.has_live_file_buffer(&path) {
+            self.git.apply_staged_content(path, content);
+        } else {
+            self.git.forget(&path);
+        }
     }
 
     fn git_refresh_spec_with_paths(&self, contained: impl Fn(&Path) -> bool) -> RefreshSpec {
@@ -750,6 +784,7 @@ impl App {
             || self.automatic_git_refresh_interval_seconds() == 0
             || self.git.repository().is_some()
             || self.git_state.discovery_error.is_some()
+            || self.git_state.automatic_discovery_misses >= MAX_AUTOMATIC_DISCOVERY_MISSES
         {
             return false;
         }
@@ -1038,6 +1073,8 @@ impl App {
                         if quiet_discovery {
                             self.git_state.discovery_complete = true;
                             self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+                            self.git_state.automatic_discovery_misses =
+                                self.git_state.automatic_discovery_misses.saturating_add(1);
                             self.retry_pending_automatic_discovery();
                         } else if matches!(&operation, GitOperation::Discover { .. }) {
                             self.git_state.discovery_complete = true;
@@ -1245,6 +1282,12 @@ impl App {
                 self.git_state.discovery_complete = true;
                 self.git_state.discovery_error = None;
                 self.git.attach(repository.clone());
+                if repository.is_some() {
+                    self.git_state.automatic_discovery_misses = 0;
+                } else if origin == DiscoveryOrigin::Automatic {
+                    self.git_state.automatic_discovery_misses =
+                        self.git_state.automatic_discovery_misses.saturating_add(1);
+                }
                 if origin == DiscoveryOrigin::Explicit {
                     self.status(if repository.is_some() {
                         "Git repository discovered; refreshing Git in the background"
@@ -1253,16 +1296,19 @@ impl App {
                     });
                 }
                 if let Some(repository) = repository {
-                    let mut spec = self.git_refresh_spec(&repository);
+                    let spec = self.git_refresh_spec(&repository);
+                    self.git_state.automatic_discovery_pending = false;
+                    let _ = self.request_git(GitOperation::Refresh {
+                        repository: repository.clone(),
+                        spec: spec.clone(),
+                    });
                     if origin != DiscoveryOrigin::Initial {
                         // Files opened while the project was outside Git never
                         // got a staged base, and switching to one does not ask
-                        // for it. Read them all now rather than leaving hidden
+                        // for it. Read them now rather than leaving hidden
                         // buffers without marks until the next fallback refresh.
-                        self.include_open_files(&mut spec, &repository);
+                        self.read_hidden_files(&spec, &repository);
                     }
-                    self.git_state.automatic_discovery_pending = false;
-                    let _ = self.request_git(GitOperation::Refresh { repository, spec });
                 } else {
                     self.retry_pending_automatic_discovery();
                 }
@@ -1272,12 +1318,11 @@ impl App {
                 self.refresh_git_status_buffer();
             }
             GitResponse::StagedContent { path, content } => {
-                if self.has_live_file_buffer(&path) {
-                    self.git.apply_staged_content(path, content);
-                } else {
-                    // The asynchronous read may finish after its buffer was
-                    // closed. Do not resurrect an otherwise unreferenced base.
-                    self.git.forget(&path);
+                self.apply_staged_read(path, content);
+            }
+            GitResponse::StagedContents(contents) => {
+                for (path, content) in contents {
+                    self.apply_staged_read(path, content);
                 }
             }
             GitResponse::Diff { scope, path, text } => {
@@ -6881,6 +6926,7 @@ impl App {
                 // The monitor already asked; adopt its answer as this
                 // request's, so the person who asked hears what was found.
                 self.git_state.discovery_origin = DiscoveryOrigin::Explicit;
+                self.git_state.automatic_discovery_misses = 0;
                 self.status("looking for a Git repository in the background");
             } else if !self.git_state.discovery_complete
                 && (self.git.repository().is_none() || self.git_state.discovery_error.is_some())
@@ -6894,6 +6940,7 @@ impl App {
                 let retrying = self.git_state.discovery_error.is_some();
                 if self.request_git_discovery() {
                     self.git_state.discovery_origin = DiscoveryOrigin::Explicit;
+                    self.git_state.automatic_discovery_misses = 0;
                     self.status(if retrying {
                         "retrying Git repository discovery in the background"
                     } else {

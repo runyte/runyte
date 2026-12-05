@@ -836,11 +836,13 @@ starts. If the project is not in one, Git commands are unavailable and report
   is off, when the repository was created above the project root, where the
   watch cannot see it, or whenever the branch has not appeared.
 - Either way, a newly found repository reads the change marks of every open
-  file, including files opened before it existed.
+  file, including files opened before it existed. A hidden file Git cannot
+  read is skipped rather than holding up the rest.
 - A failed discovery is never retried automatically, only by `:git-refresh`.
   An automatic look that Git refuses counts as not yet a repository, because
-  `.git` is often still being written; the writes that follow ask again. If
-  the branch never appears, `:git-refresh` shows why Git refused.
+  `.git` is often still being written; the writes that follow ask again.
+  After five automatic looks in a row find nothing, Runyte stops looking on
+  its own until you run `:git-refresh`, which also shows why Git refused.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Terminals](terminals.md) · [Next: Language support](language-support.md)

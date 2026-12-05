@@ -614,7 +614,8 @@ on persistent session reattachment. After a clean absence, and while automatic
 Git refresh is on, the Git monitor watches the project root, and the `.git`
 directory once it exists, non-recursively. A change there starts a discovery
 whose result is not announced; a failure of that discovery counts as absence,
-and a change seen while a repeat discovery runs gets one more attempt. The
+and a change seen while a repeat discovery runs gets one more attempt. Five
+automatic misses in a row stop automatic discovery until `:git-refresh`. The
 service-health report includes Git discovery state.
 
 ## Configuration reload

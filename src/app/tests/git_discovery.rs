@@ -311,12 +311,7 @@ fn absence_is_rediscovered_by_an_explicit_refresh_and_nothing_else() {
     );
     assert!(app.command_capabilities().git_project.is_available());
     assert_eq!(git_health(&app).state, ServiceState::Ready);
-    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(
-        matches!(&refresh, GitOperation::Refresh { repository: found, spec }
-            if *found == repository && spec.staged_paths == [hidden.clone()]),
-        "{refresh:?}"
-    );
+    assert_hidden_files_read_after_refresh(&operations, &repository, &hidden);
 }
 
 /// A discovery started by attaching a new service is never announced as
@@ -641,12 +636,7 @@ fn automatic_discovery_is_silent_and_reads_every_open_file() {
     assert_eq!(app.git.repository(), Some(&repository));
     assert_eq!(app.status, status, "the status-line branch says enough");
     assert!(!app.request_automatic_git_discovery());
-    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(
-        matches!(&refresh, GitOperation::Refresh { repository: found, spec }
-            if *found == repository && spec.staged_paths == [hidden.clone()]),
-        "{refresh:?}"
-    );
+    assert_hidden_files_read_after_refresh(&operations, &repository, &hidden);
 }
 
 /// Key bindings reach the Git workflows without the palette's availability
@@ -821,4 +811,143 @@ fn a_key_driven_refusal_gives_the_palettes_reason_in_every_state() {
         .to_owned();
     assert!(reason.contains("discovery failed"), "{reason}");
     assert_eq!(app.status, reason);
+}
+
+/// A `.git` Git never accepts, with something writing in it, must not be
+/// probed for as long as the writes go on. After a few misses in a row the
+/// monitor stops asking; `:git-refresh` or a found repository resets that.
+#[test]
+fn automatic_discovery_stops_after_repeated_misses_until_git_refresh() {
+    use super::git_workflows::MAX_AUTOMATIC_DISCOVERY_MISSES;
+
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let mut id = 1;
+    // Misses of both kinds count: a refusal and a plain "not a repository".
+    for miss in 0..MAX_AUTOMATIC_DISCOVERY_MISSES {
+        assert!(app.request_automatic_git_discovery(), "miss {miss}");
+        id += 1;
+        let result = if miss % 2 == 0 {
+            Err(launch_failure())
+        } else {
+            Ok(GitResponse::Discovered(None))
+        };
+        answer(&mut app, id, next_discovery(&operations), result);
+    }
+    assert!(!app.request_automatic_git_discovery());
+    assert!(operations.try_recv().is_err());
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(app.notifications.entries().is_empty());
+
+    // `:git-refresh` asks, and gives the monitor a fresh budget.
+    app.execute_command("git-refresh").unwrap();
+    id += 1;
+    answer(
+        &mut app,
+        id,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(app.request_automatic_git_discovery());
+    next_discovery(&operations);
+}
+
+/// The pending follow-up respects the cap too, so a change seen during the
+/// last allowed miss does not buy one more attempt.
+#[test]
+fn a_pending_follow_up_does_not_exceed_the_miss_cap() {
+    use super::git_workflows::MAX_AUTOMATIC_DISCOVERY_MISSES;
+
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let mut id = 1;
+    for _ in 1..MAX_AUTOMATIC_DISCOVERY_MISSES {
+        assert!(app.request_automatic_git_discovery());
+        id += 1;
+        answer(
+            &mut app,
+            id,
+            next_discovery(&operations),
+            Ok(GitResponse::Discovered(None)),
+        );
+    }
+    // The last allowed attempt, with a change seen while it runs.
+    assert!(app.request_automatic_git_discovery());
+    let last = next_discovery(&operations);
+    assert!(!app.request_automatic_git_discovery());
+    answer(&mut app, id + 1, last, Ok(GitResponse::Discovered(None)));
+    assert!(operations.try_recv().is_err(), "no follow-up past the cap");
+    assert!(!app.request_automatic_git_discovery());
+}
+
+/// The refresh after a repeat discovery reads only what is on screen; hidden
+/// files follow in one best-effort read of their own, so one that cannot be
+/// read does not fail the repository's first snapshot.
+fn assert_hidden_files_read_after_refresh(
+    operations: &Receiver<GitOperation>,
+    repository: &Repository,
+    hidden: &std::path::Path,
+) {
+    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&refresh, GitOperation::Refresh { repository: found, spec }
+            if found == repository && spec.staged_paths.is_empty()),
+        "{refresh:?}"
+    );
+    let read = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&read, GitOperation::StagedContents { repository: found, paths }
+            if found == repository && paths == &[hidden.to_path_buf()]),
+        "{read:?}"
+    );
+}
+
+/// The batch answer installs bases only for buffers still open when it
+/// arrives, like the single read it stands beside.
+#[test]
+fn a_batch_staged_read_installs_only_live_buffers() {
+    let (mut app, operations, automatic) = automatic_attempt();
+    let open = app.project_root.join("open.rs");
+    let closed = app.project_root.join("closed.rs");
+    app.buffers[0].path = Some(open.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        automatic,
+        Ok(GitResponse::Discovered(Some(repository))),
+    );
+    while operations.try_recv().is_ok() {}
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        3,
+        GitOperation::StagedContents {
+            repository,
+            paths: vec![open.clone(), closed.clone()],
+        },
+        Ok(GitResponse::StagedContents(vec![
+            (
+                open.clone(),
+                crate::git::BaseContent::Text("base\n".to_owned()),
+            ),
+            (
+                closed.clone(),
+                crate::git::BaseContent::Text("gone\n".to_owned()),
+            ),
+        ])),
+    );
+    assert!(app.git.tracks(&open));
+    assert!(!app.git.tracks(&closed));
 }
