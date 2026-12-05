@@ -1315,6 +1315,7 @@ impl App {
                 .replace_selection(Selection::new(ranges, selection.primary_index()));
             self.active_mut()
                 .mark_selection_semantics(SelectionSemantics::Runyte);
+            self.normalize_buffer(self.active().buffer);
         }
     }
 
@@ -3874,10 +3875,85 @@ impl App {
         rows.sort_unstable();
         rows.dedup();
 
+        let mut row_endpoints: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        if self.mode == Mode::Insert
+            && self.active_indentation().style == crate::config::IndentStyle::Tabs
+        {
+            for offset in self
+                .active()
+                .selection
+                .ranges()
+                .iter()
+                .flat_map(|range| [range.anchor, range.head])
+            {
+                let row = buffer.offset_to_row(offset);
+                row_endpoints
+                    .entry(row)
+                    .or_default()
+                    .push(offset - buffer.line_to_offset(row));
+            }
+        }
+        let mut insert_columns = std::collections::BTreeMap::new();
         let changes: Vec<Change> = rows
             .into_iter()
             .filter_map(|row| {
                 let start = buffer.line_to_offset(row);
+                if self.mode == Mode::Insert {
+                    let line = buffer.line_string(row);
+                    let leading = line
+                        .chars()
+                        .take_while(|ch| matches!(ch, ' ' | '\t'))
+                        .count();
+                    let columns = visual_column(&line, leading, width);
+                    let target = if unindent {
+                        columns.saturating_sub(1) / width * width
+                    } else {
+                        (columns / width + 1) * width
+                    };
+                    let replacement = match self.active_indentation().style {
+                        crate::config::IndentStyle::Spaces => " ".repeat(target),
+                        crate::config::IndentStyle::Tabs => {
+                            // Preserve representable insertion seams inside a tab
+                            // by spelling that segment with spaces before the tab.
+                            let seams: std::collections::BTreeSet<_> = row_endpoints
+                                .get(&row)
+                                .into_iter()
+                                .flatten()
+                                .copied()
+                                .filter(|&col| col <= leading)
+                                .map(|col| {
+                                    (visual_column(&line, col, width) + target)
+                                        .saturating_sub(columns)
+                                })
+                                .collect();
+                            let mut result = String::new();
+                            let mut column = 0;
+                            while column < target {
+                                let next = (column / width + 1) * width;
+                                if seams
+                                    .range((
+                                        std::ops::Bound::Excluded(column),
+                                        std::ops::Bound::Excluded(next),
+                                    ))
+                                    .next()
+                                    .is_none()
+                                {
+                                    result.push('\t');
+                                    column = next;
+                                } else {
+                                    result.push(' ');
+                                    column += 1;
+                                }
+                            }
+                            result
+                        }
+                    };
+                    insert_columns.insert(row, (leading, columns, target, replacement.clone()));
+                    let old: String = line.chars().take(leading).collect();
+                    return (replacement != old)
+                        .then(|| Change::new(start, start + leading, replacement));
+                }
                 if unindent {
                     let line = buffer.line_string(row);
                     let removed = if line.starts_with('\t') {
@@ -3886,7 +3962,7 @@ impl App {
                         line.chars().take(width).take_while(|ch| *ch == ' ').count()
                     };
                     (removed > 0).then(|| Change::new(start, start + removed, ""))
-                } else if buffer.line_len(row) > 0 {
+                } else if buffer.line_len(row) > 0 || self.accepts_text_input() {
                     Some(Change::new(start, start, unit.clone()))
                 } else {
                     None
@@ -3896,7 +3972,55 @@ impl App {
         if changes.is_empty() {
             return;
         }
-        self.edit(Transaction::new(changes));
+        let transaction = Transaction::new(changes);
+        if insert_columns.is_empty() {
+            self.edit(transaction);
+            self.normalize_buffer(buffer_id);
+            return;
+        }
+        let selection = self.active().selection.clone();
+        // A caret inside replaced indentation follows the change in visual
+        // width; ordinary transaction mapping would put it at the prefix end.
+        let positions: Vec<_> = selection
+            .ranges()
+            .iter()
+            .map(|range| {
+                let position = |offset| {
+                    let row = buffer.offset_to_row(offset);
+                    let col = offset - buffer.line_to_offset(row);
+                    let override_col =
+                        insert_columns
+                            .get(&row)
+                            .and_then(|(leading, old, new, replacement)| {
+                                (col <= *leading).then(|| {
+                                    let visual =
+                                        visual_column(&buffer.line_string(row), col, width);
+                                    let target = (visual + *new).saturating_sub(*old);
+                                    let column = if target == *new {
+                                        replacement.chars().count()
+                                    } else {
+                                        column_at_visual_column(replacement, target, width)
+                                    };
+                                    (row, column)
+                                })
+                            });
+                    (transaction.map_offset(offset, Assoc::After), override_col)
+                };
+                (position(range.anchor), position(range.head))
+            })
+            .collect();
+        if self.edit(transaction) {
+            let buffer = self.active_buffer();
+            let mut positions = positions.into_iter();
+            let selection = selection.transform_coordinates(|_| {
+                let (anchor, head) = positions.next().expect("one position per range");
+                let resolve = |(offset, position): (usize, Option<(usize, usize)>)| {
+                    position.map_or(offset, |(row, col)| buffer.line_to_offset(row) + col)
+                };
+                Range::new(resolve(anchor), resolve(head))
+            });
+            self.active_mut().replace_selection(selection);
+        }
         self.normalize_buffer(buffer_id);
     }
 
@@ -4503,6 +4627,28 @@ impl App {
             }
         ));
         Ok(())
+    }
+
+    pub(super) fn insert_register(&mut self, name: char) {
+        if !crate::keymap::admission::admits_command(
+            self.key_binding_scope(),
+            crate::command::EditorCommand::InsertRegister,
+        ) {
+            self.action_failed("register insertion needs a text buffer");
+            return;
+        }
+        if name.is_control() {
+            self.action_failed("register name must be printable");
+            return;
+        }
+        let Some(register) = self.registers.get(&name.to_ascii_lowercase()) else {
+            self.action_failed(format!("register {name} is empty"));
+            return;
+        };
+        let text = register.text.clone();
+        if !text.is_empty() {
+            self.insert_literal_at_carets(&text);
+        }
     }
 
     pub(super) fn select_register(&mut self, name: char) {

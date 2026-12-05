@@ -378,8 +378,10 @@ keys:
     insert:
       Ctrl-w: delete-word-backward
       Ctrl-n: trigger-completion
-      # Not expressible yet: Ctrl-r {reg}, Ctrl-t and Ctrl-d (register-select, indent and
-      # unindent are not admitted in the Insert role), Ctrl-o.
+      Ctrl-r: insert-register
+      Ctrl-t: indent
+      Ctrl-d: unindent
+      # Ctrl-o still needs a one-command temporary mode.
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #

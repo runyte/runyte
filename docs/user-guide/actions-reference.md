@@ -102,7 +102,17 @@ and `indentexpr`; it does not invoke an external formatter.
 Reindentation is bounded to a 4 MiB source, 16,384 selected rows, 262,144 scan
 work units, 128 structural levels and 1 MiB of replacement indentation. A limit
 failure leaves the entire document unchanged. Existing `indent` / `unindent`
-actions still add or remove one indentation unit.
+actions still add or remove one indentation unit in Normal and Select. In Insert,
+they round the current lines up or down to the next indentation-width boundary,
+including empty lines.
+
+`insert-register` takes a printable register name and inserts its text literally
+at every caret, including a linewise register’s newline. It is available in Insert
+and Replace, does not overwrite existing text, and does not change the register.
+Uppercase names read the corresponding lowercase register. Missing registers
+report an error; Escape cancels the pending operand and keeps the input mode.
+The insertion belongs to the current input undo group and leaves carets on
+grapheme boundaries.
 
 `macro-replay-or-last` takes a macro register as its operand; `@` means the
 last replayed register. `macro-replay-last` repeats that register without an
@@ -172,8 +182,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
 | `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
-| `indent` | normal, select | — | — | — | — | any | Indent the selected lines |
-| `unindent` | normal, select | — | — | — | — | any | Unindent the selected lines |
+| `indent` | normal, select, insert | — | — | — | — | any | Indent the selected lines |
+| `unindent` | normal, select, insert | — | — | — | — | any | Unindent the selected lines |
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
 | `cut-selection` | normal, select | — | yes | — | — | any | Yank, then delete the selection or character |
 | `cut-selection-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection or character |
@@ -460,6 +470,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-register` | insert, replace | — | — | — | one character | any | Insert a register literally at each caret |
 | `register-select` | normal, select | — | — | — | one character | any | Select a register |
 | `macro-record` | normal, select | — | — | — | one character | any | Record a macro named by the next key |
 | `macro-record-default` | normal, select | — | — | — | — | any | Start recording the default macro |
@@ -1247,6 +1258,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `clipboard-paste-before` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `clipboard-yank` | register | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the captured review selection to the system clipboard; media: Copy selected PDF text or an image region | atomic operation |
 | `clipboard-paste` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | decision: Chooses image insertion or text paste from clipboard content. |
+| `insert-register` | character input, text, selection | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `register-select` | character input, register | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record` | character input, macro | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

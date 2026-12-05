@@ -4833,6 +4833,7 @@ impl App {
             | Command::SurroundReplace
             | Command::SurroundDelete
             | Command::SelectRegister
+            | Command::InsertRegister
             | Command::RecordMacro
             | Command::ReplayMacro
             | Command::ReplayMacroOrLast => {
@@ -6696,6 +6697,7 @@ impl App {
                     }
                 }
                 EditorCommand::SelectRegister => self.select_register(character),
+                EditorCommand::InsertRegister => self.insert_register(character),
                 EditorCommand::RecordMacro => self.start_macro_recording(character),
                 EditorCommand::ReplayMacro | EditorCommand::ReplayMacroOrLast => {
                     if command == EditorCommand::ReplayMacroOrLast && character == '@' {

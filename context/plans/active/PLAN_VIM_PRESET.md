@@ -213,3 +213,18 @@ unchanged two-million limit.
 The prototype table now has 234 cases: 230 Vim, three documented differences
 and one counted-insertion gap; two additional file-based reindent tests cover
 operators and dot/undo. Compile/startup/reload timing remains unmeasured.
+- Gap 7, register and indentation portion: `insert-register` inserts a named
+  register literally at every input caret, preserving register contents and
+  the current undo group. Insert admits `indent` / `unindent`; these round to
+  indentation-width boundaries while Normal and Select retain their unit
+  shifts. Empty rows, inside-indent carets and tab seams are supported, with
+  endpoints indexed by row for multi-selection edits. The prototype binds
+  Insert Ctrl-r, Ctrl-t and Ctrl-d. Ctrl-o remains unfinished.
+  Astra review found a pre-existing literal-insertion grapheme-boundary bug,
+  then inside-indentation caret movement and tab seam loss. All three have
+  fixes and regression coverage; closure review found no further issues.
+  The table now has 250 cases: 246 Vim matches, three documented differences
+  and one pinned counted-insertion gap. Other unfinished areas still require
+  their own acceptance cases. Flow remains equivalent with and without
+  memoization: 933,742 / 935,102 work units (normal / fast-pane), below half
+  the 2,000,000-unit limit.

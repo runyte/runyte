@@ -4510,3 +4510,122 @@ fn absolute_reindent_output_refusal_leaves_every_row_unchanged() {
     assert_eq!(text(&app), original);
     assert!(app.status.contains("output bound"));
 }
+
+#[test]
+fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
+    for physical in [false, true] {
+        for (initial, caret, value, expected, final_caret) in [
+            ("a", 0, "\u{600}", "\u{600}a", 0),
+            ("a", 1, "\u{301}", "a\u{301}", 2),
+            ("a", 0, "(\n", "(\na", 2),
+        ] {
+            let config: Config =
+                serde_yaml::from_str("keys: {bind: {insert: {Ctrl-r: insert-register}}}").unwrap();
+            let mut app = App::new(config, None).unwrap();
+            seed(&mut app, initial);
+            app.enter_named_binding_mode("insert");
+            app.active_mut().replace_selection(Selection::point(caret));
+            app.registers.insert(
+                'a',
+                Register {
+                    text: value.into(),
+                    linewise: false,
+                    directory: None,
+                },
+            );
+            app.selected_register = 'b';
+            if physical {
+                key(&mut app, KeyCode::Char('r'), Modifiers::CONTROL);
+                press(&mut app, 'a');
+            } else {
+                app.execute(
+                    CommandInvocation::editor(
+                        EditorCommand::InsertRegister,
+                        crate::command::CommandExecutionContext::resolved(
+                            std::num::NonZeroUsize::MIN,
+                            Some('a'),
+                        ),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            }
+            assert_eq!(text(&app), expected, "physical={physical}");
+            assert_eq!(app.active().selection.primary(), Range::point(final_caret));
+            assert_eq!(app.registers.get(&'a').unwrap().text, value);
+            assert_eq!(app.mode, Mode::Insert);
+            if !physical {
+                assert_eq!(app.selected_register, 'b');
+            }
+        }
+    }
+}
+
+#[test]
+fn insert_register_refuses_hidden_text_and_read_only_documents() {
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits_command(
+            scope,
+            EditorCommand::InsertRegister
+        ));
+    }
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("register-test".into()),
+        "[register]".into(),
+        "abc",
+        ContentAlignment::default(),
+    );
+    app.registers.insert(
+        'a',
+        Register {
+            text: "X".into(),
+            linewise: false,
+            directory: None,
+        },
+    );
+    app.mode = Mode::Insert;
+    let outcome = app
+        .execute(
+            CommandInvocation::editor(
+                EditorCommand::InsertRegister,
+                crate::command::CommandExecutionContext::resolved(
+                    std::num::NonZeroUsize::MIN,
+                    Some('a'),
+                ),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        CommandOutcome::Unavailable(_) | CommandOutcome::UserError(_)
+    ));
+    assert_eq!(text(&app), "abc");
+}
+
+#[test]
+fn insert_indentation_preserves_seams_between_tab_stops_on_each_row() {
+    let mut config: Config =
+        serde_yaml::from_str("keys: {bind: {insert: {Ctrl-t: indent, Ctrl-d: unindent}}}").unwrap();
+    config.editor.tab_width = 2;
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, " abc\n abc");
+    app.enter_named_binding_mode("insert");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(0), Range::point(5)], 1));
+    key(&mut app, KeyCode::Char('t'), Modifiers::CONTROL);
+    assert_eq!(text(&app), " \tabc\n \tabc");
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::point(1), Range::point(7)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    press(&mut app, 'Z');
+    assert_eq!(text(&app), " Z\tabc\n Z\tabc");
+}

@@ -5,6 +5,7 @@ use super::{ActionEffect::*, ActionPolicy, BufferMutation, CountBehavior, Operan
 use crate::command::{EditorCommand as C, Mode};
 const ALL: &[Mode] = &[Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
 const NORMAL_SELECT: &[Mode] = &[Mode::Normal, Mode::Select];
+const NORMAL_SELECT_INSERT: &[Mode] = &[Mode::Normal, Mode::Select, Mode::Insert];
 const INSERT_REPLACE: &[Mode] = &[Mode::Insert, Mode::Replace];
 const NONE: &[Mode] = &[];
 
@@ -350,7 +351,15 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::Reindent | C::Indent | C::Unindent => ActionPolicy {
+        C::Indent | C::Unindent => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT_INSERT,
+            effects: &[Text],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::Reindent => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
             count: CountBehavior::Reject,
@@ -1339,6 +1348,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             effects: &[Text, Selection],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::InsertRegister => ActionPolicy {
+            global_binding_modes: INSERT_REPLACE,
+            effects: &[Operand, Text, Selection],
+            count: CountBehavior::Reject,
+            operands: OperandArity::One,
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },

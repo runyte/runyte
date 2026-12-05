@@ -1218,6 +1218,7 @@ editor_commands! {
     ClipboardPasteBefore => ("clipboard-paste-before", "Paste before from the system clipboard"),
     ClipboardYank => ("clipboard-yank", "Yank to the system clipboard"),
     ClipboardPaste => ("clipboard-paste", "Paste an image or text from the clipboard"),
+    InsertRegister => ("insert-register", "Insert a register literally at each caret"),
     SelectRegister => ("register-select", "Select a register"),
     RecordMacro => ("macro-record", "Record a macro named by the next key"),
     RecordDefaultMacro => ("macro-record-default", "Start recording the default macro"),
@@ -1663,6 +1664,7 @@ impl EditorCommand {
             | Self::ClipboardPaste
             | Self::ClipboardYank => CommandCategory::Clipboard,
             Self::SelectRegister
+            | Self::InsertRegister
             | Self::RecordMacro
             | Self::RecordDefaultMacro
             | Self::StopMacroRecording
