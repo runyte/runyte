@@ -19,7 +19,7 @@ section and a `keys.bind` section, embedded in the editor. Selecting it
 layers those three sections *under* your own:
 
 - a mode you define in `modes` merges its properties over the preset's mode
-  of the same name;
+  of the same name, and an empty value (`~`) keeps the preset's;
 - a key you bind in a mode replaces the preset's binding for that key,
   however you spell it, and the preset's keys that it is a prefix of, or that
   are a prefix of it (binding `g` alone removes the preset's `g` keys in that
@@ -60,7 +60,7 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | Text objects | `iw aw iW aW ip ap it at` and the pair objects `( ) b { } B [ ] < > " ' `` ` `` |
 | Edits | `x X s S D C Y r J ~ p P u Ctrl-r .` |
 | Numbers | `Ctrl-a Ctrl-x`; in Visual also `g Ctrl-a g Ctrl-x` |
-| Insert | `i a I A o O R` with counts, `gi`; in Insert `Ctrl-w Ctrl-r Ctrl-t Ctrl-d Ctrl-n Ctrl-o` |
+| Insert | `i a I A o O` with counts, `R`, `gi`; in Insert `Ctrl-w Ctrl-r Ctrl-t Ctrl-d Ctrl-n Ctrl-o` |
 | Visual | `v V Ctrl-v gv o`; Visual-block adds `O I A c s C r d x D y p P ~ u U > < J =` |
 | Registers and macros | `"x` before an operator, `q` to record, `@` to replay (`@@` replays the last) |
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
@@ -98,7 +98,8 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   quoted delimiters count as delimiters and escaped delimiters are skipped.
   The `it`/`at` tag scanner is bounded too; its limits are listed in the
   [action reference](actions-reference.md).
-- **No named marks.** `m`, `'` and `` ` `` are not bound. `gv` and `gi` use
+- **No named marks.** `'` and `` ` `` are not bound, and `m` keeps Runyte's
+  match and surround menu (`m m` jumps to the matching bracket). `gv` and `gi` use
   positions the buffer keeps for them, which follow edits: an insert earlier
   on the same line moves the remembered Visual area, where Vim keeps its old
   columns.

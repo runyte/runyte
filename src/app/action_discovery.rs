@@ -340,12 +340,13 @@ impl App {
                         binding.description,
                         discovery::display::binding_availability(binding.availability)
                     ));
+                    // The keys section with any embedded preset layered in.
+                    let overlaid = crate::keymap::presets::with_overlay(&self.config);
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
                     } else if binding.source_paths.is_empty() {
                         text.push_str("Source: built-in keymap\n");
                     } else {
-                        let overlaid = crate::keymap::presets::with_overlay(&self.config);
                         let in_keys = |keys: Option<&serde_yaml::Value>, path: &[String]| {
                             keys.and_then(|keys| {
                                 path.iter()
@@ -386,9 +387,7 @@ impl App {
                     match discovery::binding_yaml(
                         binding,
                         capture.mode,
-                        crate::keymap::presets::with_overlay(&self.config)
-                            .keys
-                            .as_ref(),
+                        overlaid.keys.as_ref(),
                         &capture.map,
                     ) {
                         Ok(yaml) => {

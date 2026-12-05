@@ -296,15 +296,23 @@ pub(super) fn configure_graph(
         modes
             .and_then(|modes| modes.get(name))
             .and_then(|properties| properties.get("motions"))
-            .is_some()
+            .is_some_and(|motions| !motions.is_null())
     };
     graph
         .motion_shorthand_modes
         .retain(|name| !declares_motions(modes, name) || declares_motions(authored, name));
+    let layered = !matches!((modes, authored), (Some(modes), Some(authored)) if std::ptr::eq(modes, authored))
+        && modes.is_some();
     if let Some(modes) = authored.and_then(serde_yaml::Value::as_mapping) {
         for (mode, properties) in modes {
             if let (Some(mode), Some(properties)) = (mode.as_str(), properties.as_mapping()) {
-                for property in properties.keys().filter_map(serde_yaml::Value::as_str) {
+                // Under a layered preset an empty value keeps the preset's,
+                // so it is not the person's.
+                for property in properties
+                    .iter()
+                    .filter(|(_, value)| !layered || !value.is_null())
+                    .filter_map(|(property, _)| property.as_str())
+                {
                     graph
                         .configuration_properties
                         .entry(mode.into())

@@ -856,7 +856,13 @@ mod tests {
             // The preset's own motions survive the shorthand, whichever way
             // it is set.
             let graph = compiled.keymap.mode_graph().unwrap();
-            for mode in ["directory", "help", "markdown", "vim-normal"] {
+            for mode in [
+                "directory",
+                "help",
+                "markdown",
+                "git-conflict-markdown",
+                "vim-normal",
+            ] {
                 let id = graph.id(mode).unwrap();
                 assert_eq!(
                     graph.motions(id),
@@ -865,6 +871,23 @@ mod tests {
                 );
             }
         }
+        // An empty property keeps the preset's value and is not the person's.
+        let config: crate::config::Config = serde_yaml::from_str(
+            "editor:\n  selecting_motions: true\nmodes:\n  directory: {motions: ~}\nkeys:\n  preset: vim\n",
+        )
+        .unwrap();
+        let compiled = super::super::configured::compile_configuration(
+            &config,
+            &super::super::keymap_for(false),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let graph = compiled.keymap.mode_graph().unwrap();
+        let directory = graph.id("directory").unwrap();
+        assert_eq!(
+            graph.motions(directory),
+            super::super::mode_graph::Motions::Move
+        );
+        assert!(!graph.property_is_configured("directory", "motions"));
         // A person's own motions in a preset mode still meet the shorthand.
         let config: crate::config::Config = serde_yaml::from_str(
             "editor:\n  selecting_motions: true\nmodes:\n  directory: {motions: move}\nkeys:\n  preset: vim\n",

@@ -12,7 +12,7 @@
 #
 # Every buffer type uses the Vim keys. Text documents map their roles to
 # vim-normal and visual. Each specialized buffer type keeps its own preset
-# mode (directory, directory-tree, help, the Git pages, terminal review, media,
+# mode (directory, directory-tree, help, the Git pages, terminal review,
 # markdown, ...), but that mode now inherits vim-normal, and its Select mode
 # inherits visual. The buffer type's own keys, such as Enter or - in a
 # directory listing, take precedence over the Vim keys. Insert and Replace are
@@ -83,6 +83,7 @@ modes:
 
   # Specialized buffer types: Vim keys underneath their own.
   markdown: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  git-conflict-markdown: {inherits: markdown, motions: move, display-name: NORMAL}
   directory: {inherits: vim-normal, motions: move, display-name: NORMAL}
   directory-tree: {inherits: vim-normal, motions: move, display-name: NORMAL}
   settings: {inherits: vim-normal, motions: move, display-name: NORMAL}
