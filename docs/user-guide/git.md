@@ -18,7 +18,7 @@ Otherwise there is simply no gutter and no branch in the status line, and the
 | `Space g f` | Fuzzy-search commits in a hash/title list with author, date, and full-message preview |
 | `Space g B` | Open live-buffer attribution for the whole file |
 | `Space g t` | Open the bounded stash list |
-| `Space g r` | Re-read branch, changed files, and changed lines from Git |
+| `Space g r` | Re-read branch, changed files, and changed lines from Git, or look for the repository again |
 
 Every Git view uses `Tab` for its actions. See
 [Contextual actions](the-screen.md#contextual-actions-tab). The `:git-…` commands are listed
@@ -818,10 +818,19 @@ undo anything.
   last diagnostic during a retry.
 - A new failure replaces the diagnostic. Success clears it and either
   refreshes the repository or reports that the project is not in a Git
-  repository, which offers no retry.
+  repository.
 - Failure notifications stay in the notification history.
 - Persistent sessions keep the discovery state and notifications when you
   detach and reattach. Reattaching does not start another attempt.
+
+**A project outside Git.** Runyte looks for the repository once, when the
+workspace starts. If the project is not in one, Git commands are unavailable
+and report `this project is not in a Git repository; use :git-refresh to
+look again`. After you run `git init` or clone into the project, run
+`:git-refresh` (`Space g r`). It looks for the repository again in the
+background, reports what it found, and reads the change marks of every open
+file. The Git commands then work without restarting the editor or the
+persistent session.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Terminals](terminals.md) · [Next: Language support](language-support.md)

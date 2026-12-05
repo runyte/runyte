@@ -79,6 +79,9 @@ pub(super) struct GitWorkflowState {
     /// non-repository result. Command discovery exposes this text so a failed
     /// Git worker cannot masquerade as ordinary capability absence.
     discovery_error: Option<crate::git::GitError>,
+    /// Whether the discovery in flight was asked for by `:git-refresh`, so
+    /// its answer is reported rather than applied silently.
+    discovery_requested: bool,
     generation: RepositoryGeneration,
     head_oid: Option<String>,
     progress: HashMap<GitRequestId, GitServiceProgress>,
@@ -148,6 +151,7 @@ impl Default for GitWorkflowState {
             comparisons: Default::default(),
             discovery_complete: false,
             discovery_error: None,
+            discovery_requested: false,
             generation: RepositoryGeneration::default(),
             head_oid: None,
             progress: HashMap::new(),
@@ -349,6 +353,7 @@ impl App {
         self.ports.git = None;
         self.git_state.discovery_complete = false;
         self.git_state.discovery_error = None;
+        self.git_state.discovery_requested = false;
         self.request_git_discovery();
     }
 
@@ -535,6 +540,24 @@ impl App {
         self.git_refresh_spec_with_paths(|path| {
             self.workspace_contains_path(path) && repository.contains(path)
         })
+    }
+
+    /// Adds every live file buffer inside `repository` to `spec`'s staged
+    /// reads, visible or not.
+    fn include_open_files(&self, spec: &mut RefreshSpec, repository: &Repository) {
+        spec.staged_paths.extend(
+            self.buffers
+                .iter()
+                .enumerate()
+                .filter(|(index, buffer)| {
+                    !self.closed_buffers.contains(index) && buffer.kind == BufferKind::File
+                })
+                .filter_map(|(_, buffer)| buffer.path.as_ref())
+                .filter(|path| self.workspace_contains_path(path) && repository.contains(path))
+                .cloned(),
+        );
+        spec.staged_paths.sort();
+        spec.staged_paths.dedup();
     }
 
     fn git_refresh_spec_with_paths(&self, contained: impl Fn(&Path) -> bool) -> RefreshSpec {
@@ -885,6 +908,7 @@ impl App {
                         };
                         if matches!(&operation, GitOperation::Discover { .. }) {
                             self.git_state.discovery_complete = true;
+                            self.git_state.discovery_requested = false;
                             self.git_state.discovery_error = Some(error.clone());
                         }
                         if let GitOperation::PreparePartial { selection, .. } = &operation
@@ -1078,11 +1102,11 @@ impl App {
                 }
             }
             GitResponse::Discovered(repository) => {
-                let retried = self.git_state.discovery_error.is_some();
+                let requested = std::mem::take(&mut self.git_state.discovery_requested);
                 self.git_state.discovery_complete = true;
                 self.git_state.discovery_error = None;
                 self.git.attach(repository.clone());
-                if retried {
+                if requested {
                     self.status(if repository.is_some() {
                         "Git repository discovered; refreshing Git in the background"
                     } else {
@@ -1090,7 +1114,14 @@ impl App {
                     });
                 }
                 if let Some(repository) = repository {
-                    let spec = self.git_refresh_spec(&repository);
+                    let mut spec = self.git_refresh_spec(&repository);
+                    if requested {
+                        // Files opened while the project was outside Git never
+                        // got a staged base, and switching to one does not ask
+                        // for it. Read them all now rather than leaving hidden
+                        // buffers without marks until the next fallback refresh.
+                        self.include_open_files(&mut spec, &repository);
+                    }
                     let _ = self.request_git(GitOperation::Refresh { repository, spec });
                 }
             }
@@ -6706,19 +6737,27 @@ impl App {
                 && (self.git.repository().is_none() || self.git_state.discovery_error.is_some())
             {
                 self.action_failed("Git repository discovery is still in progress");
-            } else if self.git_state.discovery_error.is_some() {
+            } else if self.git_state.discovery_error.is_some() || self.git.repository().is_none() {
+                // A project found outside Git may have become a repository
+                // since: `git init` in a terminal, or a clone into the root.
+                // Asking again is the only way a long-lived persistent session
+                // learns that, so absence is retried here just like failure.
+                let retrying = self.git_state.discovery_error.is_some();
                 if self.request_git_discovery() {
-                    self.status("retrying Git repository discovery in the background");
+                    self.git_state.discovery_requested = true;
+                    self.status(if retrying {
+                        "retrying Git repository discovery in the background"
+                    } else {
+                        "looking for a Git repository in the background"
+                    });
                 }
-            } else if self.git.repository().is_none() {
-                self.action_failed("this project is not in a Git repository");
             } else if self.request_git_refresh() {
                 self.status("refreshing Git in the background");
             }
             return;
         }
         // Synchronous providers are injected by the test facade only.
-        if self.git_state.discovery_error.is_some() {
+        if self.git_state.discovery_error.is_some() || self.git.repository().is_none() {
             self.attach_repository();
             if let Some(message) = self.git_state.discovery_failure_message() {
                 self.error_from("Git", "Git operation failed", message);
