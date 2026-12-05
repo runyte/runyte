@@ -26,6 +26,7 @@ mod paths;
 mod terminal_palette;
 mod zenbones;
 
+pub(crate) use fragments::key_files;
 pub use fragments::{KEYBINDS_DIRECTORY, MACROS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
 pub use paths::default_config_root;
 

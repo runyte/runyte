@@ -1205,18 +1205,8 @@ pub fn persist_setting(
     scan_document(&source)?;
     let current = parse_config_at(&source, path)?;
     setting.validate(value, &current)?;
-    // A `keybinds.d` file is read after the main file and wins, so a preset
-    // one of them sets is changed where it is set; the last one read is the
-    // one recorded.
-    if setting == SettingId::KeysPreset
-        && let Some(location) = current.key_sources.location(&["preset".to_owned()])
-        && location
-            .file
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|folder| folder == crate::config::KEYBINDS_DIRECTORY)
-    {
-        return persist_key_fragment(path, &source, &location.file.clone(), setting, value);
+    if setting == SettingId::KeysPreset {
+        return persist_key_preset(path, &target, &source, setting, value);
     }
     let patched = patch_scalar(&source, setting, value)?;
     let updated = parse_config_at(&patched, path)?;
@@ -1240,41 +1230,68 @@ fn check_persisted(
     Ok(())
 }
 
-/// Patches a top-level scalar of the `keybinds.d` file `fragment`, checking
-/// the configuration as it will load before replacing the file.
-fn persist_key_fragment(
+/// Sets `keys.preset` in every file that sets it: the main file and each
+/// `keybinds.d` file, so none keeps a value that would come back when a later
+/// file is removed. With no file setting it, the main file gains it. The
+/// configuration is checked as it will load before anything is written, and
+/// files are written in load order, so a failed write leaves the file that
+/// decides the preset unchanged.
+fn persist_key_preset(
     path: &Path,
+    main_target: &Path,
     main_source: &str,
-    fragment: &Path,
     setting: SettingId,
     value: &SettingValue,
 ) -> Result<Config, SettingError> {
-    let key = setting
-        .descriptor()
-        .key
-        .strip_prefix("keys.")
-        .expect("only keys settings are kept in key files");
+    let scalar = yaml_scalar(value);
     let directory = path.parent().unwrap_or(Path::new("."));
-    let relative = fragment
-        .strip_prefix(directory)
-        .map_err(|_| {
-            SettingError::InvalidConfig(format!(
-                "{} is not beside the configuration file",
-                fragment.display()
-            ))
-        })?
-        .to_owned();
-    let target = resolve_write_target(fragment)?;
-    let source = Config::read_source(&target).map_err(|error| io_error("read", &target, error))?;
-    let lines = scan_document(&source)?;
-    let patched = patch_root_scalar(&source, &lines, key, &yaml_scalar(value))?;
-    let updated = parse_config_with(main_source, |config| {
+    let sets_preset = |document: Option<&serde_yaml::Value>| {
+        document.and_then(|keys| keys.get("preset")).is_some()
+    };
+    let mut fragments = Vec::new();
+    let files = crate::config::key_files(path)
+        .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))?;
+    for file in files {
+        let target = resolve_write_target(&file)?;
+        let source =
+            Config::read_source(&target).map_err(|error| io_error("read", &target, error))?;
+        let document = serde_yaml::from_str::<serde_yaml::Value>(&source).ok();
+        if !sets_preset(document.as_ref()) {
+            continue;
+        }
+        let lines = scan_document(&source)?;
+        let patched = patch_root_scalar(&source, &lines, "preset", &scalar)?;
+        let relative = file
+            .strip_prefix(directory)
+            .expect("key files are listed beneath the configuration directory")
+            .to_owned();
+        fragments.push((relative, target, patched));
+    }
+    let main_document = serde_yaml::from_str::<serde_yaml::Value>(main_source).ok();
+    let main_sets = sets_preset(
+        main_document
+            .as_ref()
+            .and_then(|document| document.get("keys")),
+    );
+    let patched_main = (main_sets || fragments.is_empty())
+        .then(|| patch_scalar(main_source, setting, value))
+        .transpose()?;
+    let generated = fragments
+        .iter()
+        .map(|(relative, _, patched)| (relative.clone(), patched.clone()))
+        .collect::<Vec<_>>();
+    let updated = parse_config_with(patched_main.as_deref().unwrap_or(main_source), |config| {
         config
-            .merge_prospective_fragments(path, &[(relative, patched.clone())])
+            .merge_prospective_fragments(path, &generated)
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
     check_persisted(setting, value, &updated)?;
-    atomic_write(&target, patched.as_bytes())?;
+    if let Some(patched) = &patched_main {
+        atomic_write(main_target, patched.as_bytes())?;
+    }
+    for (_, target, patched) in &fragments {
+        atomic_write(target, patched.as_bytes())?;
+    }
     Ok(updated)
 }
 
@@ -2768,31 +2785,55 @@ mod tests {
     }
 
     #[test]
-    fn a_key_preset_is_changed_in_the_last_file_that_sets_it() {
+    fn a_key_preset_is_changed_in_every_file_that_sets_it() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         fs::write(&path, "keys:\n  preset: runyte\n").unwrap();
         fs::create_dir(directory.path("keybinds.d")).unwrap();
         let first = directory.path("keybinds.d/10-first.yaml");
+        let other = directory.path("keybinds.d/15-other.yaml");
         let last = directory.path("keybinds.d/20-last.yaml");
         fs::write(&first, "preset: runyte\n").unwrap();
-        fs::write(&last, "preset: runyte\nleader: Ctrl-x\n").unwrap();
+        fs::write(&other, "leader: Ctrl-x\n").unwrap();
+        fs::write(&last, "# mine\npreset: runyte\nleader: Ctrl-x\n").unwrap();
 
         let vim = SettingValue::KeyPreset(KeyPreset::Vim);
         let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
 
         assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keys:\n  preset: vim\n");
+        assert_eq!(fs::read_to_string(&first).unwrap(), "preset: vim\n");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "leader: Ctrl-x\n");
         assert_eq!(
             fs::read_to_string(&last).unwrap(),
-            "preset: vim\nleader: Ctrl-x\n"
+            "# mine\npreset: vim\nleader: Ctrl-x\n"
         );
-        assert_eq!(fs::read_to_string(&first).unwrap(), "preset: runyte\n");
+        // Removing the file that decided it leaves the same preset.
+        fs::remove_file(&last).unwrap();
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+        fs::remove_file(&first).unwrap();
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_patched_leaves_every_file_unchanged() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "keys:\n  preset: runyte\n").unwrap();
+        fs::create_dir(directory.path("keybinds.d")).unwrap();
+        let flow = directory.path("keybinds.d/20-flow.yaml");
+        fs::write(&flow, "{preset: runyte}\n").unwrap();
+
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        persist_setting(&path, SettingId::KeysPreset, &vim).unwrap_err();
+
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             "keys:\n  preset: runyte\n"
         );
-        let (loaded, _) = Config::load(Some(&path)).unwrap();
-        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+        assert_eq!(fs::read_to_string(&flow).unwrap(), "{preset: runyte}\n");
     }
 
     #[test]

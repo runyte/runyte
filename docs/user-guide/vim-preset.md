@@ -10,8 +10,9 @@ keys:
 ```
 
 Saving it from the settings page switches the running editor's keys straight
-away. If `keys.preset` is set in a [`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
-file, as `:write-config` leaves it, the page changes it there.
+away. The page changes `keys.preset` in every file that sets it: the main
+file and any [`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
+file, where `:write-config` leaves it.
 
 It is Vim-*style*, not Vim-compatible. Runyte is still a selection-first
 editor underneath, so the preset gives Vim's keys and, in the cases it covers,
