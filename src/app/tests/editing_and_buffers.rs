@@ -4478,3 +4478,35 @@ fn tag_objects_preserve_failed_empty_line_carets_when_another_range_succeeds() {
     .unwrap();
     assert_eq!(text(&app), "<a></a>\n");
 }
+
+#[test]
+fn absolute_reindent_uses_tab_policy_crlf_and_deduplicated_rows() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\r\n     a(); b();\r\n}\r\n";
+    fs::write(&path, original).unwrap();
+    let mut config = Config::default();
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, Some(path)).unwrap();
+    app.replace_active_selection(Selection::new(vec![Range::point(15), Range::point(20)], 1));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n");
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n", "idempotent");
+    app.undo();
+    assert_eq!(text(&app), original);
+}
+
+#[test]
+fn absolute_reindent_output_refusal_leaves_every_row_unchanged() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\nif ready {\nwork();\n}\n}\n";
+    fs::write(&path, original).unwrap();
+    let mut app = App::new(Config::default(), Some(path)).unwrap();
+    app.config.editor.tab_width = usize::MAX;
+    app.replace_active_selection(Selection::new(vec![Range::new(0, original.len() - 1)], 0));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), original);
+    assert!(app.status.contains("output bound"));
+}

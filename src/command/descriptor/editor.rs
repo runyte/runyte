@@ -350,7 +350,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::Indent | C::Unindent => ActionPolicy {
+        C::Reindent | C::Indent | C::Unindent => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
             count: CountBehavior::Reject,

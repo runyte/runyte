@@ -70,6 +70,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::Yank
         | C::YankLine
         | C::PasteAfter
+        | C::Reindent
         | C::Indent
         | C::Unindent
         | C::ToggleComments

@@ -721,6 +721,7 @@ editor_commands! {
     PasteAfter => ("paste-after", "Paste after the selection or caret"),
     ReplaceWithRegister => ("replace-with-register", "Replace the selection or character"),
     PasteBefore => ("paste-before", "Paste before the selection"),
+    Reindent => ("reindent", "Reindent the selected lines"),
     Indent => ("indent", "Indent the selected lines"),
     Unindent => ("unindent", "Unindent the selected lines"),
     ToggleComments => ("toggle-comments", "Comment or uncomment the selected lines"),
@@ -1395,6 +1396,7 @@ impl EditorCommand {
             | Self::PasteAfter
             | Self::ReplaceWithRegister
             | Self::PasteBefore
+            | Self::Reindent
             | Self::Indent
             | Self::Unindent
             | Self::ToggleComments

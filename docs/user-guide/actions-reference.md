@@ -90,6 +90,20 @@ would leave the caret stationary. Failed finds are remembered too. The
 existing cross-line find actions retain their behavior and also establish
 the remembered find.
 
+`reindent` replaces leading whitespace on the selected rows in one undoable
+transaction, using the active indentation style and width. Absolute indentation
+currently supports Rust, JSON and Python with explicit syntax captures. Python
+keeps the nesting represented by its existing parse; it cannot infer intended
+nesting from malformed indentation. Unsupported syntax, injected code, blank
+rows, multiline literal content, captured continuations and parser-error layers
+keep their original whitespace. This differs from Vim's language indent scripts
+and `indentexpr`; it does not invoke an external formatter.
+
+Reindentation is bounded to a 4 MiB source, 16,384 selected rows, 262,144 scan
+work units, 128 structural levels and 1 MiB of replacement indentation. A limit
+failure leaves the entire document unchanged. Existing `indent` / `unindent`
+actions still add or remove one indentation unit.
+
 `macro-replay-or-last` takes a macro register as its operand; `@` means the
 last replayed register. `macro-replay-last` repeats that register without an
 operand. Counts repeat the replay. Only an accepted recorded macro call updates
@@ -157,6 +171,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `paste-after` | normal, select | address or extent | yes | — | — | any | Paste after the selection or caret |
 | `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
+| `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
 | `indent` | normal, select | — | — | — | — | any | Indent the selected lines |
 | `unindent` | normal, select | — | — | — | — | any | Unindent the selected lines |
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
@@ -893,6 +908,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `paste-after` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
 | `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
+| `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `indent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `unindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-comments` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

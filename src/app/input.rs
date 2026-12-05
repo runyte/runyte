@@ -4907,6 +4907,7 @@ impl App {
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
             }
+            Command::Reindent => self.reindent(),
             Command::Indent => self.indent(false),
             Command::Unindent => self.indent(true),
             Command::ToggleComments => self.toggle_comments(),

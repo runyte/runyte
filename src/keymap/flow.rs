@@ -55,6 +55,16 @@ impl CountState {
     }
 }
 
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct HookInput {
+    mode: ModeId,
+    owner: BindingScope,
+    configured: bool,
+    states: Vec<(State, CountState)>,
+}
+
+type HookResult = Result<Vec<(State, CountState)>, String>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Failure {
     pub binding: usize,
@@ -1147,6 +1157,7 @@ fn analyze_with_cache(
         .collect();
     let mut count_metadata: HashMap<(ModeId, usize), Result<bool, String>> = HashMap::new();
     let mut memo: HashMap<(State, usize), Result<Vec<State>, String>> = HashMap::new();
+    let mut hooks: HashMap<HookInput, HookResult> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
     // States are taken in a fixed order, and `history` is ordered too. The
@@ -1209,14 +1220,35 @@ fn analyze_with_cache(
                             states.into_iter().partition(|(output, count)| {
                                 output.mode == state.mode && count.body_action
                             });
-                        departed.extend(analysis.walk(
-                            hook,
-                            continuing,
-                            "after-each.",
-                            false,
-                            false,
-                            false,
-                        )?);
+                        // Different motions often feed exactly the same state
+                        // into one operator hook. Reuse that first-pass work,
+                        // including count and admission ownership, separately
+                        // from the complete binding's history-pass cache.
+                        let key = (memoize && independent_program(hook)).then(|| HookInput {
+                            mode: state.mode,
+                            owner: analysis.owner,
+                            configured: analysis.configured,
+                            states: continuing.clone(),
+                        });
+                        let result = key
+                            .as_ref()
+                            .and_then(|key| hooks.get(key))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                let result = analysis.walk(
+                                    hook,
+                                    continuing,
+                                    "after-each.",
+                                    false,
+                                    false,
+                                    false,
+                                );
+                                if let Some(key) = key {
+                                    hooks.insert(key, result.clone());
+                                }
+                                result
+                            });
+                        departed.extend(result?);
                         Ok(departed)
                     } else {
                         Ok(states)
@@ -1641,6 +1673,82 @@ mod tests {
             assert_eq!(cached.0, plain.0);
             assert_eq!(cached.1, plain.1);
         }
+    }
+
+    #[test]
+    fn cached_hooks_preserve_counts_ownership_temporary_origins_and_dynamic_paths() {
+        use super::*;
+        let preset = super::super::default_keymap();
+        for hook in [
+            "[{action: move-file-end, count: inherit}, {action: mode-enter, arg: normal}]",
+            "[{action: mode-enter, arg: select, temporary: true}, yank]",
+            "[selection-undo]",
+            "[new-buffer]",
+        ] {
+            let source = "modes: {pending: {after-each: HOOK}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: selection-collapse, F9: move-left, F10: selection-collapse-start}, directory: {F6: {action: mode-enter, arg: pending}}}}".replace("HOOK", hook);
+            let config: Config = serde_yaml::from_str(&source).unwrap();
+            let compiled = configured::compile_configuration(&config, preset);
+            assert!(compiled.errors.is_empty(), "{hook}: {:?}", compiled.errors);
+            for explicit_owner in [false, true] {
+                let mut map = (*compiled.keymap).clone();
+                if explicit_owner {
+                    // The same hook now receives an explicitly owned path as
+                    // well as inherited paths; admission must not be shared.
+                    let binding = map
+                        .bindings
+                        .iter_mut()
+                        .find(|binding| {
+                            binding.configured_actions && binding.sequence.to_string() == "F7"
+                        })
+                        .unwrap();
+                    binding.scope = BindingScope::Media;
+                }
+                let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+                let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+                assert_eq!(cached.0, plain.0, "{hook}, explicit={explicit_owner}");
+                assert_eq!(cached.1, plain.1, "{hook}, explicit={explicit_owner}");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_hooks_keep_explicit_refusals_separate_from_inherited_paths() {
+        use super::*;
+        let preset = super::super::default_keymap();
+        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [reindent]}}\nkeys: {bind: {media: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: move-left, F9: move-up}}}").unwrap();
+        let compiled = configured::compile_configuration(&config, preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut map = (*compiled.keymap).clone();
+        let mut explicit = 0;
+        let mut inherited = 0;
+        for (index, binding) in map.bindings.iter_mut().enumerate() {
+            if !binding.configured_actions {
+                continue;
+            }
+            match binding.sequence.to_string().as_str() {
+                "F7" => {
+                    binding.scope = BindingScope::Media;
+                    explicit = index;
+                }
+                "F8" => {
+                    binding.scope = BindingScope::Media;
+                    binding.configured_actions = false;
+                    inherited = index;
+                }
+                _ => {}
+            }
+        }
+        let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+        let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+        assert_eq!(cached.0, plain.0);
+        assert_eq!(cached.1, plain.1);
+        assert!(
+            cached
+                .0
+                .iter()
+                .any(|failure| failure.binding == explicit && failure.kind == "media")
+        );
+        assert!(!cached.0.iter().any(|failure| failure.binding == inherited));
     }
 
     #[test]

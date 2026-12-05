@@ -155,6 +155,15 @@ const fn gap(
 }
 
 const CASES: &[Case] = &[
+    differs(
+        "reindent preserves text without supported syntax instead of copying the previous line's indent",
+        "== plain text",
+        "  one\ntwo\n",
+        6,
+        "= =",
+        "  one\ntwo\n",
+        N,
+    ),
     vim(
         "cTx permits insertion",
         "axbc\n",
@@ -1213,4 +1222,59 @@ fn tag_objects_keep_whole_graphemes_at_markup_boundaries() {
         press(&mut editor, "d");
         assert_eq!(editor.active_text(), expected);
     }
+}
+
+#[test]
+fn reindent_operators_use_selected_lines_and_one_undo_group() {
+    for (keys, expected) in [
+        ("= =", "fn f() {\n  if ready {\nwork();\n}\n}\n"),
+        ("= j", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("2 = =", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("V j =", "fn f() {\n  if ready {\n    work();\n}\n}\n"),
+        ("= G", "fn f() {\n  if ready {\n    work();\n  }\n}\n"),
+    ] {
+        let root = OwnedTempDir::new().unwrap();
+        let original = "fn f() {\nif ready {\nwork();\n}\n}\n";
+        std::fs::write(root.path().join("indent.rs"), original).unwrap();
+        let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+        assert!(
+            editor.key_configuration_errors().is_empty(),
+            "{:?}",
+            editor.key_configuration_errors()
+        );
+        editor
+            .execute(runyte::command::parse_colon_command("open indent.rs").unwrap())
+            .unwrap();
+        editor.snapshot(100, 30);
+        editor.set_active_selection(Selection::point(9));
+        press(&mut editor, keys);
+        assert_eq!(
+            editor.active_text(),
+            expected,
+            "{keys}: {}",
+            editor.status()
+        );
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), original, "undo {keys}");
+    }
+}
+
+#[test]
+fn reindent_dot_repeats_the_operator_as_a_separate_undo_unit() {
+    let root = OwnedTempDir::new().unwrap();
+    let original = "fn f() {\na();\nb();\n}\n";
+    std::fs::write(root.path().join("indent.rs"), original).unwrap();
+    let mut editor = HeadlessEditor::configured_in(root.path(), config()).unwrap();
+    editor
+        .execute(runyte::command::parse_colon_command("open indent.rs").unwrap())
+        .unwrap();
+    editor.snapshot(100, 30);
+    editor.set_active_selection(Selection::point(9));
+    press(&mut editor, "= = j .");
+    assert_eq!(editor.active_text(), "fn f() {\n  a();\n  b();\n}\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), "fn f() {\n  a();\nb();\n}\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
 }

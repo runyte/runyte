@@ -3780,6 +3780,81 @@ impl App {
         self.normalize_buffer(buffer_id);
     }
 
+    /// Replace only leading whitespace, using one pre-edit syntax snapshot.
+    pub(super) fn reindent(&mut self) {
+        const MAX_OUTPUT: usize = 1_048_576;
+        let buffer_id = self.active().buffer;
+        let buffer = self.active_buffer();
+        let Some(syntax) = self.syntax[buffer_id].as_ref() else {
+            self.action_failed("reindentation needs supported syntax");
+            return;
+        };
+        let mut rows = std::collections::BTreeSet::new();
+        for (from, to) in self.operative_edit_spans() {
+            for row in
+                buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
+            {
+                rows.insert(row);
+                if rows.len() > crate::syntax::MAX_REINDENT_ROWS {
+                    self.action_failed("reindentation exceeds its row bound");
+                    return;
+                }
+            }
+        }
+        let answer = match syntax.line_indents(
+            buffer.text(),
+            &self.registry,
+            &rows.into_iter().collect::<Vec<_>>(),
+        ) {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.action_failed(error.to_string());
+                return;
+            }
+        };
+        let rows = syntax
+            .resolve_line_indents(&answer)
+            .expect("same synchronous syntax revision");
+        let indentation = self.active_indentation();
+        let width = match indentation.style {
+            crate::config::IndentStyle::Spaces => indentation.tab_width.max(1),
+            crate::config::IndentStyle::Tabs => 1,
+        };
+        let mut output = 0usize;
+        let mut changes = Vec::new();
+        for &(row, level) in rows {
+            let Some(level) = level else { continue };
+            let Some(size) = width.checked_mul(level as usize) else {
+                self.action_failed("reindentation exceeds its output bound");
+                return;
+            };
+            output = output.saturating_add(size);
+            if output > MAX_OUTPUT {
+                self.action_failed("reindentation exceeds its output bound");
+                return;
+            }
+            let desired = match indentation.style {
+                crate::config::IndentStyle::Spaces => " ".repeat(size),
+                crate::config::IndentStyle::Tabs => "\t".repeat(size),
+            };
+            let start = buffer.line_to_offset(row);
+            let length = buffer
+                .text()
+                .line(row)
+                .chars()
+                .take_while(|ch| matches!(ch, ' ' | '\t'))
+                .count();
+            if buffer.slice(start, start + length) != desired {
+                changes.push(Change::new(start, start + length, desired));
+            }
+        }
+        if changes.is_empty() {
+            return;
+        }
+        self.edit(Transaction::new(changes));
+        self.normalize_buffer(buffer_id);
+    }
+
     pub(super) fn indent(&mut self, unindent: bool) {
         let buffer_id = self.active().buffer;
         let width = self.active_indentation().tab_width.max(1);

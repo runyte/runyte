@@ -54,6 +54,10 @@ modes:
     display-name: y
     # Vim leaves the cursor at the start of what was yanked.
     after-each: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
+  reindent-pending:
+    inherits: operator-pending
+    display-name: =
+    after-each: [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
   indent-pending:
     inherits: operator-pending
     display-name: '>'
@@ -226,6 +230,7 @@ keys:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
       c: {action: mode-enter, arg: change-pending, keep-count: true, keep-register: true}
       y: {action: mode-enter, arg: yank-pending, keep-count: true, keep-register: true}
+      '=': {action: mode-enter, arg: reindent-pending, keep-count: true, keep-register: true}
       '>': {action: mode-enter, arg: indent-pending, keep-count: true, keep-register: true}
       '<': {action: mode-enter, arg: unindent-pending, keep-count: true, keep-register: true}
       g ~: {action: mode-enter, arg: case-pending, keep-count: true, keep-register: true}
@@ -298,6 +303,7 @@ keys:
       c: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       s: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
+      '=': [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
       '>': [indent, {action: mode-enter, arg: normal}, selection-collapse]
       '<': [unindent, {action: mode-enter, arg: normal}, selection-collapse]
       '~': [toggle-case, {action: mode-enter, arg: normal}, selection-collapse-start]
@@ -340,6 +346,8 @@ keys:
       W: move-long-word-end
     yank-pending:
       y: select-line
+    reindent-pending:
+      "=": select-line
     indent-pending:
       '>': select-line
     unindent-pending:

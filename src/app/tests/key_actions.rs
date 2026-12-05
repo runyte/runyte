@@ -2663,6 +2663,7 @@ fn supplied_search_ends_a_temporary_mode_before_its_tail() {
 #[test]
 fn supplied_edit_on_read_only_view_stops_before_the_tail() {
     for step in [
+        "reindent",
         "{action: replace-char, arg: X}",
         "{action: join-selections, arg: ''}",
     ] {

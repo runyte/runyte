@@ -175,3 +175,41 @@ current prototype keeps Runyte's insertion-seam position in some cases.
 
 Flow work remains below half the unchanged limit: 966,254 / 967,614 for normal
 and fast pane keys (uncached: 1,085,221 / 1,086,485).
+
+### Gap 8: reindent operator and further flow headroom (increment)
+
+Added `reindent`, prototype `=` / `==`, and Visual `=`. The new absolute
+indentation query contract is separate from newline hints: explicit container,
+body, literal-preservation and continuation captures support Rust, JSON and
+Python. Answers belong to one syntax document/revision. Selected rows are
+sorted and deduplicated and their leading whitespace changes form one
+transaction with effective indentation settings. Unsupported syntax, injected
+regions, parser-error layers, blank rows, literal contents and captured
+continuations preserve their whitespace. This is intentionally different from
+Vim's language scripts and `indentexpr`; the no-syntax difference is pinned in
+the acceptance table and described in the action reference. The final preset
+guide must include it.
+
+The source, row, scan-work, structural-depth and output bounds reject before
+editing. Tests cover closing rows, final body statements, generic closers,
+Python sibling clauses and suites, macros, detached initializers, injected
+Markdown code, tabs, CRLF, duplicate rows, read-only
+admission, ownership/revision rejection, limits, operator counts, Visual,
+one-step undo and dot replay. Astra found incomplete container captures,
+injected host indentation and continuation preservation; each was corrected
+with a regression. The closure review is clean.
+
+Adding another operator raised flow work above the stricter half-limit target.
+Independent `after-each` executions now have their own memo keyed by mode,
+admission ownership, configuration status and complete input/count state.
+Body execution, combined validation and dynamic hooks remain unchanged. Exact
+cached/uncached failures and reachability agree, including explicit versus
+inherited Media admission, count state, temporary origins and dynamic hooks.
+Astra and the architecture reviewer found no production issue; the latter's
+ownership-test suggestion was added. Current work is 933,673 / 935,033 for
+normal / fast pane keys (uncached: 1,182,178 / 1,183,442), below half the
+unchanged two-million limit.
+
+The prototype table now has 234 cases: 230 Vim, three documented differences
+and one counted-insertion gap; two additional file-based reindent tests cover
+operators and dot/undo. Compile/startup/reload timing remains unmeasured.
