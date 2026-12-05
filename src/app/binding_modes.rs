@@ -27,6 +27,17 @@ pub(super) struct TemporaryMode {
     scope: BindingScope,
 }
 
+/// A mode excursion that survives prefixes, operators and prompts until one
+/// complete command has finished. Independent of selection-gesture lifetime.
+#[derive(Clone, Debug)]
+pub(super) struct OneCommandMode {
+    origin: TemporaryMode,
+    entry: Option<String>,
+    started: bool,
+    replay_generation: Option<u64>,
+    replay_depth: usize,
+}
+
 /// Observable editor effects for hook completion, separate from lossy selection history.
 #[derive(PartialEq, Eq)]
 pub(super) struct BindingEffect {
@@ -106,7 +117,107 @@ impl App {
         }
     }
 
+    pub(super) fn enter_one_command_mode(&mut self, name: &str) {
+        let from_text = self.accepts_text_input();
+        let origin = self
+            .command_mode
+            .as_ref()
+            .map(|frame| frame.origin.clone())
+            .unwrap_or_else(|| self.temporary_mode_origin());
+        self.enter_named_binding_mode(name);
+        if !self.status_error && !self.sequence_halted {
+            if from_text && self.mode == Mode::Normal && self.active_terminal().is_none() {
+                let buffer = self.active_buffer();
+                let selection = self.active().selection.transform(|range| {
+                    crate::selection::Range::point(buffer.clamp_offset(range.head, false))
+                });
+                self.active_mut().replace_selection(selection);
+            }
+            self.submode_return = None;
+            self.command_mode = Some(OneCommandMode {
+                origin,
+                entry: self.binding_mode_name(),
+                started: false,
+                replay_generation: None,
+                replay_depth: 0,
+            });
+        }
+    }
+
+    pub(super) fn begin_one_command_input(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.as_mut()
+            && !frame.started
+        {
+            frame.started = true;
+            frame.replay_generation = self
+                .macro_replay
+                .as_ref()
+                .map(|_| self.macro_replay_generation);
+            frame.replay_depth = self
+                .macro_replay
+                .as_ref()
+                .map_or(0, |replay| replay.frames.len());
+        }
+    }
+
+    pub(super) fn settle_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        let Some(frame) = self.command_mode.as_ref() else {
+            return;
+        };
+        if !frame.started {
+            return;
+        }
+        if self.macro_replay.is_some()
+            && frame
+                .replay_generation
+                .is_some_and(|generation| generation != self.macro_replay_generation)
+        {
+            self.command_mode = None;
+            return;
+        }
+        if matches!(self.mode, Mode::Command | Mode::Select)
+            || self.jump.is_some()
+            || self.has_input_overlay()
+            || self.grammar.command_in_progress()
+            || self.change_register_prefix.is_some()
+            || self.macro_replay.as_ref().is_some_and(|replay| {
+                !replay.commands.is_empty() || replay.frames.len() > frame.replay_depth
+            })
+        {
+            return;
+        }
+        let at_entry = self.binding_mode_name() == frame.entry;
+        let at_root = self.current_binding_mode()
+            == self
+                .keymap
+                .named_mode_for(self.mode, self.key_binding_scope());
+        if !at_entry && !at_root && !matches!(self.mode, Mode::Insert | Mode::Replace) {
+            return;
+        }
+        self.submode_return = None;
+        self.finish_one_command_mode();
+    }
+
+    pub(super) fn finish_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.take()
+            && !matches!(self.mode, Mode::Insert | Mode::Replace)
+        {
+            self.restore_binding_mode(frame.origin.mode, frame.origin.name.as_deref());
+        }
+    }
+
     pub(super) fn discard_departed_temporary_mode(&mut self) {
+        if self.command_mode.as_ref().is_some_and(|frame| {
+            frame.origin.pane != self.active_pane
+                || frame.origin.destination != self.active().destination()
+                || frame.origin.scope != self.key_binding_scope()
+        }) {
+            self.command_mode = None;
+        }
+
         if self.carried_prefix_owner.as_ref().is_some_and(|origin| {
             origin.pane != self.active_pane
                 || origin.destination != self.active().destination()
@@ -508,6 +619,7 @@ impl App {
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
+        self.command_mode = None;
         self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();
         let retained = self

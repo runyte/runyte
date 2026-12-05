@@ -54,7 +54,8 @@ pub(super) fn program_entry_targets(program: &super::program::Program) -> Vec<&s
             }
             match invocation.parameters() {
                 InvocationParameters::OptionalText(Some(target))
-                | InvocationParameters::TemporaryMode(target) => Some(target.as_str()),
+                | InvocationParameters::TemporaryMode(target)
+                | InvocationParameters::OneCommandMode(target) => Some(target.as_str()),
                 _ => None,
             }
         })

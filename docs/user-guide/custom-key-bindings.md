@@ -1197,6 +1197,18 @@ A condition at the beginning of the next key program
 restores the previous gesture first; a condition later in a program observes
 the mode reached by preceding steps.
 
+`{action: mode-enter, arg: normal, temporary: command}` enters a mode for
+one complete command, then restores the originating mode. Counts, register
+prefixes, character operands, operator submodes, prompts and nested macro calls
+belong to that command. Failed, unbound or cancelled input also completes it.
+A Visual command continues until its edit or cancellation; explicitly entering
+Insert or Replace keeps that destination instead of restoring the origin.
+A named submode continues the command until it reaches the resolved entry
+mode or an editing role root. This also applies to names restored by selection
+history. Changing pane, buffer, terminal session or buffer type cancels the return.
+For example, bind this action to Insert `Ctrl-o` for a single Normal command.
+The boolean `temporary: true` retains the selection-gesture behavior above.
+
 Configuration checks every reachable step after inheritance and removals have
 been applied. Each branch contributes its possible resulting modes to the
 tail. Selection undo/redo and syntax shrink can restore historical modes;

@@ -228,3 +228,27 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   their own acceptance cases. Flow remains equivalent with and without
   memoization: 933,742 / 935,102 work units (normal / fast-pane), below half
   the 2,000,000-unit limit.
+
+- Gap 7, one-command Insert excursion: `mode-enter` accepts
+  `temporary: command`, and the prototype binds Insert Ctrl-o to Normal with
+  that lifetime. Counts, register prefixes, character operands, operators,
+  prompts, captures and nested/deferred macros complete before the origin is
+  restored. Explicit Insert/Replace entry consumes the return; Visual continues
+  through its edit. Named submodes complete at the resolved entry or an editing
+  role root. Pane/buffer changes and reload discard ownership. Entry clamps an
+  Insert end-of-line caret to a Normal character position.
+  Review rounds found Visual/Replace and capture lifetimes, macro frame depth,
+  and a runtime/flow mismatch for named modes. These have fixes and regression
+  coverage; Astra High closure review found no remaining issue. The table now
+  has 267 cases: 263 Vim matches, three documented differences and one pinned
+  counted-insertion gap. Other unfinished areas still need their own cases.
+  Runtime tests also cover cancellation, macro failure, nested calls, deferred
+  counts, prompts, describe-key, jump labels, pane changes and reload.
+- Flow analysis now memoizes raw static outputs independently of command-return
+  frames, then settles each actual frame. Terminal dynamic pane actions omit
+  already-seeded destinations that carry no lifetime state; tails retain the
+  complete expansion. The prototype uses 727,554 / 730,894 work units
+  (normal / fast-pane), below half the unchanged 2,000,000-unit bound. Cached
+  and uncached reachability agree, and a separate comparison against the
+  unnormalized interpreter covers static, history, pane and hook paths.
+  These are deterministic analysis-work counts, not startup measurements.

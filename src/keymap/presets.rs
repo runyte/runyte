@@ -187,7 +187,7 @@ struct BindingMap {
     #[serde(default, deserialize_with = "super::step::present_string")]
     arg: Option<String>,
     #[serde(default, deserialize_with = "super::step::present")]
-    temporary: Option<bool>,
+    temporary: Option<super::step::TemporaryDef>,
     #[serde(
         rename = "keep-count",
         default,
@@ -375,7 +375,9 @@ pub(super) fn validate_entry_targets(
         if let actions::Action::Invocation(invocation) = action
             && invocation.id() == CommandId::Editor(EditorCommand::ModeEnter)
             && let crate::command::InvocationParameters::OptionalText(Some(name))
-            | crate::command::InvocationParameters::TemporaryMode(name) = invocation.parameters()
+            | crate::command::InvocationParameters::TemporaryMode(name)
+            | crate::command::InvocationParameters::OneCommandMode(name) =
+                invocation.parameters()
             && (matches!(name.as_str(), "list" | "session-manager")
                 || (mode_graph::EditingRole::named(name).is_none() && graph.id(name).is_none()))
         {

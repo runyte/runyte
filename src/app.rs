@@ -3381,6 +3381,7 @@ pub struct App {
     /// Holds the editing role and named binding identity to restore when the
     /// gesture ends. Whole-line extent lives independently on the selection.
     line_select: Option<binding_modes::TemporaryMode>,
+    command_mode: Option<binding_modes::OneCommandMode>,
     submode_return: Option<binding_modes::TemporaryMode>,
     carried_prefix_owner: Option<binding_modes::TemporaryMode>,
     selection_action_depth: usize,
@@ -4158,6 +4159,7 @@ impl App {
             executing_program: false,
             jump: None,
             line_select: None,
+            command_mode: None,
             submode_return: None,
             carried_prefix_owner: None,
             selection_action_depth: 0,

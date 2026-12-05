@@ -381,7 +381,7 @@ keys:
       Ctrl-r: insert-register
       Ctrl-t: indent
       Ctrl-d: unindent
-      # Ctrl-o still needs a one-command temporary mode.
+      Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #

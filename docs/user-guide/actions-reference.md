@@ -106,6 +106,12 @@ actions still add or remove one indentation unit in Normal and Select. In Insert
 they round the current lines up or down to the next indentation-width boundary,
 including empty lines.
 
+`mode-enter` also accepts `temporary: command` in a binding step. It restores
+the originating mode after one complete command, including an operator,
+character operand, prompt or macro. This is separate from the existing
+`temporary: true` selection gesture. The [temporary mode contracts](custom-key-bindings.md)
+cover named submodes, explicit Insert/Replace entry and owner changes.
+
 `insert-register` takes a printable register name and inserts its text literally
 at every caret, including a linewise register’s newline. It is available in Insert
 and Replace, does not overwrite existing text, and does not change the register.

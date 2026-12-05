@@ -599,11 +599,13 @@ impl App {
                     result
                 }
             };
+            self.settle_one_command_mode();
             self.finish_change_input(outcome.is_ok());
             if let Err(error) = outcome {
                 self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
+                self.command_mode = None;
                 self.reset_program_input();
                 return Err(error);
             }
@@ -614,6 +616,7 @@ impl App {
                 self.finish_repeat_undo();
                 self.finish_deferred_program_undo();
                 self.macro_replay = None;
+                self.command_mode = None;
                 self.reset_program_input();
                 return Ok(true);
             }
@@ -632,30 +635,40 @@ impl App {
         Ok(true)
     }
 
-    /// Drops exhausted top frames without consuming the next action, then
-    /// releases input ownership immediately when the complete root is done.
-    fn finish_macro_replay_if_exhausted(&mut self) -> bool {
-        let Some(replay) = self.macro_replay.as_mut() else {
-            return false;
-        };
-        if !replay.commands.is_empty() {
-            return false;
-        }
-        while replay
-            .frames
-            .last()
-            .is_some_and(|frame| frame.inputs.is_empty() || frame.repetitions_remaining == 0)
-        {
-            let repeated = replay
+    /// Drops exhausted top frames without consuming the caller's next action.
+    fn prune_exhausted_macro_frames(&mut self) {
+        loop {
+            let exhausted = self.macro_replay.as_ref().is_some_and(|replay| {
+                replay.commands.is_empty()
+                    && replay.frames.last().is_some_and(|frame| {
+                        frame.inputs.is_empty() || frame.repetitions_remaining == 0
+                    })
+            });
+            if !exhausted {
+                break;
+            }
+            let repeated = self
+                .macro_replay
+                .as_mut()
+                .unwrap()
                 .frames
                 .pop()
                 .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
             if repeated {
                 self.finish_repeat_undo();
-                return self.finish_macro_replay_if_exhausted();
             }
+            // Return before fetching the caller's next text or command.
+            self.settle_one_command_mode();
         }
-        if !replay.commands.is_empty() || !replay.frames.is_empty() {
+    }
+
+    fn finish_macro_replay_if_exhausted(&mut self) -> bool {
+        self.prune_exhausted_macro_frames();
+        if self
+            .macro_replay
+            .as_ref()
+            .is_none_or(|replay| !replay.commands.is_empty() || !replay.frames.is_empty())
+        {
             return false;
         }
         let replay = self
@@ -668,58 +681,45 @@ impl App {
                 replay.root_register, replay.processed_work
             ));
         }
+        self.settle_one_command_mode();
         true
     }
 
     fn next_macro_replay_action(&mut self) -> Option<(MacroReplayAction, usize)> {
-        loop {
-            let replay = self.macro_replay.as_mut()?;
-            if let Some(command) = replay.commands.last_mut() {
-                if replay.remaining_work == 0 {
-                    replay.abort_reason =
-                        Some(Self::macro_replay_limit_reason(replay.processed_work));
-                    return None;
-                }
-                let invocation = command.invocation.clone();
-                let owner = command.program_undo.take();
-                command.repetitions_remaining -= 1;
-                let finished = command.repetitions_remaining == 0;
-                if command.repetitions_remaining == 0 {
-                    replay.commands.pop();
-                }
-                return Some((MacroReplayAction::Command(invocation, owner, finished), 1));
-            }
-            let frame = replay.frames.last_mut()?;
-            if frame.inputs.is_empty() || frame.repetitions_remaining == 0 {
-                let repeated = replay
-                    .frames
-                    .pop()
-                    .is_some_and(|frame| frame.register == MacroReplayIdentity::RepeatChange);
-                if repeated {
-                    self.finish_repeat_undo();
-                }
-                continue;
-            }
-
-            if let Some((count, register)) = frame.prefix.take() {
-                self.grammar.set_repeat_count(count);
-                self.selected_register = register;
-                self.change_register_prefix = Some(register);
-            }
-            let work =
-                Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
-            if work > replay.remaining_work {
+        self.prune_exhausted_macro_frames();
+        let replay = self.macro_replay.as_mut()?;
+        if let Some(command) = replay.commands.last_mut() {
+            if replay.remaining_work == 0 {
                 replay.abort_reason = Some(Self::macro_replay_limit_reason(replay.processed_work));
                 return None;
             }
-            let input = frame.inputs[frame.next_input].clone();
-            frame.next_input += 1;
-            if frame.next_input == frame.inputs.len() {
-                frame.next_input = 0;
-                frame.repetitions_remaining -= 1;
+            let invocation = command.invocation.clone();
+            let owner = command.program_undo.take();
+            command.repetitions_remaining -= 1;
+            let finished = command.repetitions_remaining == 0;
+            if command.repetitions_remaining == 0 {
+                replay.commands.pop();
             }
-            return Some((MacroReplayAction::Input(input), work));
+            return Some((MacroReplayAction::Command(invocation, owner, finished), 1));
         }
+        let frame = replay.frames.last_mut()?;
+        if let Some((count, register)) = frame.prefix.take() {
+            self.grammar.set_repeat_count(count);
+            self.selected_register = register;
+            self.change_register_prefix = Some(register);
+        }
+        let work = Self::macro_input_work(&frame.inputs[frame.next_input], replay.remaining_work);
+        if work > replay.remaining_work {
+            replay.abort_reason = Some(Self::macro_replay_limit_reason(replay.processed_work));
+            return None;
+        }
+        let input = frame.inputs[frame.next_input].clone();
+        frame.next_input += 1;
+        if frame.next_input == frame.inputs.len() {
+            frame.next_input = 0;
+            frame.repetitions_remaining -= 1;
+        }
+        Some((MacroReplayAction::Input(input), work))
     }
 
     pub(super) fn macro_input_work(input: &super::InputEvent, remaining_work: usize) -> usize {
@@ -819,6 +819,7 @@ impl App {
             return false;
         };
         self.reset_program_input();
+        self.finish_one_command_mode();
         self.status(format!(
             "macro replay @{} cancelled after {} work unit(s)",
             replay.root_register, replay.processed_work
@@ -832,6 +833,7 @@ impl App {
         self.finish_deferred_program_undo();
         self.macro_replay = None;
         self.reset_program_input();
+        self.finish_one_command_mode();
         self.action_failed(reason);
     }
 

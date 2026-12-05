@@ -537,6 +537,17 @@ impl ActiveGrammar {
         }
     }
 
+    pub(crate) fn command_in_progress(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        !grammar.pending.is_empty()
+            || grammar.count.is_some()
+            || grammar.carried_count.is_some()
+            || grammar.carried_register.is_some()
+            || grammar.awaiting_character.is_some()
+            || grammar.program.is_some()
+            || grammar.awaiting_reprocess.is_some()
+    }
+
     pub(crate) fn clear_carried_prefixes(&mut self) {
         let Self::Runyte(grammar) = self;
         grammar.carried_count = None;

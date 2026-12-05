@@ -317,6 +317,7 @@ fn argument_text(value: &super::InvocationParameters) -> String {
             .replace('\r', "\\r")
             .replace('\t', "\\t"),
         P::TemporaryMode(name) => format!("{name}, temporary: true"),
+        P::OneCommandMode(name) => format!("{name}, temporary: command"),
         P::SessionRename { workspace, name } => format!("{} {name}", workspace.display()),
         P::Grammar(value) => value
             .map(|kind| kind.name())

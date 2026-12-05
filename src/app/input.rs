@@ -860,6 +860,18 @@ impl App {
         approval: bool,
         fresh: bool,
     ) -> Result<()> {
+        self.settle_one_command_mode();
+        let result = self.handle_frontend_input_owned(input, approval, fresh);
+        self.settle_one_command_mode();
+        result
+    }
+
+    fn handle_frontend_input_owned(
+        &mut self,
+        input: InputEvent,
+        approval: bool,
+        fresh: bool,
+    ) -> Result<()> {
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
@@ -941,12 +953,17 @@ impl App {
     fn handle_input_inner(&mut self, input: InputEvent, replaying: bool) -> Result<()> {
         if self.describe_key.is_some() {
             self.capture_described_input(input);
+            self.settle_one_command_mode();
             return Ok(());
+        }
+        if !matches!(input, InputEvent::Pointer(_)) {
+            self.begin_one_command_input();
         }
         self.begin_change_input(&input);
         self.capturing_change_input = true;
         let result = self.with_selection_action(|app| app.handle_input_action(input, replaying));
         self.capturing_change_input = false;
+        self.settle_one_command_mode();
         self.finish_change_input(result.is_ok());
         result
     }
@@ -3171,6 +3188,21 @@ impl App {
                 }
             }
             EditorIntent::Notice(notice) => {
+                if self.command_mode.is_some()
+                    && matches!(
+                        notice,
+                        GrammarNotice::BindingNoEffect
+                            | GrammarNotice::CountOverflow
+                            | GrammarNotice::SequenceCancelled
+                            | GrammarNotice::NoBinding(_)
+                            | GrammarNotice::CharacterInputCancelled
+                            | GrammarNotice::ExpectedCharacter
+                            | GrammarNotice::InvalidRegister { .. }
+                            | GrammarNotice::UnavailableBinding { .. }
+                    )
+                {
+                    self.change_register_prefix = None;
+                }
                 match notice {
                     GrammarNotice::BindingNoEffect => self.leave_failed_submode(),
                     GrammarNotice::PendingSequence(sequence) => {
@@ -6364,6 +6396,12 @@ impl App {
         execution: CommandExecutionContext,
     ) -> Result<()> {
         self.finish_atomic_line_selection(command);
+        if let (EditorCommand::ModeEnter, InvocationParameters::OneCommandMode(name)) =
+            (command, &parameters)
+        {
+            self.enter_one_command_mode(name);
+            return Ok(());
+        }
         if let (EditorCommand::ModeEnter, InvocationParameters::TemporaryMode(name)) =
             (command, &parameters)
         {

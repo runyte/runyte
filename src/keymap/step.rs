@@ -59,11 +59,18 @@ pub(super) enum StepDef {
     Action(ActionDef),
     Conditional(Conditional),
 }
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(untagged)]
+pub(super) enum TemporaryDef {
+    Flag(bool),
+    Duration(String),
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct ActionDef {
     pub action: String,
     pub arg: Option<String>,
-    pub temporary: Option<bool>,
+    pub temporary: Option<TemporaryDef>,
     pub options: program::StepOptions,
 }
 #[derive(Debug, PartialEq)]
@@ -112,7 +119,7 @@ pub(super) struct StepRecord {
     #[serde(default, deserialize_with = "present_string")]
     pub arg: Option<String>,
     #[serde(default, deserialize_with = "present")]
-    pub temporary: Option<bool>,
+    pub temporary: Option<TemporaryDef>,
     #[serde(rename = "keep-count", default, deserialize_with = "present")]
     pub keep_count: Option<bool>,
     #[serde(rename = "keep-register", default, deserialize_with = "present")]
@@ -299,12 +306,27 @@ pub(super) fn compile(
                                 crate::command::CommandId::Editor(
                                     crate::command::EditorCommand::ModeEnter,
                                 ),
-                                if temporary.unwrap_or(false) {
-                                    crate::command::InvocationParameters::TemporaryMode(arg.clone())
-                                } else {
-                                    crate::command::InvocationParameters::OptionalText(Some(
+                                match temporary {
+                                    Some(TemporaryDef::Flag(true)) => {
+                                        crate::command::InvocationParameters::TemporaryMode(
+                                            arg.clone(),
+                                        )
+                                    }
+                                    Some(TemporaryDef::Duration(duration))
+                                        if duration == "command" =>
+                                    {
+                                        crate::command::InvocationParameters::OneCommandMode(
+                                            arg.clone(),
+                                        )
+                                    }
+                                    Some(TemporaryDef::Duration(_)) => {
+                                        return Err(
+                                            "temporary must be true, false, or command".into()
+                                        );
+                                    }
+                                    _ => crate::command::InvocationParameters::OptionalText(Some(
                                         arg.clone(),
-                                    ))
+                                    )),
                                 },
                                 crate::command::CommandExecutionContext::default(),
                             )
@@ -394,7 +416,9 @@ pub(super) fn description(program: &program::Program) -> String {
                     text
                 }),
                 P::Path(path) | P::OptionalPath(Some(path)) => Some(path.display().to_string()),
-                P::OptionalText(Some(text)) | P::TemporaryMode(text) => Some(text.clone()),
+                P::OptionalText(Some(text)) | P::TemporaryMode(text) | P::OneCommandMode(text) => {
+                    Some(text.clone())
+                }
                 P::SessionRename { workspace, name } => {
                     Some(format!("{} {name}", workspace.display()))
                 }
@@ -537,6 +561,10 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                             P::OptionalText(Some(arg)) => {
                                 map.insert("arg".into(), arg.clone().into());
                             }
+                            P::OneCommandMode(arg) => {
+                                map.insert("arg".into(), arg.clone().into());
+                                map.insert("temporary".into(), "command".into());
+                            }
                             P::TemporaryMode(arg) => {
                                 map.insert("arg".into(), arg.clone().into());
                                 map.insert("temporary".into(), true.into());
@@ -671,6 +699,7 @@ mod tests {
             "[{action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]",
             "[{action: mode-enter, arg: normal, keep-count: false}]",
             "[{action: mode-enter, arg: select, temporary: true}, {if: {mode: select}, then: [yank], else: []}]",
+            "[{action: mode-enter, arg: review, temporary: command}, move-right]",
             "[{action: mode-enter, arg: review, temporary: false}, {if: {mode: review}, then: [move-right], else: [move-left]}]",
             "[{if: recording-macro, then: [macro-stop-recording], else: []}]",
             "[{if: {buffer-type: text}, then: [yank], else: []}, {if: selection-has-text, then: [yank], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]",
@@ -722,6 +751,7 @@ mod tests {
             "{action: yank, register: null}",
             "{action: yank, extend: null}",
             "{action: yank, temporary: false}",
+            "{action: mode-enter, arg: normal, temporary: forever}",
             "{action: yank, keep-count: false}",
             "{action: yank, keep-register: false}",
             "{action: mode-enter, arg: normal, keep-register: null}",
