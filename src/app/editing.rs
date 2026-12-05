@@ -3534,7 +3534,10 @@ impl App {
 
     fn delete_selection_inner(&mut self, for_change: bool, linewise_extent: bool, yank: bool) {
         let buffer_id = self.active().buffer;
-        let linewise = linewise_extent;
+        let exclusive_line_change = for_change
+            && self.active().selection.is_linewise()
+            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion;
+        let linewise = linewise_extent || exclusive_line_change;
         if yank && !self.empty_exclusive_selection(linewise_extent) {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
@@ -3564,6 +3567,24 @@ impl App {
             });
         }
         let buffer = self.active_buffer();
+        if exclusive_line_change {
+            let changes = self
+                .operative_edit_spans()
+                .into_iter()
+                .map(|(from, to)| {
+                    Change::new(from, without_trailing_line_terminator(buffer, from, to), "")
+                })
+                .collect();
+            // The preserved final terminator lies before the old head. Change
+            // begins at each edited row's start, not on the untouched next row.
+            let selection = self
+                .active()
+                .selection
+                .transform(|range| Range::point(range.from()));
+            self.active_mut().replace_selection(selection);
+            self.finish_delete(buffer_id, changes, true);
+            return;
+        }
         if !linewise_extent {
             let changes = self
                 .operative_edit_spans()

@@ -75,6 +75,12 @@ fn addresses_text(command: C) -> bool {
         command,
         C::Search
             | C::SearchRegex
+            | C::SearchCursorForward
+            | C::SearchCursorBackward
+            | C::SearchCursorWordForward
+            | C::SearchCursorWordBackward
+            | C::SearchCursorRepeat
+            | C::SearchCursorReverse
             | C::SearchNext
             | C::SearchPrevious
             | C::SearchExtendNext

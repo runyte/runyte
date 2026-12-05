@@ -1105,7 +1105,7 @@ that policy is overridden for this step, including in a preset without Select.
 The action browser and generated reference list count, register, and extension
 support; describe-key and copy-key-binding retain the authored options.
 
-`exclusive: true` retains the raw motion endpoints as a half-open range: a
+`exclusive: true` uses the motion endpoints as a half-open range: a
 forward motion excludes its destination and a backward motion excludes its
 starting character. It applies once after the complete count. Word motions
 use their caret destinations, without the usual crossed-word adjustment.
@@ -1114,6 +1114,14 @@ semantic direction is backward. It is accepted for character-find actions
 and their repeats; reversing a repeat does not change the remembered find
 direction. This is useful for Vim-style operator motions, while Visual
 bindings can keep inclusive endpoints.
+
+A forward exclusive motion ending at column zero of a later row excludes the
+preceding row's line terminator. If its origin is at or before the first
+nonblank character, it instead selects whole rows through the preceding row.
+When every range qualifies, the selection and register become linewise; a
+change preserves the final line terminator. Mixed multi-selection spans keep
+a characterwise register. Pointer and syntax half-open selections do not use
+this rule.
 
 The resulting range remains exclusive for edits and history; the next
 successful ordinary motion restores inclusive endpoints. A failed motion
@@ -1469,12 +1477,22 @@ The supported key-program arguments are:
 | `find-next-char`, `find-previous-char`, `find-till-next-char`, `find-till-previous-char`, `replace-char`, `surround-add`, `surround-delete`, `register-select`, `macro-record`, `macro-replay` | Exactly one Unicode scalar, not a key spelling |
 | `surround-replace` | Exactly two Unicode scalars: the old delimiter, then the new delimiter |
 | `search`, `search-regex` | Nonempty document search pattern; a successful search enters Select |
+| `search-cursor-forward`, `search-cursor-backward` | Regular expression; moves each caret to the next match start and preserves its editing mode |
 | `terminal-search`, `terminal-search-regex` | Nonempty terminal review pattern; preserves the mode and document query |
 | `directory-tree-search` | Nonempty regular expression over visible tree entries |
 | `selections-keep-matching`, `selections-remove-matching` | Nonempty regular expression |
 | `join-selections` | Literal delimiter; an empty string joins directly |
 | `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
 | `search-workspace`, `search-workspace-regex` | Nonempty pattern; remains last-only because the search runs in the background |
+
+`search-cursor-forward` and `search-cursor-backward` treat their prompt as a
+motion operand: accepting it resumes the same program and its `after-each`
+hook. Counts, register prefixes and step options survive the prompt. Escape,
+invalid input, a changed pane, document or selection, and keymap reload discard
+the pending continuation. No-match and stationary motions do not run an
+operator hook. Ordinary prompts keep their existing last-step requirement.
+The cursor-search prompt applies the motion on acceptance; it does not preview
+selection changes while typing.
 
 `insert-text` preserves the document's selected text: it inserts at each range's
 head, then leaves a caret after the insertion. It works in every editing role

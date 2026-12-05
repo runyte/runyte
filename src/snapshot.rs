@@ -2284,6 +2284,7 @@ fn prompt_prefix(kind: crate::app::PromptKind) -> String {
     use crate::app::{PromptKind, SearchMode};
     match kind {
         PromptKind::Command => ":".to_owned(),
+        PromptKind::CursorSearch { backward } => if backward { "?" } else { "/" }.to_owned(),
         PromptKind::Search(SearchMode::Insensitive) => "search: ".to_owned(),
         PromptKind::Search(SearchMode::Sensitive) => "search (case-sensitive): ".to_owned(),
         PromptKind::Search(SearchMode::Regex) => "search (regex): ".to_owned(),

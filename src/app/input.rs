@@ -2670,7 +2670,7 @@ impl App {
         }
     }
 
-    fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
+    pub(super) fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
         if let InputEvent::Key(key) = input
             && self.cancel_submode(key)
         {
@@ -2725,178 +2725,206 @@ impl App {
                 .with_explicit_register(
                     self.change_register_prefix.is_some() || self.selected_register != '"',
                 );
-            let GrammarOutput {
-                intents,
+            let output = self.grammar.translate(input, context)?;
+            let Some(next) = self.run_editor_program(
+                output,
+                typed_character,
+                configured_description.as_deref(),
+                resuming_program,
+            )?
+            else {
+                return Ok(());
+            };
+            input = next;
+        }
+    }
+
+    /// Executes an acknowledged grammar output. Character and prompt operands
+    /// use this same path so tails, hooks and undo ownership finish only once.
+    pub(super) fn run_editor_program(
+        &mut self,
+        output: GrammarOutput,
+        typed_character: Option<char>,
+        configured_description: Option<&str>,
+        resuming_program: bool,
+    ) -> Result<Option<InputEvent>> {
+        let GrammarOutput {
+            intents,
+            reprocess,
+            post_action,
+            resolved_binding,
+        } = output;
+        if self.grammar.program_description().is_some()
+            && self.grammar.awaiting_character() != Some(EditorCommand::SelectRegister)
+        {
+            self.note_change_binding();
+        }
+        let resolved_macro = intents
+            .iter()
+            .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
+        if !resuming_program && self.grammar.program_description().is_some() {
+            // The program owns the captured prefix, including across operand
+            // waits. An unused prefix must not escape into the next binding.
+            self.selected_register = '"';
+        }
+        if self.grammar.program_description().is_none() {
+            self.finish_program_undo(false);
+        }
+        // Counted programs must finish their accepting step before their
+        // tail. Reserve bounded atomic work up front instead of letting
+        // singleton macro scheduling defer repetitions past that tail.
+        let program_repetitions = self.grammar.program_repetitions();
+        let atomic = program_repetitions.is_some() && self.macro_replay.is_some();
+        if atomic
+            && !self
+                .grammar
+                .program_reserved_for(self.macro_replay_generation)
+            && !self
+                .reserve_macro_replay_program_work(program_repetitions.as_deref().unwrap_or(&[]))
+        {
+            self.reset_program_input();
+            return Ok(None);
+        }
+        if self.macro_replay.is_some() {
+            self.grammar
+                .reserve_program_for(self.macro_replay_generation);
+        }
+        if self.grammar.program_description().is_some() && self.program_undo.is_none() {
+            self.begin_program_undo();
+        }
+        let previous_executing = self.executing_program;
+        self.executing_program = self.program_undo.is_some();
+        let previous_atomic = self.atomic_program_replay;
+        self.atomic_program_replay |= atomic;
+        let result = (|| -> Result<Option<CommandOutcome>> {
+            let mut command_outcome = None;
+            let mut pending_intents = intents.into_iter();
+            let mut next = pending_intents.next();
+            while let Some(intent) = next {
+                if self.grammar.take_hook_ready()
+                    && self.macro_replay.is_some()
+                    && !self.reserve_macro_replay_program_work(
+                        &self.grammar.program_repetitions().unwrap_or_default(),
+                    )
+                {
+                    self.reset_program_input();
+                    break;
+                }
+                self.sequence_halted = false;
+                command_outcome = self
+                    .apply_editor_intent(intent, typed_character)?
+                    .or(command_outcome);
+                self.reconcile_search_selection_presentation();
+                if self.prompt_operand.is_some()
+                    && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))
+                {
+                    break;
+                }
+                if self.status_error
+                    || self.sequence_halted
+                    || self.should_quit
+                    || self.workspace_switch.is_some()
+                    || matches!(
+                        command_outcome,
+                        Some(
+                            CommandOutcome::UserError(_)
+                                | CommandOutcome::Unavailable(_)
+                                | CommandOutcome::Confirmation(_)
+                                | CommandOutcome::Prompt(_)
+                                | CommandOutcome::AsynchronousRequest(_)
+                        )
+                    )
+                {
+                    if self.status_error
+                        || self.sequence_halted
+                        || matches!(
+                            command_outcome,
+                            Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
+                        )
+                    {
+                        self.leave_failed_submode();
+                    }
+                    self.reset_program_input();
+                    self.finish_deferred_program_undo();
+                    if let Some(replay) = self.macro_replay.as_mut() {
+                        replay.commands.clear();
+                    }
+                    break;
+                }
+                next = match pending_intents.next() {
+                    Some(intent) => Some(intent),
+                    None => self
+                        .grammar
+                        .next_program_intent(self.current_binding_mode())?,
+                };
+            }
+            Ok(command_outcome)
+        })();
+        self.atomic_program_replay = previous_atomic;
+        self.executing_program = previous_executing;
+        let command_outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                self.reset_program_input();
+                return Err(error);
+            }
+        };
+        if let Some(operand) = self.prompt_operand.as_mut() {
+            operand.output = Some(GrammarOutput {
+                intents: Vec::new(),
                 reprocess,
                 post_action,
                 resolved_binding,
-            } = self.grammar.translate(input, context)?;
-            if self.grammar.program_description().is_some()
-                && self.grammar.awaiting_character() != Some(EditorCommand::SelectRegister)
-            {
-                self.note_change_binding();
-            }
-            let resolved_macro = intents
-                .iter()
-                .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
-            if !resuming_program && self.grammar.program_description().is_some() {
-                // The program owns the captured prefix, including across operand
-                // waits. An unused prefix must not escape into the next binding.
-                self.selected_register = '"';
-            }
-            if self.grammar.program_description().is_none() {
-                self.finish_program_undo(false);
-            }
-            // Counted programs must finish their accepting step before their
-            // tail. Reserve bounded atomic work up front instead of letting
-            // singleton macro scheduling defer repetitions past that tail.
-            let program_repetitions = self.grammar.program_repetitions();
-            let atomic = program_repetitions.is_some() && self.macro_replay.is_some();
-            if atomic
-                && !self
-                    .grammar
-                    .program_reserved_for(self.macro_replay_generation)
-                && !self.reserve_macro_replay_program_work(
-                    program_repetitions.as_deref().unwrap_or(&[]),
+            });
+            operand.description = configured_description.map(str::to_owned);
+            return Ok(None);
+        }
+        if self.grammar.awaiting_character().is_some() {
+            self.active_mut().program_owner = Some(self.program_owner());
+            self.grammar
+                .retain_operand_context(resolved_binding, post_action, reprocess);
+            return Ok(None);
+        }
+        if let Some(command) = self
+            .macro_replay
+            .as_mut()
+            .and_then(|r| r.commands.last_mut())
+        {
+            command.program_undo = self.program_undo.take();
+        } else {
+            self.finish_program_undo(!self.status_error && !self.sequence_halted);
+        }
+        let modal_input = self.uses_modal_input();
+        self.grammar.complete(post_action, modal_input);
+        if let Some((sequence, target)) = resolved_binding {
+            let outcome = command_outcome.unwrap_or_else(|| {
+                if self.status_error {
+                    CommandOutcome::UserError(self.status.clone())
+                } else {
+                    CommandOutcome::Completed
+                }
+            });
+            if !resolved_macro
+                && !matches!(
+                    outcome,
+                    CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
                 )
             {
-                self.reset_program_input();
-                return Ok(());
+                self.note_tutorial_action(target.id(), &sequence.to_string());
             }
-            if self.macro_replay.is_some() {
-                self.grammar
-                    .reserve_program_for(self.macro_replay_generation);
-            }
-            if self.grammar.program_description().is_some() && self.program_undo.is_none() {
-                self.begin_program_undo();
-            }
-            let previous_executing = self.executing_program;
-            self.executing_program = self.program_undo.is_some();
-            let previous_atomic = self.atomic_program_replay;
-            self.atomic_program_replay |= atomic;
-            let result = (|| -> Result<Option<CommandOutcome>> {
-                let mut command_outcome = None;
-                let mut pending_intents = intents.into_iter();
-                let mut next = pending_intents.next();
-                while let Some(intent) = next {
-                    if self.grammar.take_hook_ready()
-                        && self.macro_replay.is_some()
-                        && !self.reserve_macro_replay_program_work(
-                            &self.grammar.program_repetitions().unwrap_or_default(),
-                        )
-                    {
-                        self.reset_program_input();
-                        break;
-                    }
-                    self.sequence_halted = false;
-                    command_outcome = self
-                        .apply_editor_intent(intent, typed_character)?
-                        .or(command_outcome);
-                    self.reconcile_search_selection_presentation();
-                    if self.status_error
-                        || self.sequence_halted
-                        || self.should_quit
-                        || self.workspace_switch.is_some()
-                        || matches!(
-                            command_outcome,
-                            Some(
-                                CommandOutcome::UserError(_)
-                                    | CommandOutcome::Unavailable(_)
-                                    | CommandOutcome::Confirmation(_)
-                                    | CommandOutcome::Prompt(_)
-                                    | CommandOutcome::AsynchronousRequest(_)
-                            )
-                        )
-                    {
-                        if self.status_error
-                            || self.sequence_halted
-                            || matches!(
-                                command_outcome,
-                                Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
-                            )
-                        {
-                            self.leave_failed_submode();
-                        }
-                        self.reset_program_input();
-                        self.finish_deferred_program_undo();
-                        if let Some(replay) = self.macro_replay.as_mut() {
-                            replay.commands.clear();
-                        }
-                        break;
-                    }
-                    next = match pending_intents.next() {
-                        Some(intent) => Some(intent),
-                        None => self
-                            .grammar
-                            .next_program_intent(self.current_binding_mode())?,
-                    };
-                }
-                Ok(command_outcome)
-            })();
-            self.atomic_program_replay = previous_atomic;
-            self.executing_program = previous_executing;
-            let command_outcome = match result {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    self.reset_program_input();
-                    return Err(error);
-                }
-            };
-            if self.grammar.awaiting_character().is_some() {
-                self.active_mut().program_owner = Some(self.program_owner());
-                self.grammar
-                    .retain_operand_context(resolved_binding, post_action, reprocess);
-                return Ok(());
-            }
-            if let Some(command) = self
-                .macro_replay
-                .as_mut()
-                .and_then(|r| r.commands.last_mut())
-            {
-                command.program_undo = self.program_undo.take();
-            } else {
-                self.finish_program_undo(!self.status_error && !self.sequence_halted);
-            }
-            let modal_input = self.uses_modal_input();
-            self.grammar.complete(post_action, modal_input);
-            if let Some((sequence, target)) = resolved_binding {
-                let outcome = command_outcome.unwrap_or_else(|| {
-                    if self.status_error {
-                        CommandOutcome::UserError(self.status.clone())
-                    } else {
-                        CommandOutcome::Completed
-                    }
-                });
-                if !resolved_macro
-                    && !matches!(
-                        outcome,
-                        CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
-                    )
-                {
-                    self.note_tutorial_action(target.id(), &sequence.to_string());
-                }
-                self.report_completed_action(
-                    &sequence.to_string(),
-                    configured_description
-                        .as_deref()
-                        .unwrap_or_else(|| target.description()),
-                    outcome,
-                );
-            }
-            if let Some(mode) = self.grammar.preferred_mode()
-                && self.uses_modal_input()
-            {
-                self.set_editing_role(mode);
-            }
-
-            let Some(next) = reprocess else {
-                return Ok(());
-            };
-            if !self.accepts_text_input() {
-                return Ok(());
-            }
-            input = next;
+            self.report_completed_action(
+                &sequence.to_string(),
+                configured_description.unwrap_or_else(|| target.description()),
+                outcome,
+            );
         }
+        if let Some(mode) = self.grammar.preferred_mode()
+            && self.uses_modal_input()
+        {
+            self.set_editing_role(mode);
+        }
+
+        Ok(reprocess.filter(|_| self.accepts_text_input()))
     }
 
     pub(crate) fn pristine_search_selection(&self, pane: usize) -> bool {
@@ -3120,10 +3148,16 @@ impl App {
                     && !self.status_error
                     && !self.sequence_halted
                 {
+                    let selection = super::movement::exclusive_motion_selection(
+                        self.active_buffer(),
+                        &self.active().selection,
+                    );
+                    self.active_mut().replace_selection(selection);
                     self.active_mut()
                         .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
                 }
                 if result.is_ok()
+                    && self.prompt_operand.is_none()
                     && !self.status_error
                     && !self.sequence_halted
                     && exclusive_moved.unwrap_or_else(|| {
@@ -5103,6 +5137,15 @@ impl App {
             Command::FormatTable => self.format_selected_tables(),
             Command::Search => self.open_prompt(PromptKind::Search(SearchMode::Insensitive)),
             Command::SearchRegex => self.open_prompt(PromptKind::Search(SearchMode::Regex)),
+            Command::SearchCursorForward | Command::SearchCursorBackward => {
+                self.open_cursor_search(command, count);
+            }
+            Command::SearchCursorWordForward | Command::SearchCursorWordBackward => {
+                self.search_cursor_word(command == Command::SearchCursorWordBackward, count);
+            }
+            Command::SearchCursorRepeat | Command::SearchCursorReverse => {
+                self.repeat_cursor_search(command == Command::SearchCursorReverse, count);
+            }
             Command::SearchNext => self.repeat_search(false),
             Command::SearchPrevious => self.repeat_search(true),
             Command::SearchExtendNext => self.extend_search(false),
@@ -5436,6 +5479,9 @@ impl App {
         match action {
             Some(Action::Accept) => {
                 let kind = self.prompt_kind;
+                if matches!(kind, PromptKind::CursorSearch { .. }) {
+                    return self.accept_cursor_search();
+                }
                 if kind == PromptKind::FinderPath
                     && self
                         .finder_path_hints()
@@ -5905,6 +5951,9 @@ impl App {
     }
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
+        if self.prompt_operand.is_some() {
+            self.cancel_prompt_operand();
+        }
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
         self.abandon_search_preview();
@@ -5932,11 +5981,15 @@ impl App {
     }
 
     pub(super) fn close_prompt(&mut self) {
+        if self.prompt_operand.is_some() {
+            self.cancel_prompt_operand();
+            return;
+        }
         self.cancel_selection_prompt();
         self.finish_prompt();
     }
 
-    fn finish_prompt(&mut self) {
+    pub(super) fn finish_prompt(&mut self) {
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
         self.abandon_search_preview();
@@ -6465,7 +6518,7 @@ impl App {
             .is_some_and(|arg| arg.replaces_prompt())
             && let InvocationParameters::OptionalText(Some(value)) = &parameters
         {
-            self.execute_supplied_prompt(command, value);
+            self.execute_supplied_prompt(command, value, execution.repetitions());
             return Ok(());
         }
         if command == EditorCommand::ShowHelp && self.directory_tree.focused {
@@ -6822,7 +6875,13 @@ impl App {
         }
         if matches!(
             command,
-            EditorCommand::RepeatFind
+            EditorCommand::SearchCursorForward
+                | EditorCommand::SearchCursorBackward
+                | EditorCommand::SearchCursorWordForward
+                | EditorCommand::SearchCursorWordBackward
+                | EditorCommand::SearchCursorRepeat
+                | EditorCommand::SearchCursorReverse
+                | EditorCommand::RepeatFind
                 | EditorCommand::RepeatFindReverse
                 | EditorCommand::SelectInsideTag
                 | EditorCommand::SelectAroundTag

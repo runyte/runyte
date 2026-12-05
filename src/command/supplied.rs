@@ -67,6 +67,8 @@ impl C {
         match self {
             C::Search
             | C::SearchRegex
+            | C::SearchCursorForward
+            | C::SearchCursorBackward
             | C::TerminalSearch
             | C::TerminalSearchRegex
             | C::DirectoryTreeSearch

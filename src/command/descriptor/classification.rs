@@ -369,6 +369,10 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             pending_split: None,
         },
         C::PasteBefore
+        | C::SearchCursorWordForward
+        | C::SearchCursorWordBackward
+        | C::SearchCursorRepeat
+        | C::SearchCursorReverse
         | C::SearchNext
         | C::SearchPrevious
         | C::ClipboardPasteAfter
@@ -403,6 +407,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         C::Search => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Owns the search prompt and enters Select only when its accepted search succeeds (decision 30).",
+            ),
+            pending_split: None,
+        },
+        C::SearchCursorForward | C::SearchCursorBackward => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Accepts a regular-expression prompt operand and resumes the motion in its captured mode.",
             ),
             pending_split: None,
         },

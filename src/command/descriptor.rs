@@ -220,9 +220,20 @@ impl ActionDescriptor {
             });
         !self.policy.effects.iter().any(|effect| match effect {
             ActionEffect::Background => true,
-            ActionEffect::Prompt => !supplies_prompt,
+            ActionEffect::Prompt => !supplies_prompt && !self.resumable_prompt(),
             _ => false,
         })
+    }
+
+    /// These prompts are operands of a motion, so acceptance resumes the same
+    /// bounded program. Ordinary application prompts remain terminal actions.
+    pub fn resumable_prompt(self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Editor(
+                EditorCommand::SearchCursorForward | EditorCommand::SearchCursorBackward
+            )
+        )
     }
 
     pub fn argument(self) -> Option<ActionArgument> {
@@ -378,6 +389,12 @@ impl EditorCommand {
                     | EditorCommand::FindPreviousCharOnLine
                     | EditorCommand::FindTillNextCharOnLine
                     | EditorCommand::FindTillPreviousCharOnLine
+                    | EditorCommand::SearchCursorForward
+                    | EditorCommand::SearchCursorBackward
+                    | EditorCommand::SearchCursorWordForward
+                    | EditorCommand::SearchCursorWordBackward
+                    | EditorCommand::SearchCursorRepeat
+                    | EditorCommand::SearchCursorReverse
                     | EditorCommand::RepeatFind
                     | EditorCommand::RepeatFindReverse
                     | EditorCommand::FindNextChar

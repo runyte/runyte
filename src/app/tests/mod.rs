@@ -186,6 +186,7 @@ mod compact_panes;
 mod comparisons;
 mod config_reload;
 mod config_write;
+mod cursor_search;
 mod diff_latency;
 mod directory_tree;
 mod editing;

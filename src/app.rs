@@ -278,6 +278,7 @@ mod completion_support;
 mod config_reload;
 mod config_write;
 mod counted_insert;
+mod cursor_search;
 mod directory_tree;
 mod editing;
 mod external_opening;
@@ -1283,6 +1284,10 @@ pub enum PromptKind {
     Command,
     /// Runyte's three search flavours, which select every match at once.
     Search(SearchMode),
+    /// A directional cursor motion whose accepted pattern resumes its program.
+    CursorSearch {
+        backward: bool,
+    },
     /// Search over an immutable retained terminal snapshot rather than the
     /// buffer hidden behind the pane.
     TerminalSearch(SearchMode),
@@ -3410,6 +3415,8 @@ pub struct App {
     /// visited, so the buffer cannot say which view belongs to which listing.
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
+    cursor_search_backward: bool,
+    prompt_operand: Option<cursor_search::PromptOperand>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -4183,6 +4190,8 @@ impl App {
             grammar,
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
+            cursor_search_backward: false,
+            prompt_operand: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,

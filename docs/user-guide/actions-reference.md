@@ -48,6 +48,25 @@ scanner's escaping rules, and treats strings and comments as ordinary text.
 counts delimiters inside quotes and skips escaped delimiters. For example,
 it cannot match the outer pair in `("(")` or the escaped pair in `\( abc \)`.
 
+`search-cursor-forward` and `search-cursor-backward` search the whole document
+with Runyte's regular-expression syntax and move each caret to a match start.
+A count chooses the nth match, wrapping at either end. Matches are normalized
+to whole graphemes before choosing the destination; the empty sentinel after a
+final newline is not a cursor destination. Select modes retain their anchors.
+The accepted prompt keeps the source mode and resumes its binding program.
+An empty prompt reuses the query. A valid unmatched query becomes the remembered
+query; invalid regular expressions preserve the previous query and direction.
+`search-cursor-repeat` follows the remembered direction;
+`search-cursor-reverse` reverses it for one motion without changing that memory.
+
+`search-cursor-word-forward` and `search-cursor-word-backward` establish the
+query from the primary caret's word, or the next keyword on its line. If no
+keyword remains, they use the next punctuation run. Keyword searches require
+whole-word boundaries, including combining marks. All carets then move with the
+same query. These actions share search state with ordinary Runyte searches,
+but ignore selection-scoped regions. The ordinary Runyte search actions retain
+their existing all-match selection and repeat behavior.
+
 Regenerate the block below with `cargo run --example action_reference`.
 
 <a id="mode-and-page-actions"></a>
@@ -373,6 +392,12 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `search` | normal, select | — | — | — | pattern | last unless `arg` | Search for text, ignoring case |
 | `search-regex` | normal, select | — | — | — | pattern | last unless `arg` | Search with a regular expression |
+| `search-cursor-forward` | normal, select | address or extent | — | yes | pattern | any | Move to the next regular-expression match |
+| `search-cursor-backward` | normal, select | address or extent | — | yes | pattern | any | Move to the previous regular-expression match |
+| `search-cursor-word-forward` | normal, select | address or extent | — | yes | — | any | Search forward for the word at the primary caret |
+| `search-cursor-word-backward` | normal, select | address or extent | — | yes | — | any | Search backward for the word at the primary caret |
+| `search-cursor-repeat` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in its remembered direction |
+| `search-cursor-reverse` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in the opposite direction |
 | `search-next` | normal, select | — | — | — | — | any | Select only the next search match |
 | `search-previous` | normal, select | — | — | — | — | any | Select only the previous search match |
 | `search-extend-next` | normal, select | — | — | — | — | any | Add the next search match as the primary selection |
@@ -1035,6 +1060,12 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `format-table` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the search prompt and enters Select only when its accepted search succeeds (decision 30). |
 | `search-regex` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the regular-expression search prompt and its selection-mode completion (decision 30). |
+| `search-cursor-forward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-backward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-word-forward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-word-backward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-repeat` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-reverse` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `search-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-previous` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-extend-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

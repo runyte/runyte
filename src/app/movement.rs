@@ -572,6 +572,42 @@ pub(super) fn trailing_whitespace_changes_iter(
     })
 }
 
+/// Vim's opt-in exclusive motion rule at the start of a later row. Ordinary
+/// half-open selections never pass through this projection.
+pub(super) fn exclusive_motion_selection(buffer: &Buffer, selection: &Selection) -> Selection {
+    let mut all_linewise = true;
+    let mut adjusted = selection.transform(|range| {
+        let origin_row = buffer.offset_to_row(range.anchor);
+        let target_row = buffer.offset_to_row(range.head);
+        if target_row <= origin_row || range.head != buffer.line_to_offset(target_row) {
+            all_linewise = false;
+            return range;
+        }
+        let start = buffer.line_to_offset(origin_row);
+        let end = start + buffer.line_len(origin_row);
+        let first = (start..end)
+            .find(|offset| {
+                buffer
+                    .char_at(*offset)
+                    .is_some_and(|ch| !matches!(ch, ' ' | '\t'))
+            })
+            .unwrap_or(end);
+        if range.anchor <= first {
+            Range::new(start, range.head)
+        } else {
+            all_linewise = false;
+            Range::new(
+                range.anchor,
+                buffer.line_to_offset(target_row - 1) + buffer.line_len(target_row - 1),
+            )
+        }
+    });
+    if all_linewise {
+        adjusted = adjusted.with_extent(crate::selection::SelectionExtent::Linewise);
+    }
+    adjusted
+}
+
 /// An operative span without changing the selection's reversible endpoints.
 /// The final row separator belongs to linewise delete/register policy, rather
 /// than this content projection. Half-open endpoints retain their exclusivity.

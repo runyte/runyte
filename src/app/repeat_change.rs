@@ -51,7 +51,7 @@ impl App {
             || self.directory_tree.focused
             || matches!(self.key_binding_scope(), crate::keymap::BindingScope::Media)
             || self.has_input_overlay()
-            || self.mode == Mode::Command
+            || (self.mode == Mode::Command && self.prompt_operand.is_none())
         {
             self.exclude_change_unit();
         }
@@ -96,6 +96,9 @@ impl App {
         }
         if let Some(unit) = self.change_unit.as_mut() {
             unit.excluded |= !success;
+        }
+        if self.prompt_operand.is_some() {
+            return;
         }
         if self.has_input_overlay() || self.mode == Mode::Command {
             if let Some(unit) = self.change_unit.as_mut() {

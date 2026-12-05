@@ -129,6 +129,12 @@ keys:
     # ── Motions. The mode's `motions` property decides whether they move the
     #    cursor (Normal) or extend the selection (Visual, operators).
     op-motions:
+      '*': search-cursor-word-forward
+      '#': search-cursor-word-backward
+      /: search-cursor-forward
+      '?': search-cursor-backward
+      n: search-cursor-repeat
+      N: search-cursor-reverse
       h: move-left
       j: move-down
       k: move-up
@@ -213,7 +219,7 @@ keys:
     # ── Normal mode.
     vim-normal:
       ":": open-command-palette
-      # Esc also drops extra cursors (/ search selects every match).
+      # Esc also drops extra cursors.
       Esc: [selection-keep-primary, selection-collapse]
 
       # Entering Insert and Replace
@@ -263,13 +269,13 @@ keys:
       v: {action: mode-enter, arg: select}
       V: {action: mode-enter, arg: visual-line}
 
-      # Search. `/` keeps Runyte's regex prompt; n and N leave a cursor at
-      # the match instead of selecting it.
-      /: search-regex
-      n: [search-next, selection-collapse-start]
-      N: [search-previous, selection-collapse-start]
-      '*': [select-inside-word, search-set-from-selection, search-next, selection-collapse-start]
-      '#': [select-inside-word, search-set-from-selection, search-previous, selection-collapse-start]
+      # Directional cursor search keeps the active editing mode.
+      /: search-cursor-forward
+      '?': search-cursor-backward
+      n: search-cursor-repeat
+      N: search-cursor-reverse
+      '*': search-cursor-word-forward
+      '#': search-cursor-word-backward
 
       # Macros: q starts recording into a register, or stops a recording.
       q:
@@ -323,6 +329,12 @@ keys:
     #    Exclusive motions omit the higher endpoint when extending for an
     #    operator. Visual keeps its ordinary inclusive motion table.
     operator-pending:
+      '*': {action: search-cursor-word-forward, exclusive: true}
+      '#': {action: search-cursor-word-backward, exclusive: true}
+      /: {action: search-cursor-forward, exclusive: true}
+      '?': {action: search-cursor-backward, exclusive: true}
+      n: {action: search-cursor-repeat, exclusive: true}
+      N: {action: search-cursor-reverse, exclusive: true}
       j: [{action: select-line, count: none}, extend-line-below]
       k: [{action: select-line, count: none}, extend-line-above]
       G: [{action: move-last-line, extend: true}, {action: select-line, count: none}]
@@ -385,6 +397,4 @@ keys:
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
-#  * ?, Ctrl-v (Visual block), and marks.
-#  * / and n/N: an accepted / search enters the select role (VISUAL here)
-#    with the match selected, and nothing can follow a prompt in a program.
+#  * Ctrl-v (Visual block), and marks.

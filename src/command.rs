@@ -876,6 +876,12 @@ editor_commands! {
 
     Search => ("search", "Search for text, ignoring case"),
     SearchRegex => ("search-regex", "Search with a regular expression"),
+    SearchCursorForward => ("search-cursor-forward", "Move to the next regular-expression match"),
+    SearchCursorBackward => ("search-cursor-backward", "Move to the previous regular-expression match"),
+    SearchCursorWordForward => ("search-cursor-word-forward", "Search forward for the word at the primary caret"),
+    SearchCursorWordBackward => ("search-cursor-word-backward", "Search backward for the word at the primary caret"),
+    SearchCursorRepeat => ("search-cursor-repeat", "Repeat cursor search in its remembered direction"),
+    SearchCursorReverse => ("search-cursor-reverse", "Repeat cursor search in the opposite direction"),
     SearchNext => ("search-next", "Select only the next search match"),
     SearchPrevious => ("search-previous", "Select only the previous search match"),
     SearchExtendNext => ("search-extend-next", "Add the next search match as the primary selection"),
@@ -1500,6 +1506,12 @@ impl EditorCommand {
             | Self::UnfoldAllSyntax => CommandCategory::Syntax,
             Self::Search
             | Self::SearchRegex
+            | Self::SearchCursorForward
+            | Self::SearchCursorBackward
+            | Self::SearchCursorWordForward
+            | Self::SearchCursorWordBackward
+            | Self::SearchCursorRepeat
+            | Self::SearchCursorReverse
             | Self::SearchNext
             | Self::SearchPrevious
             | Self::SearchExtendNext

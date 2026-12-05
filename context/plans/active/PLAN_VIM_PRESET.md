@@ -287,3 +287,32 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   unfinished search, Visual-block and specialized-buffer areas yet.
   Acceptance fixtures, Runyte parity, all 14 flow tests, 277 editing regression
   tests, registry/reference/hint checks, formatting and all-target clippy pass.
+
+- Gap 1, directional cursor search: six new actions cover forward/backward
+  regex prompts, direction-preserving repeats and word searches. Each caret
+  moves to a normalized match start; Select retains anchors. Prompt operands
+  suspend the existing grammar program and resume through shared dispatch,
+  retaining counts, step options, undo and operator hooks. Revision, selection,
+  pane, destination and registry ownership prevent stale continuations.
+  Cancellation and reload unwind the prompt; ordinary prompts remain terminal
+  actions. Word searches handle whitespace, punctuation and combining marks.
+  Valid unmatched queries are remembered; invalid regexes retain the prior
+  query. Cursor prompts apply on acceptance without incremental preview, and
+  use Runyte's regex syntax rather than Vim's pattern language.
+  Astra review found Visual endpoint exclusivity, grapheme candidate ordering,
+  word-search fallback/boundaries, stationary-selection provenance and a
+  multiline column-zero operator boundary. Shared motions remain inclusive;
+  only operator bindings opt into exclusivity. Candidate normalization precedes
+  direction/count selection. Forward exclusive column-zero motions now preserve
+  the preceding separator or promote whole lines according to the origin;
+  linewise changes preserve the separator and begin insertion on the edited row.
+  Mixed multi-selections keep characterwise registers. Pointer/syntax half-open
+  behavior is unchanged. The closure review found no further concrete issues.
+  Sixteen focused tests cover directions, counts, ordinary tails and hooks,
+  dot/macros/Ctrl-o, Unicode, multi-selection, cancellation, ownership, CRLF and
+  linewise register semantics. The acceptance table has 304 cases: 301 Vim
+  matches and three documented differences. Both older acceptance fixtures,
+  Runyte parity, all 14 flow tests (including less-than-half-budget headroom),
+  277 editing regressions, registry/reference/hint checks, formatting and
+  all-target clippy pass. The bundled protocol version is 102 for the new prompt
+  identity; desktop and complete coverage gates remain part of the final handoff.
