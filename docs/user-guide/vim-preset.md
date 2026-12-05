@@ -1,11 +1,17 @@
 ## The Vim-style preset
 
-Runyte ships a second key preset for people whose hands know Vim:
+Runyte ships a second key preset for people whose hands know Vim. Choose
+**vim** for `keys.preset` on the settings page (`Space o o`), or write it in
+your configuration file:
 
 ```yaml
 keys:
   preset: vim
 ```
+
+Saving it from the settings page switches the running editor's keys straight
+away. If `keys.preset` is set in a [`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
+file, as `:write-config` leaves it, the page changes it there.
 
 It is Vim-*style*, not Vim-compatible. Runyte is still a selection-first
 editor underneath, so the preset gives Vim's keys and, in the cases it covers,

@@ -1892,7 +1892,6 @@ struct SettingPreview {
     original_config: Config,
     original_theme: Theme,
     original_theme_name: String,
-    original_grammar: ActiveGrammar,
     original_mode: Mode,
     original_binding_mode: Option<String>,
 }

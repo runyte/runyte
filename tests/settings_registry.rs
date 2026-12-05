@@ -9,9 +9,8 @@
 //! nobody happened to test is wrong.
 
 use runyte::{
-    command::GrammarKind,
     config::{Config, ExplorerSort, IndentStyle, RunMode, SessionStripVisibility},
-    settings::{SettingId, SettingRegistry, SettingType, SettingValue},
+    settings::{KeyPreset, SettingId, SettingRegistry, SettingType, SettingValue},
 };
 
 /// A value of the setting's own type, different from `current` wherever the
@@ -27,12 +26,12 @@ fn other_value(setting: SettingId, current: &SettingValue, config: &Config) -> S
             );
             SettingValue::Integer(if *value == minimum { maximum } else { minimum })
         }
-        (SettingType::Grammar, SettingValue::Grammar(value)) => SettingValue::Grammar(
-            GrammarKind::ALL
+        (SettingType::KeyPreset, SettingValue::KeyPreset(value)) => SettingValue::KeyPreset(
+            KeyPreset::ALL
                 .iter()
                 .copied()
                 .find(|candidate| candidate != value)
-                .unwrap_or(*value),
+                .expect("a second key preset"),
         ),
         (SettingType::SessionStrip, SettingValue::SessionStrip(value)) => {
             SettingValue::SessionStrip(if *value == SessionStripVisibility::Always {
@@ -98,7 +97,7 @@ fn other_value(setting: SettingId, current: &SettingValue, config: &Config) -> S
 fn wrong_typed_value(setting: SettingId) -> SettingValue {
     match setting.descriptor().value_type {
         SettingType::Boolean => SettingValue::Integer(0),
-        SettingType::Grammar
+        SettingType::KeyPreset
         | SettingType::Integer { .. }
         | SettingType::Theme
         | SettingType::SessionStrip
@@ -226,8 +225,8 @@ fn only_the_enumerated_setting_types_offer_values_to_choose_from() {
             SettingType::Integer { .. } | SettingType::Text => {
                 assert!(allowed.is_empty(), "{key} offered {allowed:?}");
             }
-            SettingType::Grammar => {
-                let names = GrammarKind::ALL
+            SettingType::KeyPreset => {
+                let names = KeyPreset::ALL
                     .iter()
                     .map(|kind| kind.name().to_owned())
                     .collect::<Vec<_>>();

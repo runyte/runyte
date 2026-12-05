@@ -62,7 +62,6 @@ src/app/search_history.rs	commit_search	1	role adapter: public editing-role iden
 src/app/selection_history.rs	capture_selection_origin	1	role adapter: captured role identity with property-driven restoration
 src/app/settings_workflows.rs	open_settings_buffer	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/settings_workflows.rs	open_notifications_buffer	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/settings_workflows.rs	preview_selected_setting_value	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/supplied_actions.rs	execute_supplied_prompt	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/terminal_workflows.rs	leave_terminal	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/terminal_workflows.rs	close_terminal_id	1	role adapter: public editing-role identity, lookup or destination selection

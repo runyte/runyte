@@ -22,7 +22,6 @@ use std::{
 };
 
 use crate::{
-    command::GrammarKind,
     config::{
         Config, DEFAULT_THEME, ExplorerSort, IndentStyle, MAX_GIT_REFRESH_INTERVAL_SECONDS,
         MAX_IDLE_RETIREMENT_MINUTES, RunMode, SessionStripVisibility,
@@ -38,7 +37,7 @@ const COLUMN_GAP: &str = "  ";
 /// A stable identity shared by configuration discovery and persistence.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SettingId {
-    EditorGrammar,
+    KeysPreset,
     EditorPaneStyle,
     EditorLineNumbers,
     EditorRelativeLineNumbers,
@@ -85,7 +84,7 @@ pub enum SettingId {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SettingValue {
     PaneStyle(crate::config::PaneStyle),
-    Grammar(GrammarKind),
+    KeyPreset(KeyPreset),
     Boolean(bool),
     Integer(usize),
     RunMode(RunMode),
@@ -99,7 +98,7 @@ pub enum SettingValue {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingType {
     PaneStyle,
-    Grammar,
+    KeyPreset,
     Boolean,
     Integer {
         minimum: usize,
@@ -117,7 +116,48 @@ pub enum SettingType {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PreviewPolicy {
     Immediate,
+    /// Applied to the running editor when saved, without a preview while
+    /// choosing, because applying it is not instant: a key preset recompiles
+    /// and, the first time, verifies the whole keymap.
+    OnSave,
     RestartRequired,
+}
+
+/// The key bindings a configuration starts from: `keys.preset`.
+///
+/// `editor.grammar` names the input interpreter, which is Runyte's for every
+/// preset; a preset is the set of modes and bindings that interpreter runs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum KeyPreset {
+    #[default]
+    Runyte,
+    /// Vim-style keys layered under the person's own.
+    Vim,
+}
+
+impl KeyPreset {
+    pub const ALL: &'static [Self] = &[Self::Runyte, Self::Vim];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Runyte => "runyte",
+            Self::Vim => "vim",
+        }
+    }
+
+    fn configured(config: &Config) -> Self {
+        if crate::keymap::presets::layers_modes(config) {
+            Self::Vim
+        } else {
+            Self::Runyte
+        }
+    }
+}
+
+impl fmt::Display for KeyPreset {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,12 +178,12 @@ pub struct SettingDescriptor {
 
 const DESCRIPTORS: &[SettingDescriptor] = &[
     SettingDescriptor {
-        id: SettingId::EditorGrammar,
-        key: "editor.grammar",
-        title: "Editing grammar",
-        description: "Input grammar used for editing commands",
-        value_type: SettingType::Grammar,
-        preview: PreviewPolicy::Immediate,
+        id: SettingId::KeysPreset,
+        key: "keys.preset",
+        title: "Key preset",
+        description: "Runyte's keys, or Vim-style keys under your own bindings",
+        value_type: SettingType::KeyPreset,
+        preview: PreviewPolicy::OnSave,
         persistence: PersistencePolicy::ConfigFile,
     },
     SettingDescriptor {
@@ -548,7 +588,7 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
 
 impl SettingId {
     pub const ALL: &'static [Self] = &[
-        Self::EditorGrammar,
+        Self::KeysPreset,
         Self::EditorPaneStyle,
         Self::EditorLineNumbers,
         Self::EditorRelativeLineNumbers,
@@ -612,12 +652,12 @@ impl SettingId {
 
     /// The value written in the typed configuration model.
     ///
-    /// This is intentionally not named `current_value`: runtime grammar and
-    /// theme selection are session state and can differ from persisted YAML.
+    /// This is intentionally not named `current_value`: runtime theme
+    /// selection is session state and can differ from persisted YAML.
     /// A settings frontend must obtain those effective values from `App`.
     pub fn configured_value(self, config: &Config) -> SettingValue {
         match self {
-            Self::EditorGrammar => SettingValue::Grammar(config.editor.grammar),
+            Self::KeysPreset => SettingValue::KeyPreset(KeyPreset::configured(config)),
             Self::EditorLineNumbers => SettingValue::Boolean(config.editor.line_numbers),
             Self::EditorRelativeLineNumbers => {
                 SettingValue::Boolean(config.editor.relative_line_numbers)
@@ -700,7 +740,7 @@ impl SettingId {
     /// Values a discovery surface can present without duplicating policy.
     pub fn allowed_values(self, config: &Config) -> Vec<String> {
         match self.descriptor().value_type {
-            SettingType::Grammar => GrammarKind::ALL
+            SettingType::KeyPreset => KeyPreset::ALL
                 .iter()
                 .map(|value| value.name().to_owned())
                 .collect(),
@@ -739,8 +779,16 @@ impl SettingId {
             {
                 Ok(())
             }
-            (SettingType::Grammar, SettingValue::Grammar(_))
-            | (SettingType::Boolean, SettingValue::Boolean(_))
+            // `keys` is read raw, so a preset can be written only into a
+            // section that is absent, empty or a mapping.
+            (SettingType::KeyPreset, SettingValue::KeyPreset(_)) => match &config.keys {
+                None | Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
+                Some(_) => Err(SettingError::InvalidValue {
+                    setting: self,
+                    message: "keys is not a mapping".to_owned(),
+                }),
+            },
+            (SettingType::Boolean, SettingValue::Boolean(_))
             | (SettingType::RunMode, SettingValue::RunMode(_))
             | (SettingType::SessionStrip, SettingValue::SessionStrip(_))
             | (SettingType::ExplorerSort, SettingValue::ExplorerSort(_)) => Ok(()),
@@ -775,7 +823,17 @@ impl SettingId {
     pub fn apply(self, value: &SettingValue, config: &mut Config) -> Result<(), SettingError> {
         self.validate(value, config)?;
         match (self, value) {
-            (Self::EditorGrammar, SettingValue::Grammar(value)) => config.editor.grammar = *value,
+            (Self::KeysPreset, SettingValue::KeyPreset(value)) => {
+                let keys = config
+                    .keys
+                    .get_or_insert_with(|| serde_yaml::Value::Mapping(Default::default()));
+                if keys.is_null() {
+                    *keys = serde_yaml::Value::Mapping(Default::default());
+                }
+                if let serde_yaml::Value::Mapping(keys) = keys {
+                    keys.insert("preset".into(), value.name().into());
+                }
+            }
             (Self::EditorLineNumbers, SettingValue::Boolean(value)) => {
                 config.editor.line_numbers = *value;
             }
@@ -903,7 +961,7 @@ impl SettingId {
 impl fmt::Display for SettingType {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Grammar => formatter.write_str("an editing grammar"),
+            Self::KeyPreset => formatter.write_str("a key preset"),
             Self::Boolean => formatter.write_str("a boolean"),
             Self::Integer { minimum, maximum } => {
                 write!(formatter, "an integer from {minimum} through {maximum}")
@@ -922,7 +980,7 @@ impl fmt::Display for SettingType {
 impl fmt::Display for SettingValue {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Grammar(value) => value.fmt(formatter),
+            Self::KeyPreset(value) => value.fmt(formatter),
             Self::Boolean(value) => value.fmt(formatter),
             Self::Integer(value) => value.fmt(formatter),
             Self::RunMode(value) => value.fmt(formatter),
@@ -1147,15 +1205,75 @@ pub fn persist_setting(
     scan_document(&source)?;
     let current = parse_config_at(&source, path)?;
     setting.validate(value, &current)?;
+    // A `keybinds.d` file is read after the main file and wins, so a preset
+    // one of them sets is changed where it is set; the last one read is the
+    // one recorded.
+    if setting == SettingId::KeysPreset
+        && let Some(location) = current.key_sources.location(&["preset".to_owned()])
+        && location
+            .file
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|folder| folder == crate::config::KEYBINDS_DIRECTORY)
+    {
+        return persist_key_fragment(path, &source, &location.file.clone(), setting, value);
+    }
     let patched = patch_scalar(&source, setting, value)?;
     let updated = parse_config_at(&patched, path)?;
-    setting.validate(value, &updated)?;
-    if setting.configured_value(&updated) != *value {
+    check_persisted(setting, value, &updated)?;
+    atomic_write(&target, patched.as_bytes())?;
+    Ok(updated)
+}
+
+fn check_persisted(
+    setting: SettingId,
+    value: &SettingValue,
+    updated: &Config,
+) -> Result<(), SettingError> {
+    setting.validate(value, updated)?;
+    if setting.configured_value(updated) != *value {
         return Err(SettingError::InvalidConfig(format!(
             "patched {} did not resolve to the requested value",
             setting.descriptor().key
         )));
     }
+    Ok(())
+}
+
+/// Patches a top-level scalar of the `keybinds.d` file `fragment`, checking
+/// the configuration as it will load before replacing the file.
+fn persist_key_fragment(
+    path: &Path,
+    main_source: &str,
+    fragment: &Path,
+    setting: SettingId,
+    value: &SettingValue,
+) -> Result<Config, SettingError> {
+    let key = setting
+        .descriptor()
+        .key
+        .strip_prefix("keys.")
+        .expect("only keys settings are kept in key files");
+    let directory = path.parent().unwrap_or(Path::new("."));
+    let relative = fragment
+        .strip_prefix(directory)
+        .map_err(|_| {
+            SettingError::InvalidConfig(format!(
+                "{} is not beside the configuration file",
+                fragment.display()
+            ))
+        })?
+        .to_owned();
+    let target = resolve_write_target(fragment)?;
+    let source = Config::read_source(&target).map_err(|error| io_error("read", &target, error))?;
+    let lines = scan_document(&source)?;
+    let patched = patch_root_scalar(&source, &lines, key, &yaml_scalar(value))?;
+    let updated = parse_config_with(main_source, |config| {
+        config
+            .merge_prospective_fragments(path, &[(relative, patched.clone())])
+            .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
+    })?;
+    check_persisted(setting, value, &updated)?;
     atomic_write(&target, patched.as_bytes())?;
     Ok(updated)
 }
@@ -1661,7 +1779,7 @@ fn newline(source: &str) -> &'static str {
 
 fn yaml_scalar(value: &SettingValue) -> String {
     match value {
-        SettingValue::Grammar(value) => value.to_string(),
+        SettingValue::KeyPreset(value) => value.to_string(),
         SettingValue::Boolean(value) => value.to_string(),
         SettingValue::Integer(value) => value.to_string(),
         SettingValue::RunMode(value) => value.to_string(),
@@ -1978,8 +2096,8 @@ mod tests {
             SettingId::ALL
         );
         assert_eq!(
-            SettingId::EditorGrammar.configured_value(&config),
-            SettingValue::Grammar(GrammarKind::Runyte)
+            SettingId::KeysPreset.configured_value(&config),
+            SettingValue::KeyPreset(KeyPreset::Runyte)
         );
         assert_eq!(
             SettingId::EditorTrimTrailingWhitespace.configured_value(&config),
@@ -2089,8 +2207,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            SettingId::EditorGrammar.allowed_values(&config),
-            vec!["runyte"]
+            SettingId::KeysPreset.allowed_values(&config),
+            vec!["runyte", "vim"]
         );
     }
 
@@ -2568,6 +2686,121 @@ mod tests {
             fs::read_to_string(&path).unwrap(),
             "editor:\n  tab_width: 4\ntheme: 'mine'\n"
         );
+    }
+
+    #[test]
+    fn the_key_preset_is_saved_under_keys_and_read_back() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "# mine\nkeys:\n  leader: Ctrl-x\n").unwrap();
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+
+        let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: vim\n"
+        );
+
+        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+        let config = persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), runyte);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: runyte\n"
+        );
+
+        // A file without a keys section gains one.
+        let bare = directory.path("bare.yaml");
+        fs::write(&bare, "editor:\n  tab_width: 4\n").unwrap();
+        persist_setting(&bare, SettingId::KeysPreset, &vim).unwrap();
+        assert_eq!(
+            fs::read_to_string(&bare).unwrap(),
+            "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
+        );
+    }
+
+    #[test]
+    fn a_key_preset_set_in_a_key_file_is_changed_in_that_file() {
+        // `:write-config` puts `preset` in keybinds.d/00-prefixes.yaml, which
+        // is read after the main file and wins over it.
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
+        fs::create_dir(directory.path("keybinds.d")).unwrap();
+        let prefixes = directory.path("keybinds.d/00-prefixes.yaml");
+        fs::write(&prefixes, "# generated\npreset: vim\nleader: Ctrl-x\n").unwrap();
+        fs::write(
+            directory.path("keybinds.d/normal.yaml"),
+            "bind:\n  normal:\n    F5: save\n",
+        )
+        .unwrap();
+
+        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+        let config = persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
+
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), runyte);
+        assert_eq!(
+            fs::read_to_string(&prefixes).unwrap(),
+            "# generated\npreset: runyte\nleader: Ctrl-x\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "editor:\n  tab_width: 4\n"
+        );
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), runyte);
+    }
+
+    #[test]
+    fn a_key_preset_is_changed_in_the_last_file_that_sets_it() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "keys:\n  preset: runyte\n").unwrap();
+        fs::create_dir(directory.path("keybinds.d")).unwrap();
+        let first = directory.path("keybinds.d/10-first.yaml");
+        let last = directory.path("keybinds.d/20-last.yaml");
+        fs::write(&first, "preset: runyte\n").unwrap();
+        fs::write(&last, "preset: runyte\nleader: Ctrl-x\n").unwrap();
+
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
+        assert_eq!(
+            fs::read_to_string(&last).unwrap(),
+            "preset: vim\nleader: Ctrl-x\n"
+        );
+        assert_eq!(fs::read_to_string(&first).unwrap(), "preset: runyte\n");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "keys:\n  preset: runyte\n"
+        );
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+    }
+
+    #[test]
+    fn a_key_preset_is_refused_when_keys_is_not_a_mapping() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let source = "keys: [not, a, mapping]\n";
+        fs::write(&path, source).unwrap();
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+
+        let error = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap_err();
+        assert!(
+            error.to_string().contains("keys is not a mapping"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+        let mut config = Config {
+            keys: Some(serde_yaml::Value::Null),
+            ..Config::default()
+        };
+        SettingId::KeysPreset.apply(&vim, &mut config).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
     }
 
     #[test]

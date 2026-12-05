@@ -1537,9 +1537,9 @@ fn config_commands_and_binding_open_the_registry_backed_buffer() {
     assert!(text.contains("Setting"));
     assert!(text.contains("Description"));
     assert!(text.contains("Saved value"));
-    assert!(text.contains("editor.grammar"));
-    assert!(text.contains("Input grammar used for editing"));
-    assert!(text.contains("commands"));
+    assert!(text.contains("keys.preset"));
+    assert!(text.contains("Vim-style keys under your own bindings"));
+    assert!(!text.contains("editor.grammar"));
     assert!(text.contains("runyte"));
 
     app.execute_command("settings").unwrap();
@@ -1601,9 +1601,9 @@ fn config_column_colours_reach_snapshots_and_refresh_after_value_width_changes()
             })
             .unwrap();
         for (expected, scope_name) in [
-            ("editor.grammar", Some("function")),
+            ("keys.preset", Some("function")),
             ("runyte", Some("constant")),
-            (SettingId::EditorGrammar.descriptor().description, None),
+            (SettingId::KeysPreset.descriptor().description, None),
         ] {
             assert!(
                 row.runs.iter().any(|run| {

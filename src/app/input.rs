@@ -5569,7 +5569,7 @@ impl App {
                             SettingValue::Integer(number)
                         }
                         SettingType::Text => SettingValue::Text(value),
-                        SettingType::Grammar
+                        SettingType::KeyPreset
                         | SettingType::Boolean
                         | SettingType::Theme
                         | SettingType::SessionStrip
