@@ -45,6 +45,12 @@ fn main() {
         cases.extend([
             ("vim-defaults-off", vim),
             ("vim-defaults-on", vim_defaults.as_str()),
+            // The shipped Vim-style preset, layered under an otherwise
+            // empty key configuration.
+            (
+                "vim-preset",
+                "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: vim\n",
+            ),
         ]);
     }
     for (case, source) in cases {
