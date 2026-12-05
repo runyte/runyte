@@ -314,6 +314,13 @@ pub enum GitOperation {
         repository: Repository,
         path: PathBuf,
     },
+    /// Staged text for files nobody is looking at, read ahead so they have
+    /// marks when shown. Best effort: a file that cannot be read is left out
+    /// of the answer instead of failing it.
+    StagedContents {
+        repository: Repository,
+        paths: Vec<PathBuf>,
+    },
     Diff {
         repository: Repository,
         scope: DiffScope,
@@ -402,6 +409,7 @@ impl GitOperation {
             | Self::PrepareMergeCompletion { repository, .. }
             | Self::Status { repository }
             | Self::StagedContent { repository, .. }
+            | Self::StagedContents { repository, .. }
             | Self::Diff { repository, .. }
             | Self::CompareRevisions { repository, .. }
             | Self::RevisionFile { repository, .. }
@@ -478,6 +486,7 @@ impl GitOperation {
             Self::Discover { .. } => "discover repository",
             Self::Status { .. } => "refresh status",
             Self::StagedContent { .. } => "read staged base",
+            Self::StagedContents { .. } => "read staged bases",
             Self::Diff { .. } => "read diff",
             Self::FileComparison { .. } => "read file comparison",
             Self::CompareRevisions { .. } => "compare committed tips",
@@ -517,6 +526,7 @@ impl GitOperation {
                 repository.workdir().to_path_buf(),
                 path.clone(),
             )),
+            Self::StagedContents { .. } => None,
             Self::Diff {
                 repository,
                 scope,
@@ -637,6 +647,7 @@ pub enum GitResponse {
         path: PathBuf,
         content: BaseContent,
     },
+    StagedContents(Vec<(PathBuf, BaseContent)>),
     Diff {
         scope: DiffScope,
         path: Option<PathBuf>,
@@ -1483,6 +1494,17 @@ fn execute(
                 path: path.clone(),
                 content,
             }),
+        GitOperation::StagedContents { repository, paths } => Ok(GitResponse::StagedContents(
+            paths
+                .iter()
+                .filter_map(|path| {
+                    provider
+                        .staged_content(repository, path)
+                        .ok()
+                        .map(|content| (path.clone(), content))
+                })
+                .collect(),
+        )),
         GitOperation::Diff {
             repository,
             scope,
@@ -2095,6 +2117,36 @@ mod tests {
                 return event;
             }
         }
+    }
+
+    /// Read-ahead for files nobody is looking at is best effort: a file that
+    /// cannot be read is left out of the answer rather than failing it.
+    #[test]
+    fn a_batch_staged_read_leaves_out_what_it_cannot_read() {
+        let repository = Repository::new("/repository");
+        let provider = MemoryGitProvider::new(repository.clone()).with_staged("a.txt", "base\n");
+        let readable = PathBuf::from("/repository/a.txt");
+        let response = execute(
+            &provider,
+            &GitOperation::StagedContents {
+                repository,
+                paths: vec![readable.clone(), PathBuf::from("/elsewhere/b.txt")],
+            },
+            RepositoryGeneration::default(),
+            #[cfg(windows)]
+            None,
+        )
+        .unwrap();
+        let GitResponse::StagedContents(contents) = response else {
+            panic!("unexpected response: {response:?}");
+        };
+        assert_eq!(
+            contents
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect::<Vec<_>>(),
+            [readable]
+        );
     }
 
     #[test]

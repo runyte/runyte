@@ -37,8 +37,16 @@ pub struct GitInvalidation {
     pub overflowed: bool,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum GitMonitorTarget {
+    Repository(Repository),
+    /// Watch an unattached project root non-recursively so `.git` creation
+    /// triggers repository discovery without polling.
+    UnattachedRoot(PathBuf),
+}
+
 enum WorkerMessage {
-    Sync(Option<Repository>),
+    Sync(Option<GitMonitorTarget>),
     Native {
         observed_at: Instant,
         event: notify::Result<Event>,
@@ -52,33 +60,33 @@ pub struct GitMonitorHandle {
     commands: SyncSender<WorkerMessage>,
     overflowed: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
-    synced_repository: Option<Option<Repository>>,
+    synced_target: Option<Option<GitMonitorTarget>>,
 }
 
 impl GitMonitorHandle {
-    /// Replaces the one repository observed by this workspace. `None`
-    /// unregisters every path, which is also how a zero refresh interval
-    /// disables watcher-triggered work.
-    pub fn sync(&mut self, repository: Option<Repository>) {
-        if self.synced_repository.as_ref() == Some(&repository) {
+    /// Replaces the one target observed by this workspace. `None` unregisters
+    /// every path, which is also how a zero refresh interval disables
+    /// watcher-triggered work.
+    pub fn sync(&mut self, target: Option<GitMonitorTarget>) {
+        if self.synced_target.as_ref() == Some(&target) {
             return;
         }
         if self
             .commands
-            .try_send(WorkerMessage::Sync(repository.clone()))
+            .try_send(WorkerMessage::Sync(target.clone()))
             .is_ok()
         {
-            self.synced_repository = Some(repository);
+            self.synced_target = Some(target);
         } else {
             self.overflowed.store(true, Ordering::Release);
         }
     }
 
     #[cfg(test)]
-    fn sync_and_wait(&self, repository: Option<Repository>) {
+    fn sync_and_wait(&self, target: Option<GitMonitorTarget>) {
         let (registered, receiver) = sync_channel(1);
         self.commands
-            .send(WorkerMessage::Sync(repository))
+            .send(WorkerMessage::Sync(target))
             .expect("the Git monitor accepts test registration");
         self.commands
             .send(WorkerMessage::Barrier(registered))
@@ -144,7 +152,7 @@ pub fn spawn() -> (GitMonitorHandle, mpsc::Receiver<GitInvalidation>) {
             commands,
             overflowed,
             stopped,
-            synced_repository: None,
+            synced_target: None,
         },
         event_receiver,
     )
@@ -157,7 +165,8 @@ fn run_worker(
     overflowed: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
 ) {
-    let mut repository = None::<Repository>;
+    let mut target = None::<GitMonitorTarget>;
+    let mut canonical_unattached_root = None::<PathBuf>;
     let mut watched = HashSet::<PathBuf>::new();
     let mut deadline = None::<Instant>;
     let mut last_observed = None::<Instant>;
@@ -180,17 +189,31 @@ fn run_worker(
         match message {
             None => {}
             Some(WorkerMessage::Sync(next)) => {
-                if repository != next {
+                if target != next {
                     let complete =
                         sync_registration(watcher.as_deref_mut(), &mut watched, next.as_ref());
-                    repository = next;
+                    canonical_unattached_root = match next.as_ref() {
+                        Some(GitMonitorTarget::UnattachedRoot(root)) => {
+                            Some(root.canonicalize().unwrap_or_else(|_| root.clone()))
+                        }
+                        _ => None,
+                    };
+                    target = next;
                     deadline = None;
                     last_observed = None;
                     full = false;
                     ready = None;
-                    if !complete && repository.is_some() {
-                        note_observation(&mut last_observed, &mut deadline, Instant::now());
-                        full = true;
+                    match target.as_ref() {
+                        Some(GitMonitorTarget::Repository(_)) if !complete => {
+                            note_observation(&mut last_observed, &mut deadline, Instant::now());
+                            full = true;
+                        }
+                        Some(GitMonitorTarget::UnattachedRoot(root))
+                            if root.join(".git").exists() =>
+                        {
+                            note_observation(&mut last_observed, &mut deadline, Instant::now());
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -198,22 +221,29 @@ fn run_worker(
                 observed_at,
                 event: Ok(event),
             }) => {
-                if repository
-                    .as_ref()
-                    .is_some_and(|repository| affects(&event, repository))
-                {
+                if target.as_ref().is_some_and(|target| {
+                    affects(&event, target, canonical_unattached_root.as_deref())
+                }) {
+                    if let Some(GitMonitorTarget::UnattachedRoot(root)) = target.as_ref() {
+                        follow_marker(watcher.as_deref_mut(), &mut watched, root);
+                    }
                     note_observation(&mut last_observed, &mut deadline, observed_at);
                 }
             }
             Some(WorkerMessage::Native {
                 observed_at,
                 event: Err(_),
-            }) => {
-                if repository.is_some() {
+            }) => match target.as_ref() {
+                Some(GitMonitorTarget::Repository(_)) => {
                     note_observation(&mut last_observed, &mut deadline, observed_at);
                     full = true;
                 }
-            }
+                Some(GitMonitorTarget::UnattachedRoot(root)) if root.join(".git").exists() => {
+                    follow_marker(watcher.as_deref_mut(), &mut watched, root);
+                    note_observation(&mut last_observed, &mut deadline, observed_at);
+                }
+                _ => {}
+            },
             #[cfg(test)]
             Some(WorkerMessage::Barrier(registered)) => {
                 let _ = registered.send(());
@@ -221,17 +251,30 @@ fn run_worker(
             Some(WorkerMessage::Stop) => break,
         }
 
-        if overflowed.swap(false, Ordering::AcqRel) && repository.is_some() {
-            note_observation(&mut last_observed, &mut deadline, Instant::now());
-            full = true;
+        if overflowed.swap(false, Ordering::AcqRel) {
+            match target.as_ref() {
+                Some(GitMonitorTarget::Repository(_)) => {
+                    note_observation(&mut last_observed, &mut deadline, Instant::now());
+                    full = true;
+                }
+                Some(GitMonitorTarget::UnattachedRoot(root)) if root.join(".git").exists() => {
+                    follow_marker(watcher.as_deref_mut(), &mut watched, root);
+                    note_observation(&mut last_observed, &mut deadline, Instant::now());
+                }
+                _ => {}
+            }
         }
 
         let now = Instant::now();
         if deadline.is_some_and(|due| due <= now) {
             deadline = None;
-            if let Some(repository) = repository.as_ref() {
+            if let Some(target) = target.as_ref() {
+                let repository = match target {
+                    GitMonitorTarget::Repository(repository) => repository.workdir().to_path_buf(),
+                    GitMonitorTarget::UnattachedRoot(root) => root.clone(),
+                };
                 ready = Some(GitInvalidation {
-                    repository: repository.workdir().to_path_buf(),
+                    repository,
                     observed_at: last_observed.take().unwrap_or(now),
                     overflowed: full,
                 });
@@ -278,26 +321,75 @@ fn note_observation(
 fn sync_registration(
     mut watcher: Option<&mut RecommendedWatcher>,
     watched: &mut HashSet<PathBuf>,
-    repository: Option<&Repository>,
+    target: Option<&GitMonitorTarget>,
 ) -> bool {
     for path in watched.drain() {
         if let Some(watcher) = watcher.as_deref_mut() {
             let _ = watcher.unwatch(&path);
         }
     }
-    let Some(repository) = repository else {
-        return true;
-    };
-    let roots = watched_roots(repository);
-    for path in roots {
-        if watcher
-            .as_deref_mut()
-            .is_some_and(|watcher| watcher.watch(&path, RecursiveMode::Recursive).is_ok())
-        {
-            watched.insert(path);
+    match target {
+        None => true,
+        Some(GitMonitorTarget::Repository(repository)) => {
+            let roots = watched_roots(repository);
+            let total = roots.len();
+            for path in roots {
+                if watcher
+                    .as_deref_mut()
+                    .is_some_and(|watcher| watcher.watch(&path, RecursiveMode::Recursive).is_ok())
+                {
+                    watched.insert(path);
+                }
+            }
+            watched.len() == total
+        }
+        Some(GitMonitorTarget::UnattachedRoot(root)) => {
+            if watcher
+                .as_deref_mut()
+                .is_some_and(|watcher| watcher.watch(root, RecursiveMode::NonRecursive).is_ok())
+            {
+                watched.insert(root.clone());
+                follow_marker(watcher, watched, root);
+                true
+            } else {
+                false
+            }
         }
     }
-    watched.len() == watched_roots(repository).len()
+}
+
+/// Watches inside an unattached root's `.git` directory once it exists.
+///
+/// The root's own watch sees `.git` appear but none of the writes that make
+/// it a repository, and `git init` or a clone may still be writing `HEAD`
+/// when the debounce ends. Watching the directory itself, not recursively,
+/// turns those writes into further observations, so the invalidation waits
+/// until the repository has settled and a too-early answer is followed by
+/// another. Called wherever `.git` may have appeared, including after a lost
+/// or overflowed event. A `.git` that went away is released so a new one is
+/// watched.
+fn follow_marker(
+    watcher: Option<&mut RecommendedWatcher>,
+    watched: &mut HashSet<PathBuf>,
+    root: &Path,
+) {
+    let marker = root.join(".git");
+    if !marker.is_dir() {
+        // Some backends keep a renamed directory's watch alive under its old
+        // name, so release it rather than only forgetting it.
+        if watched.remove(&marker)
+            && let Some(watcher) = watcher
+        {
+            let _ = watcher.unwatch(&marker);
+        }
+        return;
+    }
+    if watched.contains(&marker) {
+        return;
+    }
+    if watcher.is_some_and(|watcher| watcher.watch(&marker, RecursiveMode::NonRecursive).is_ok()) {
+        watched.insert(marker);
+    }
 }
 
 fn watched_roots(repository: &Repository) -> Vec<PathBuf> {
@@ -314,13 +406,30 @@ fn watched_roots(repository: &Repository) -> Vec<PathBuf> {
     roots
 }
 
-fn affects(event: &Event, repository: &Repository) -> bool {
-    !event.kind.is_access()
-        && event.paths.iter().any(|path| {
+fn affects(event: &Event, target: &GitMonitorTarget, canonical_root: Option<&Path>) -> bool {
+    if event.kind.is_access() {
+        return false;
+    }
+    match target {
+        GitMonitorTarget::Repository(repository) => event.paths.iter().any(|path| {
             under(path, repository.workdir())
                 || under(path, repository.git_dir())
                 || under(path, repository.common_dir())
-        })
+        }),
+        GitMonitorTarget::UnattachedRoot(root) => {
+            let marker = root.join(".git");
+            let canonical_marker = canonical_root.map(|root| root.join(".git"));
+            event.paths.iter().any(|path| {
+                under(path, &marker)
+                    || canonical_marker
+                        .as_deref()
+                        .is_some_and(|canonical_marker| under(path, canonical_marker))
+                    || ((path == root || canonical_root.is_some_and(|canonical| path == canonical))
+                        && (marker.exists()
+                            || canonical_marker.as_deref().is_some_and(Path::exists)))
+            })
+        }
+    }
 }
 
 fn under(path: &Path, root: &Path) -> bool {
@@ -362,19 +471,22 @@ mod tests {
             assert!(
                 affects(
                     &Event::new(notify::EventKind::Any).add_path(path.into()),
-                    &repository
+                    &GitMonitorTarget::Repository(repository.clone()),
+                    None,
                 ),
                 "{path} was ignored"
             );
         }
         assert!(!affects(
             &Event::new(notify::EventKind::Any).add_path("/other/file".into()),
-            &repository
+            &GitMonitorTarget::Repository(repository.clone()),
+            None,
         ));
         assert!(!affects(
             &Event::new(notify::EventKind::Access(notify::event::AccessKind::Any))
                 .add_path("/repo/.git/index".into()),
-            &repository
+            &GitMonitorTarget::Repository(repository),
+            None,
         ));
     }
 
@@ -388,7 +500,7 @@ mod tests {
             commands,
             overflowed: Arc::clone(&overflowed),
             stopped: Arc::clone(&stopped),
-            synced_repository: None,
+            synced_target: None,
         };
 
         drop(handle);
@@ -405,7 +517,7 @@ mod tests {
             commands,
             overflowed: Arc::new(AtomicBool::new(false)),
             stopped: Arc::new(AtomicBool::new(false)),
-            synced_repository: None,
+            synced_target: None,
         };
 
         handle.sync(None);
@@ -473,11 +585,11 @@ mod tests {
             commands,
             overflowed: Arc::clone(&overflowed),
             stopped: Arc::clone(&stopped),
-            synced_repository: None,
+            synced_target: None,
         };
         // Queue the entire burst before the worker starts, so scheduling the
         // producer cannot split these observations across quiet periods.
-        monitor.sync(Some(repository));
+        monitor.sync(Some(GitMonitorTarget::Repository(repository)));
 
         for path in [
             workdir.join("source.rs"),
@@ -514,7 +626,7 @@ mod tests {
         let (root, repository) = monitor_repository();
         let workdir = repository.workdir().to_owned();
         let (monitor, mut events) = spawn();
-        monitor.sync_and_wait(Some(repository));
+        monitor.sync_and_wait(Some(GitMonitorTarget::Repository(repository)));
         fs::write(workdir.join("source.rs"), "changed\n").unwrap();
         let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
             .await
@@ -549,7 +661,9 @@ mod tests {
             run_worker(None, receiver, events, worker_overflowed, worker_stopped);
         });
         commands
-            .send(WorkerMessage::Sync(Some(repository)))
+            .send(WorkerMessage::Sync(Some(GitMonitorTarget::Repository(
+                repository,
+            ))))
             .unwrap();
 
         tokio::time::sleep(DEBOUNCE + Duration::from_millis(50)).await;
@@ -567,5 +681,82 @@ mod tests {
         stopped.store(true, Ordering::Release);
         commands.send(WorkerMessage::Stop).unwrap();
         worker.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn native_watcher_reports_git_init_in_unattached_root() {
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "runyte-git-monitor-init-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let (monitor, mut events) = spawn();
+        monitor.sync_and_wait(Some(GitMonitorTarget::UnattachedRoot(root.clone())));
+
+        fs::write(root.join("note.txt"), "plain file\n").unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), events.recv())
+                .await
+                .is_err(),
+            "ordinary file writes must not trigger repository discovery"
+        );
+
+        let status = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("creating .git emitted an invalidation")
+            .expect("the Git monitor stayed live");
+        assert_eq!(event.repository, root);
+        assert!(!event.overflowed);
+
+        drop(monitor);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The root watch sees `.git` appear but not what is written inside it.
+    /// Writes there must still be reported, so a discovery that looked while
+    /// `HEAD` was missing is followed by another.
+    #[tokio::test]
+    async fn writes_inside_a_new_git_directory_are_reported() {
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "runyte-git-monitor-marker-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let (monitor, mut events) = spawn();
+        monitor.sync_and_wait(Some(GitMonitorTarget::UnattachedRoot(root.clone())));
+
+        fs::create_dir(root.join(".git")).unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("creating .git emitted an invalidation")
+            .expect("the Git monitor stayed live");
+        assert_eq!(first.repository, root);
+
+        fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let second = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("writing HEAD inside .git emitted an invalidation")
+            .expect("the Git monitor stayed live");
+        assert_eq!(second.repository, root);
+
+        drop(monitor);
+        fs::remove_dir_all(root).unwrap();
     }
 }

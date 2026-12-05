@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use crate::app::input::NOT_A_REPOSITORY_REASON;
 use crate::git::GitError;
 use std::sync::mpsc::Receiver;
 
@@ -169,7 +170,7 @@ fn discovery_failures_require_one_explicit_retry_and_keep_diagnostics_until_answ
 }
 
 #[test]
-fn repeated_discovery_failure_replaces_last_error_and_absence_ends_retry() {
+fn repeated_discovery_failure_replaces_last_error_and_absence_clears_it() {
     let (mut app, operations) = discovery_app();
     answer(
         &mut app,
@@ -203,16 +204,250 @@ fn repeated_discovery_failure_replaces_last_error_and_absence_ends_retry() {
         Ok(GitResponse::Discovered(None)),
     );
     assert!(app.git_state.discovery_error().is_none());
-    assert!(!refresh_available(&app));
     assert_eq!(git_health(&app).state, ServiceState::Idle);
-    assert_eq!(
-        git_health(&app).detail,
-        "this project is not in a Git repository"
-    );
+    assert_eq!(git_health(&app).detail, NOT_A_REPOSITORY_REASON);
     assert!(app.git_summary().is_none());
     assert_eq!(app.notifications.entries().len(), 2);
+    assert_eq!(app.status, "this project is not in a Git repository");
+    assert!(!app.status_error);
+    // Absence is an answer, not a dead end: the project may become a
+    // repository later, so `:git-refresh` stays offered and asks again.
+    assert!(refresh_available(&app));
     app.execute_command("git-refresh").unwrap();
+    next_discovery(&operations);
     assert!(operations.try_recv().is_err());
+}
+
+/// A workspace found outside Git can become a repository while a long-lived
+/// persistent session keeps running. `:git-refresh` is how it finds out.
+#[test]
+fn absence_is_rediscovered_by_an_explicit_refresh_and_nothing_else() {
+    let (mut app, operations) = discovery_app();
+    // A file opened while the project was outside Git, then hidden behind
+    // another buffer: no staged base was read for it, and switching back to
+    // it would not ask, so rediscovery must.
+    let hidden = app.project_root.join("hidden.rs");
+    app.buffers[0].path = Some(hidden.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+    app.buffers.push(Buffer::scratch());
+    app.syntax.push(None);
+    let scratch = app.buffers.len() - 1;
+    app.active_mut().retarget(scratch);
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    // The initial answer is applied silently, as it always was.
+    assert!(!app.status.contains("Git"), "{}", app.status);
+    assert!(app.git.repository().is_none());
+    assert!(refresh_available(&app));
+    assert_eq!(
+        app.command_capabilities().git_project,
+        CommandAvailability::Unavailable(NOT_A_REPOSITORY_REASON.to_owned())
+    );
+
+    // Neither ordinary input nor the host's maintenance entry points ask
+    // again; only the explicit command does.
+    press(&mut app, 'i');
+    press(&mut app, 'x');
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    app.refresh_git_status();
+    assert!(
+        app.request_automatic_git_refresh(RefreshSpec::default())
+            .is_none()
+    );
+    assert!(!app.retry_pending_git_reconciliation(Instant::now() + Duration::from_secs(3600)));
+    assert!(operations.try_recv().is_err());
+
+    for character in [' ', 'g', 'r'] {
+        press(&mut app, character);
+    }
+    let retry = next_discovery(&operations);
+    assert!(
+        matches!(&retry, GitOperation::Discover { start } if *start == app.project_root),
+        "{retry:?}"
+    );
+    assert_eq!(app.status, "looking for a Git repository in the background");
+    assert!(!app.status_error);
+    assert!(!refresh_available(&app));
+    assert_eq!(
+        app.git_summary().as_deref(),
+        Some("git · discovering repository")
+    );
+    app.execute_command("git-refresh").unwrap();
+    assert!(operations.try_recv().is_err(), "one attempt at a time");
+
+    // Still nothing: reported this time, because it was asked for, and
+    // reported as an answer rather than a failure.
+    answer(&mut app, 2, retry, Ok(GitResponse::Discovered(None)));
+    assert_eq!(app.status, "this project is not in a Git repository");
+    assert!(!app.status_error);
+    assert!(
+        !app.notifications
+            .entries()
+            .iter()
+            .any(|entry| entry.body.contains("not in a Git repository")),
+        "{:?}",
+        app.notifications.entries()
+    );
+    assert!(operations.try_recv().is_err());
+
+    // After `git init` the next attempt attaches the repository and reads it.
+    app.execute_command("git-refresh").unwrap();
+    let retry = next_discovery(&operations);
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        3,
+        retry,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert_eq!(
+        app.status,
+        "Git repository discovered; refreshing Git in the background"
+    );
+    assert!(app.command_capabilities().git_project.is_available());
+    assert_eq!(git_health(&app).state, ServiceState::Ready);
+    assert_hidden_files_read_after_refresh(&operations, &repository, &hidden);
+}
+
+/// A discovery started by attaching a new service is never announced as
+/// though someone had asked for it, even when the last explicit request
+/// failed under the previous service.
+#[test]
+fn a_new_service_discovers_silently_after_a_failed_explicit_request() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    app.execute_command("git-refresh").unwrap();
+    answer(
+        &mut app,
+        2,
+        next_discovery(&operations),
+        Err(launch_failure()),
+    );
+    assert!(app.status_error);
+    let (service, operations) = GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
+    app.status.clear();
+    answer(
+        &mut app,
+        3,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(!app.status.contains("Git"), "{}", app.status);
+}
+
+/// Through a real `git`: a project outside Git refuses the changed-file
+/// list, becomes a repository, and after `:git-refresh` opens it. This uses
+/// the synchronous provider; the asynchronous service path is covered by the
+/// recording-service tests above.
+#[test]
+fn a_project_that_becomes_a_repository_opens_its_changed_files_after_refresh() {
+    use crate::git::GitCliProvider;
+
+    let root = super::language::temporary("git-rediscovery");
+    fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    #[cfg(windows)]
+    let root = crate::windows_fs::ordinary_working_directory(&root).unwrap();
+    // Running under a Git hook would otherwise retarget these commands at the
+    // repository the hook belongs to.
+    let isolated = |command: &mut std::process::Command| {
+        for variable in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_CONFIG_COUNT",
+        ] {
+            command.env_remove(variable);
+        }
+        command.env("GIT_CONFIG_NOSYSTEM", "1").env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        );
+    };
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        isolated(&mut command);
+        let output = command
+            .args(args)
+            .current_dir(&root)
+            .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    // The fixture must start outside every repository, the temporary
+    // directory's ancestors included, or the test proves nothing.
+    let mut probe = std::process::Command::new("git");
+    isolated(&mut probe);
+    let outside = probe
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    if outside.status.success() {
+        eprintln!("skipped: the temporary directory is inside a Git repository");
+        fs::remove_dir_all(&root).unwrap();
+        return;
+    }
+
+    let mut ports = HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
+        String::new(),
+    )))));
+    ports.replace_git(Box::new(
+        GitCliProvider::discover(std::env::var_os("PATH").as_deref())
+            .expect("these tests need `git` on PATH"),
+    ));
+    let mut app = App::new_in_isolated_project(&root, ports).unwrap();
+    assert!(app.git.repository().is_none());
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert!(!app.active_buffer().is_git_status());
+    assert!(
+        app.status.contains("not in a Git repository"),
+        "{}",
+        app.status
+    );
+
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Runyte Test"]);
+    git(&["config", "user.email", "runyte@example.invalid"]);
+    fs::write(root.join("tracked.txt"), "base\n").unwrap();
+    git(&["add", "tracked.txt"]);
+    git(&["commit", "-qm", "base"]);
+    fs::write(root.join("tracked.txt"), "changed\n").unwrap();
+
+    for character in [' ', 'g', 'r'] {
+        press(&mut app, character);
+    }
+    assert!(!app.status_error, "{}", app.status);
+    assert!(app.git.repository().is_some());
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert!(app.active_buffer().is_git_status(), "{}", app.status);
+    assert!(
+        app.active_buffer().to_string().contains("tracked.txt"),
+        "{}",
+        app.active_buffer().to_string()
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -301,4 +536,418 @@ fn persistent_frontend_reattachment_retains_failed_and_pending_discovery() {
         assert_eq!(refresh_available(&app), !retry_pending);
         assert!(operations.try_recv().is_err());
     }
+}
+
+/// The Git monitor's view of a project: nothing before discovery answers, the
+/// root once it is found outside Git, and the repository once one attaches.
+#[test]
+fn monitor_target_follows_discovery_and_stays_put_while_it_reruns() {
+    use crate::git_monitor::GitMonitorTarget;
+
+    let (mut app, operations) = discovery_app();
+    let initial = next_discovery(&operations);
+    // A project that is a repository never watches its root on the way to
+    // its own watch.
+    assert_eq!(app.git_monitor_target(), None);
+    answer(&mut app, 1, initial, Ok(GitResponse::Discovered(None)));
+    let root = GitMonitorTarget::UnattachedRoot(app.project_root.clone());
+    assert_eq!(app.git_monitor_target(), Some(root.clone()));
+
+    // Re-registering would report an existing `.git` at once, so the target
+    // must not flicker while either kind of repeat discovery runs.
+    app.execute_command("git-refresh").unwrap();
+    let explicit = next_discovery(&operations);
+    assert_eq!(app.git_monitor_target(), Some(root.clone()));
+    answer(&mut app, 2, explicit, Ok(GitResponse::Discovered(None)));
+    assert!(app.request_automatic_git_discovery());
+    let automatic = next_discovery(&operations);
+    assert_eq!(app.git_monitor_target(), Some(root.clone()));
+
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        3,
+        automatic,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(
+        app.git_monitor_target(),
+        Some(GitMonitorTarget::Repository(repository))
+    );
+
+    // Automatic refresh off: nothing is watched, attached or not.
+    app.config.git.refresh_interval_seconds = 0;
+    assert_eq!(app.git_monitor_target(), None);
+}
+
+#[test]
+fn a_failed_discovery_is_not_watched_or_retried_automatically() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Err(launch_failure()),
+    );
+    assert_eq!(app.git_monitor_target(), None);
+    assert!(!app.request_automatic_git_discovery());
+    assert!(operations.try_recv().is_err());
+}
+
+/// `.git` appearing is noticed by the monitor, not asked for, so its answer
+/// is applied silently; but like any repeat discovery it reads every open
+/// file, because buffers opened before `git init` have no staged base.
+#[test]
+fn automatic_discovery_is_silent_and_reads_every_open_file() {
+    let (mut app, operations) = discovery_app();
+    let hidden = app.project_root.join("hidden.rs");
+    app.buffers[0].path = Some(hidden.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+    app.buffers.push(Buffer::scratch());
+    app.syntax.push(None);
+    let scratch = app.buffers.len() - 1;
+    app.active_mut().retarget(scratch);
+
+    // Not before the first answer, and not with automatic refresh off.
+    assert!(!app.request_automatic_git_discovery());
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    app.config.git.refresh_interval_seconds = 0;
+    assert!(!app.request_automatic_git_discovery());
+    app.config.git.refresh_interval_seconds = 60;
+
+    let status = app.status.clone();
+    assert!(app.request_automatic_git_discovery());
+    let automatic = next_discovery(&operations);
+    assert!(!app.request_automatic_git_discovery(), "one at a time");
+    assert_eq!(app.status, status, "nothing is announced while it runs");
+
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        automatic,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert_eq!(app.status, status, "the status-line branch says enough");
+    assert!(!app.request_automatic_git_discovery());
+    assert_hidden_files_read_after_refresh(&operations, &repository, &hidden);
+}
+
+/// Key bindings reach the Git workflows without the palette's availability
+/// check, so the workflows' own refusal must name the way back too.
+#[test]
+fn a_key_driven_refusal_names_git_refresh() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert_eq!(app.status, NOT_A_REPOSITORY_REASON);
+    assert!(!app.active_buffer().is_git_status());
+}
+
+/// Answers the initial discovery with "not a repository" and starts one
+/// automatic attempt, as the Git monitor would on seeing `.git` appear.
+fn automatic_attempt() -> (App, Receiver<GitOperation>, GitOperation) {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(app.request_automatic_git_discovery());
+    let automatic = next_discovery(&operations);
+    (app, operations, automatic)
+}
+
+/// `git init` or a clone may still be writing `HEAD` when the monitor's
+/// debounce ends, and Git refuses the half-made `.git`. Background activity
+/// must not turn that into a latched failure that also stops the watch.
+#[test]
+fn an_automatic_discovery_failure_is_absence_not_a_latched_error() {
+    use crate::git_monitor::GitMonitorTarget;
+
+    let (mut app, operations, automatic) = automatic_attempt();
+    answer(
+        &mut app,
+        2,
+        automatic,
+        Err(GitError::Failed {
+            command: "git rev-parse".to_owned(),
+            code: Some(128),
+            signal: None,
+            stderr: "HEAD is unavailable".to_owned(),
+        }),
+    );
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(app.git_state.discovery_complete());
+    assert!(app.notifications.entries().is_empty());
+    assert!(!app.status_error);
+    assert!(app.git_summary().is_none());
+    assert_eq!(
+        app.git_monitor_target(),
+        Some(GitMonitorTarget::UnattachedRoot(app.project_root.clone()))
+    );
+    // The writes still to come ask again.
+    assert!(app.request_automatic_git_discovery());
+    next_discovery(&operations);
+}
+
+#[test]
+fn an_automatic_discovery_the_queue_rejects_is_not_latched() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let (service, _paused) = GitServiceHandle::saturated_for_test();
+    app.ports.git_service = Some(service);
+    assert!(!app.request_automatic_git_discovery());
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(app.git_state.discovery_complete());
+    assert!(app.notifications.entries().is_empty());
+    assert!(!app.status_error);
+}
+
+/// A change seen while a repeat discovery runs may postdate what that
+/// discovery looked at, so one more attempt follows a "not a repository".
+#[test]
+fn a_change_during_a_repeat_discovery_is_asked_about_after_it() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    app.execute_command("git-refresh").unwrap();
+    let explicit = next_discovery(&operations);
+    for _ in 0..3 {
+        assert!(!app.request_automatic_git_discovery());
+    }
+    assert!(operations.try_recv().is_err());
+    answer(&mut app, 2, explicit, Ok(GitResponse::Discovered(None)));
+    // One attempt for however many changes were seen, and only one.
+    let follow_up = next_discovery(&operations);
+    assert!(operations.try_recv().is_err());
+    answer(&mut app, 3, follow_up, Ok(GitResponse::Discovered(None)));
+    assert!(operations.try_recv().is_err());
+
+    // A found repository needs no follow-up.
+    app.execute_command("git-refresh").unwrap();
+    let explicit = next_discovery(&operations);
+    assert!(!app.request_automatic_git_discovery());
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        4,
+        explicit,
+        Ok(GitResponse::Discovered(Some(repository))),
+    );
+    assert!(matches!(
+        operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+        GitOperation::Refresh { .. }
+    ));
+    assert!(operations.try_recv().is_err());
+}
+
+/// Before the first answer nothing is watched, so nothing is owed.
+#[test]
+fn a_request_before_the_first_answer_leaves_nothing_pending() {
+    let (mut app, operations) = discovery_app();
+    let initial = next_discovery(&operations);
+    assert!(!app.request_automatic_git_discovery());
+    answer(&mut app, 1, initial, Ok(GitResponse::Discovered(None)));
+    assert!(operations.try_recv().is_err());
+}
+
+/// `:git-refresh` while the monitor's discovery runs adopts it: the answer is
+/// reported to the person who asked, and no second discovery starts.
+#[test]
+fn git_refresh_adopts_an_automatic_discovery_in_flight() {
+    let (mut app, operations, automatic) = automatic_attempt();
+    app.execute_command("git-refresh").unwrap();
+    assert_eq!(app.status, "looking for a Git repository in the background");
+    assert!(!app.status_error);
+    assert!(operations.try_recv().is_err());
+    answer(&mut app, 2, automatic, Ok(GitResponse::Discovered(None)));
+    assert_eq!(app.status, "this project is not in a Git repository");
+}
+
+/// Key bindings skip the palette's availability check, so the workflows give
+/// its reason themselves, whichever state discovery is in.
+#[test]
+fn a_key_driven_refusal_gives_the_palettes_reason_in_every_state() {
+    let (mut app, operations) = discovery_app();
+    let initial = next_discovery(&operations);
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert_eq!(app.status, "Git repository discovery is still in progress");
+
+    answer(&mut app, 1, initial, Err(launch_failure()));
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    let reason = app
+        .command_capabilities()
+        .git_project
+        .reason()
+        .unwrap()
+        .to_owned();
+    assert!(reason.contains("discovery failed"), "{reason}");
+    assert_eq!(app.status, reason);
+}
+
+/// A `.git` Git never accepts, with something writing in it, must not be
+/// probed for as long as the writes go on. After a few misses in a row the
+/// monitor stops asking; `:git-refresh` or a found repository resets that.
+#[test]
+fn automatic_discovery_stops_after_repeated_misses_until_git_refresh() {
+    use super::git_workflows::MAX_AUTOMATIC_DISCOVERY_MISSES;
+
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let mut id = 1;
+    // Misses of both kinds count: a refusal and a plain "not a repository".
+    for miss in 0..MAX_AUTOMATIC_DISCOVERY_MISSES {
+        assert!(app.request_automatic_git_discovery(), "miss {miss}");
+        id += 1;
+        let result = if miss % 2 == 0 {
+            Err(launch_failure())
+        } else {
+            Ok(GitResponse::Discovered(None))
+        };
+        answer(&mut app, id, next_discovery(&operations), result);
+    }
+    assert!(!app.request_automatic_git_discovery());
+    assert!(operations.try_recv().is_err());
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(app.notifications.entries().is_empty());
+
+    // `:git-refresh` asks, and gives the monitor a fresh budget.
+    app.execute_command("git-refresh").unwrap();
+    id += 1;
+    answer(
+        &mut app,
+        id,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(app.request_automatic_git_discovery());
+    next_discovery(&operations);
+}
+
+/// The pending follow-up respects the cap too, so a change seen during the
+/// last allowed miss does not buy one more attempt.
+#[test]
+fn a_pending_follow_up_does_not_exceed_the_miss_cap() {
+    use super::git_workflows::MAX_AUTOMATIC_DISCOVERY_MISSES;
+
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let mut id = 1;
+    for _ in 1..MAX_AUTOMATIC_DISCOVERY_MISSES {
+        assert!(app.request_automatic_git_discovery());
+        id += 1;
+        answer(
+            &mut app,
+            id,
+            next_discovery(&operations),
+            Ok(GitResponse::Discovered(None)),
+        );
+    }
+    // The last allowed attempt, with a change seen while it runs.
+    assert!(app.request_automatic_git_discovery());
+    let last = next_discovery(&operations);
+    assert!(!app.request_automatic_git_discovery());
+    answer(&mut app, id + 1, last, Ok(GitResponse::Discovered(None)));
+    assert!(operations.try_recv().is_err(), "no follow-up past the cap");
+    assert!(!app.request_automatic_git_discovery());
+}
+
+/// The refresh after a repeat discovery reads only what is on screen; hidden
+/// files follow in one best-effort read of their own, so one that cannot be
+/// read does not fail the repository's first snapshot.
+fn assert_hidden_files_read_after_refresh(
+    operations: &Receiver<GitOperation>,
+    repository: &Repository,
+    hidden: &std::path::Path,
+) {
+    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&refresh, GitOperation::Refresh { repository: found, spec }
+            if found == repository && spec.staged_paths.is_empty()),
+        "{refresh:?}"
+    );
+    let read = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&read, GitOperation::StagedContents { repository: found, paths }
+            if found == repository && paths == &[hidden.to_path_buf()]),
+        "{read:?}"
+    );
+}
+
+/// The batch answer installs bases only for buffers still open when it
+/// arrives, like the single read it stands beside.
+#[test]
+fn a_batch_staged_read_installs_only_live_buffers() {
+    let (mut app, operations, automatic) = automatic_attempt();
+    let open = app.project_root.join("open.rs");
+    let closed = app.project_root.join("closed.rs");
+    app.buffers[0].path = Some(open.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        automatic,
+        Ok(GitResponse::Discovered(Some(repository))),
+    );
+    while operations.try_recv().is_ok() {}
+    let repository = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        3,
+        GitOperation::StagedContents {
+            repository,
+            paths: vec![open.clone(), closed.clone()],
+        },
+        Ok(GitResponse::StagedContents(vec![
+            (
+                open.clone(),
+                crate::git::BaseContent::Text("base\n".to_owned()),
+            ),
+            (
+                closed.clone(),
+                crate::git::BaseContent::Text("gone\n".to_owned()),
+            ),
+        ])),
+    );
+    assert!(app.git.tracks(&open));
+    assert!(!app.git.tracks(&closed));
 }

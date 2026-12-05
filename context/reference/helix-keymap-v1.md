@@ -603,12 +603,20 @@ never restart stopped sessions or take over an occupied attachment.
 ## Git discovery recovery
 
 `:git-refresh` remains an added Git command with its existing bindings. It
-refreshes an attached repository, or starts one asynchronous attempt after
-repository discovery failed. The shared registry keeps it unavailable during
-discovery and after authoritative repository absence. Other Git commands keep
-their repository requirement and expose the retained failure with a
-`:git-refresh` hint. No discovery retry runs automatically or on persistent
-session reattachment. The service-health report includes Git discovery state.
+refreshes an attached repository, or starts one asynchronous discovery attempt
+when none is attached: after discovery failed, and after it found the project
+outside Git, which may since have become a repository (#208). The shared
+registry keeps it unavailable only while discovery runs. Other Git commands
+keep their repository requirement and expose the retained failure, or the
+repository absence, with a `:git-refresh` hint; key-driven refusals carry it
+as well as the palette. A failed discovery is never retried automatically or
+on persistent session reattachment. After a clean absence, and while automatic
+Git refresh is on, the Git monitor watches the project root, and the `.git`
+directory once it exists, non-recursively. A change there starts a discovery
+whose result is not announced; a failure of that discovery counts as absence,
+and a change seen while a repeat discovery runs gets one more attempt. Five
+automatic misses in a row stop automatic discovery until `:git-refresh`. The
+service-health report includes Git discovery state.
 
 ## Configuration reload
 

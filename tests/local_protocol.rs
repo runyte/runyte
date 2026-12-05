@@ -589,11 +589,12 @@ async fn wait_for_frame(
         assert!(
             Instant::now() < deadline,
             "asynchronous state timed out after {ASYNC_STATE_TIMEOUT:?} while {waiting_for}; \
-             last frame id: {:?}, mode: {:?}, active buffer: {:?}, revision: {:?}",
+             last frame id: {:?}, mode: {:?}, active buffer: {:?}, revision: {:?}, status: {:?}",
             frame.id,
             frame.editor.mode,
             frame.active_buffer,
             frame.active_revision,
+            frame.editor.status,
         );
         tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
     }
@@ -6674,5 +6675,322 @@ async fn graphical_launch_targets_require_first_native_request_and_are_not_repla
         HostResponse::ShuttingDown
     ));
     wait_child(host.0.as_mut().unwrap()).await;
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn non_git_workspace(prefix: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "runyte-non-git-{prefix}-{}-{unique}-{sequence}",
+        std::process::id()
+    ));
+    fs::create_dir_all(root.join(".runyte")).unwrap();
+    fs::write(root.join("note.txt"), "base\n").unwrap();
+    fs::write(root.join("other.txt"), "other\n").unwrap();
+    root.canonicalize().unwrap()
+}
+
+fn init_git_repository(root: &Path) {
+    git(
+        root,
+        &[
+            "-c",
+            "init.defaultBranch=fixture-default",
+            "init",
+            "--quiet",
+        ],
+    );
+    git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(root, &["config", "user.name", "Runyte Test"]);
+    git(root, &["config", "user.email", "runyte@example.invalid"]);
+}
+
+#[tokio::test]
+async fn mux_session_picks_up_external_git_init_without_restarting() {
+    let root = non_git_workspace("external-init");
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut interactive = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut interactive).await,
+        HostResponse::Welcome { .. }
+    ));
+    let _ = next_idle_frame(&mut interactive).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git discovery to complete",
+        |frame| frame.editor.status.git_summary.is_none(),
+    )
+    .await;
+    assert_eq!(frame.editor.status.git_summary, None);
+
+    // Before `git init`, `Space g g` reports that the project is not in Git.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git rejection on Space g g",
+        |frame| {
+            frame
+                .editor
+                .status
+                .interaction_line
+                .contains("this project is not in a Git repository")
+        },
+    )
+    .await;
+    assert!(
+        frame
+            .editor
+            .status
+            .interaction_line
+            .contains(":git-refresh"),
+        "{}",
+        frame.editor.status.interaction_line
+    );
+    assert_eq!(frame.editor.status.git_summary, None);
+    for key in [' ', 'g', 'b'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    // The line names the keys it answers, so this cannot match the line the
+    // Space g g refusal left behind.
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git rejection on Space g b",
+        |frame| {
+            let line = &frame.editor.status.interaction_line;
+            line.contains("Space g b") && line.contains("not in a Git repository")
+        },
+    )
+    .await;
+
+    // External `git init` is detected automatically without reopening the host.
+    init_git_repository(&root);
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for status-line branch summary after external git init",
+        |frame| {
+            frame
+                .editor
+                .status
+                .git_summary
+                .as_deref()
+                .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+    assert!(frame.editor.status.git_summary.is_some());
+
+    // `Space g g` opens the changed-file list and `:git-refresh` / `:git-branches`
+    // / `:git-log` all work in the same persistent session.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for [git status] after external git init",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git status]")
+        },
+    )
+    .await;
+    let status_text = read_open_buffer_text(&mut interactive, "[git status]")
+        .await
+        .expect("[git status] buffer exists");
+    assert!(status_text.contains("note.txt"), "{status_text}");
+
+    invoke_when_current(&mut interactive, "git-refresh", frame).await;
+    let frame = resynchronized_frame(&mut interactive, "resynchronizing after git-refresh").await;
+    invoke_when_current(&mut interactive, "git-branches", frame).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for [git branches] after external git init",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git branches]")
+        },
+    )
+    .await;
+    let branches_text = read_open_buffer_text(&mut interactive, "[git branches]")
+        .await
+        .expect("[git branches] buffer exists");
+    assert!(branches_text.contains("main"), "{branches_text}");
+
+    git(&root, &["add", "note.txt"]);
+    git(&root, &["commit", "--quiet", "-m", "initial commit"]);
+    invoke_when_current(&mut interactive, "git-log", frame).await;
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for [git log] after external commit",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git log]")
+        },
+    )
+    .await;
+    let log_text = read_open_buffer_text(&mut interactive, "[git log]")
+        .await
+        .expect("[git log] buffer exists");
+    assert!(log_text.contains("initial commit"), "{log_text}");
+
+    interactive.send(&ClientRequest::Shutdown).await.unwrap();
+    assert_eq!(
+        semantic_response(&mut interactive).await,
+        HostResponse::ShuttingDown
+    );
+    let status = wait_child(host.0.as_mut().unwrap()).await;
+    assert!(status.success());
+    let _ = host.0.take();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn mux_session_with_disabled_monitor_rediscovers_via_git_refresh() {
+    let root = non_git_workspace("disabled-monitor");
+    let _ = test_runtime_dir();
+    let config_dir = TEST_RUNTIME
+        .get()
+        .unwrap()
+        .create_private_dir("disabled-monitor-config")
+        .unwrap();
+    let config_path = config_dir.join("config.yaml");
+    fs::write(
+        &config_path,
+        "lsp:\n  enable: false\ngit:\n  refresh_interval_seconds: 0\n",
+    )
+    .unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let child = bundled_runyte()
+        .args(["--serve", "--config"])
+        .arg(&config_path)
+        .arg("other.txt")
+        .current_dir(&root)
+        .env("XDG_RUNTIME_DIR", test_runtime_dir())
+        .env("XDG_CACHE_HOME", test_cache_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let Some(mut host) = wait_for_host_start(child, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut interactive = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut interactive).await,
+        HostResponse::Welcome { .. }
+    ));
+    let _ = next_idle_frame(&mut interactive).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git discovery to complete with monitor disabled",
+        |frame| frame.editor.status.git_summary.is_none(),
+    )
+    .await;
+    assert_eq!(frame.editor.status.git_summary, None);
+
+    // Reject before `git init`.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for non-Git rejection with automatic refresh disabled",
+        |frame| {
+            frame
+                .editor
+                .status
+                .interaction_line
+                .contains("this project is not in a Git repository")
+        },
+    )
+    .await;
+
+    // With automatic refresh off nothing watches for `git init`, and Git
+    // commands keep refusing with the hint until `:git-refresh` looks again.
+    init_git_repository(&root);
+    // Longer than the monitor's debounce, so a watch that should not exist
+    // would have had time to report.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let frame = resynchronized_frame(&mut interactive, "resynchronizing after git init").await;
+    assert_eq!(frame.editor.status.git_summary, None);
+    invoke_when_current(&mut interactive, "git-refresh", frame).await;
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for branch display after git-refresh with monitor disabled",
+        |frame| {
+            frame
+                .editor
+                .status
+                .git_summary
+                .as_deref()
+                .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for [git status] after git-refresh with monitor disabled",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git status]")
+                && frame
+                    .editor
+                    .status
+                    .git_summary
+                    .as_deref()
+                    .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+
+    interactive.send(&ClientRequest::Shutdown).await.unwrap();
+    assert_eq!(
+        semantic_response(&mut interactive).await,
+        HostResponse::ShuttingDown
+    );
+    let status = wait_child(host.0.as_mut().unwrap()).await;
+    assert!(status.success());
+    let _ = host.0.take();
     fs::remove_dir_all(root).unwrap();
 }
