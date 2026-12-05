@@ -163,6 +163,18 @@ impl Rectangle {
     }
 }
 
+/// Where a projected row's caret is shown. A row is a half-open range, so a
+/// forward row's head is the cell after the block; its caret belongs on the
+/// last cluster it selects, as Vim's does, so a one-column block looks one
+/// column wide and the view scrolls to the cell actually drawn.
+pub fn caret(text: &Text, range: Range) -> usize {
+    if range.anchor < range.head {
+        text.grapheme_floor(range.head - 1)
+    } else {
+        range.head
+    }
+}
+
 /// A final newline does not create an additional selectable block row.
 pub fn last_row(text: &Text) -> usize {
     let last = text.last_row();

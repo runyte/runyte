@@ -668,7 +668,7 @@ impl App {
             // An open search prompt scrolls to the match it would select, not
             // to the caret the selection still holds.
             let cursor = self.search_preview_head(pane_id, buffer_id).map_or_else(
-                || self.panes[&pane_id].cursor(&self.buffers[buffer_id]),
+                || self.shown_cursor(pane_id),
                 |head| self.buffers[buffer_id].position_of(head),
             );
             let soft_wrap = self.pane_soft_wrap(pane_id);

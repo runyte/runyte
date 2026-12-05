@@ -324,3 +324,94 @@ fn a_primary_caret_sharing_a_number_keeps_that_number_primary() {
     assert_eq!(selection.ranges().len(), 2);
     assert_eq!(selection.primary().head, 3);
 }
+
+/// The cells drawn as selected or caret on each of the first `rows` rows.
+fn drawn_block(app: &mut App, rows: usize) -> Vec<String> {
+    use crate::snapshot::{SnapshotRow, TextRole, TextRunKind};
+    let screen = crate::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 30,
+    };
+    let prepared = app.prepare_view(FrameGeometry {
+        screen,
+        editor: screen,
+        status: Default::default(),
+        message: Default::default(),
+    });
+    let snapshot = app.snapshot(&prepared);
+    snapshot.pane(0).unwrap().rows[..rows]
+        .iter()
+        .map(|row| {
+            let SnapshotRow::Text(row) = row else {
+                panic!("text row");
+            };
+            row.runs
+                .iter()
+                .map(|run| match run.kind {
+                    TextRunKind::Text {
+                        role: TextRole::Plain,
+                        ..
+                    } => ".".repeat(run.text.chars().count()),
+                    TextRunKind::Text {
+                        role: TextRole::Caret | TextRole::PrimaryCaret | TextRole::SecondaryCaret,
+                        ..
+                    } => "|".repeat(run.text.chars().count()),
+                    TextRunKind::Text { .. } => run.text.clone(),
+                    _ => String::new(),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_block_draws_its_caret_inside_the_rectangle_rather_than_one_column_past_it() {
+    let mut app = editor("abcd\nabcd\nabcd\n", 1);
+    keys(&mut app, "Ctrl-v j");
+    assert_eq!(ranges(&app), [(1, 2), (6, 7)]);
+    assert_eq!(drawn_block(&mut app, 3), [".|..", ".|..", "...."]);
+    keys(&mut app, "l");
+    assert_eq!(drawn_block(&mut app, 3), [".b|.", ".b|.", "...."]);
+    // Left of the anchor the caret was already on the rectangle's left edge.
+    keys(&mut app, "h h");
+    assert_eq!(drawn_block(&mut app, 3), ["|b..", "|b..", "...."]);
+    // The caret covers a whole multi-character cluster at the right edge.
+    let mut app = editor("ae\u{301}c\nabc\n", 0);
+    keys(&mut app, "l Ctrl-v j");
+    assert_eq!(drawn_block(&mut app, 2), [".||.", ".|."]);
+}
+
+#[test]
+fn scrolling_and_the_ruler_follow_the_drawn_block_caret() {
+    let line = "a".repeat(400);
+    let mut app = editor_with(
+        &format!("{line}\n{line}\n"),
+        10,
+        "editor:\n  soft_wrap: false\n",
+    );
+    keys(&mut app, "Ctrl-v j 2 9 0 l");
+    drawn_block(&mut app, 2);
+    assert!(app.active().scroll_col > 200, "{}", app.active().scroll_col);
+    // Moving the head back left keeps it right of the anchor, so the block
+    // stays forward; the view must scroll to the caret's own column, not to
+    // the cell after it.
+    keys(&mut app, "1 5 0 h");
+    let drawn = drawn_block(&mut app, 2);
+    assert_eq!(app.active().scroll_col, 150, "{drawn:?}");
+    assert!(drawn[1].starts_with('|'), "{drawn:?}");
+    let screen = crate::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 30,
+    };
+    let prepared = app.prepare_view(FrameGeometry {
+        screen,
+        editor: screen,
+        status: Default::default(),
+        message: Default::default(),
+    });
+    assert_eq!(app.snapshot(&prepared).status.cursor.col, 150);
+}

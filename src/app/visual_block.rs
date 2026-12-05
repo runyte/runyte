@@ -127,6 +127,24 @@ impl App {
         })
     }
 
+    /// Whether this pane is showing a visual block, whose half-open rows
+    /// draw their caret on the last selected cluster (`block::caret`).
+    pub(crate) fn visual_block_shown(&self, pane: usize) -> bool {
+        pane == self.active_pane && self.valid_block().is_some()
+    }
+
+    /// The pane's primary caret where it is drawn, for scrolling and the
+    /// ruler. Commands keep reading the selection's own head.
+    pub(crate) fn shown_cursor(&self, pane: usize) -> crate::buffer::Position {
+        let view = &self.panes[&pane];
+        let buffer = &self.buffers[view.buffer];
+        if self.visual_block_shown(pane) {
+            buffer.position_of(block::caret(buffer.text(), view.selection.primary()))
+        } else {
+            view.cursor(buffer)
+        }
+    }
+
     /// Starts, keeps or ends the rectangle after a mode or selection change.
     /// Leaving the mode restores the corners as an ordinary range, so `v`,
     /// `V` and Escape continue from Vim's anchor and cursor.
