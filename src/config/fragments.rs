@@ -381,6 +381,13 @@ fn yaml_files(directory: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// The `keybinds.d` files beside the configuration file at `path`, in the
+/// order a load reads them.
+pub(crate) fn key_files(path: &Path) -> Result<Vec<PathBuf>> {
+    let directory = path.parent().unwrap_or(Path::new("."));
+    yaml_files(&directory.join(KEYBINDS_DIRECTORY))
+}
+
 fn read(path: &Path) -> Result<String> {
     Config::read_source(path).with_context(|| format!("failed to read config {}", path.display()))
 }

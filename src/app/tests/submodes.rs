@@ -3,7 +3,11 @@ use super::*;
 use crate::{config::Config, input::InputEvent, keymap::KeySequence};
 
 fn app() -> App {
-    let config: Config = serde_yaml::from_str(
+    configured_app(false)
+}
+
+fn configured_app(leave_on_failure: bool) -> App {
+    let mut config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
 modes:
@@ -25,9 +29,13 @@ keys:
       F8: trim-trailing-whitespace
       F9: selection-redo
       F10: pane-focus-left
+      F11: goto-definition
 "#,
     )
     .unwrap();
+    if leave_on_failure {
+        config.modes.as_mut().unwrap()["delete-pending"]["leave-on-failure"] = true.into();
+    }
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -686,4 +694,121 @@ fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
     // The submode's null leaves Normal's own `i` alone.
     press(&mut app, "i");
     assert_eq!(app.mode, Mode::Insert);
+}
+
+#[test]
+fn opted_in_submodes_cancel_failed_input_and_preserve_pending_input() {
+    for keys in [
+        "d h",
+        "d F7",
+        "d F8",
+        "d F9",
+        "d F10",
+        "d f z",
+        "d F12",
+        "d F11",
+        "9 9 9 9 9 9 d 2 w",
+    ] {
+        let mut app = configured_app(true);
+        let before = app.active_buffer().text().to_string();
+        press(&mut app, keys);
+        assert_eq!(app.active_buffer().text().to_string(), before, "{keys}");
+        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"), "{keys}");
+    }
+    for keys in ["d 3", "d f"] {
+        let mut app = configured_app(true);
+        press(&mut app, keys);
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some("delete-pending"),
+            "{keys}"
+        );
+    }
+}
+
+#[test]
+fn failure_policy_inherits_overrides_and_works_without_a_hook() {
+    for (property, expected) in [("null", "normal"), ("false", "pending")] {
+        let config: Config = serde_yaml::from_str(&format!(
+            r#"
+editor: {{scratch_markdown: false}}
+modes:
+  policy: {{leave-on-failure: true}}
+  pending: {{inherits: policy, leave-on-failure: {property}}}
+keys:
+  bind:
+    normal:
+      F6: {{action: mode-enter, arg: pending, keep-count: true, keep-register: true}}
+    pending:
+      h: move-left
+      f: find-next-char
+      g g: move-file-start
+"#
+        ))
+        .unwrap();
+        for keys in ["F6 h", "F6 f z", "F6 g x", "F6 x"] {
+            let mut app = App::new(config.clone(), None).unwrap();
+            app.insert_text("abc");
+            app.active_mut()
+                .replace_selection(crate::selection::Selection::point(0));
+            press(&mut app, keys);
+            assert_eq!(
+                app.binding_mode_name().as_deref(),
+                Some(expected),
+                "{keys}: {property}"
+            );
+            assert_eq!(app.active_buffer().text().to_string(), "abc");
+        }
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("abc");
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(1));
+        press(&mut app, "F6 h");
+        assert_eq!(app.binding_mode_name().as_deref(), Some("pending"));
+        assert_eq!(app.active().selection.primary().head, 0);
+    }
+}
+
+#[test]
+fn failed_submode_returns_to_exact_source_without_carried_prefixes() {
+    let mut app = configured_app(true);
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "v 3 d F12");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("select"));
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    assert!(app.grammar.pending_count().is_none());
+    assert_eq!(app.selected_register, '"');
+    press(&mut app, "l");
+    assert_eq!(app.active().selection.primary().head, 1);
+}
+
+#[test]
+fn failure_policy_consumes_unbound_input_before_pass_through() {
+    for policy in ["pass-to-buffer", "overwrite"] {
+        for key in ["x", "Ctrl-a"] {
+            let config: Config = serde_yaml::from_str(&format!(
+                r#"
+editor: {{scratch_markdown: false}}
+modes:
+  pending: {{leave-on-failure: true, unbound-keys: {policy}}}
+keys:
+  bind:
+    normal:
+      F6: {{action: mode-enter, arg: pending}}
+"#
+            ))
+            .unwrap();
+            let mut app = App::new(config, None).unwrap();
+            app.insert_text("abc");
+            app.active_mut()
+                .replace_selection(crate::selection::Selection::point(0));
+            press(&mut app, &format!("F6 {key}"));
+            assert_eq!(
+                app.binding_mode_name().as_deref(),
+                Some("normal"),
+                "{policy}: {key}"
+            );
+            assert_eq!(app.active_buffer().text().to_string(), "abc");
+        }
+    }
 }

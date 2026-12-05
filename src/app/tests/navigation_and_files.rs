@@ -3845,6 +3845,7 @@ fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
             text: "xy".into(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     app.selected_register = 'a';
@@ -3864,4 +3865,37 @@ fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
     assert!(app.status_error);
     assert_eq!(app.active_buffer().to_string(), "");
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn counted_line_yank_keeps_directory_payload_in_step_with_text() {
+    let root = crate::test_support::TestRuntimeRoot::new("directory-counted-line-yank").unwrap();
+    let source = root.join("source");
+    let destination = root.join("destination");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&destination).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(source.join(name), name).unwrap();
+    }
+    let mut app = App::new(Config::default(), Some(source)).unwrap();
+    app.active_mut().replace_selection(Selection::point(2));
+    let before = app.active().selection.clone();
+    let execution = crate::command::CommandExecutionContext::resolved(
+        std::num::NonZeroUsize::new(2).unwrap(),
+        None,
+    );
+    app.execute(CommandInvocation::editor(EditorCommand::YankLines, execution).unwrap())
+        .unwrap();
+    assert_eq!(app.active().selection, before);
+    app.open_file(destination).unwrap();
+    app.execute_editor_command(EditorCommand::DirectoryPaste)
+        .unwrap();
+    assert_eq!(app.active_buffer().to_string(), "a.txt\nb.txt\n");
+    let plan = app.active_buffer().directory_plan().unwrap();
+    assert_eq!(plan.operations().len(), 2);
+    assert!(
+        plan.operations()
+            .iter()
+            .all(|op| matches!(op, FsOperation::Copy { .. }))
+    );
 }

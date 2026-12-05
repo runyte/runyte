@@ -318,6 +318,40 @@ pub struct WorkspaceSearchTarget {
 /// wrappable. Layout retention has its own bounded budget in `wrap::Cache`.
 pub const SOFT_WRAP_LINE_LIMIT: usize = 64_000_000;
 
+/// The last Visual area of a buffer, as `gv` restores it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct VisualMark {
+    /// The binding mode that owned the area, resolved again on use.
+    pub mode: String,
+    pub anchor: usize,
+    pub head: usize,
+    /// A Visual-block area whose right edge follows each row's end.
+    pub to_end: bool,
+}
+
+/// Positions that follow edits to their buffer, mapped through every applied
+/// transaction, including undo and redo. Replacing the whole text forgets
+/// them, and readers clamp them to the current length.
+#[derive(Clone, Debug, Default)]
+struct EditorMarks {
+    visual: Option<VisualMark>,
+    insert: Option<usize>,
+}
+
+impl EditorMarks {
+    fn map(&mut self, transaction: &Transaction) {
+        use crate::text::Assoc;
+        // Both corners name characters, so each follows its character.
+        if let Some(visual) = self.visual.as_mut() {
+            visual.anchor = transaction.map_offset(visual.anchor, Assoc::After);
+            visual.head = transaction.map_offset(visual.head, Assoc::After);
+        }
+        if let Some(insert) = self.insert.as_mut() {
+            *insert = transaction.map_offset(*insert, Assoc::After);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Buffer {
     text: Text,
@@ -345,6 +379,9 @@ pub struct Buffer {
     /// They are kept newest-last while the action is live, then reversed into
     /// the order in which undo must apply them when the checkpoint is closed.
     undo_group: Option<Vec<Transaction>>,
+    /// Editor positions that follow this buffer's edits: the last Visual
+    /// area for `gv` and where Insert last ended for `gi`.
+    marks: EditorMarks,
     revision_guards: Vec<Weak<AtomicBool>>,
     /// What the file looked like when this buffer last agreed with it.
     ///
@@ -1929,6 +1966,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -1971,6 +2009,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: Some(disk_state),
             disk_generation: 1,
@@ -2129,6 +2168,8 @@ impl Buffer {
         self.disk_state = Some(state.clone());
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -2189,6 +2230,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2244,6 +2286,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2284,6 +2327,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2371,6 +2415,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2402,6 +2447,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2433,6 +2479,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2464,6 +2511,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2500,6 +2548,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2530,6 +2579,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2560,6 +2610,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2599,6 +2650,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2630,6 +2682,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2663,6 +2716,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2695,6 +2749,7 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2903,6 +2958,8 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         debug_assert_eq!(rows.len(), self.text.len_lines());
         self.kind = BufferKind::WorkspaceSearch {
             query: query.into(),
@@ -3016,6 +3073,8 @@ impl Buffer {
         );
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3155,6 +3214,7 @@ impl Buffer {
         let directory_before = self.is_directory().then(|| self.text.to_string());
         self.invalidate_revision_guards();
         let revert = self.text.apply(transaction);
+        self.marks.map(transaction);
         if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
             directory.reconcile(&before, &self.text.to_string());
         }
@@ -3219,6 +3279,29 @@ impl Buffer {
         self.undo_with_transactions().is_some()
     }
 
+    pub fn visual_mark(&self) -> Option<VisualMark> {
+        let len = self.text.len_chars();
+        self.marks.visual.clone().map(|mut mark| {
+            mark.anchor = mark.anchor.min(len);
+            mark.head = mark.head.min(len);
+            mark
+        })
+    }
+
+    pub fn set_visual_mark(&mut self, mark: VisualMark) {
+        self.marks.visual = Some(mark);
+    }
+
+    pub fn insert_mark(&self) -> Option<usize> {
+        self.marks
+            .insert
+            .map(|offset| offset.min(self.text.len_chars()))
+    }
+
+    pub fn set_insert_mark(&mut self, offset: usize) {
+        self.marks.insert = Some(offset);
+    }
+
     /// Undoes one checkpoint and returns the inverse transactions in the
     /// order they were applied, so editor selections can follow the text.
     pub(crate) fn undo_with_transactions(&mut self) -> Option<Vec<Transaction>> {
@@ -3232,6 +3315,7 @@ impl Buffer {
             let directory_before = self.is_directory().then(|| self.text.to_string());
             self.invalidate_revision_guards();
             let revert = self.text.apply(transaction);
+            self.marks.map(transaction);
             if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
                 directory.reconcile(&before, &self.text.to_string());
             }
@@ -3259,6 +3343,7 @@ impl Buffer {
             let directory_before = self.is_directory().then(|| self.text.to_string());
             self.invalidate_revision_guards();
             let revert = self.text.apply(transaction);
+            self.marks.map(transaction);
             if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
                 directory.reconcile(&before, &self.text.to_string());
             }
@@ -3293,6 +3378,8 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = prepared.text;
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.layout = prepared.layout;
         self.longest_line = prepared.longest_line;
         self.undo.clear();
@@ -3312,6 +3399,8 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         // Alignment survives a reprojection, but the width it centres does
         // not: new text is a new block.
         self.layout = self.layout.remeasured(text);
@@ -3568,6 +3657,8 @@ impl Buffer {
         self.disk_state = Some(disk_state);
         self.invalidate_revision_guards();
         self.text = Text::from_str(&contents);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3713,6 +3804,8 @@ impl Buffer {
             .reload(view)?;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3732,6 +3825,8 @@ impl Buffer {
             .refresh_baseline_preserving_order(&text, show_hidden)?;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3795,6 +3890,8 @@ impl Buffer {
         self.opened_link_count = 0;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&contents);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3825,6 +3922,8 @@ impl Buffer {
     pub fn set_text(&mut self, value: &str) {
         self.invalidate_revision_guards();
         self.text = Text::from_str(value);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;

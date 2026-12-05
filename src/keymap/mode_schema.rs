@@ -16,6 +16,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Parent binding table searched after this mode's own bindings.",
     },
     Property {
+        name: "use-bindings",
+        values: "Up to 64 declared mode names; null or [] imports none",
+        default: "none",
+        meaning: "Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports.",
+    },
+    Property {
         name: "unbound-keys",
         values: "pass-to-buffer, overwrite, report; null resets to the default",
         default: "report",
@@ -29,9 +35,21 @@ pub const PROPERTIES: &[Property] = &[
     },
     Property {
         name: "selection-extent",
-        values: "characterwise, linewise; null inherits",
+        values: "characterwise, linewise, block; null inherits",
         default: "inherited value, or characterwise",
-        meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend.",
+        meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend.",
+    },
+    Property {
+        name: "leave-on-failure",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Return from a submode after failed, no-op or unbound input, without running its hook.",
+    },
+    Property {
+        name: "insert-exit-previous",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row.",
     },
     Property {
         name: "after-each",

@@ -333,6 +333,25 @@ fn walk_word_backward(
     (anchor, head)
 }
 
+/// The previous word end is strictly before the current grapheme. Inspect
+/// whole graphemes so combining marks cannot become word ends on their own.
+pub(super) fn word_end_backward(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+    let mut at = buffer.grapheme_floor(offset);
+    while at > 0 {
+        at = buffer.previous_grapheme(at);
+        // Vim treats an empty logical line as a word-motion stop.
+        if buffer.line_len(buffer.offset_to_row(at)) == 0 {
+            return at;
+        }
+        let class = word_class_at(buffer, at, long).unwrap_or(0);
+        let next = buffer.next_grapheme(at);
+        if class != 0 && word_class_at(buffer, next, long) != Some(class) {
+            return at;
+        }
+    }
+    0
+}
+
 pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
     // The end found must lie past the whole character under the caret, not
     // on a mark of its own that reads as the end of its word.
@@ -553,6 +572,42 @@ pub(super) fn trailing_whitespace_changes_iter(
     })
 }
 
+/// Vim's opt-in exclusive motion rule at the start of a later row. Ordinary
+/// half-open selections never pass through this projection.
+pub(super) fn exclusive_motion_selection(buffer: &Buffer, selection: &Selection) -> Selection {
+    let mut all_linewise = true;
+    let mut adjusted = selection.transform(|range| {
+        let origin_row = buffer.offset_to_row(range.anchor);
+        let target_row = buffer.offset_to_row(range.head);
+        if target_row <= origin_row || range.head != buffer.line_to_offset(target_row) {
+            all_linewise = false;
+            return range;
+        }
+        let start = buffer.line_to_offset(origin_row);
+        let end = start + buffer.line_len(origin_row);
+        let first = (start..end)
+            .find(|offset| {
+                buffer
+                    .char_at(*offset)
+                    .is_some_and(|ch| !matches!(ch, ' ' | '\t'))
+            })
+            .unwrap_or(end);
+        if range.anchor <= first {
+            Range::new(start, range.head)
+        } else {
+            all_linewise = false;
+            Range::new(
+                range.anchor,
+                buffer.line_to_offset(target_row - 1) + buffer.line_len(target_row - 1),
+            )
+        }
+    });
+    if all_linewise {
+        adjusted = adjusted.with_extent(crate::selection::SelectionExtent::Linewise);
+    }
+    adjusted
+}
+
 /// An operative span without changing the selection's reversible endpoints.
 /// The final row separator belongs to linewise delete/register policy, rather
 /// than this content projection. Half-open endpoints retain their exclusivity.
@@ -562,7 +617,7 @@ pub(super) fn selection_span(
     semantics: super::SelectionSemantics,
     mode_linewise: bool,
 ) -> (Offset, Offset) {
-    let half_open = semantics == super::SelectionSemantics::HalfOpen;
+    let half_open = semantics.is_half_open();
     if mode_linewise {
         let last = if half_open && !range.is_empty() {
             range.to() - 1
@@ -817,9 +872,13 @@ fn move_offset_unsnapped(
         Motion::WordForward => word_forward_kind(buffer, offset, false),
         Motion::WordBack => word_back_kind(buffer, offset, false),
         Motion::WordEnd => word_end(buffer, offset, false),
+        Motion::WordEndBackward => word_end_backward(buffer, offset, false),
+        Motion::LongWordEndBackward => word_end_backward(buffer, offset, true),
         Motion::LongWordForward => word_forward_kind(buffer, offset, true),
         Motion::LongWordBack => word_back_kind(buffer, offset, true),
         Motion::LongWordEnd => word_end(buffer, offset, true),
+        Motion::NextParagraphBoundary => paragraph_boundary(buffer, offset, true),
+        Motion::PreviousParagraphBoundary => paragraph_boundary(buffer, offset, false),
         Motion::NextParagraph => next_paragraph(buffer, offset),
         Motion::PreviousParagraph => previous_paragraph(buffer, offset),
         Motion::FirstNonWhitespace => {
@@ -876,4 +935,42 @@ pub(super) fn previous_paragraph(buffer: &Buffer, offset: Offset) -> Offset {
         row -= 1;
     }
     buffer.line_to_offset(row)
+}
+
+/// Last logical line, excluding only the empty sentinel after a final newline.
+pub(super) fn last_document_row(buffer: &Buffer) -> usize {
+    let last = buffer.last_row();
+    if last > 0 && buffer.line_to_offset(last) == buffer.len_chars() {
+        last - 1
+    } else {
+        last
+    }
+}
+
+/// Paragraph boundaries are empty lines, not whitespace-only lines. Leave
+/// the current run of empty lines first, then stop at the next empty line.
+pub(super) fn paragraph_boundary(buffer: &Buffer, offset: Offset, forward: bool) -> Offset {
+    let last = last_document_row(buffer);
+    let mut row = buffer.offset_to_row(offset).min(last);
+    let mut in_text = buffer.line_len(row) > 0;
+    loop {
+        if forward {
+            if row == last {
+                return buffer.row_end_offset(last, false);
+            }
+            row += 1;
+        } else {
+            if row == 0 {
+                return 0;
+            }
+            row -= 1;
+        }
+        if buffer.line_len(row) == 0 {
+            if in_text {
+                return buffer.line_to_offset(row);
+            }
+        } else {
+            in_text = true;
+        }
+    }
 }

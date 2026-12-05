@@ -719,6 +719,7 @@ impl App {
         let result = self.handle_frontend_input(input, true, true);
         self.plugin_physical_input = previous;
         self.apply_mode_selection_extent();
+        self.record_visual_mark();
         result
     }
 
@@ -860,6 +861,18 @@ impl App {
         approval: bool,
         fresh: bool,
     ) -> Result<()> {
+        self.settle_one_command_mode();
+        let result = self.handle_frontend_input_owned(input, approval, fresh);
+        self.settle_one_command_mode();
+        result
+    }
+
+    fn handle_frontend_input_owned(
+        &mut self,
+        input: InputEvent,
+        approval: bool,
+        fresh: bool,
+    ) -> Result<()> {
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
@@ -935,18 +948,26 @@ impl App {
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
-        self.handle_input_inner(input, true)
+        let result = self.handle_input_inner(input, true);
+        // Macros and `.` leave Visual areas for `gv` as typed keys do.
+        self.record_visual_mark();
+        result
     }
 
     fn handle_input_inner(&mut self, input: InputEvent, replaying: bool) -> Result<()> {
         if self.describe_key.is_some() {
             self.capture_described_input(input);
+            self.settle_one_command_mode();
             return Ok(());
+        }
+        if !matches!(input, InputEvent::Pointer(_)) {
+            self.begin_one_command_input();
         }
         self.begin_change_input(&input);
         self.capturing_change_input = true;
         let result = self.with_selection_action(|app| app.handle_input_action(input, replaying));
         self.capturing_change_input = false;
+        self.settle_one_command_mode();
         self.finish_change_input(result.is_ok());
         result
     }
@@ -2653,7 +2674,7 @@ impl App {
         }
     }
 
-    fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
+    pub(super) fn handle_editor_input(&mut self, mut input: InputEvent) -> Result<()> {
         if let InputEvent::Key(key) = input
             && self.cancel_submode(key)
         {
@@ -2702,174 +2723,212 @@ impl App {
             let resuming_program = self.grammar.program_description().is_some();
             let context = GrammarContext::new(self.mode, self.key_binding_scope(), &self.keymap)
                 .with_binding_mode(self.current_binding_mode())
+                .with_submode(self.submode_return.is_some())
                 .with_recording_macro(self.recording_macro.is_some())
                 .with_register(self.selected_register)
                 .with_explicit_register(
                     self.change_register_prefix.is_some() || self.selected_register != '"',
                 );
-            let GrammarOutput {
-                intents,
+            let output = self.grammar.translate(input, context)?;
+            let Some(next) = self.run_editor_program(
+                output,
+                typed_character,
+                configured_description.as_deref(),
+                resuming_program,
+            )?
+            else {
+                return Ok(());
+            };
+            input = next;
+        }
+    }
+
+    /// Executes an acknowledged grammar output. Character and prompt operands
+    /// use this same path so tails, hooks and undo ownership finish only once.
+    pub(super) fn run_editor_program(
+        &mut self,
+        output: GrammarOutput,
+        typed_character: Option<char>,
+        configured_description: Option<&str>,
+        resuming_program: bool,
+    ) -> Result<Option<InputEvent>> {
+        let GrammarOutput {
+            intents,
+            reprocess,
+            post_action,
+            resolved_binding,
+        } = output;
+        if self.grammar.program_description().is_some()
+            && self.grammar.awaiting_character() != Some(EditorCommand::SelectRegister)
+        {
+            self.note_change_binding();
+        }
+        let resolved_macro = intents
+            .iter()
+            .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
+        if !resuming_program && self.grammar.program_description().is_some() {
+            // The program owns the captured prefix, including across operand
+            // waits. An unused prefix must not escape into the next binding.
+            self.selected_register = '"';
+        }
+        if self.grammar.program_description().is_none() {
+            self.finish_program_undo(false);
+        }
+        // Counted programs must finish their accepting step before their
+        // tail. Reserve bounded atomic work up front instead of letting
+        // singleton macro scheduling defer repetitions past that tail.
+        let program_repetitions = self.grammar.program_repetitions();
+        let atomic = program_repetitions.is_some() && self.macro_replay.is_some();
+        if atomic
+            && !self
+                .grammar
+                .program_reserved_for(self.macro_replay_generation)
+            && !self
+                .reserve_macro_replay_program_work(program_repetitions.as_deref().unwrap_or(&[]))
+        {
+            self.reset_program_input();
+            return Ok(None);
+        }
+        if self.macro_replay.is_some() {
+            self.grammar
+                .reserve_program_for(self.macro_replay_generation);
+        }
+        if self.grammar.program_description().is_some() && self.program_undo.is_none() {
+            self.begin_program_undo();
+        }
+        let previous_executing = self.executing_program;
+        self.executing_program = self.program_undo.is_some();
+        let previous_atomic = self.atomic_program_replay;
+        self.atomic_program_replay |= atomic;
+        let result = (|| -> Result<Option<CommandOutcome>> {
+            let mut command_outcome = None;
+            let mut pending_intents = intents.into_iter();
+            let mut next = pending_intents.next();
+            while let Some(intent) = next {
+                if self.grammar.take_hook_ready()
+                    && self.macro_replay.is_some()
+                    && !self.reserve_macro_replay_program_work(
+                        &self.grammar.program_repetitions().unwrap_or_default(),
+                    )
+                {
+                    self.reset_program_input();
+                    break;
+                }
+                self.sequence_halted = false;
+                command_outcome = self
+                    .apply_editor_intent(intent, typed_character)?
+                    .or(command_outcome);
+                self.reconcile_search_selection_presentation();
+                if self.prompt_operand.is_some()
+                    && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))
+                {
+                    break;
+                }
+                if self.status_error
+                    || self.sequence_halted
+                    || self.should_quit
+                    || self.workspace_switch.is_some()
+                    || matches!(
+                        command_outcome,
+                        Some(
+                            CommandOutcome::UserError(_)
+                                | CommandOutcome::Unavailable(_)
+                                | CommandOutcome::Confirmation(_)
+                                | CommandOutcome::Prompt(_)
+                                | CommandOutcome::AsynchronousRequest(_)
+                        )
+                    )
+                {
+                    if self.status_error
+                        || self.sequence_halted
+                        || matches!(
+                            command_outcome,
+                            Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
+                        )
+                    {
+                        self.leave_failed_submode();
+                    }
+                    self.reset_program_input();
+                    self.finish_deferred_program_undo();
+                    if let Some(replay) = self.macro_replay.as_mut() {
+                        replay.commands.clear();
+                    }
+                    break;
+                }
+                next = match pending_intents.next() {
+                    Some(intent) => Some(intent),
+                    None => self
+                        .grammar
+                        .next_program_intent(self.current_binding_mode())?,
+                };
+            }
+            Ok(command_outcome)
+        })();
+        self.atomic_program_replay = previous_atomic;
+        self.executing_program = previous_executing;
+        let command_outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                self.reset_program_input();
+                return Err(error);
+            }
+        };
+        if let Some(operand) = self.prompt_operand.as_mut() {
+            operand.output = Some(GrammarOutput {
+                intents: Vec::new(),
                 reprocess,
                 post_action,
                 resolved_binding,
-            } = self.grammar.translate(input, context)?;
-            if self.grammar.program_description().is_some()
-                && self.grammar.awaiting_character() != Some(EditorCommand::SelectRegister)
-            {
-                self.note_change_binding();
-            }
-            let resolved_macro = intents
-                .iter()
-                .any(|intent| matches!(intent, EditorIntent::Macro(_, _)));
-            if !resuming_program && self.grammar.program_description().is_some() {
-                // The program owns the captured prefix, including across operand
-                // waits. An unused prefix must not escape into the next binding.
-                self.selected_register = '"';
-            }
-            if self.grammar.program_description().is_none() {
-                self.finish_program_undo(false);
-            }
-            // Counted programs must finish their accepting step before their
-            // tail. Reserve bounded atomic work up front instead of letting
-            // singleton macro scheduling defer repetitions past that tail.
-            let program_repetitions = self.grammar.program_repetitions();
-            let atomic = program_repetitions.is_some() && self.macro_replay.is_some();
-            if atomic
-                && !self
-                    .grammar
-                    .program_reserved_for(self.macro_replay_generation)
-                && !self.reserve_macro_replay_program_work(
-                    program_repetitions.as_deref().unwrap_or(&[]),
+            });
+            operand.description = configured_description.map(str::to_owned);
+            return Ok(None);
+        }
+        if self.grammar.awaiting_character().is_some() {
+            self.active_mut().program_owner = Some(self.program_owner());
+            self.grammar
+                .retain_operand_context(resolved_binding, post_action, reprocess);
+            return Ok(None);
+        }
+        if let Some(command) = self
+            .macro_replay
+            .as_mut()
+            .and_then(|r| r.commands.last_mut())
+        {
+            command.program_undo = self.program_undo.take();
+        } else {
+            self.finish_program_undo(!self.status_error && !self.sequence_halted);
+        }
+        let modal_input = self.uses_modal_input();
+        self.grammar.complete(post_action, modal_input);
+        if let Some((sequence, target)) = resolved_binding {
+            let outcome = command_outcome.unwrap_or_else(|| {
+                if self.status_error {
+                    CommandOutcome::UserError(self.status.clone())
+                } else {
+                    CommandOutcome::Completed
+                }
+            });
+            if !resolved_macro
+                && !matches!(
+                    outcome,
+                    CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
                 )
             {
-                self.reset_program_input();
-                return Ok(());
+                self.note_tutorial_action(target.id(), &sequence.to_string());
             }
-            if self.macro_replay.is_some() {
-                self.grammar
-                    .reserve_program_for(self.macro_replay_generation);
-            }
-            if self.grammar.program_description().is_some() && self.program_undo.is_none() {
-                self.begin_program_undo();
-            }
-            let previous_executing = self.executing_program;
-            self.executing_program = self.program_undo.is_some();
-            let previous_atomic = self.atomic_program_replay;
-            self.atomic_program_replay |= atomic;
-            let result = (|| -> Result<Option<CommandOutcome>> {
-                let mut command_outcome = None;
-                let mut pending_intents = intents.into_iter();
-                let mut next = pending_intents.next();
-                while let Some(intent) = next {
-                    if self.grammar.take_hook_ready()
-                        && self.macro_replay.is_some()
-                        && !self.reserve_macro_replay_program_work(
-                            &self.grammar.program_repetitions().unwrap_or_default(),
-                        )
-                    {
-                        self.reset_program_input();
-                        break;
-                    }
-                    self.sequence_halted = false;
-                    command_outcome = self
-                        .apply_editor_intent(intent, typed_character)?
-                        .or(command_outcome);
-                    self.reconcile_search_selection_presentation();
-                    if self.status_error
-                        || self.sequence_halted
-                        || self.should_quit
-                        || self.workspace_switch.is_some()
-                        || matches!(
-                            command_outcome,
-                            Some(
-                                CommandOutcome::UserError(_)
-                                    | CommandOutcome::Unavailable(_)
-                                    | CommandOutcome::Confirmation(_)
-                                    | CommandOutcome::Prompt(_)
-                                    | CommandOutcome::AsynchronousRequest(_)
-                            )
-                        )
-                    {
-                        self.reset_program_input();
-                        self.finish_deferred_program_undo();
-                        if let Some(replay) = self.macro_replay.as_mut() {
-                            replay.commands.clear();
-                        }
-                        break;
-                    }
-                    next = match pending_intents.next() {
-                        Some(intent) => Some(intent),
-                        None => self
-                            .grammar
-                            .next_program_intent(self.current_binding_mode())?,
-                    };
-                }
-                Ok(command_outcome)
-            })();
-            self.atomic_program_replay = previous_atomic;
-            self.executing_program = previous_executing;
-            let command_outcome = match result {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    self.reset_program_input();
-                    return Err(error);
-                }
-            };
-            if self.grammar.awaiting_character().is_some() {
-                self.active_mut().program_owner = Some(self.program_owner());
-                self.grammar
-                    .retain_operand_context(resolved_binding, post_action, reprocess);
-                return Ok(());
-            }
-            if let Some(command) = self
-                .macro_replay
-                .as_mut()
-                .and_then(|r| r.commands.last_mut())
-            {
-                command.program_undo = self.program_undo.take();
-            } else {
-                self.finish_program_undo(!self.status_error && !self.sequence_halted);
-            }
-            let modal_input = self.uses_modal_input();
-            self.grammar.complete(post_action, modal_input);
-            if let Some((sequence, target)) = resolved_binding {
-                let outcome = command_outcome.unwrap_or_else(|| {
-                    if self.status_error {
-                        CommandOutcome::UserError(self.status.clone())
-                    } else {
-                        CommandOutcome::Completed
-                    }
-                });
-                if !resolved_macro
-                    && !matches!(
-                        outcome,
-                        CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
-                    )
-                {
-                    self.note_tutorial_action(target.id(), &sequence.to_string());
-                }
-                self.report_completed_action(
-                    &sequence.to_string(),
-                    configured_description
-                        .as_deref()
-                        .unwrap_or_else(|| target.description()),
-                    outcome,
-                );
-            }
-            if let Some(mode) = self.grammar.preferred_mode()
-                && self.uses_modal_input()
-            {
-                self.set_editing_role(mode);
-            }
-
-            let Some(next) = reprocess else {
-                return Ok(());
-            };
-            if !self.accepts_text_input() {
-                return Ok(());
-            }
-            input = next;
+            self.report_completed_action(
+                &sequence.to_string(),
+                configured_description.unwrap_or_else(|| target.description()),
+                outcome,
+            );
         }
+        if let Some(mode) = self.grammar.preferred_mode()
+            && self.uses_modal_input()
+        {
+            self.set_editing_role(mode);
+        }
+
+        Ok(reprocess.filter(|_| self.accepts_text_input()))
     }
 
     pub(crate) fn pristine_search_selection(&self, pane: usize) -> bool {
@@ -3016,6 +3075,8 @@ impl App {
                         crate::command::CommandId::Editor(
                             EditorCommand::RepeatLastChange
                                 | EditorCommand::ReplayMacro
+                                | EditorCommand::ReplayMacroOrLast
+                                | EditorCommand::ReplayLastMacro
                                 | EditorCommand::ReplayDefaultMacro
                         )
                     )
@@ -3028,7 +3089,13 @@ impl App {
                     self.sequence_halted = true;
                     return Ok(None);
                 }
-                let (register, extend) = self.grammar.step_overrides();
+                let (register, extend, exclusive) = self.grammar.step_overrides();
+                if exclusive.is_some()
+                    && !crate::keymap::program::supports_exclusive(self.key_binding_scope())
+                {
+                    self.action_failed("exclusive is unavailable in this view");
+                    return Ok(None);
+                }
                 if extend.is_some()
                     && !invocation
                         .id()
@@ -3060,15 +3127,64 @@ impl App {
                 let before = (observable_editor_effect && self.grammar.has_pending_hook())
                     .then(|| self.binding_effect());
                 let previous_extend = std::mem::replace(&mut self.step_extend, extend);
-                let result = self.execute(invocation);
-                if result.is_ok()
+                let resolved_exclusive =
+                    self.resolve_motion_exclusivity(exclusive, invocation.id());
+                let previous_exclusive =
+                    std::mem::replace(&mut self.step_exclusive, resolved_exclusive);
+                let exclusive_origin = (self.step_exclusive && self.motion_extends()).then(|| {
+                    (
+                        self.active_pane,
+                        self.active().buffer,
+                        self.active().selection.clone(),
+                    )
+                });
+                let block_motion = self.block_extent_mode()
+                    && invocation
+                        .id()
+                        .descriptor()
+                        .is_some_and(|d| d.supports_extend);
+                let result = if block_motion {
+                    let command = match invocation.id() {
+                        crate::command::CommandId::Editor(command) => Some(command),
+                        _ => None,
+                    };
+                    self.run_block_motion(command, |app| app.execute(invocation))
+                } else {
+                    self.execute(invocation)
+                };
+                let exclusive_moved = exclusive_origin
+                    .as_ref()
+                    .filter(|_| self.motion_extends())
+                    .map(|(pane, buffer, selection)| {
+                        *pane == self.active_pane
+                            && *buffer == self.active().buffer
+                            && selection.ranges() != self.active().selection.ranges()
+                    });
+                if exclusive_moved == Some(true)
+                    && result.is_ok()
                     && !self.status_error
                     && !self.sequence_halted
-                    && before.is_none_or(|before| before != self.binding_effect())
+                {
+                    let selection = super::movement::exclusive_motion_selection(
+                        self.active_buffer(),
+                        &self.active().selection,
+                    );
+                    self.active_mut().replace_selection(selection);
+                    self.active_mut()
+                        .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
+                }
+                if result.is_ok()
+                    && self.prompt_operand.is_none()
+                    && !self.status_error
+                    && !self.sequence_halted
+                    && exclusive_moved.unwrap_or_else(|| {
+                        before.is_none_or(|before| before != self.binding_effect())
+                    })
                 {
                     self.grammar.note_binding_effect();
                 }
                 self.step_extend = previous_extend;
+                self.step_exclusive = previous_exclusive;
                 if extend == Some(false)
                     && result.is_ok()
                     && !self.status_error
@@ -3123,7 +3239,23 @@ impl App {
                 }
             }
             EditorIntent::Notice(notice) => {
+                if self.command_mode.is_some()
+                    && matches!(
+                        notice,
+                        GrammarNotice::BindingNoEffect
+                            | GrammarNotice::CountOverflow
+                            | GrammarNotice::SequenceCancelled
+                            | GrammarNotice::NoBinding(_)
+                            | GrammarNotice::CharacterInputCancelled
+                            | GrammarNotice::ExpectedCharacter
+                            | GrammarNotice::InvalidRegister { .. }
+                            | GrammarNotice::UnavailableBinding { .. }
+                    )
+                {
+                    self.change_register_prefix = None;
+                }
                 match notice {
+                    GrammarNotice::BindingNoEffect => self.leave_failed_submode(),
                     GrammarNotice::PendingSequence(sequence) => {
                         self.status(format!("{sequence} …"))
                     }
@@ -3134,6 +3266,7 @@ impl App {
                     GrammarNotice::SequenceCancelled => self.status("key sequence cancelled"),
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
+                        self.leave_failed_submode();
                     }
                     GrammarNotice::AwaitingCharacter(_)
                     | GrammarNotice::AwaitingSecondCharacter { .. }
@@ -4560,6 +4693,15 @@ impl App {
     }
 
     fn execute_editor_command_count(&mut self, command: EditorCommand, count: usize) -> Result<()> {
+        self.execute_editor_command_with_address(command, count, None)
+    }
+
+    fn execute_editor_command_with_address(
+        &mut self,
+        command: EditorCommand,
+        count: usize,
+        address: Option<usize>,
+    ) -> Result<()> {
         self.note_change_command(command);
         use EditorCommand as Command;
         let role = match command {
@@ -4743,6 +4885,7 @@ impl App {
                 self.push_jump();
                 self.motion(Motion::FileStart);
             }
+            Command::MoveLastLine => self.goto_document_line(address),
             Command::MoveFileEnd => {
                 self.push_jump();
                 self.motion(Motion::FileEnd);
@@ -4753,21 +4896,35 @@ impl App {
             Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward, command),
             Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
             Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
+            Command::GotoNextParagraphBoundary => self.motion(Motion::NextParagraphBoundary),
+            Command::GotoPreviousParagraphBoundary => {
+                self.motion(Motion::PreviousParagraphBoundary)
+            }
             Command::GotoNextParagraph => self.motion(Motion::NextParagraph),
             Command::GotoPreviousParagraph => self.motion(Motion::PreviousParagraph),
-            Command::FindNextChar
+            Command::FindNextCharOnLine
+            | Command::FindPreviousCharOnLine
+            | Command::FindTillNextCharOnLine
+            | Command::FindTillPreviousCharOnLine
+            | Command::FindNextChar
             | Command::FindPreviousChar
             | Command::FindTillNextChar
             | Command::FindTillPreviousChar
             | Command::ReplaceChar
+            | Command::BlockReplace
+            | Command::ReplaceCharacters
             | Command::SurroundAdd
             | Command::SurroundReplace
             | Command::SurroundDelete
             | Command::SelectRegister
+            | Command::InsertRegister
             | Command::RecordMacro
-            | Command::ReplayMacro => {
+            | Command::ReplayMacro
+            | Command::ReplayMacroOrLast => {
                 unreachable!("character-taking commands are intercepted before execution")
             }
+            Command::RepeatFind => self.repeat_character_find(false, count),
+            Command::RepeatFindReverse => self.repeat_character_find(true, count),
             Command::StopMacroRecording => self.stop_macro_recording(),
             Command::RecordDefaultMacro => self.record_default_macro(),
             Command::RepeatLastChange => {
@@ -4776,11 +4933,17 @@ impl App {
             Command::ReplayDefaultMacro => {
                 self.replay_macro(DEFAULT_MACRO_REGISTER, 1)?;
             }
+            Command::ReplayLastMacro => {
+                self.replay_last_macro(1)?;
+            }
             Command::ListMacros => self.open_macro_list(),
             Command::PageUp => self.motion(Motion::PageUp),
             Command::PageDown => self.motion(Motion::PageDown),
             Command::HalfPageUp => self.motion(Motion::HalfPageUp),
             Command::HalfPageDown => self.motion(Motion::HalfPageDown),
+            Command::InsertCounted => {
+                self.action_failed("insert-counted requires a position argument")
+            }
             Command::AppendAfter => self.enter_insert(true),
             Command::InsertLineStart => {
                 self.motion(Motion::LineStart);
@@ -4799,6 +4962,14 @@ impl App {
             Command::OpenLineBelow => self.open_line(false),
             Command::OpenLineAbove => self.open_line(true),
             Command::ToggleCase => self.toggle_case(),
+            Command::Lowercase => self.change_case(Some(false)),
+            Command::Uppercase => self.change_case(Some(true)),
+            Command::MoveWordEndBackward => self.motion(Motion::WordEndBackward),
+            Command::MoveLongWordEndBackward => self.motion(Motion::LongWordEndBackward),
+            Command::CutCharacters => self.cut_characters(count, false),
+            Command::CutCharactersForChange => self.cut_characters(count, true),
+            Command::ToggleCaseCharacters => self.toggle_case_characters(count),
+            Command::YankLines => self.yank_lines(count),
             Command::SelectionUndo => self.restore_selection_history(false),
             Command::SelectionRedo => self.restore_selection_history(true),
             Command::Undo => self.undo(),
@@ -4824,6 +4995,7 @@ impl App {
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
             }
+            Command::Reindent => self.reindent(),
             Command::Indent => self.indent(false),
             Command::Unindent => self.indent(true),
             Command::ToggleComments => self.toggle_comments(),
@@ -4837,10 +5009,36 @@ impl App {
             Command::ExtendLineBelow => self.extend_line(true),
             Command::SelectAll => self.select_all(),
             Command::MatchBracket => self.match_bracket(),
+            Command::MatchPair => self.match_pair(),
             Command::CollapseSelectionStart => self.collapse_selection_raw(true),
             Command::CollapseSelectionHead => self.collapse_selection_raw(false),
             Command::CollapseSelection => self.collapse_selection(),
             Command::FlipSelection => self.flip_selection(),
+            Command::BlockSwitchCorner => self.block_switch_corner(false),
+            Command::BlockSwitchCornerHorizontal => self.block_switch_corner(true),
+            Command::BlockCut => self.block_cut(false),
+            Command::BlockChange => self.block_cut(true),
+            Command::BlockYank => self.block_yank(),
+            Command::BlockPut => self.block_put(count),
+            Command::BlockInsert => self.block_insert(false),
+            Command::BlockAppend => self.block_insert(true),
+            Command::BlockLowercase => {
+                self.block_change_case(super::visual_block::BlockCase::Lower)
+            }
+            Command::BlockUppercase => {
+                self.block_change_case(super::visual_block::BlockCase::Upper)
+            }
+            Command::BlockToggleCase => {
+                self.block_change_case(super::visual_block::BlockCase::Toggle)
+            }
+            Command::BlockIndent => self.block_shift(false, count),
+            Command::BlockUnindent => self.block_shift(true, count),
+            Command::NumberIncrement => self.add_to_numbers(count as i128, false),
+            Command::NumberDecrement => self.add_to_numbers(-(count as i128), false),
+            Command::NumberIncrementProgressive => self.add_to_numbers(count as i128, true),
+            Command::NumberDecrementProgressive => self.add_to_numbers(-(count as i128), true),
+            Command::SelectLastVisual => self.select_last_visual(),
+            Command::InsertAtLastInsert => self.insert_at_last_insert(),
             Command::ExpandSyntaxSelection => self.expand_syntax_selection()?,
             Command::ShrinkSyntaxSelection => self.shrink_syntax_selection()?,
             Command::SelectSyntaxParent => {
@@ -4917,6 +5115,8 @@ impl App {
             Command::SelectInsideBackticks => {
                 self.select_delimiter(Some(DelimiterPair::Backticks), SyntaxObjectPart::Inside)?
             }
+            Command::SelectInsideTag => self.select_tag_object(TextObjectPart::Inside, count),
+            Command::SelectAroundTag => self.select_tag_object(TextObjectPart::Around, count),
             Command::SelectInsideWord => self.select_word_object(false, TextObjectPart::Inside),
             Command::SelectAroundWord => self.select_word_object(false, TextObjectPart::Around),
             Command::SelectInsideLongWord => self.select_word_object(true, TextObjectPart::Inside),
@@ -4980,6 +5180,15 @@ impl App {
             Command::FormatTable => self.format_selected_tables(),
             Command::Search => self.open_prompt(PromptKind::Search(SearchMode::Insensitive)),
             Command::SearchRegex => self.open_prompt(PromptKind::Search(SearchMode::Regex)),
+            Command::SearchCursorForward | Command::SearchCursorBackward => {
+                self.open_cursor_search(command, count);
+            }
+            Command::SearchCursorWordForward | Command::SearchCursorWordBackward => {
+                self.search_cursor_word(command == Command::SearchCursorWordBackward, count);
+            }
+            Command::SearchCursorRepeat | Command::SearchCursorReverse => {
+                self.repeat_cursor_search(command == Command::SearchCursorReverse, count);
+            }
             Command::SearchNext => self.repeat_search(false),
             Command::SearchPrevious => self.repeat_search(true),
             Command::SearchExtendNext => self.extend_search(false),
@@ -5313,6 +5522,9 @@ impl App {
         match action {
             Some(Action::Accept) => {
                 let kind = self.prompt_kind;
+                if matches!(kind, PromptKind::CursorSearch { .. }) {
+                    return self.accept_cursor_search();
+                }
                 if kind == PromptKind::FinderPath
                     && self
                         .finder_path_hints()
@@ -5357,7 +5569,7 @@ impl App {
                             SettingValue::Integer(number)
                         }
                         SettingType::Text => SettingValue::Text(value),
-                        SettingType::Grammar
+                        SettingType::KeyPreset
                         | SettingType::Boolean
                         | SettingType::Theme
                         | SettingType::SessionStrip
@@ -5782,6 +5994,9 @@ impl App {
     }
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
+        if self.prompt_operand.is_some() {
+            self.cancel_prompt_operand();
+        }
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
         self.abandon_search_preview();
@@ -5809,11 +6024,15 @@ impl App {
     }
 
     pub(super) fn close_prompt(&mut self) {
+        if self.prompt_operand.is_some() {
+            self.cancel_prompt_operand();
+            return;
+        }
         self.cancel_selection_prompt();
         self.finish_prompt();
     }
 
-    fn finish_prompt(&mut self) {
+    pub(super) fn finish_prompt(&mut self) {
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
         self.abandon_search_preview();
@@ -5876,14 +6095,18 @@ impl App {
         let policy = self.source_unbound_key_policy(mode, name);
         if policy != crate::keymap::mode_graph::UnboundKeys::Report {
             let buffer = &self.buffers[buffer_id];
-            let append = policy == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
-                && self
+            let retreat = policy == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+                && (self
                     .append_insert
                     .as_ref()
-                    .is_some_and(|append| append.buffer == buffer_id);
+                    .is_some_and(|append| append.buffer == buffer_id)
+                    || self.keymap.mode_graph().is_some_and(|graph| {
+                        self.source_binding_mode(mode, name)
+                            .is_some_and(|id| graph.insert_exit_previous(id))
+                    }));
             selection.transform(|range| {
                 let mut head = range.head;
-                if append {
+                if retreat {
                     // The caret never steps back across the row start, so an
                     // append that ended on a fresh line stays on that line.
                     let row = buffer.offset_to_row(head);
@@ -5970,7 +6193,11 @@ impl App {
             return true;
         }
         let buffer = self.active().buffer;
+        let mut block_return = None;
         if self.accepts_text_input() {
+            self.record_insert_mark();
+            self.finish_counted_insert();
+            block_return = self.finish_block_insert();
             self.commit_edit_checkpoint(buffer);
         }
         self.replace_session = None;
@@ -5986,10 +6213,16 @@ impl App {
         }
         self.set_editing_role(mode);
         self.grammar.reset_prefix();
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
+        }
         true
     }
 
     fn fit_selection_for_normal_mode(&mut self) {
+        self.record_insert_mark();
+        self.finish_counted_insert();
+        let block_return = self.finish_block_insert();
         let buffer = self.active().buffer;
         let selection = self.normal_mode_selection(
             buffer,
@@ -6001,10 +6234,16 @@ impl App {
         self.active_mut().replace_selection(selection);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
+        }
         self.dismiss_popups();
     }
 
     pub(super) fn enter_normal_mode(&mut self) {
+        self.record_insert_mark();
+        self.finish_counted_insert();
+        let block_return = self.finish_block_insert();
         let buffer_id = self.active().buffer;
         if self.accepts_text_input() {
             self.commit_edit_checkpoint(buffer_id);
@@ -6025,11 +6264,14 @@ impl App {
                 .active_mut()
                 .mark_selection_semantics(SelectionSemantics::Runyte),
         }
+        if let Some(caret) = block_return {
+            self.return_from_block_insert(caret);
+        }
         self.grammar.reset_prefix();
         self.dismiss_popups();
     }
 
-    fn enter_insert(&mut self, after: bool) {
+    pub(super) fn enter_insert(&mut self, after: bool) {
         if !self.require_editing_role(Mode::Insert) {
             return;
         }
@@ -6243,7 +6485,45 @@ impl App {
         parameters: InvocationParameters,
         execution: CommandExecutionContext,
     ) -> Result<()> {
+        let origin = (command.descriptor().supports_extend
+            && self.active_terminal().is_none()
+            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion)
+            .then(|| {
+                (
+                    self.active_pane,
+                    self.active().buffer,
+                    self.active().selection.clone(),
+                )
+            });
+        let result = self.execute_editor_invocation_inner(command, parameters, execution);
+        if let Some((pane, buffer, selection)) = origin
+            && !(self.step_exclusive && self.motion_extends())
+            && pane == self.active_pane
+            && buffer == self.active().buffer
+            && selection.ranges() != self.active().selection.ranges()
+            && result.is_ok()
+            && !self.status_error
+            && !self.sequence_halted
+        {
+            self.active_mut()
+                .mark_selection_semantics(SelectionSemantics::Runyte);
+        }
+        result
+    }
+
+    fn execute_editor_invocation_inner(
+        &mut self,
+        command: EditorCommand,
+        parameters: InvocationParameters,
+        execution: CommandExecutionContext,
+    ) -> Result<()> {
         self.finish_atomic_line_selection(command);
+        if let (EditorCommand::ModeEnter, InvocationParameters::OneCommandMode(name)) =
+            (command, &parameters)
+        {
+            self.enter_one_command_mode(name);
+            return Ok(());
+        }
         if let (EditorCommand::ModeEnter, InvocationParameters::TemporaryMode(name)) =
             (command, &parameters)
         {
@@ -6261,6 +6541,20 @@ impl App {
             (command, &parameters)
         {
             self.enter_named_binding_mode(name);
+            return Ok(());
+        }
+        if command == EditorCommand::InsertCounted
+            && let InvocationParameters::OptionalText(Some(position)) = &parameters
+        {
+            if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                self.action_failed("counted insertion needs a text buffer");
+            } else if let Some(reason) = self.active_buffer().read_only_reason() {
+                self.action_failed(reason);
+            } else {
+                self.with_selection_action(|app| {
+                    app.start_counted_insert(position, execution.repetitions())
+                });
+            }
             return Ok(());
         }
         if command == EditorCommand::InsertText
@@ -6283,7 +6577,7 @@ impl App {
             .is_some_and(|arg| arg.replaces_prompt())
             && let InvocationParameters::OptionalText(Some(value)) = &parameters
         {
-            self.execute_supplied_prompt(command, value);
+            self.execute_supplied_prompt(command, value, execution.repetitions());
             return Ok(());
         }
         if command == EditorCommand::ShowHelp && self.directory_tree.focused {
@@ -6479,7 +6773,9 @@ impl App {
                         )?;
                         return Ok(());
                     }
-                    EditorCommand::ReplaceChar => {
+                    EditorCommand::ReplaceChar
+                    | EditorCommand::ReplaceCharacters
+                    | EditorCommand::BlockReplace => {
                         self.action_failed(format!(
                             "replace character needs a buffer · {} shows this pane's again",
                             self.binding_label(EditorCommand::LeaveTerminal)
@@ -6499,7 +6795,38 @@ impl App {
                 }
             }
             match command {
+                EditorCommand::FindNextCharOnLine
+                | EditorCommand::FindPreviousCharOnLine
+                | EditorCommand::FindTillNextCharOnLine
+                | EditorCommand::FindTillPreviousCharOnLine => {
+                    if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                        self.find_character_on_line(
+                            character,
+                            matches!(
+                                command,
+                                EditorCommand::FindNextCharOnLine
+                                    | EditorCommand::FindTillNextCharOnLine
+                            ),
+                            matches!(
+                                command,
+                                EditorCommand::FindTillNextCharOnLine
+                                    | EditorCommand::FindTillPreviousCharOnLine
+                            ),
+                            execution.repetitions(),
+                        );
+                    } else {
+                        self.action_failed("line character find needs a text buffer");
+                    }
+                }
                 EditorCommand::ReplaceChar => self.replace_with_char(character),
+                EditorCommand::BlockReplace => self.block_replace(character),
+                EditorCommand::ReplaceCharacters => {
+                    if crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                        self.replace_characters(execution.repetitions(), character);
+                    } else {
+                        self.action_failed("replace characters needs a text buffer");
+                    }
+                }
                 EditorCommand::SurroundAdd => self.surround_add(character),
                 EditorCommand::SurroundReplace => {
                     let replacement = execution
@@ -6547,9 +6874,14 @@ impl App {
                     }
                 }
                 EditorCommand::SelectRegister => self.select_register(character),
+                EditorCommand::InsertRegister => self.insert_register(character),
                 EditorCommand::RecordMacro => self.start_macro_recording(character),
-                EditorCommand::ReplayMacro => {
-                    self.replay_macro(character, execution.repetitions())?;
+                EditorCommand::ReplayMacro | EditorCommand::ReplayMacroOrLast => {
+                    if command == EditorCommand::ReplayMacroOrLast && character == '@' {
+                        self.replay_last_macro(execution.repetitions())?;
+                    } else {
+                        self.replay_macro(character, execution.repetitions())?;
+                    }
                 }
                 _ => unreachable!("validated invocation owns a character-taking command"),
             }
@@ -6561,6 +6893,12 @@ impl App {
                 )?;
             }
             return Ok(());
+        }
+
+        if command == EditorCommand::MoveLastLine {
+            return self.with_selection_action(|app| {
+                app.execute_editor_command_with_address(command, 1, execution.count())
+            });
         }
 
         if let Some(line) = execution.count()
@@ -6585,14 +6923,42 @@ impl App {
         if command == EditorCommand::RepeatLastChange {
             return self.repeat_last_change(execution.count());
         }
-        if command == EditorCommand::ReplayDefaultMacro {
+        if matches!(
+            command,
+            EditorCommand::ReplayDefaultMacro | EditorCommand::ReplayLastMacro
+        ) {
             self.change_unit = None;
-            self.replay_macro(DEFAULT_MACRO_REGISTER, execution.repetitions())?;
+            if command == EditorCommand::ReplayLastMacro {
+                self.replay_last_macro(execution.repetitions())?;
+            } else {
+                self.replay_macro(DEFAULT_MACRO_REGISTER, execution.repetitions())?;
+            }
             return Ok(());
         }
         if matches!(
             command,
-            EditorCommand::TerminalPaste
+            EditorCommand::SearchCursorForward
+                | EditorCommand::SearchCursorBackward
+                | EditorCommand::SearchCursorWordForward
+                | EditorCommand::SearchCursorWordBackward
+                | EditorCommand::SearchCursorRepeat
+                | EditorCommand::SearchCursorReverse
+                | EditorCommand::RepeatFind
+                | EditorCommand::RepeatFindReverse
+                | EditorCommand::SelectInsideTag
+                | EditorCommand::SelectAroundTag
+                | EditorCommand::CutCharacters
+                | EditorCommand::CutCharactersForChange
+                | EditorCommand::ToggleCaseCharacters
+                | EditorCommand::YankLines
+                | EditorCommand::BlockIndent
+                | EditorCommand::BlockUnindent
+                | EditorCommand::BlockPut
+                | EditorCommand::NumberIncrement
+                | EditorCommand::NumberDecrement
+                | EditorCommand::NumberIncrementProgressive
+                | EditorCommand::NumberDecrementProgressive
+                | EditorCommand::TerminalPaste
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
                 | EditorCommand::PasteAfterOrReplace
@@ -7587,6 +7953,7 @@ mod extent_parity_tests {
                     text: "R".into(),
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
                 super::super::editing::Paste::Replace,
                 line,

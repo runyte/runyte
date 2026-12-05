@@ -27,6 +27,17 @@ pub(super) struct TemporaryMode {
     scope: BindingScope,
 }
 
+/// A mode excursion that survives prefixes, operators and prompts until one
+/// complete command has finished. Independent of selection-gesture lifetime.
+#[derive(Clone, Debug)]
+pub(super) struct OneCommandMode {
+    origin: TemporaryMode,
+    entry: Option<String>,
+    started: bool,
+    replay_generation: Option<u64>,
+    replay_depth: usize,
+}
+
 /// Observable editor effects for hook completion, separate from lossy selection history.
 #[derive(PartialEq, Eq)]
 pub(super) struct BindingEffect {
@@ -106,7 +117,109 @@ impl App {
         }
     }
 
+    pub(super) fn enter_one_command_mode(&mut self, name: &str) {
+        self.counted_insert = None;
+        self.block_insert = None;
+        let from_text = self.accepts_text_input();
+        let origin = self
+            .command_mode
+            .as_ref()
+            .map(|frame| frame.origin.clone())
+            .unwrap_or_else(|| self.temporary_mode_origin());
+        self.enter_named_binding_mode(name);
+        if !self.status_error && !self.sequence_halted {
+            if from_text && self.mode == Mode::Normal && self.active_terminal().is_none() {
+                let buffer = self.active_buffer();
+                let selection = self.active().selection.transform(|range| {
+                    crate::selection::Range::point(buffer.clamp_offset(range.head, false))
+                });
+                self.active_mut().replace_selection(selection);
+            }
+            self.submode_return = None;
+            self.command_mode = Some(OneCommandMode {
+                origin,
+                entry: self.binding_mode_name(),
+                started: false,
+                replay_generation: None,
+                replay_depth: 0,
+            });
+        }
+    }
+
+    pub(super) fn begin_one_command_input(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.as_mut()
+            && !frame.started
+        {
+            frame.started = true;
+            frame.replay_generation = self
+                .macro_replay
+                .as_ref()
+                .map(|_| self.macro_replay_generation);
+            frame.replay_depth = self
+                .macro_replay
+                .as_ref()
+                .map_or(0, |replay| replay.frames.len());
+        }
+    }
+
+    pub(super) fn settle_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        let Some(frame) = self.command_mode.as_ref() else {
+            return;
+        };
+        if !frame.started {
+            return;
+        }
+        if self.macro_replay.is_some()
+            && frame
+                .replay_generation
+                .is_some_and(|generation| generation != self.macro_replay_generation)
+        {
+            self.command_mode = None;
+            return;
+        }
+        if matches!(self.mode, Mode::Command | Mode::Select)
+            || self.jump.is_some()
+            || self.has_input_overlay()
+            || self.grammar.command_in_progress()
+            || self.change_register_prefix.is_some()
+            || self.macro_replay.as_ref().is_some_and(|replay| {
+                !replay.commands.is_empty() || replay.frames.len() > frame.replay_depth
+            })
+        {
+            return;
+        }
+        let at_entry = self.binding_mode_name() == frame.entry;
+        let at_root = self.current_binding_mode()
+            == self
+                .keymap
+                .named_mode_for(self.mode, self.key_binding_scope());
+        if !at_entry && !at_root && !matches!(self.mode, Mode::Insert | Mode::Replace) {
+            return;
+        }
+        self.submode_return = None;
+        self.finish_one_command_mode();
+    }
+
+    pub(super) fn finish_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.take()
+            && !matches!(self.mode, Mode::Insert | Mode::Replace)
+        {
+            self.restore_binding_mode(frame.origin.mode, frame.origin.name.as_deref());
+        }
+    }
+
     pub(super) fn discard_departed_temporary_mode(&mut self) {
+        if self.command_mode.as_ref().is_some_and(|frame| {
+            frame.origin.pane != self.active_pane
+                || frame.origin.destination != self.active().destination()
+                || frame.origin.scope != self.key_binding_scope()
+        }) {
+            self.command_mode = None;
+        }
+
         if self.carried_prefix_owner.as_ref().is_some_and(|origin| {
             origin.pane != self.active_pane
                 || origin.destination != self.active().destination()
@@ -203,6 +316,22 @@ impl App {
         self.reenter_carried_mode(mode, name);
     }
 
+    pub(super) fn leave_failed_submode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if !self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.leave_on_failure(id))
+        }) {
+            return;
+        }
+        if let Some(origin) = self.submode_return.take() {
+            self.reset_program_input();
+            self.selected_register = '"';
+            self.restore_binding_mode(origin.mode, origin.name.as_deref());
+        }
+    }
+
     pub(super) fn cancel_submode(&mut self, key: crate::input::KeyStroke) -> bool {
         if key != crate::input::KeyStroke::plain(crate::input::KeyCode::Escape)
             || !self.grammar.pending_sequence().is_empty()
@@ -279,6 +408,7 @@ impl App {
 
     /// Explicit role entry, including Normal→Normal when leaving a submode.
     pub(super) fn set_editing_role(&mut self, mode: Mode) {
+        let from_text = self.accepts_text_input();
         if self.panes.contains_key(&self.active_pane) {
             self.discard_departed_temporary_mode();
         }
@@ -297,6 +427,13 @@ impl App {
             && let Some(id) = self.keymap.named_mode_for(mode, self.key_binding_scope())
         {
             self.remember_binding_mode(id);
+        }
+        // Paths that leave Insert without finishing it drop the copies, so a
+        // later, unrelated Insert on the same row cannot replicate.
+        if !self.accepts_text_input() {
+            self.block_insert = None;
+        } else if !from_text {
+            self.insert_mark_pending = true;
         }
     }
 
@@ -341,6 +478,22 @@ impl App {
             self.append_insert = None;
             self.dismiss_popups();
         }
+    }
+
+    /// Whether `enter_named_binding_mode` would find a mode called `name`
+    /// for the active buffer type.
+    pub(super) fn named_mode_available(&self, name: &str) -> bool {
+        let scope = self.key_binding_scope();
+        let kind = if scope == BindingScope::Global || matches!(scope, BindingScope::Plugin(_)) {
+            "text"
+        } else {
+            scope.name()
+        };
+        self.keymap.mode_graph().is_some_and(|graph| {
+            graph
+                .entry_mode(kind, name)
+                .is_some_and(|id| graph.editing_role(kind, id).is_some())
+        })
     }
 
     pub(super) fn enter_named_binding_mode(&mut self, argument: &str) {
@@ -402,6 +555,7 @@ impl App {
     }
 
     pub(super) fn apply_mode_selection_extent(&mut self) {
+        self.apply_block_extent();
         if self.mode_forces_linewise_extent()
             && self.active_terminal().is_none()
             && !self.directory_tree.focused
@@ -458,7 +612,7 @@ impl App {
             .unwrap_or_else(|| self.mode.label())
     }
 
-    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+    pub(super) fn source_binding_mode(&self, mode: Mode, name: Option<&str>) -> Option<ModeId> {
         name.and_then(|name| self.keymap.mode_graph()?.id(name))
             .or_else(|| {
                 if mode == self.mode {
@@ -467,6 +621,10 @@ impl App {
                     self.keymap.named_mode_for(mode, self.key_binding_scope())
                 }
             })
+    }
+
+    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+        self.source_binding_mode(mode, name)
             .and_then(|id| self.keymap.mode_graph()?.get(id))
             .map(|mode| mode.unbound_keys())
             .unwrap_or_else(|| {
@@ -492,6 +650,9 @@ impl App {
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
+        self.counted_insert = None;
+        self.block_insert = None;
+        self.command_mode = None;
         self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();
         let retained = self

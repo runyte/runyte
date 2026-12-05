@@ -75,6 +75,12 @@ fn addresses_text(command: C) -> bool {
         command,
         C::Search
             | C::SearchRegex
+            | C::SearchCursorForward
+            | C::SearchCursorBackward
+            | C::SearchCursorWordForward
+            | C::SearchCursorWordBackward
+            | C::SearchCursorRepeat
+            | C::SearchCursorReverse
             | C::SearchNext
             | C::SearchPrevious
             | C::SearchExtendNext
@@ -119,6 +125,8 @@ const MEDIA: &[C] = &[
     C::RecordDefaultMacro,
     C::StopMacroRecording,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ReplayDefaultMacro,
     C::ListMacros,
 ];
@@ -245,6 +253,8 @@ const TERMINAL: &[C] = &[
     C::RecordMacro,
     C::ReplayDefaultMacro,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ScrollViewDown,
     C::ScrollViewUp,
     C::SelectAll,

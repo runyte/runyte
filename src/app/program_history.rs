@@ -66,6 +66,7 @@ impl App {
     }
 
     pub(super) fn reset_program_input(&mut self) {
+        self.discard_prompt_operand();
         self.change_register_prefix = None;
         self.finish_program_undo(false);
         self.grammar.reset();

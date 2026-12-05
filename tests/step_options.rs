@@ -21,6 +21,12 @@ fn invalid_step_options_roll_back_only_the_bad_binding() {
         "{action: yank, register: ab}",
         "{action: yank, register: null}",
         "{action: yank, extend: true}",
+        "{action: yank, exclusive: true}",
+        "{action: move-right, exclusive: backward}",
+        "{action: repeat-find, exclusive: sideways}",
+        "{action: move-right, exclusive: null}",
+        "{action: move-right, exclusive: 'true'}",
+        "{if: {mode: normal}, then: [yank], else: [], exclusive: true}",
         "{action: move-right, extend: 'true'}",
         "{action: move-right, extend: null}",
         "{if: {mode: normal}, then: [yank], else: [], count: 1}",
@@ -152,4 +158,120 @@ fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
         panic!()
     };
     assert_eq!(binding.program, copy.program);
+}
+
+#[test]
+fn exclusive_motion_options_round_trip_and_reject_nontext_selections() {
+    let source = "modes: {custom: {inherits: normal}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {F6: [{action: move-right, exclusive: true, extend: true}, {action: move-left, exclusive: false, extend: false}, {action: repeat-find, exclusive: backward}]}}}";
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    let compiled = configured::compile_configuration(&config, default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let key = KeySequence::parse("F6").unwrap();
+    let Lookup::Exact(binding) = compiled.keymap.lookup(Mode::Normal, &key) else {
+        panic!()
+    };
+    let description = discovery::binding_steps(binding, BindingScope::Global);
+    assert!(description.contains("exclusive: true"));
+    assert!(description.contains("exclusive: false"));
+    assert!(description.contains("exclusive: backward"));
+    let exported = runyte::keymap::export::yaml(&compiled.keymap).unwrap();
+    let reloaded: Config = serde_yaml::from_str(&exported).unwrap();
+    let roundtrip = configured::compile_configuration(&reloaded, default_keymap());
+    assert!(roundtrip.errors.is_empty(), "{:?}", roundtrip.errors);
+    let Lookup::Exact(copy) = roundtrip.keymap.lookup(Mode::Normal, &key) else {
+        panic!()
+    };
+    assert_eq!(binding.program, copy.program);
+    for scope in ["media", "terminal", "directory-tree"] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "keys: {{bind: {{{scope}: {{F6: {{action: move-right, exclusive: true}}}}}}}}"
+        ))
+        .unwrap();
+        let compiled = configured::compile_configuration(&config, default_keymap());
+        assert!(
+            compiled
+                .errors
+                .iter()
+                .any(|error| error.contains("exclusive")),
+            "{scope}: {:?}",
+            compiled.errors
+        );
+    }
+}
+
+#[test]
+fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
+    use runyte::{
+        headless::HeadlessEditor,
+        input::InputEvent,
+        selection::{Range, Selection},
+        test_support::OwnedTempDir,
+        text::Transaction,
+    };
+    for (steps, text, heads, expected) in [
+        (
+            "[{action: move-left, count: 3, extend: true, exclusive: true}, cut-selection]",
+            "abcdef\n",
+            vec![4],
+            "aef\n",
+        ),
+        (
+            "[{action: move-word-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![0],
+            "two\n",
+        ),
+        (
+            "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
+            "abcd\n",
+            vec![0, 3],
+            "abd\n",
+        ),
+        (
+            "[{action: move-right, extend: true, exclusive: false}, cut-selection]",
+            "abcd\n",
+            vec![0],
+            "cd\n",
+        ),
+        (
+            "[{action: move-left, extend: true, exclusive: true}, {action: move-right, extend: true}, cut-selection]",
+            "abcd\n",
+            vec![2],
+            "abd\n",
+        ),
+        (
+            "[{action: move-right, extend: false, exclusive: true}, cut-selection]",
+            "abcd\n",
+            vec![0],
+            "acd\n",
+        ),
+        (
+            "[{action: move-right, extend: true, exclusive: true}, {action: move-right, exclusive: true}, cut-selection]",
+            "abcd\n",
+            vec![0],
+            "abd\n",
+        ),
+    ] {
+        let config: Config = serde_yaml::from_str(&format!("editor: {{scratch_markdown: false}}\nmodes: {{custom: {{inherits: normal}}}}\nbuffer-types: {{text: {{normal: custom, select: select, insert: insert, replace: replace}}}}\nkeys:\n  bind:\n    custom:\n      F6: {steps}" )).unwrap();
+        let root = OwnedTempDir::new().unwrap();
+        let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
+        assert!(
+            editor.key_configuration_errors().is_empty(),
+            "{:?}",
+            editor.key_configuration_errors()
+        );
+        editor
+            .apply_transaction(Transaction::insert(0, text))
+            .unwrap();
+        editor.set_active_selection(Selection::new(
+            heads.into_iter().map(Range::point).collect(),
+            0,
+        ));
+        editor
+            .handle_input(InputEvent::Key(
+                KeySequence::parse("F6").unwrap().as_slice()[0],
+            ))
+            .unwrap();
+        assert_eq!(editor.active_text(), expected, "{steps}");
+    }
 }

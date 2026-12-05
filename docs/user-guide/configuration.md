@@ -100,7 +100,8 @@ Open the settings page with `Space o o`, `:config`, or `:settings`.
 2. Press Enter anywhere on its line, including a wrapped continuation, to open
    a value popup.
 3. Pick a value. For settings that apply immediately, moving through a list
-   previews each choice live. Restart-required settings are not previewed.
+   previews each choice live. The key preset is applied when you save it, and
+   restart-required settings are not previewed.
 4. Press Enter to save, or Escape to cancel and roll the preview back.
 
 What the popups offer:
@@ -327,16 +328,16 @@ nothing.
 
 ### Settings reference
 
-Every setting below is also on the `[config]` page, except `workspace.state`,
-`workspace.state_anchor`, `mcp.default_grants`, and the language-server
-definitions, which are file-only. Of the `focus` section, `focus.enabled` and `focus.inactive_theme`
+Every setting below is also on the `[config]` page, except `editor.grammar`,
+`workspace.state`, `workspace.state_anchor`, `mcp.default_grants`, and the
+language-server definitions, which are file-only. Of the `focus` section, `focus.enabled` and `focus.inactive_theme`
 are on the page.
 
 #### Editor settings
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `editor.grammar` | `runyte` | `runyte` (`helix` is an alias) | Editing grammar. The alias is for compatibility, not a promise of full Helix behavior. |
+| `editor.grammar` | `runyte` | `runyte` (`helix` is an alias) | Editing grammar. The alias is for compatibility, not a promise of full Helix behavior. Key layouts are chosen with `keys.preset`. |
 | `editor.pane_style` | `framed` | `framed`, `compact` | Full pane frames, or title strips with one shared vertical separator and no outer/bottom borders. Applies immediately. |
 | `editor.line_numbers` | `true` | boolean | Show line numbers beside editable buffers. |
 | `editor.relative_line_numbers` | `false` | boolean | Show document-line distances from each pane's cursor, keeping the cursor line absolute. Requires `editor.line_numbers`. Wrapped continuations keep their arrows; folded lines still count in distances. |
@@ -394,6 +395,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
+| `keys.preset` | `runyte` | `runyte`, `vim` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. Saving from the settings page applies it immediately; the first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately; `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |

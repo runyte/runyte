@@ -101,6 +101,24 @@ pub enum Prefix<T> {
     Fixed(T),
 }
 
+/// Whether an extended motion excludes its destination endpoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Exclusivity {
+    Inclusive,
+    Exclusive,
+    Backward,
+}
+
+impl std::fmt::Display for Exclusivity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Inclusive => "false",
+            Self::Exclusive => "true",
+            Self::Backward => "backward",
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StepOptions {
     pub keep_count: bool,
@@ -108,6 +126,7 @@ pub struct StepOptions {
     pub count: Prefix<usize>,
     pub register: Prefix<char>,
     pub extend: Option<bool>,
+    pub exclusive: Option<Exclusivity>,
 }
 
 impl StepOptions {
@@ -133,8 +152,24 @@ impl StepOptions {
         if self.extend.is_some() && !descriptor.is_some_and(|d| d.supports_extend) {
             return Err("extend requires a supported motion");
         }
+        if self.exclusive == Some(Exclusivity::Backward)
+            && !matches!(action.target(), BindingTarget::Editor(command) if command.motion_direction().is_some())
+        {
+            return Err("exclusive: backward requires a direction-known motion");
+        }
+        if self.exclusive.is_some() && !descriptor.is_some_and(|d| d.supports_extend) {
+            return Err("exclusive requires a supported motion");
+        }
         Ok(())
     }
+}
+
+/// These scopes own non-text selections; pane half-open spans do not apply.
+pub(crate) fn supports_exclusive(scope: BindingScope) -> bool {
+    !matches!(
+        scope,
+        BindingScope::Media | BindingScope::Terminal | BindingScope::DirectoryTree
+    )
 }
 
 impl Program {
@@ -169,6 +204,11 @@ impl Program {
         for (index, step) in self.steps().iter().enumerate() {
             if let Step::ActionWithOptions { action, options } = step {
                 options.validate(action)?;
+                if options.exclusive.is_some()
+                    && scope.is_some_and(|scope| !supports_exclusive(scope))
+                {
+                    return Err("exclusive is unavailable for this buffer type");
+                }
                 if options.extend.is_some()
                     && scope.is_some_and(|scope| {
                         !action

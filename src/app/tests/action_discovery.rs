@@ -268,7 +268,7 @@ fn default_help_keys_start_discovery_without_executing_inspected_input() {
 
 #[test]
 fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "unchanged");
     let buffer = app.active().buffer;
@@ -280,6 +280,14 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
     assert!(text.contains("display-name: Custom"));
     assert!(text.contains("selection-extent: linewise"));
     assert!(text.contains("configuration modes.normal.selection-extent"));
+    assert!(
+        text.contains(
+            "leave-on-failure: true\n  Source: configuration modes.normal.leave-on-failure"
+        )
+    );
+    assert!(text.contains(
+        "insert-exit-previous: true\n  Source: configuration modes.normal.insert-exit-previous"
+    ));
     assert!(text.contains("configuration modes.custom.display-name"));
     assert!(text.contains("unbound-keys: report\n  Source: schema default"));
     assert_eq!(app.buffers[buffer].text().to_string(), "unchanged");
@@ -340,5 +348,55 @@ fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
     assert_eq!(
         yaml["keys"]["bind"]["help"]["j"].as_str(),
         Some("move-down")
+    );
+}
+
+#[test]
+fn imported_binding_discovery_names_the_supplier() {
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {shared: {}, normal: {use-bindings: [shared]}}\nkeys: {bind: {shared: {Q: move-left}}}").unwrap();
+    let mut app = App::new(config.clone(), None).unwrap();
+    inspect(&mut app, &['Q']);
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("Supplying mode: shared"), "{text}");
+    let mut app = App::new(config, None).unwrap();
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    assert!(text.contains("use-bindings: [shared]"), "{text}");
+    assert!(
+        text.contains("configuration modes.normal.use-bindings"),
+        "{text}"
+    );
+}
+
+#[test]
+fn preset_bindings_name_the_preset_and_can_be_copied() {
+    let config: Config =
+        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
+            .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    inspect(&mut app, &['x']);
+    let text = app.active_buffer().text().to_string();
+    assert!(
+        text.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        "{text}"
+    );
+    assert!(
+        app.described_binding
+            .as_ref()
+            .is_some_and(|yaml| yaml.contains("vim-normal")),
+        "{text}"
+    );
+    // The person's own binding keeps its configuration source.
+    let mut app = App::new(
+        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
+            .unwrap(),
+        None,
+    )
+    .unwrap();
+    inspect(&mut app, &['Z']);
+    let text = app.active_buffer().text().to_string();
+    assert!(
+        text.contains("Source: configuration keys.bind.vim-normal.Z"),
+        "{text}"
     );
 }

@@ -4,12 +4,12 @@
 
 // Application-module dependencies:
 use super::{
-    ActionFeedback, ActiveGrammar, App, Buffer, CommandOutcome, DefaultColors, FailureClass,
-    InputGrammar, ListAction, ListPicker, Mode, NotificationCenter, NotificationCounts,
-    NotificationDraft, NotificationSeverity, Path, PickerItem, PreviewPolicy, PromptKind, Result,
-    RunMode, Selection, ServiceHealthEntry, ServiceHealthSnapshot, ServiceState, SettingId,
-    SettingPreview, SettingType, SettingValue, SettingsView, Theme, ThemeAppearance, fs,
-    outcome_clause, persist_setting, registry_failure_summary, startup_status,
+    ActionFeedback, App, Buffer, CommandOutcome, DefaultColors, FailureClass, InputGrammar,
+    ListAction, ListPicker, Mode, NotificationCenter, NotificationCounts, NotificationDraft,
+    NotificationSeverity, Path, PickerItem, PreviewPolicy, PromptKind, Result, RunMode, Selection,
+    ServiceHealthEntry, ServiceHealthSnapshot, ServiceState, SettingId, SettingPreview,
+    SettingType, SettingValue, SettingsView, Theme, ThemeAppearance, fs, outcome_clause,
+    persist_setting, registry_failure_summary, startup_status,
 };
 use crate::{
     buffer::GeneratedViewIdentity, command::EditorCommand, config::ExplorerSort,
@@ -307,7 +307,6 @@ impl App {
 
     pub(super) fn effective_setting_value(&self, setting: SettingId) -> SettingValue {
         match setting {
-            SettingId::EditorGrammar => SettingValue::Grammar(self.grammar.kind()),
             SettingId::Theme => SettingValue::Text(self.theme_name.clone()),
             SettingId::LspEnable => SettingValue::Boolean(self.config.lsp.enable),
             SettingId::GitRefreshIntervalSeconds => {
@@ -487,10 +486,10 @@ impl App {
                     )
                     .collect()
             }
-            SettingType::Grammar => crate::command::GrammarKind::ALL
+            SettingType::KeyPreset => crate::settings::KeyPreset::ALL
                 .iter()
                 .copied()
-                .map(SettingValue::Grammar)
+                .map(SettingValue::KeyPreset)
                 .collect(),
             SettingType::Boolean => vec![SettingValue::Boolean(true), SettingValue::Boolean(false)],
             SettingType::Theme => setting
@@ -618,7 +617,6 @@ impl App {
             original_config: self.config.clone(),
             original_theme: self.theme.clone(),
             original_theme_name: self.theme_name.clone(),
-            original_grammar: self.grammar.clone(),
             original_mode: self.mode,
             original_binding_mode: self.binding_mode_name(),
         })));
@@ -640,12 +638,22 @@ impl App {
             })) => value,
             _ => return,
         };
-        if setting.descriptor().preview == PreviewPolicy::RestartRequired {
-            self.status(format!(
-                "{}: {value} · Enter saves · restart required to apply",
-                setting.descriptor().title
-            ));
-            return;
+        match setting.descriptor().preview {
+            PreviewPolicy::RestartRequired => {
+                self.status(format!(
+                    "{}: {value} · Enter saves · restart required to apply",
+                    setting.descriptor().title
+                ));
+                return;
+            }
+            PreviewPolicy::OnSave => {
+                self.status(format!(
+                    "{}: {value} · Enter saves and applies",
+                    setting.descriptor().title
+                ));
+                return;
+            }
+            PreviewPolicy::Immediate => {}
         }
         let applied = if let Some(scope) = &scope {
             crate::settings::apply_override(&mut self.config, setting, scope, Some(&value))
@@ -661,17 +669,13 @@ impl App {
         self.sync_keymap();
         self.sync_inactive_theme();
         match value {
-            SettingValue::Grammar(kind) => {
-                self.reset_program_input();
-                self.grammar = ActiveGrammar::new(kind);
-                self.set_editing_role(self.grammar.preferred_mode().unwrap_or(Mode::Normal));
-            }
             SettingValue::Text(ref name) if setting == SettingId::Theme => {
                 if let Ok(theme) = self.config.resolve_theme(name) {
                     self.replace_theme(name.clone(), theme);
                 }
             }
-            SettingValue::Boolean(_)
+            SettingValue::KeyPreset(_)
+            | SettingValue::Boolean(_)
             | SettingValue::Integer(_)
             | SettingValue::RunMode(_)
             | SettingValue::SessionStrip(_)
@@ -714,7 +718,6 @@ impl App {
         self.sync_inactive_theme();
         self.replace_theme(preview.original_theme_name, preview.original_theme);
         self.reset_program_input();
-        self.grammar = preview.original_grammar;
         self.restore_binding_mode(
             preview.original_mode,
             preview.original_binding_mode.as_deref(),
@@ -756,7 +759,7 @@ impl App {
             }
         };
         self.persisted_config = updated;
-        if setting.descriptor().preview == PreviewPolicy::Immediate
+        if setting.descriptor().preview != PreviewPolicy::RestartRequired
             && let Err(error) = setting.apply(&value, &mut self.config)
         {
             self.rollback_setting_preview();
@@ -784,14 +787,21 @@ impl App {
                 .set_limit(self.config.notifications.history_limit);
             self.refresh_notification_buffers();
         }
+        // A preset changes the whole keymap, so the running configuration's
+        // keys are recompiled and installed as `:config-reload` does.
+        let (rejected_keys, key_collision) = if setting == SettingId::KeysPreset {
+            self.install_configured_keys()
+        } else {
+            (0, None)
+        };
         match &value {
-            SettingValue::Grammar(kind) => self.select_grammar(*kind),
             SettingValue::Text(name) if setting == SettingId::Theme => {
                 if let Ok(theme) = self.config.resolve_theme(name) {
                     self.replace_theme(name.clone(), theme);
                 }
             }
-            SettingValue::Boolean(_)
+            SettingValue::KeyPreset(_)
+            | SettingValue::Boolean(_)
             | SettingValue::Integer(_)
             | SettingValue::RunMode(_)
             | SettingValue::SessionStrip(_)
@@ -813,9 +823,13 @@ impl App {
         self.list_actions.clear();
         self.refresh_settings_buffers();
         let suffix = if setting.descriptor().preview == PreviewPolicy::RestartRequired {
-            " · restart Runyte to apply"
+            " · restart Runyte to apply".to_owned()
+        } else if key_collision.is_some() {
+            " · keys section refused; bindings unchanged".to_owned()
+        } else if rejected_keys != 0 {
+            format!(" · {rejected_keys} key binding entries rejected")
         } else {
-            ""
+            String::new()
         };
         self.status(format!(
             "saved {}: {value}{suffix}",
@@ -1298,6 +1312,9 @@ impl App {
                 EditorCommand::SelectRegister => "type a register (a-z, A-Z, quote, or underscore)",
                 EditorCommand::RecordMacro | EditorCommand::ReplayMacro => {
                     "type a macro register (a-z)"
+                }
+                EditorCommand::ReplayMacroOrLast => {
+                    "type a macro register (a-z), or @ for the last replayed macro"
                 }
                 _ => "type a character",
             };

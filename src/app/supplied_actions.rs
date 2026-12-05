@@ -3,7 +3,12 @@
 use super::*;
 
 impl App {
-    pub(super) fn execute_supplied_prompt(&mut self, command: EditorCommand, value: &str) {
+    pub(super) fn execute_supplied_prompt(
+        &mut self,
+        command: EditorCommand,
+        value: &str,
+        count: usize,
+    ) {
         use EditorCommand as C;
         if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
             self.action_failed("action is unavailable in this view");
@@ -25,6 +30,9 @@ impl App {
             self.restore_binding_mode(mode, name.as_deref());
         }
         match command {
+            C::SearchCursorForward | C::SearchCursorBackward => {
+                self.commit_cursor_search(value, command == C::SearchCursorBackward, count);
+            }
             C::Search | C::SearchRegex => {
                 if !self.require_editing_role(Mode::Select) {
                     return;

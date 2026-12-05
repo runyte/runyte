@@ -296,7 +296,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "modes: {normal: {motions: extend, selection-extent: linewise}, help: {motions: move}}\n",
+            "modes: {normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true}, help: {motions: move, leave-on-failure: false, insert-exit-previous: false}}\n",
             false,
         );
     }
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn explicit_mode_property_resets_round_trip() {
         round_trip(
-            "modes: {normal: {display-name: null}, insert: {unbound-keys: null}}",
+            "modes: {normal: {display-name: null}, insert: {unbound-keys: null, insert-exit-previous: null}}",
             false,
         );
     }
