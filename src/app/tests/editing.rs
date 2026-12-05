@@ -3118,3 +3118,52 @@ fn explicit_empty_line_change_preserves_dev_separator_consumption() {
         );
     }
 }
+
+#[test]
+fn insert_exit_previous_is_inherited_overridable_and_grapheme_safe() {
+    for (property, expected) in [("null", 1), ("false", 3), ("true", 1)] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "modes:\n  insert-keys: {{insert-exit-previous: true}}\n  insert: {{insert-exit-previous: {property}}}\n"
+        )).unwrap();
+        let mut app = App::new(config, None).unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        seed(&mut app, "ab\ncd\n");
+        app.replace_active_selection(Selection::new(vec![Range::point(1), Range::point(4)], 0));
+        press(&mut app, 'i');
+        app.handle_input(InputEvent::Text("🇵🇱".to_owned())).unwrap();
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(text(&app), "a🇵🇱b\nc🇵🇱d\n");
+        let heads: Vec<_> = app
+            .active()
+            .selection
+            .ranges()
+            .iter()
+            .map(|range| range.head)
+            .collect();
+        assert_eq!(heads, vec![expected, expected + 5], "{property}");
+    }
+}
+
+#[test]
+fn insert_exit_previous_does_not_cross_rows_or_apply_to_replace() {
+    for (initial, start, entry, expected) in [
+        ("ab\n", 0, 'i', 0),
+        ("ab\n\ncd", 3, 'i', 3),
+        ("abc", 1, 'R', 1),
+    ] {
+        let config: Config = serde_yaml::from_str(
+            "modes: {insert: {insert-exit-previous: true}, replace: {insert-exit-previous: true}}",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        seed(&mut app, initial);
+        app.replace_active_selection(Selection::point(start));
+        press(&mut app, entry);
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(
+            app.active().selection.primary().head,
+            expected,
+            "{initial:?} {entry}"
+        );
+    }
+}

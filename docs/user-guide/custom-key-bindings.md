@@ -178,6 +178,7 @@ that supplies an inspected binding.
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
+| `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -1196,6 +1197,15 @@ type ends the gesture; its return mode never follows you into another buffer typ
 A condition at the beginning of the next key program
 restores the previous gesture first; a condition later in a program observes
 the mode reached by preceding steps.
+
+
+An Insert mode can opt into `insert-exit-previous: true` so Escape rests on
+its last inserted character. Fitting the selection for Normal moves each caret
+back by one whole grapheme, without crossing a row boundary. The property is
+inherited and can be disabled with `false`; it applies to `pass-to-buffer`,
+not `overwrite` modes. The Runyte preset retains its existing Insert and Append
+behavior. A `temporary: command` excursion only clamps the caret to the last
+character on its row; it does not perform this Insert-exit retreat.
 
 `{action: mode-enter, arg: normal, temporary: command}` enters a mode for
 one complete command, then restores the originating mode. Counts, register

@@ -268,7 +268,7 @@ fn default_help_keys_start_discovery_without_executing_inspected_input() {
 
 #[test]
 fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise, leave-on-failure: true}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "unchanged");
     let buffer = app.active().buffer;
@@ -285,6 +285,9 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
             "leave-on-failure: true\n  Source: configuration modes.normal.leave-on-failure"
         )
     );
+    assert!(text.contains(
+        "insert-exit-previous: true\n  Source: configuration modes.normal.insert-exit-previous"
+    ));
     assert!(text.contains("configuration modes.custom.display-name"));
     assert!(text.contains("unbound-keys: report\n  Source: schema default"));
     assert_eq!(app.buffers[buffer].text().to_string(), "unchanged");

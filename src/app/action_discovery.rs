@@ -189,6 +189,29 @@ impl App {
             "leave-on-failure: {}\n  Source: {source}\n",
             graph.leave_on_failure(id)
         ));
+        let source = graph
+            .insert_exit_previous_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "insert-exit-previous") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "insert-exit-previous")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.insert-exit-previous")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "insert-exit-previous: {}\n  Source: {source}\n",
+            graph.insert_exit_previous(id)
+        ));
         let hook_source = graph
             .chain(id)
             .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());

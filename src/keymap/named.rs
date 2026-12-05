@@ -875,6 +875,7 @@ pub(super) fn plugin_bindings(
                         selection_extent: None,
                         after_each: None,
                         leave_on_failure: None,
+                        insert_exit_previous: None,
                         use_bindings: None,
                     },
                 );

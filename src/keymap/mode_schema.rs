@@ -46,6 +46,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Return from a submode after failed, no-op or unbound input, without running its hook.",
     },
     Property {
+        name: "insert-exit-previous",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row.",
+    },
+    Property {
         name: "after-each",
         values: "A program; null disables inheritance",
         default: "inherited value, or none",

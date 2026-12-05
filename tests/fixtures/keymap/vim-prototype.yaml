@@ -78,7 +78,7 @@ modes:
     inherits: operator-pending
     display-name: gU
     after-each: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
-  insert: {display-name: INSERT}
+  insert: {display-name: INSERT, insert-exit-previous: true}
   replace: {display-name: REPLACE}
 
   # Specialized buffer types: Vim keys underneath their own.
@@ -386,7 +386,6 @@ keys:
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
 #  * Counted Insert and open-line commands still need repetition sessions.
-#  * ?, Ctrl-v (Visual block), marks, and Insert-mode Ctrl-r, Ctrl-t,
-#    Ctrl-d and Ctrl-o.
+#  * ?, Ctrl-v (Visual block), and marks.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)
 #    with the match selected, and nothing can follow a prompt in a program.

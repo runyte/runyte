@@ -5996,14 +5996,18 @@ impl App {
         let policy = self.source_unbound_key_policy(mode, name);
         if policy != crate::keymap::mode_graph::UnboundKeys::Report {
             let buffer = &self.buffers[buffer_id];
-            let append = policy == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
-                && self
+            let retreat = policy == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
+                && (self
                     .append_insert
                     .as_ref()
-                    .is_some_and(|append| append.buffer == buffer_id);
+                    .is_some_and(|append| append.buffer == buffer_id)
+                    || self.keymap.mode_graph().is_some_and(|graph| {
+                        self.source_binding_mode(mode, name)
+                            .is_some_and(|id| graph.insert_exit_previous(id))
+                    }));
             selection.transform(|range| {
                 let mut head = range.head;
-                if append {
+                if retreat {
                     // The caret never steps back across the row start, so an
                     // append that ended on a fresh line stays on that line.
                     let row = buffer.offset_to_row(head);

@@ -585,7 +585,7 @@ impl App {
             .unwrap_or_else(|| self.mode.label())
     }
 
-    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+    pub(super) fn source_binding_mode(&self, mode: Mode, name: Option<&str>) -> Option<ModeId> {
         name.and_then(|name| self.keymap.mode_graph()?.id(name))
             .or_else(|| {
                 if mode == self.mode {
@@ -594,6 +594,10 @@ impl App {
                     self.keymap.named_mode_for(mode, self.key_binding_scope())
                 }
             })
+    }
+
+    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+        self.source_binding_mode(mode, name)
             .and_then(|id| self.keymap.mode_graph()?.get(id))
             .map(|mode| mode.unbound_keys())
             .unwrap_or_else(|| {

@@ -428,7 +428,7 @@ const CASES: &[Case] = &[
         "axbc\n",
         0,
         "y l l l c T x Esc P",
-        "axabc\n",
+        "aaxbc\n",
         N,
     ),
     vim(

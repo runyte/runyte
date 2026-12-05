@@ -252,3 +252,15 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   and uncached reachability agree, and a separate comparison against the
   unnormalized interpreter covers static, history, pane and hook paths.
   These are deterministic analysis-work counts, not startup measurements.
+
+- Insert exit now supports the opt-in inherited `insert-exit-previous` mode
+  property. The prototype enables it; Runyte keeps its existing behavior.
+  Escape retreats one whole grapheme on the same row, including empty Insert
+  sessions, while Replace and Ctrl-o retain their own caret rules. Source
+  resolution, discovery, export and cache identity include the property.
+  Vim confirmed the corrected empty `cTx` followed by `P` expectation.
+  Inheritance, explicit false, multiple carets, Unicode, row boundaries and
+  Replace have regression coverage. Astra High review and closure were clean
+  after moving the documentation into its relevant section. Focused tests,
+  acceptance/parity, formatting and all-target clippy pass. Table counts remain
+  267: 263 Vim matches, three differences and one counted-insertion gap.
