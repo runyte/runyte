@@ -30,6 +30,12 @@ use super::{
     unclosed_or_complete_quoted_path,
 };
 
+/// Why Git commands are refused in a project found outside Git. It names the
+/// way back, because the project can become a repository while a persistent
+/// session keeps running, and nothing looks again until asked.
+pub(super) const NOT_A_REPOSITORY_REASON: &str =
+    "this project is not in a Git repository; use :git-refresh to look again";
+
 /// How soon a second left press on the same directory tree entry must follow
 /// the first to open it as Enter does. Terminals report presses, not double
 /// clicks, so the pairing is timed here.
@@ -244,23 +250,14 @@ impl App {
             }
             Some(_) => CommandAvailability::Available,
         };
-        let git_project = if !self.has_git() {
-            CommandAvailability::Unavailable("no `git` executable was found".to_owned())
-        } else if let Some(message) = self.git_state.discovery_failure_message() {
-            CommandAvailability::Unavailable(message)
-        } else if self.git.repository().is_some() {
-            CommandAvailability::Available
-        } else if self.git_state.discovery_complete() {
-            CommandAvailability::Unavailable("this project is not in a Git repository".to_owned())
-        } else {
-            CommandAvailability::Unavailable(
-                "Git repository discovery is still in progress".to_owned(),
-            )
-        };
-        let git_refresh = if self.has_git()
-            && self.git_state.discovery_complete()
-            && self.git_state.discovery_error().is_some()
-        {
+        let git_project = self.git_project_unavailable().map_or(
+            CommandAvailability::Available,
+            CommandAvailability::Unavailable,
+        );
+        // Once discovery has answered, `:git-refresh` can always run: it
+        // refreshes a repository, or asks again after a failure or after the
+        // project was found outside Git.
+        let git_refresh = if self.has_git() && self.git_state.discovery_complete() {
             CommandAvailability::Available
         } else {
             git_project.clone()

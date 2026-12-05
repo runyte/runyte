@@ -129,7 +129,7 @@ impl App {
             self.network.loading = None;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
