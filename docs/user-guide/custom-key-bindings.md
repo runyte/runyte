@@ -1804,4 +1804,4 @@ bindings with that prefix in the same table remain a configuration error.
 command authored for a mode.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Bindable action reference](actions-reference.md)
+[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: The Vim-style preset](vim-preset.md)

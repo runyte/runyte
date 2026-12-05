@@ -22,7 +22,7 @@ only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
 `keep-count` and `keep-register` apply only to `mode-enter`. See
-[Per-step count, register and extension](custom-key-bindings.md#per-step-count-register-and-extension)
+[Per-step count, register and motion selection](custom-key-bindings.md#per-step-count-register-and-motion-selection)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
@@ -1520,4 +1520,4 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 <!-- action-reference:end -->
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)
+[Contents](README.md) · [Previous: The Vim-style preset](vim-preset.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)

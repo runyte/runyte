@@ -1,4 +1,4 @@
-# The Vim-style preset
+## The Vim-style preset
 
 Runyte ships a second key preset for people whose hands know Vim:
 
@@ -12,7 +12,7 @@ editor underneath, so the preset gives Vim's keys and, in the cases it covers,
 Vim's results, while keeping Runyte's own menus, pickers and buffer types.
 The differences it accepts are listed [below](#accepted-differences).
 
-## What the preset is
+### What the preset is
 
 The preset is ordinary configuration: a `buffer-types` section, a `modes`
 section and a `keys.bind` section, embedded in the editor. Selecting it
@@ -32,7 +32,7 @@ key hints read the same bindings the keys run, and the
 [action reference](actions-reference.md) describes each action the preset
 binds.
 
-## What stays from Runyte
+### What stays from Runyte
 
 Normal and the Visual modes inherit Runyte's shared modal keys, so the
 `Space` menu, the `Ctrl-w` window menu, `Alt-o`/`Alt-i`, `Ctrl-s` and the
@@ -48,7 +48,7 @@ Media and PDF pages keep their Runyte keys, which already
 follow Vim's: `h j k l`, `Ctrl-f Ctrl-b Ctrl-d Ctrl-u`, `gg`, `G`, and `q` or
 `Esc` to go back.
 
-## Keys
+### Keys
 
 The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 
@@ -66,7 +66,7 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
-### Visual-block
+#### Visual-block
 
 `Ctrl-v` selects a rectangle of display columns. Runyte draws it as one
 selection per row, so the rectangle stays visible on short rows, rows with
@@ -79,7 +79,7 @@ the block with the register and put the block in the unnamed register. Wide char
 edge become spaces when the block is cut, and move to the right of text
 inserted or pasted at that edge; a tab across the edge is split.
 
-## Accepted differences
+### Accepted differences
 
 These differences are deliberate. Each one is pinned by the acceptance suite
 (`tests/vim_prototype.rs`), which checks every other case against Vim.
@@ -112,3 +112,6 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   hexadecimal and binary numbers wrap as unsigned 64-bit values.
 - **Insert-mode completion** is Runyte's language-server completion on
   `Ctrl-n`, not Vim's keyword completion.
+
+<!-- navigation -->
+[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Bindable action reference](actions-reference.md)
