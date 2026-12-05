@@ -3,17 +3,13 @@
 //! The Vim-style configuration prototype for #182, checked against Vim.
 //!
 //! `fixtures/keymap/vim-prototype.yaml` is ordinary user configuration, not a
-//! shipped preset. Each case is one of three kinds:
+//! shipped preset. Each case is one of two kinds:
 //!
 //! - `vim`: the prototype gives Vim's result.
 //! - `differs`: a known difference the prototype keeps, with the reason.
-//! - `gap`: blocked on a model gap, tagged with its number in the "Model gaps"
-//!   list on #182, and pinned to what the prototype does today.
 //!
-//! All three are enforced. A regression fails, and so does any change in a
-//! gap's output: a gap that now matches Vim must lose its tag, and one whose
-//! wrong output changed must be looked at. Closing gaps 2 and 3 needs
-//! fixture changes as well as editor changes.
+//! Both kinds are enforced. The original pinned gap cases now match Vim;
+//! unfinished areas of #182 still need additional acceptance coverage.
 //!
 //! Expectations assume Vim with `shiftwidth=2` (the config sets `tab_width: 2`)
 //! and `backspace=indent,eol,start`, as in `defaults.vim` and Neovim.
@@ -66,12 +62,6 @@ enum Kind {
     Vim,
     /// A difference from Vim the prototype keeps; the expectation is its own.
     Differs(&'static str),
-    /// Blocked on a #182 model gap; `now_*` is what the prototype does today.
-    Gap {
-        gap: &'static str,
-        now_text: &'static str,
-        now_mode: &'static str,
-    },
 }
 
 /// One key sequence: the text and caret before it, and the text and mode after.
@@ -123,34 +113,6 @@ const fn differs(
         expected,
         mode,
         kind: Kind::Differs(reason),
-    }
-}
-
-/// `expected` is Vim's result, which Vim reaches in Normal mode for every gap
-/// recorded so far.
-#[allow(clippy::too_many_arguments)]
-const fn gap(
-    gap: &'static str,
-    label: &'static str,
-    text: &'static str,
-    start: usize,
-    keys: &'static str,
-    expected: &'static str,
-    now_text: &'static str,
-    now_mode: &'static str,
-) -> Case {
-    Case {
-        label,
-        text,
-        start,
-        keys,
-        expected,
-        mode: N,
-        kind: Kind::Gap {
-            gap,
-            now_text,
-            now_mode,
-        },
     }
 }
 
@@ -1187,14 +1149,59 @@ const CASES: &[Case] = &[
         N,
     ),
     vim("dw u Ctrl-r", "one two\n", 0, "d w u Ctrl-r", "two\n", N),
-    gap(
-        "3: counts on single-key edits",
-        "count i",
-        "\n",
+    vim("count i", "\n", 0, "3 i a b Esc", "ababab\n", N),
+    vim("count a", "abc\n", 1, "3 a X Esc", "abXXXc\n", N),
+    vim("count I", "  abc\n", 3, "3 I X Esc", "  XXXabc\n", N),
+    vim("count A", "abc\n", 1, "3 A X Esc", "abcXXX\n", N),
+    vim("count o", "abc\n", 0, "3 o X Esc", "abc\nX\nX\nX\n", N),
+    vim("count O", "abc\n", 0, "3 O X Esc", "X\nX\nX\nabc\n", N),
+    vim("count empty o", "abc\n", 0, "3 o Esc", "abc\n\n\n\n", N),
+    vim(
+        "count Insert backspace",
+        "  abc",
+        2,
+        "3 i x y Backspace z Esc",
+        "  xzxzxzabc",
+        N,
+    ),
+    vim(
+        "count Insert indent",
+        "  abc",
+        2,
+        "3 i x Ctrl-t y Esc",
+        "        xyxyxyabc",
+        N,
+    ),
+    vim(
+        "count Insert unindent",
+        "  abc",
+        2,
+        "3 i x Ctrl-d y Esc",
+        "xyxyxyabc",
+        N,
+    ),
+    vim(
+        "count Insert newline",
+        "abc",
         0,
-        "3 i a b Esc",
-        "ababab\n",
-        "ab\n",
+        "3 i x Enter y Esc",
+        "x\nyx\nyx\nyabc",
+        N,
+    ),
+    vim(
+        "count stops on motion",
+        "abc",
+        1,
+        "3 i x Left y Esc",
+        "ayxbc",
+        N,
+    ),
+    vim(
+        "count stops outside insertion",
+        "abc",
+        2,
+        "3 i Backspace x Esc",
+        "axc",
         N,
     ),
 ];
@@ -1222,32 +1229,6 @@ fn prototype_matches_vim_except_for_recorded_differences_and_gaps() {
                 ));
                 "FAIL".to_owned()
             }
-            (Kind::Gap { gap, .. }, true) => {
-                failures.push(format!(
-                    "{}: now matches Vim; remove its gap {gap} tag",
-                    case.label
-                ));
-                "NOW MATCHES VIM".to_owned()
-            }
-            (
-                Kind::Gap {
-                    gap,
-                    now_text,
-                    now_mode,
-                },
-                false,
-            ) => {
-                if text == *now_text && mode == *now_mode {
-                    format!("GAP  #182 gap {gap}")
-                } else {
-                    failures.push(format!(
-                        "{}: gap {gap} output changed to {text:?} in {mode}, was {now_text:?} \
-                         in {now_mode}; Vim gives {:?}",
-                        case.label, case.expected
-                    ));
-                    "GAP CHANGED".to_owned()
-                }
-            }
         };
         println!(
             "{:34} {:20} {text:?} {mode}  {verdict}",
@@ -1256,11 +1237,10 @@ fn prototype_matches_vim_except_for_recorded_differences_and_gaps() {
     }
     let count = |wanted: fn(&Kind) -> bool| CASES.iter().filter(|case| wanted(&case.kind)).count();
     println!(
-        "{} cases: {} match Vim, known differences {}, recorded gaps {}",
+        "{} cases: {} match Vim, known differences {}",
         CASES.len(),
         count(|kind| matches!(kind, Kind::Vim)),
         count(|kind| matches!(kind, Kind::Differs(_))),
-        count(|kind| matches!(kind, Kind::Gap { .. })),
     );
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }

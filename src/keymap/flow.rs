@@ -462,7 +462,8 @@ impl Analysis<'_> {
                 Some("select")
             }
             CommandId::Editor(
-                C::AppendAfter
+                C::InsertCounted
+                | C::AppendAfter
                 | C::InsertLineStart
                 | C::InsertLineEnd
                 | C::OpenLineAbove

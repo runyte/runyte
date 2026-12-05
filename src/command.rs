@@ -692,6 +692,7 @@ editor_commands! {
     HalfPageUp => ("view-page-up-half", "Move half a page up"),
     HalfPageDown => ("view-page-down-half", "Move half a page down"),
 
+    InsertCounted => ("insert-counted", "Insert text with a repetition count"),
     AppendAfter => ("append-after", "Insert after the selection"),
     InsertLineStart => ("insert-line-start", "Insert at line start"),
     InsertLineEnd => ("insert-line-end", "Insert at line end"),
@@ -1372,7 +1373,8 @@ impl EditorCommand {
             | Self::JumpForward
             | Self::JumpBackwardBuffer
             | Self::JumpForwardBuffer => CommandCategory::Movement,
-            Self::AppendAfter
+            Self::InsertCounted
+            | Self::AppendAfter
             | Self::InsertLineStart
             | Self::InsertLineEnd
             | Self::OpenLineBelow
@@ -3401,10 +3403,12 @@ impl CommandInvocation {
                     false
                 }
             }
-            CommandId::Editor(EditorCommand::InsertText) => {
-                validate_editor_execution(EditorCommand::InsertText, execution)?;
+            CommandId::Editor(
+                command @ (EditorCommand::InsertText | EditorCommand::InsertCounted),
+            ) => {
+                validate_editor_execution(command, execution)?;
                 matches!(&parameters, InvocationParameters::OptionalText(Some(text))
-                    if supplied::SuppliedArgument::Literal.validate(text).is_ok())
+                    if command.supplied_argument().unwrap().validate(text).is_ok())
             }
             CommandId::Editor(command)
                 if command

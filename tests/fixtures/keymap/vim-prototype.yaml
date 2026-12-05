@@ -217,12 +217,12 @@ keys:
       Esc: [selection-keep-primary, selection-collapse]
 
       # Entering Insert and Replace
-      i: [{action: mode-enter, arg: insert}, selection-collapse-start]
-      a: append-after
-      I: [move-first-non-whitespace, {action: mode-enter, arg: insert}, selection-collapse-start]
-      A: insert-line-end
-      o: open-line-below
-      O: open-line-above
+      i: {action: insert-counted, arg: before}
+      a: {action: insert-counted, arg: after}
+      I: {action: insert-counted, arg: line-start}
+      A: {action: insert-counted, arg: line-end}
+      o: {action: insert-counted, arg: below}
+      O: {action: insert-counted, arg: above}
       R: [{action: mode-enter, arg: replace}, selection-collapse-head]
 
       # Operators: enter a pending submode and carry the count and register
@@ -385,7 +385,6 @@ keys:
 
 # ── Notes: what this file cannot express yet (model gaps for #182).
 #
-#  * Counted Insert and open-line commands still need repetition sessions.
 #  * ?, Ctrl-v (Visual block), and marks.
 #  * / and n/N: an accepted / search enters the select role (VISUAL here)
 #    with the match selected, and nothing can follow a prompt in a program.

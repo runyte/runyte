@@ -118,6 +118,7 @@ impl App {
     }
 
     pub(super) fn enter_one_command_mode(&mut self, name: &str) {
+        self.counted_insert = None;
         let from_text = self.accepts_text_input();
         let origin = self
             .command_mode
@@ -623,6 +624,7 @@ impl App {
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
+        self.counted_insert = None;
         self.command_mode = None;
         self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();

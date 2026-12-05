@@ -4889,6 +4889,9 @@ impl App {
             Command::PageDown => self.motion(Motion::PageDown),
             Command::HalfPageUp => self.motion(Motion::HalfPageUp),
             Command::HalfPageDown => self.motion(Motion::HalfPageDown),
+            Command::InsertCounted => {
+                self.action_failed("insert-counted requires a position argument")
+            }
             Command::AppendAfter => self.enter_insert(true),
             Command::InsertLineStart => {
                 self.motion(Motion::LineStart);
@@ -6095,6 +6098,7 @@ impl App {
         }
         let buffer = self.active().buffer;
         if self.accepts_text_input() {
+            self.finish_counted_insert();
             self.commit_edit_checkpoint(buffer);
         }
         self.replace_session = None;
@@ -6114,6 +6118,7 @@ impl App {
     }
 
     fn fit_selection_for_normal_mode(&mut self) {
+        self.finish_counted_insert();
         let buffer = self.active().buffer;
         let selection = self.normal_mode_selection(
             buffer,
@@ -6129,6 +6134,7 @@ impl App {
     }
 
     pub(super) fn enter_normal_mode(&mut self) {
+        self.finish_counted_insert();
         let buffer_id = self.active().buffer;
         if self.accepts_text_input() {
             self.commit_edit_checkpoint(buffer_id);
@@ -6153,7 +6159,7 @@ impl App {
         self.dismiss_popups();
     }
 
-    fn enter_insert(&mut self, after: bool) {
+    pub(super) fn enter_insert(&mut self, after: bool) {
         if !self.require_editing_role(Mode::Insert) {
             return;
         }
@@ -6423,6 +6429,20 @@ impl App {
             (command, &parameters)
         {
             self.enter_named_binding_mode(name);
+            return Ok(());
+        }
+        if command == EditorCommand::InsertCounted
+            && let InvocationParameters::OptionalText(Some(position)) = &parameters
+        {
+            if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+                self.action_failed("counted insertion needs a text buffer");
+            } else if let Some(reason) = self.active_buffer().read_only_reason() {
+                self.action_failed(reason);
+            } else {
+                self.with_selection_action(|app| {
+                    app.start_counted_insert(position, execution.repetitions())
+                });
+            }
             return Ok(());
         }
         if command == EditorCommand::InsertText

@@ -299,6 +299,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         },
         C::TerminalEnterInput
         | C::ModeEnter
+        | C::InsertCounted
         | C::AppendAfter
         | C::InsertLineStart
         | C::InsertLineEnd

@@ -264,3 +264,26 @@ operators and dot/undo. Compile/startup/reload timing remains unmeasured.
   after moving the documentation into its relevant section. Focused tests,
   acceptance/parity, formatting and all-target clippy pass. Table counts remain
   267: 263 Vim matches, three differences and one counted-insertion gap.
+
+- Gap 3, counted Insert and open-line entry: `insert-counted` accepts six
+  insertion positions and owns bounded repetitions of the following Insert
+  edits. The prototype uses it for i/a/I/A/o/O. Plain text expands in one
+  transaction; complex edits replay accepted semantic operations with work,
+  scan and output limits. Register payloads are frozen. Motions, edits outside
+  the inserted span, Ctrl-o, surface changes and reload cancel ownership.
+  Generated copies stay outside macro/dot input capture and share the original
+  undo group. Open-line copies follow the previous copy, including initial O.
+  Limits and partial-stop behavior are documented in the action reference.
+  Astra review found quadratic recording paths, a Prepend literal lost by
+  caret-based payload extraction, insufficient surface ownership and stale
+  temporary Select state. Linear validation, in-place ASCII accumulation,
+  semantic fallback, explicit ownership and gesture cleanup fix those issues;
+  the closure review found no further concrete findings. A cumulative scan
+  budget additionally bounds complex helpers before their context scans.
+  Ten focused tests cover positions, CRLF, multiple carets, Unicode, registers,
+  motions, ownership, limits, one undo, dot, macros and temporary modes.
+  The acceptance table now has 279 cases: 276 Vim matches and three documented
+  differences, with no remaining pinned gap cases. This does not cover the
+  unfinished search, Visual-block and specialized-buffer areas yet.
+  Acceptance fixtures, Runyte parity, all 14 flow tests, 277 editing regression
+  tests, registry/reference/hint checks, formatting and all-target clippy pass.

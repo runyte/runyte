@@ -191,6 +191,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
+        C::InsertCounted => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Mode, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
         C::AppendAfter | C::InsertLineStart | C::InsertLineEnd => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Mode, Selection],

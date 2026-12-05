@@ -420,6 +420,7 @@ fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
     assert!(instructions.contains("Ctrl-a"));
 }
 
+mod counted_insert;
 mod key_actions;
 mod keymap_compilation;
 mod program_undo;

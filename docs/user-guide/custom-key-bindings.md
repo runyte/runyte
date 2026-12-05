@@ -1199,6 +1199,12 @@ restores the previous gesture first; a condition later in a program observes
 the mode reached by preceding steps.
 
 
+Use `{action: insert-counted, arg: before}` to opt into counted insertion.
+Other positions are `after`, `line-start`, `line-end`, `above` and `below`.
+The action owns the following Insert edits until exit; its bounded repetition
+and cancellation rules are described in the [action reference](actions-reference.md).
+Existing `mode-enter`, `append-after` and open-line actions keep their count rules.
+
 An Insert mode can opt into `insert-exit-previous: true` so Escape rests on
 its last inserted character. Fitting the selection for Normal moves each caret
 back by one whole grapheme, without crossing a row boundary. The property is

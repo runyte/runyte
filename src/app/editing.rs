@@ -631,6 +631,7 @@ impl App {
     }
 
     pub(super) fn motion(&mut self, motion: Motion) {
+        self.counted_insert = None;
         self.motion_with_extension(motion, self.motion_extends());
     }
 
@@ -1103,6 +1104,9 @@ impl App {
     /// text consistent — the syntax tree, the servers, and every pane's
     /// selection — happens here and nowhere else.
     pub(crate) fn apply_to_buffer(&mut self, buffer_id: usize, transaction: &Transaction) -> bool {
+        if !self.admit_counted_insert_edit(buffer_id, transaction) {
+            return false;
+        }
         if !transaction.is_empty() && !self.buffers[buffer_id].is_read_only() {
             self.prepare_program_edit(buffer_id);
         }
@@ -1130,6 +1134,7 @@ impl App {
         if !self.buffers[buffer_id].apply(transaction) {
             return false;
         }
+        self.map_counted_insert_edit(buffer_id, transaction);
         self.note_change_edit(repeat_changed);
         if let Some(before) = before.as_ref() {
             let after = self.buffers[buffer_id].text();
@@ -1231,6 +1236,17 @@ impl App {
     }
 
     pub(super) fn insert_typed_character(&mut self, ch: char) {
+        if self.counted_insert.is_none() {
+            self.insert_typed_character_unrecorded(ch);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Character(ch),
+            |app| app.insert_typed_character_unrecorded(ch),
+        );
+    }
+
+    fn insert_typed_character_unrecorded(&mut self, ch: char) {
         if !self.config.editor.auto_close
             || self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::PassToBuffer
         {
@@ -1297,6 +1313,17 @@ impl App {
     }
 
     pub(super) fn insert_literal_at_carets(&mut self, text: &str) {
+        if self.counted_insert.is_none() {
+            self.insert_literal_at_carets_unrecorded(text);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Literal(text.to_owned()),
+            |app| app.insert_literal_at_carets_unrecorded(text),
+        );
+    }
+
+    fn insert_literal_at_carets_unrecorded(&mut self, text: &str) {
         let selection = self.active().selection.clone();
         let transaction = Transaction::new(
             selection
@@ -1320,6 +1347,17 @@ impl App {
     }
 
     pub(super) fn insert_text(&mut self, text: &str) {
+        if self.counted_insert.is_none() {
+            self.insert_text_unrecorded(text);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Text(text.to_owned()),
+            |app| app.insert_text_unrecorded(text),
+        );
+    }
+
+    fn insert_text_unrecorded(&mut self, text: &str) {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(text.to_owned()));
         self.edit(transaction);
@@ -1521,6 +1559,16 @@ impl App {
     }
 
     pub(super) fn edit_newline(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_newline_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Newline, |app| {
+            app.edit_newline_unrecorded()
+        });
+    }
+
+    fn edit_newline_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let selection = self.active().selection.clone();
         let buffer = &self.buffers[buffer_id];
@@ -1652,6 +1700,16 @@ impl App {
     }
 
     pub(super) fn edit_backspace(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_backspace_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Backspace, |app| {
+            app.edit_backspace_unrecorded()
+        });
+    }
+
+    fn edit_backspace_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let pending_alignments = std::mem::take(&mut self.list_alignments);
         let buffer = &self.buffers[buffer_id];
@@ -1787,7 +1845,11 @@ impl App {
             }
             changes.extend(renumbering.changes(buffer, &unmarked.into_iter().collect()));
         }
-        self.edit(Transaction::new(changes));
+        let changed = self.edit(Transaction::new(changes));
+        if !changed && self.counted_insert_replay_refused() {
+            self.list_alignments = pending_alignments;
+            return;
+        }
         self.normalize_buffer(buffer_id);
         let revision = self.active_buffer().revision();
         if self.active().selection.len() == selection_count {
@@ -1815,6 +1877,17 @@ impl App {
     }
 
     pub(super) fn edit_delete(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_delete_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::DeleteForward,
+            |app| app.edit_delete_unrecorded(),
+        );
+    }
+
+    fn edit_delete_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let len = buffer.len_chars();
@@ -1836,6 +1909,16 @@ impl App {
     }
 
     pub(super) fn delete_word_backward(&mut self) {
+        if self.counted_insert.is_none() {
+            self.delete_word_backward_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::DeleteWord, |app| {
+            app.delete_word_backward_unrecorded()
+        });
+    }
+
+    fn delete_word_backward_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
         let spans = self
@@ -1913,6 +1996,16 @@ impl App {
     }
 
     pub(super) fn insert_indentation(&mut self, style: crate::config::IndentStyle) {
+        if self.counted_insert.is_none() {
+            self.insert_indentation_unrecorded(style);
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Tab(style), |app| {
+            app.insert_indentation_unrecorded(style)
+        });
+    }
+
+    fn insert_indentation_unrecorded(&mut self, style: crate::config::IndentStyle) {
         let width = self.active_indentation().tab_width.max(1);
         // Shift-Tab requests the other style explicitly and stays literal.
         let markdown = style == self.active_indentation().style
@@ -3857,6 +3950,17 @@ impl App {
     }
 
     pub(super) fn indent(&mut self, unindent: bool) {
+        if self.counted_insert.is_none() {
+            self.indent_unrecorded(unindent);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Indent(unindent),
+            |app| app.indent_unrecorded(unindent),
+        );
+    }
+
+    fn indent_unrecorded(&mut self, unindent: bool) {
         let buffer_id = self.active().buffer;
         let width = self.active_indentation().tab_width.max(1);
         let unit = match self.active_indentation().style {
@@ -4790,7 +4894,7 @@ fn line_terminator(buffer: &Buffer, row: usize) -> Option<(&'static str, Offset)
 }
 
 /// Line ending to use for a newly inserted row near `row`.
-fn preferred_line_ending(buffer: &Buffer, row: usize) -> &'static str {
+pub(super) fn preferred_line_ending(buffer: &Buffer, row: usize) -> &'static str {
     line_terminator(buffer, row)
         .or_else(|| {
             (0..row)

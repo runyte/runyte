@@ -208,8 +208,11 @@ pub(super) fn resolve_action(
                 command::parse_named_command(spec.name, Some(argument))
                     .map_err(|error| error.to_string())?,
             )
-        } else if command == EditorCommand::InsertText {
-            return Err("insert-text requires action/arg".into());
+        } else if matches!(
+            command,
+            EditorCommand::InsertText | EditorCommand::InsertCounted
+        ) {
+            return Err(format!("{} requires action/arg", command.metadata().name));
         } else {
             Action::Editor(command)
         }
@@ -1420,6 +1423,7 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
         Some(command::supplied::SuppliedArgument::Character) => "one character",
         Some(command::supplied::SuppliedArgument::CharacterPair) => "two characters",
         Some(command::supplied::SuppliedArgument::Pattern) => "pattern",
+        Some(command::supplied::SuppliedArgument::InsertPosition) => "required insert position",
         Some(command::supplied::SuppliedArgument::Literal) => "required text",
         Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
         None => descriptor

@@ -5,6 +5,7 @@ use super::{EditorCommand as C, descriptor::OperandArity};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SuppliedArgument {
     Literal,
+    InsertPosition,
     Character,
     CharacterPair,
     Pattern,
@@ -14,6 +15,7 @@ pub enum SuppliedArgument {
 impl SuppliedArgument {
     pub const fn description(self) -> &'static str {
         match self {
+            Self::InsertPosition => "before, after, line-start, line-end, above or below",
             Self::Literal => "nonempty literal text (up to 4096 bytes); inserts at each caret",
             Self::Character => "one Unicode scalar; replaces the character operand",
             Self::CharacterPair => "two Unicode scalars (old, new); replaces both operands",
@@ -35,6 +37,14 @@ impl SuppliedArgument {
             }
             Self::CharacterPair if text.chars().count() != 2 => {
                 Err("argument requires exactly two Unicode scalars (old, new)")
+            }
+            Self::InsertPosition
+                if !matches!(
+                    text,
+                    "before" | "after" | "line-start" | "line-end" | "above" | "below"
+                ) =>
+            {
+                Err("insert position must be before, after, line-start, line-end, above or below")
             }
             Self::Literal if text.is_empty() => Err("literal text must not be empty"),
             Self::Pattern if text.is_empty() => Err("pattern must not be empty"),
@@ -64,6 +74,7 @@ impl C {
             | C::GlobalSearchRegex
             | C::KeepMatchingSelections
             | C::RemoveMatchingSelections => Some(SuppliedArgument::Pattern),
+            C::InsertCounted => Some(SuppliedArgument::InsertPosition),
             C::InsertText => Some(SuppliedArgument::Literal),
             C::JoinSelections => Some(SuppliedArgument::Delimiter),
             _ => None,

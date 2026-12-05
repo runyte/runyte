@@ -277,6 +277,7 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod counted_insert;
 mod directory_tree;
 mod editing;
 mod external_opening;
@@ -3036,6 +3037,8 @@ pub struct App {
     /// onto the last inserted character, as Helix does, instead of leaving it
     /// on the character after the insertion.
     append_insert: Option<AppendInsert>,
+    counted_insert: Option<counted_insert::Session>,
+    counted_insert_replay: Option<counted_insert::ReplayBudget>,
     /// A freshly converted empty Markdown item can lose its alignment in one
     /// further Backspace, including when no earlier sibling identifies it.
     list_alignments: Vec<editing::ListAlignment>,
@@ -3968,6 +3971,8 @@ impl App {
             binding_mode: None,
             replace_session: None,
             append_insert: None,
+            counted_insert: None,
+            counted_insert_replay: None,
             list_alignments: Vec::new(),
             command: String::new(),
             command_cursor: 0,

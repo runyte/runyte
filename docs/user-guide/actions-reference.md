@@ -112,6 +112,26 @@ character operand, prompt or macro. This is separate from the existing
 `temporary: true` selection gesture. The [temporary mode contracts](custom-key-bindings.md)
 cover named submodes, explicit Insert/Replace entry and owner changes.
 
+`insert-counted` enters Insert at a supplied position: `before`, `after`,
+`line-start` (first non-whitespace), `line-end`, `above` or `below`. A count
+repeats the accepted insertion when it ends. Subsequent copies of an open-line
+insertion go below the previous copy, including when the first row was opened
+above. Accepted register payloads are frozen. Indentation, newline and deletion
+commands repeat their editing behavior. Moving a caret, deleting outside the
+inserted span, Ctrl-o, changing the owned surface, or reloading keys cancels
+remaining copies. Normal Insert-entry actions retain their existing behavior.
+
+Counts are bounded at 10,000 and generated text at 1 MiB. Plain text expands
+in one transaction. Other Insert edits admit at most 128 operations multiplied
+by the caret count, on documents up to 256 KiB, with a cumulative scan-work
+budget of 65,536 characters (document and payload sizes charged per caret).
+The recording retains at most 128 operation groups and 1 MiB of payload;
+consecutive ordinary ASCII input shares a group. Refusal before repetition
+retains the first copy. A limit reached during repetition stops immediately,
+reports the copy number and keeps all accepted edits, including a partial
+copy. The whole insertion remains one undo unit, and Escape still leaves
+Insert. These limits prevent a count from monopolizing the input loop.
+
 `insert-register` takes a printable register name and inserts its text literally
 at every caret, including a linewise register’s newline. It is available in Insert
 and Replace, does not overwrite existing text, and does not change the register.
@@ -162,6 +182,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-counted` | normal, select | address or extent | — | — | required insert position | any | Insert text with a repetition count |
 | `append-after` | normal, select | — | — | — | — | any | Insert after the selection |
 | `insert-line-start` | normal, select | — | — | — | — | any | Insert at line start |
 | `insert-line-end` | normal, select | — | — | — | — | any | Insert at line end |
@@ -896,6 +917,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
 | `append-after` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-start` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-end` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
