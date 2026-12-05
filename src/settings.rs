@@ -1674,6 +1674,21 @@ fn patch_child_scalar(
         ));
     };
     let parent_line = &lines[parent_index];
+    // `keys: ~` or `keys: null` is an empty section, so the null is removed
+    // and the child added as it would be under a bare `keys:`.
+    if let Some(entry) = parent_line.entry.as_ref()
+        && matches!(
+            &source[entry.value_start..entry.value_end],
+            "~" | "null" | "Null" | "NULL"
+        )
+    {
+        let colon = source[..entry.value_start]
+            .trim_end_matches([' ', '\t'])
+            .len();
+        let cleared = format!("{}{}", &source[..colon], &source[entry.value_end..]);
+        let lines = scan_document(&cleared)?;
+        return patch_child_scalar(&cleared, &lines, parent, key, scalar);
+    }
     ensure_mapping(parent_line)?;
     let block_end = lines[parent_index + 1..]
         .iter()
@@ -2778,6 +2793,39 @@ mod tests {
         );
         let (loaded, _) = Config::load(Some(&path)).unwrap();
         assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+    }
+
+    #[test]
+    fn a_key_preset_is_saved_under_an_empty_or_null_keys_section() {
+        let directory = TempDir::new();
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        for (name, keys, expected) in [
+            ("empty.yaml", "keys:", "keys:\n  preset: vim"),
+            ("tilde.yaml", "keys: ~", "keys:\n  preset: vim"),
+            (
+                "null.yaml",
+                "keys: null # none yet",
+                "keys: # none yet\n  preset: vim",
+            ),
+        ] {
+            let path = directory.path(name);
+            fs::write(&path, format!("{keys}\neditor:\n  tab_width: 4\n")).unwrap();
+
+            let config = persist_setting(&path, SettingId::KeysPreset, &vim)
+                .unwrap_or_else(|error| panic!("{keys}: {error}"));
+
+            assert_eq!(
+                SettingId::KeysPreset.configured_value(&config),
+                vim,
+                "{keys}"
+            );
+            assert_eq!(config.editor.tab_width, 4, "{keys}");
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("{expected}\neditor:\n  tab_width: 4\n"),
+                "{keys}"
+            );
+        }
     }
 
     #[test]
