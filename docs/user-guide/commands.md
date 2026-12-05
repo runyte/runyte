@@ -33,7 +33,7 @@ in descriptions. For example, `:t` and `:term` offer `:terminal` first, and
   stays as it was, and Runyte never runs a different matching command instead.
 - Management and recovery commands stay listed even when what they manage is
   not ready: `:service-health`,
-  `:lsp-trust`, `:plugins`, `:git-refresh` after a failed discovery, and the
+  `:lsp-trust`, `:plugins`, `:git-refresh` when no repository is attached, and the
   `:help` family. They are not hidden just because their list would be empty.
 - The full list is the [command list](#command-list) below. `:help` documents
   every command, whatever the active buffer type.
@@ -222,7 +222,7 @@ The working directory starts where Runyte was launched.
 | `:git-stash-untracked <name>` | Stash tracked changes and untracked files together |
 | `:git-stash-apply` | Apply the selected stash without dropping it, after a confirmation |
 | `:git-stash-drop` | Drop the selected stash, after a confirmation |
-| `:git-refresh` | Refresh Git state or retry failed repository discovery |
+| `:git-refresh` | Refresh Git state or retry repository discovery |
 | `:git-cancel` | Stop the active Git operation and reconcile mutations |
 
 #### Language server commands

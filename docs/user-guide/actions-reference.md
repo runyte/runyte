@@ -452,7 +452,7 @@ Select modes. Prompt and background effects must end a sequence; supplying promp
 | `git-stage-lines` | `git-stage-lines` | Stage the supported saved source-line selection |
 | `git-stage` | `git-stage` | Stage the active file |
 | `git-unstage` | `git-unstage` | Unstage the active file |
-| `git-refresh` | `git-refresh` | Refresh Git state or retry failed repository discovery |
+| `git-refresh` | `git-refresh` | Refresh Git state or retry repository discovery |
 | `lsp-trust` | `lsp-trust` | Choose LSP permission for this workspace |
 | `agent-channel` | `agent-channel` | Show this workspace's agent channel |
 | `mcp` | `mcp [identity]` | Review MCP permissions and connected agents |

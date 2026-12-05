@@ -259,7 +259,7 @@ impl App {
         };
         let git_refresh = if self.has_git()
             && self.git_state.discovery_complete()
-            && self.git_state.discovery_error().is_some()
+            && (self.git.repository().is_none() || self.git_state.discovery_error().is_some())
         {
             CommandAvailability::Available
         } else {
@@ -4031,9 +4031,18 @@ impl App {
                     self.complete_selected_command();
                     return Ok(());
                 };
+                let allow_git_rediscovery = spec.is_some_and(|spec| {
+                    spec.id.capability() == Some(crate::command::CommandCapability::GitProject)
+                }) && !self.editor_mode
+                    && self.has_git()
+                    && self.git.repository().is_none()
+                    && self.git_state.discovery_complete()
+                    && self.git_state.discovery_error().is_none();
                 let availability =
                     spec.map(|spec| self.command_capabilities().command_availability(spec));
-                if let Some(CommandAvailability::Unavailable(reason)) = availability {
+                if let Some(CommandAvailability::Unavailable(reason)) = availability
+                    && !allow_git_rediscovery
+                {
                     // The palette leaves this command out, so while it is
                     // open nothing on screen could say why Enter did
                     // nothing. Close it as an attempted command does and

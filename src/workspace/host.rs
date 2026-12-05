@@ -18,7 +18,7 @@ use crate::{
         GitOperation, GitRequestId, GitResponse, GitServiceEvent, GitServiceState, RefreshSpec,
         RepositoryGeneration,
     },
-    git_monitor::GitInvalidation,
+    git_monitor::{GitInvalidation, GitMonitorTarget},
     input::{InputEvent, PointerEvent},
     key_hints::{KeyHintState, key_hint_description, key_hint_keys, key_hint_layout},
     lsp::{LspEvent, LspHandle},
@@ -1842,6 +1842,10 @@ impl WorkspaceHost {
                 self.git_reconciled = None;
                 self.app.mark_git_snapshot_stale();
             }
+        } else if self.app.git_monitor_target().is_some_and(|target| {
+            target == GitMonitorTarget::UnattachedRoot(event.repository.clone())
+        }) {
+            let _ = self.app.request_automatic_git_discovery();
         }
     }
 

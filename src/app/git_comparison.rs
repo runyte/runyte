@@ -35,8 +35,9 @@ impl App {
     }
 
     pub(super) fn open_revision_comparison(&mut self) {
-        let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+        let Some(repository) = self.require_repository_or_rediscover_existing(
+            super::git_workflows::PendingGitAction::Compare,
+        ) else {
             return;
         };
         let target = if self.active_buffer().is_git_branches() {

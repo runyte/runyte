@@ -454,8 +454,9 @@ impl App {
     }
 
     pub(super) fn open_git_conflicts(&mut self) {
-        if let Some(repository) = self.merge_repository()
-            && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
+        if let Some(repository) = self.require_repository_or_rediscover_existing(
+            super::git_workflows::PendingGitAction::Conflicts,
+        ) && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
             self.merge_ui.conflict_read = Some((id, self.review_origin(), true));
         }

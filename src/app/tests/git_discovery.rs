@@ -169,7 +169,7 @@ fn discovery_failures_require_one_explicit_retry_and_keep_diagnostics_until_answ
 }
 
 #[test]
-fn repeated_discovery_failure_replaces_last_error_and_absence_ends_retry() {
+fn repeated_discovery_failure_replaces_last_error_and_absence_allows_rediscovery() {
     let (mut app, operations) = discovery_app();
     answer(
         &mut app,
@@ -203,7 +203,7 @@ fn repeated_discovery_failure_replaces_last_error_and_absence_ends_retry() {
         Ok(GitResponse::Discovered(None)),
     );
     assert!(app.git_state.discovery_error().is_none());
-    assert!(!refresh_available(&app));
+    assert!(refresh_available(&app));
     assert_eq!(git_health(&app).state, ServiceState::Idle);
     assert_eq!(
         git_health(&app).detail,
@@ -212,7 +212,7 @@ fn repeated_discovery_failure_replaces_last_error_and_absence_ends_retry() {
     assert!(app.git_summary().is_none());
     assert_eq!(app.notifications.entries().len(), 2);
     app.execute_command("git-refresh").unwrap();
-    assert!(operations.try_recv().is_err());
+    next_discovery(&operations);
 }
 
 #[test]
@@ -301,4 +301,147 @@ fn persistent_frontend_reattachment_retains_failed_and_pending_discovery() {
         assert_eq!(refresh_available(&app), !retry_pending);
         assert!(operations.try_recv().is_err());
     }
+}
+
+#[test]
+fn non_git_workspace_rediscovers_on_git_refresh_and_git_commands() {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(app.git.repository().is_none());
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(refresh_available(&app));
+    assert!(!app.command_capabilities().git_project.is_available());
+
+    // Calling git-status before a repository exists re-checks discovery once
+    // and reports the non-repository error when discovery still answers None.
+    app.execute_command("git-status").unwrap();
+    answer(
+        &mut app,
+        2,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    assert!(app.status_error);
+    assert_eq!(app.status, "this project is not in a Git repository");
+    assert!(!app.active_buffer().is_git_status());
+
+    // After git init, :git-refresh discovers the new repository and refreshes.
+    let repository = Repository::new(&app.project_root);
+    app.execute_command("git-refresh").unwrap();
+    answer(
+        &mut app,
+        3,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(app.command_capabilities().git_project.is_available());
+    assert!(matches!(
+        operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+        GitOperation::Refresh { repository: found, .. } if found == repository
+    ));
+
+    // Starting fresh as non-Git and invoking git-status directly also discovers
+    // the repository and opens the changed-file list.
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let repository = Repository::new(&app.project_root);
+    app.execute_command("git-status").unwrap();
+    answer(
+        &mut app,
+        2,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(app.active_buffer().is_git_status());
+    assert!(matches!(
+        operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+        GitOperation::Refresh { repository: found, spec }
+            if found == repository && spec.stats
+    ));
+
+    // Another Git entry point (git-branches) also discovers and triggers refresh
+    // so the status-line branch summary updates as well.
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(None)),
+    );
+    let repository = Repository::new(&app.project_root);
+    app.execute_command("git-branches").unwrap();
+    answer(
+        &mut app,
+        2,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    let mut saw_branches = false;
+    let mut saw_refresh = false;
+    for _ in 0..2 {
+        match operations.recv_timeout(Duration::from_secs(2)).unwrap() {
+            GitOperation::Branches { repository: found } if found == repository => {
+                saw_branches = true;
+            }
+            GitOperation::Refresh {
+                repository: found, ..
+            } if found == repository => {
+                saw_refresh = true;
+            }
+            other => panic!("unexpected Git operation: {other:?}"),
+        }
+    }
+    assert!(saw_branches && saw_refresh);
+}
+
+#[test]
+fn synchronous_provider_rediscovers_after_git_init() {
+    let root = temporary("sync-rediscover-git-init");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("note.txt"), "hello\n").unwrap();
+    let root = root.canonicalize().unwrap();
+
+    let mut ports = HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
+        String::new(),
+    )))));
+    ports.replace_git(Box::new(crate::git::GitCliProvider::new("git")));
+    let mut app = App::new_in_isolated_project(&root, ports).unwrap();
+
+    assert!(app.git.repository().is_none());
+    assert!(app.git_summary().is_none());
+    app.execute_command("git-status").unwrap();
+    assert_eq!(app.status, "this project is not in a Git repository");
+    app.execute_command("git-refresh").unwrap();
+    assert_eq!(app.status, "this project is not in a Git repository");
+
+    let status = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    app.execute_command("git-refresh").unwrap();
+    assert!(app.git.repository().is_some());
+    assert!(app.git_summary().is_some());
+    assert!(app.command_capabilities().git_project.is_available());
+
+    app.execute_command("git-status").unwrap();
+    assert!(app.active_buffer().is_git_status());
+    assert!(app.active_buffer().to_string().contains("note.txt"));
+
+    fs::remove_dir_all(root).unwrap();
 }

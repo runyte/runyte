@@ -128,8 +128,9 @@ impl App {
         if anchor.is_none() && page > 0 {
             self.network.loading = None;
         }
-        let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+        let Some(repository) = self.require_repository_or_rediscover_existing(
+            super::git_workflows::PendingGitAction::Network(request.scope.clone()),
+        ) else {
             return;
         };
         if self.ports.git_service.is_some() {

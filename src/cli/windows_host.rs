@@ -1111,13 +1111,17 @@ async fn run_loop(
                 }
             }
             event = async { match services.git_events.as_mut() { Some(events) => events.recv().await, None => std::future::pending().await } } => {
-                if let Some(event) = event { host.apply_event(HostEvent::Git(event)); changed = true; }
+                if let Some(event) = event {
+                    host.apply_event(HostEvent::Git(event));
+                    services.git_monitor.sync(host.git_monitor_target());
+                    changed = true;
+                }
                 else { services.git_events = None; }
             }
             _ = maintenance.tick() => {
                 report_logging_failure(host.app_mut());
                 services.file_monitor.sync(host.file_monitor_requests());
-                services.git_monitor.sync(host.git_monitor_repository());
+                services.git_monitor.sync(host.git_monitor_target());
                 changed = host.refresh_git_if_due(Instant::now());
                 changed |= host.app_mut().poll_external_opens(Instant::now());
                 if attached { changed |= host.refresh_session_activity(); }
