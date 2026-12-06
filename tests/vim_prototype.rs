@@ -537,6 +537,178 @@ const CASES: &[Case] = &[
         "baz\r\n",
         N,
     ),
+    // An operator's w from a one-character token, or from a word's last
+    // character, stops at the next word start (#217).
+    vim("dw on a one-character token", "x-y\n", 1, "d w", "xy\n", N),
+    vim(
+        "dw on a leading one-character token",
+        "-b-c d e\n",
+        0,
+        "d w",
+        "b-c d e\n",
+        N,
+    ),
+    vim("dw on an opening bracket", "(a) b\n", 0, "d w", "a) b\n", N),
+    vim(
+        "dw on a one-character word",
+        "a-bc d\n",
+        0,
+        "d w",
+        "-bc d\n",
+        N,
+    ),
+    vim(
+        "dw on a word's last character",
+        "ab-c d\n",
+        1,
+        "d w",
+        "a-c d\n",
+        N,
+    ),
+    vim(
+        "yw on an opening bracket",
+        "(a) b\n",
+        0,
+        "y w P",
+        "((a) b\n",
+        N,
+    ),
+    vim(
+        "d3w from a one-character token",
+        "-b-c d e\n",
+        0,
+        "d 3 w",
+        "c d e\n",
+        N,
+    ),
+    vim(
+        "3w from a one-character token",
+        "-b-c d e\n",
+        0,
+        "3 w i X Esc",
+        "-b-Xc d e\n",
+        N,
+    ),
+    vim(
+        "cw on an opening bracket",
+        "(a) b\n",
+        0,
+        "c w X Esc",
+        "Xa) b\n",
+        N,
+    ),
+    vim(
+        "dw counted dot over punctuation",
+        "a-b-c d e\n",
+        0,
+        "d w 3 .",
+        "c d e\n",
+        N,
+    ),
+    vim(
+        "dw counted dot over words",
+        "a b c d e\n",
+        0,
+        "d w 3 .",
+        "e\n",
+        N,
+    ),
+    vim(
+        "dW on a one-character token",
+        "x-y z\n",
+        1,
+        "d W",
+        "xz\n",
+        N,
+    ),
+    vim(
+        "dW on a word's last character",
+        "ab-c d\n",
+        1,
+        "d W",
+        "ad\n",
+        N,
+    ),
+    vim(
+        "2dw from a one-character token",
+        "x-y z\n",
+        1,
+        "2 d w",
+        "xz\n",
+        N,
+    ),
+    vim(
+        "gUw on a word's last character",
+        "ab-cd e\n",
+        1,
+        "g U w",
+        "aB-cd e\n",
+        N,
+    ),
+    vim(
+        "g~w on a one-character word",
+        "a-bc d\n",
+        0,
+        "g ~ w",
+        "A-bc d\n",
+        N,
+    ),
+    vim(
+        "yw on a word's last character",
+        "ab-c d\n",
+        1,
+        "y w P",
+        "abb-c d\n",
+        N,
+    ),
+    vim(
+        "dw on a one-character token at the row end",
+        "ab-\ncd\n",
+        2,
+        "d w",
+        "ab\ncd\n",
+        N,
+    ),
+    vim(
+        "dw on a one-character token at the row start",
+        "ab\n-cd\n",
+        3,
+        "d w",
+        "ab\ncd\n",
+        N,
+    ),
+    vim(
+        "dw on a one-character token keeps CRLF",
+        "x-y\r\nz\r\n",
+        1,
+        "d w",
+        "xy\r\nz\r\n",
+        N,
+    ),
+    vim(
+        "dw on a one-character non-ASCII word",
+        "é-ü é\n",
+        0,
+        "d w",
+        "-ü é\n",
+        N,
+    ),
+    vim(
+        "dw on a one-grapheme word",
+        "e\u{301}-x\n",
+        0,
+        "d w",
+        "-x\n",
+        N,
+    ),
+    vim(
+        "dw dot on one-character tokens",
+        "(a) b\n",
+        0,
+        "d w .",
+        ") b\n",
+        N,
+    ),
     vim(
         "block linewise CRLF paste",
         "abcd\r\nabcd\r\nxy\r\n",
@@ -2979,6 +3151,23 @@ fn word_operand_stops_at_each_cursors_row_end() {
     editor.set_active_selection(Selection::new(vec![Range::point(4), Range::point(14)], 0));
     press(&mut editor, "d w");
     assert_eq!(editor.active_text(), "one \nthree \nfive\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
+}
+
+#[test]
+fn word_operand_stops_at_each_cursors_next_token() {
+    use runyte::selection::Range;
+    // One-character tokens and a word's last character, one caret per row
+    // (#217); Vim gives the same text applying dw at each caret in turn.
+    let original = "x-y\n(a) b\nab-c d\n";
+    let (_root, mut editor) = editor(original, 1);
+    editor.set_active_selection(Selection::new(
+        vec![Range::point(1), Range::point(4), Range::point(11)],
+        0,
+    ));
+    press(&mut editor, "d w");
+    assert_eq!(editor.active_text(), "xy\na) b\na-c d\n");
     press(&mut editor, "u");
     assert_eq!(editor.active_text(), original);
 }
