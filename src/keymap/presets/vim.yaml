@@ -391,8 +391,15 @@ keys:
       ^: {action: move-first-non-whitespace, exclusive: true}
       F: {action: find-previous-char-on-line, exclusive: true}
       T: {action: find-till-previous-char-on-line, exclusive: true}
+      # An operator's last w stops at the end of its row, as in Vim.
+      w: select-word-for-operator
+      W: select-long-word-for-operator
     delete-pending:
       d: select-line
+      # As above, and a delete from indentation that leaves only blanks
+      # after it deletes whole rows.
+      w: select-word-for-delete
+      W: select-long-word-for-delete
     change-pending:
       c: select-line
       # On a word, include its end; on whitespace, stop before the next word.

@@ -647,6 +647,38 @@ impl App {
         self.grammar.note_binding_effect();
     }
 
+    /// The operand of an operator's `w`/`W` other than `cw`/`cW`, evaluated
+    /// independently for each caret. The selection is linewise only when
+    /// every caret's operand is; otherwise a linewise operand keeps its whole
+    /// rows as characters.
+    pub(super) fn select_words_for_operator(&mut self, long: bool, count: usize, delete: bool) {
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let mut linewise = true;
+        let selection = self.active().selection.transform(|range| {
+            let operand =
+                super::movement::words_for_operator(buffer, range.head, long, count, delete);
+            linewise &= operand.linewise;
+            operand.range
+        });
+        // An empty operand (an empty last row) leaves the operator without
+        // running it, as Vim does nothing there.
+        if selection.ranges().iter().all(Range::is_empty) {
+            return;
+        }
+        let extent = if linewise {
+            SelectionExtent::Linewise
+        } else {
+            SelectionExtent::Characterwise
+        };
+        let pane = self.active_mut();
+        pane.replace_selection(selection.with_extent(extent));
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        self.grammar.note_binding_effect();
+    }
+
     pub(super) fn motion(&mut self, motion: Motion) {
         self.counted_insert = None;
         self.motion_with_extension(motion, self.motion_extends());

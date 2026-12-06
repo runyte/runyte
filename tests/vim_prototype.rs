@@ -350,6 +350,193 @@ const CASES: &[Case] = &[
         "X rest\n",
         N,
     ),
+    // An operator's last w stops at the end of its row (#216).
+    vim(
+        "dw stops at the row end",
+        "a b\nc\n",
+        2,
+        "d w",
+        "a \nc\n",
+        N,
+    ),
+    vim(
+        "dw stops before an indented row",
+        "a b\n  c\n",
+        2,
+        "d w",
+        "a \n  c\n",
+        N,
+    ),
+    vim(
+        "dw inside a row's last word",
+        "ab\ncd\n",
+        1,
+        "d w",
+        "a\ncd\n",
+        N,
+    ),
+    vim(
+        "dw on a row's last punctuation",
+        "ab -\ncd\n",
+        3,
+        "d w",
+        "ab \ncd\n",
+        N,
+    ),
+    vim(
+        "dw stops before an empty row",
+        "a b\n\nc\n",
+        2,
+        "d w",
+        "a \n\nc\n",
+        N,
+    ),
+    vim(
+        "dw on a row's only word",
+        "a\n\nb\n",
+        0,
+        "d w",
+        "\n\nb\n",
+        N,
+    ),
+    vim(
+        "dW stops at the row end",
+        "a b-c\nd\n",
+        2,
+        "d W",
+        "a \nd\n",
+        N,
+    ),
+    vim(
+        "yw stops at the row end",
+        "a bc\nd\n",
+        2,
+        "y w P",
+        "a bcbc\nd\n",
+        N,
+    ),
+    vim(
+        "yW stops at the row end",
+        "a b-c\nd\n",
+        2,
+        "y W P",
+        "a b-cb-c\nd\n",
+        N,
+    ),
+    vim(
+        "gUw stops at the row end",
+        "ab cd\nef\n",
+        3,
+        "g U w",
+        "ab CD\nef\n",
+        N,
+    ),
+    vim(
+        "g~w stops at the row end",
+        "ab cd\nef\n",
+        3,
+        "g ~ w",
+        "ab CD\nef\n",
+        N,
+    ),
+    vim(">w stays on its row", "ab\ncd\n", 0, "> w", "  ab\ncd\n", N),
+    vim(
+        "d2w stops at the row end",
+        "a b\nc d\n",
+        0,
+        "d 2 w",
+        "\nc d\n",
+        N,
+    ),
+    vim(
+        "2dw stops at the row end",
+        "a b\nc d\n",
+        0,
+        "2 d w",
+        "\nc d\n",
+        N,
+    ),
+    vim(
+        "d3w crosses rows before the last count",
+        "a b\nc d\n",
+        0,
+        "d 3 w",
+        "d\n",
+        N,
+    ),
+    vim(
+        "d2w counts an empty row",
+        "a b\n\n\nc\n",
+        2,
+        "d 2 w",
+        "a \n\nc\n",
+        N,
+    ),
+    vim(
+        "d3w ends the row before an exclusive end",
+        "a b\n\n\nc\n",
+        2,
+        "d 3 w",
+        "a \nc\n",
+        N,
+    ),
+    vim(
+        "dw on an empty row deletes it",
+        "x\n\ny\n",
+        2,
+        "d w",
+        "x\ny\n",
+        N,
+    ),
+    vim(
+        "d2w from a row start deletes whole rows",
+        "foo\nbar\nbaz\n",
+        0,
+        "d 2 w",
+        "baz\n",
+        N,
+    ),
+    vim(
+        "d2w from indentation deletes whole rows before blanks",
+        "  foo\nbar  \nbaz\n",
+        2,
+        "d 2 w",
+        "baz\n",
+        N,
+    ),
+    vim(
+        "y2w from a row start stays characterwise",
+        "foo\nbar\nbaz\n",
+        0,
+        "y 2 w P",
+        "foo\nbarfoo\nbar\nbaz\n",
+        N,
+    ),
+    vim("dw dot", "a b\nc d\n", 2, "d w j l .", "a \nc \n", N),
+    vim(
+        "dw at the row end undo",
+        "a b\nc\n",
+        2,
+        "d w u",
+        "a b\nc\n",
+        N,
+    ),
+    vim(
+        "dw keeps a CRLF terminator",
+        "a b\r\nc\r\n",
+        2,
+        "d w",
+        "a \r\nc\r\n",
+        N,
+    ),
+    vim(
+        "d2w deletes whole CRLF rows",
+        "foo\r\nbar\r\nbaz\r\n",
+        0,
+        "d 2 w",
+        "baz\r\n",
+        N,
+    ),
     vim(
         "block linewise CRLF paste",
         "abcd\r\nabcd\r\nxy\r\n",
@@ -2782,4 +2969,35 @@ fn change_word_evaluates_whitespace_separately_for_each_cursor() {
     assert_eq!(editor.active_text(), "oneXtwo\nX four\n");
     press(&mut editor, "u");
     assert_eq!(editor.active_text(), "one   two\nthree four\n");
+}
+
+#[test]
+fn word_operand_stops_at_each_cursors_row_end() {
+    use runyte::selection::Range;
+    let original = "one two\nthree four\nfive\n";
+    let (_root, mut editor) = editor(original, 4);
+    editor.set_active_selection(Selection::new(vec![Range::point(4), Range::point(14)], 0));
+    press(&mut editor, "d w");
+    assert_eq!(editor.active_text(), "one \nthree \nfive\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
+}
+
+#[test]
+fn word_operand_deletes_whole_rows_only_when_every_cursor_does() {
+    use runyte::selection::Range;
+    // Both carets are on empty rows, so dw deletes both rows.
+    let original = "a\n\nb\n\nc\n";
+    let (_root, mut editor) = editor(original, 2);
+    editor.set_active_selection(Selection::new(vec![Range::point(2), Range::point(5)], 0));
+    press(&mut editor, "d w");
+    assert_eq!(editor.active_text(), "a\nb\nc\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
+
+    // One caret on an empty row, one inside a row: each deletes its own part.
+    let (_mixed_root, mut mixed) = self::editor("x\n\ny z\n", 2);
+    mixed.set_active_selection(Selection::new(vec![Range::point(2), Range::point(5)], 0));
+    press(&mut mixed, "d w");
+    assert_eq!(mixed.active_text(), "x\ny \n");
 }

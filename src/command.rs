@@ -805,6 +805,10 @@ editor_commands! {
     SelectAroundTag => ("select-around-tag", "Select the enclosing tag pair"),
     SelectWordForChange => ("select-word-for-change", "Select words or whitespace for a change"),
     SelectLongWordForChange => ("select-long-word-for-change", "Select WORDs or whitespace for a change"),
+    SelectWordForOperator => ("select-word-for-operator", "Select to the next word start for an operator"),
+    SelectLongWordForOperator => ("select-long-word-for-operator", "Select to the next WORD start for an operator"),
+    SelectWordForDelete => ("select-word-for-delete", "Select to the next word start for a delete"),
+    SelectLongWordForDelete => ("select-long-word-for-delete", "Select to the next WORD start for a delete"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1513,6 +1517,10 @@ impl EditorCommand {
             | Self::SelectAroundTag
             | Self::SelectWordForChange
             | Self::SelectLongWordForChange
+            | Self::SelectWordForOperator
+            | Self::SelectLongWordForOperator
+            | Self::SelectWordForDelete
+            | Self::SelectLongWordForDelete
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord

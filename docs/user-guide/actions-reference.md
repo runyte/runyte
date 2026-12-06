@@ -138,6 +138,21 @@ caret, the selection starts at the caret row's first column instead, as Vim's
 change becomes linewise there. They supply the Vim preset's `cw` and `cW`
 operands; ordinary word motions are unchanged.
 
+`select-word-for-operator` and `select-long-word-for-operator` select from
+each caret up to the counted next word start, following Vim's `w` and `W`
+under an operator: empty rows are words, and the last counted word stops at
+the end of its row rather than at the next row's first word. A scan that
+reaches the end of a row, or runs out of text, includes the row's last
+character and keeps its line break. When the scan ends at the start of a
+later row, the selection ends with the previous row; if only indentation
+precedes the caret, it covers those rows whole instead, as a linewise
+selection. `select-word-for-delete` and `select-long-word-for-delete` add the
+rule of Vim's delete operator: a selection that spans rows, starts in
+indentation and leaves only spaces or tabs after its end on the last row
+covers those rows whole. With several carets the selection is linewise only
+when every caret's is; otherwise whole rows are taken as characters. They
+supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
+
 `move-word-end-backward` and `move-long-word-end-backward` move
 to the preceding word end, treating empty logical lines as stops. They accept
 counts and can extend selections; punctuation splits words only in the first
@@ -415,6 +430,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
 | `select-word-for-change` | normal, select | address or extent | — | — | — | any | Select words or whitespace for a change |
 | `select-long-word-for-change` | normal, select | address or extent | — | — | — | any | Select WORDs or whitespace for a change |
+| `select-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next word start for an operator |
+| `select-long-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for an operator |
+| `select-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next word start for a delete |
+| `select-long-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for a delete |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -1120,6 +1139,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
 | `select-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-long-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

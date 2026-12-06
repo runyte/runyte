@@ -4890,6 +4890,20 @@ impl App {
             Command::SelectWordForChange | Command::SelectLongWordForChange => {
                 self.select_words_for_change(command == Command::SelectLongWordForChange, count);
             }
+            Command::SelectWordForOperator
+            | Command::SelectLongWordForOperator
+            | Command::SelectWordForDelete
+            | Command::SelectLongWordForDelete => self.select_words_for_operator(
+                matches!(
+                    command,
+                    Command::SelectLongWordForOperator | Command::SelectLongWordForDelete
+                ),
+                count,
+                matches!(
+                    command,
+                    Command::SelectWordForDelete | Command::SelectLongWordForDelete
+                ),
+            ),
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
             Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
             Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
@@ -6949,6 +6963,10 @@ impl App {
                 | EditorCommand::SelectAroundTag
                 | EditorCommand::SelectWordForChange
                 | EditorCommand::SelectLongWordForChange
+                | EditorCommand::SelectWordForOperator
+                | EditorCommand::SelectLongWordForOperator
+                | EditorCommand::SelectWordForDelete
+                | EditorCommand::SelectLongWordForDelete
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters

@@ -422,6 +422,79 @@ pub(super) fn words_for_change(buffer: &Buffer, start: Offset, long: bool, count
     Range::new(start, end.max(start))
 }
 
+/// What an operator other than `c` takes from `w` or `W` at one caret.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct WordOperand {
+    /// Half-open. Whole rows, with their terminators, when `linewise`.
+    pub(super) range: Range,
+    pub(super) linewise: bool,
+}
+
+/// The operand of `dw`, `yw`, `>w` and the other operators' `w` or `W` from
+/// one caret, as Vim computes it.
+///
+/// This is Vim's `fwd_word` for an operator: the counted next word start,
+/// where the last counted word stops at the end of its row rather than
+/// reaching into the next one, and each empty row counts as a word. Vim then
+/// steps an end on a row's terminator back onto the row's last character and
+/// includes it, so a scan that runs out of text takes the operand to the end
+/// of the last row, keeping its line break. An exclusive end at the start of
+/// a later row ends the previous row instead, and the operator becomes
+/// linewise when only indentation precedes the caret.
+///
+/// `delete` adds the rule Vim's delete operator keeps from Vi: a delete that
+/// spans rows, starts in indentation and leaves nothing but blanks after its
+/// end deletes the rows whole.
+pub(super) fn words_for_operator(
+    buffer: &Buffer,
+    start: Offset,
+    long: bool,
+    count: usize,
+    delete: bool,
+) -> WordOperand {
+    let rows = VimRows::new(buffer, long);
+    let start_row = buffer.offset_to_row(start);
+    let mut end = rows.forward_word(start, count.max(1));
+    let mut inclusive = false;
+    let mut end_row = buffer.offset_to_row(end);
+    let row_start = buffer.line_to_offset(end_row);
+    if end > start && end > row_start && end == rows.row_end(end_row) {
+        end = rows.retreat(end);
+        inclusive = true;
+    }
+    let line_start = buffer.line_to_offset(start_row);
+    let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+    let in_indent = (line_start..start).all(blank);
+    let whole_rows = |last: usize| WordOperand {
+        range: Range::new(
+            line_start,
+            if last < buffer.last_row() {
+                buffer.line_to_offset(last + 1)
+            } else {
+                buffer.len_chars()
+            },
+        ),
+        linewise: true,
+    };
+    if !inclusive && end_row > start_row && end == row_start {
+        end_row -= 1;
+        if in_indent {
+            return whole_rows(end_row);
+        }
+        end = rows.row_end(end_row);
+    }
+    if inclusive && end < rows.row_end(end_row) {
+        end = buffer.next_grapheme(end);
+    }
+    if delete && end_row > start_row && in_indent && (end..rows.row_end(end_row)).all(blank) {
+        return whole_rows(end_row);
+    }
+    WordOperand {
+        range: Range::new(start, end.max(start)),
+        linewise: false,
+    }
+}
+
 /// Whitespace as Vim's word classes read it. A carriage return, a vertical
 /// tab, a form feed and a next-line character are punctuation to Vim, and a
 /// zero-width space is blank, so a scan that ports Vim's must not use

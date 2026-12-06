@@ -89,6 +89,18 @@ details follow Vim:
   `cc` does. This matches Vim with `autoindent` off; with it on, as in
   Neovim by default, the indentation is kept.
 
+The other operators (`dw`, `yw`, `>w`, `g~w` and so on, and their `W` forms)
+take `w` as Vim does under an operator:
+
+- The last counted word stops at the end of its row, so `dw` on a row's last
+  word deletes to the end of the row and keeps the line break and the next
+  row. Earlier counts cross rows, and each empty row counts as a word.
+- `dw` on an empty row deletes the row, unless it is the last row.
+- A `d` that spans rows, starts at or before the first non-blank of its row
+  and leaves only blanks after it deletes the rows whole: `d2w` at the start
+  of `foo` on rows `foo` and `bar` deletes both rows. `y2w` there yanks the
+  same text as characters, as Vim does.
+
 #### Visual-block
 
 `Ctrl-v` selects a rectangle of display columns. Runyte draws it as one

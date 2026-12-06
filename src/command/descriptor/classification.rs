@@ -8,6 +8,10 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
     match command {
         C::SelectWordForChange
         | C::SelectLongWordForChange
+        | C::SelectWordForOperator
+        | C::SelectLongWordForOperator
+        | C::SelectWordForDelete
+        | C::SelectLongWordForDelete
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
