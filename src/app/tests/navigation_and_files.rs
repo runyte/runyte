@@ -3846,6 +3846,7 @@ fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     app.selected_register = 'a';

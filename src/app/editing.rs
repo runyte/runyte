@@ -2,8 +2,11 @@
 
 //! Selection-first movement, transactional edits, registers, and syntax actions.
 
+use std::borrow::Cow;
+
 use crate::command::EditorCommand;
 use crate::selection::SelectionExtent;
+use crate::text::LineEnding;
 
 // Application-module dependencies:
 use super::{
@@ -1532,9 +1535,10 @@ impl App {
     /// Line terminators are structural: a typed newline inserts one, while no
     /// other character is allowed to consume LF or either half of CRLF.
     pub(super) fn replace_mode_text(&mut self, text: &str) {
+        let pairs = self.active_buffer().text().pairs_returns();
         let mut characters = text.chars().peekable();
         while let Some(character) = characters.next() {
-            if character == '\r' && characters.peek() == Some(&'\n') {
+            if pairs && character == '\r' && characters.peek() == Some(&'\n') {
                 characters.next();
                 self.replace_mode_character('\n');
             } else {
@@ -1565,8 +1569,7 @@ impl App {
                 let character = character_at(index)?;
                 let head = range.head;
                 if character == '\n' {
-                    let row = buffer.offset_to_row(head);
-                    Some(Change::new(head, head, preferred_line_ending(buffer, row)))
+                    Some(Change::new(head, head, buffer.text().line_break()))
                 } else {
                     let row = buffer.offset_to_row(head);
                     let row_end = buffer.line_to_offset(row) + buffer.line_len(row);
@@ -1592,10 +1595,7 @@ impl App {
                 let character = character_at(index);
                 let start = transaction.map_offset(range.head, crate::text::Assoc::Before);
                 let inserted = if character == Some('\n') {
-                    let row = self.active_buffer().offset_to_row(range.head);
-                    preferred_line_ending(self.active_buffer(), row)
-                        .chars()
-                        .count()
+                    self.active_buffer().text().line_break().chars().count()
                 } else if character.is_some() {
                     1
                 } else {
@@ -1769,9 +1769,7 @@ impl App {
                     .take_while(|character| matches!(character, ' ' | '\t'))
                     .collect::<String>();
                 let existing_terminator = line_terminator(buffer, row);
-                let terminator = existing_terminator
-                    .map(|(terminator, _)| terminator)
-                    .unwrap_or_else(|| preferred_line_ending(buffer, row));
+                let terminator = buffer.text().line_break();
                 if !smart_newline {
                     return Change::new(range.from(), range.to(), format!("{terminator}{prefix}"));
                 }
@@ -2247,7 +2245,7 @@ impl App {
                     .chars()
                     .take_while(|character| matches!(character, ' ' | '\t'))
                     .collect();
-                let terminator = preferred_line_ending(buffer, *row);
+                let terminator = buffer.text().line_break();
                 let text = if above {
                     format!("{indent}{terminator}")
                 } else {
@@ -3370,12 +3368,13 @@ impl App {
 
     pub(super) fn hard_wrap_selections(&mut self, width: usize) {
         let buffer = self.active_buffer();
+        let ending = buffer.text().line_ending().unwrap_or(LineEnding::Lf);
         let changes = self
             .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
-                let wrapped = crate::wrap::hard_wrap(&original, width);
+                let wrapped = crate::wrap::hard_wrap(&original, width, ending);
                 (wrapped != original).then(|| Change::new(from, to, wrapped))
             })
             .collect();
@@ -3402,12 +3401,13 @@ impl App {
             None => crate::wrap::ReflowKind::Plain,
         };
         let buffer = self.active_buffer();
+        let ending = buffer.text().line_ending().unwrap_or(LineEnding::Lf);
         let changes = self
             .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
-                let reflowed = crate::wrap::reflow(&original, width, kind);
+                let reflowed = crate::wrap::reflow(&original, width, kind, ending);
                 (reflowed != original).then(|| Change::new(from, to, reflowed))
             })
             .collect();
@@ -3464,7 +3464,7 @@ impl App {
                     to
                 };
                 let original = buffer.slice(from, to);
-                let joined = crate::wrap::join_lines(&original, delimiter);
+                let joined = crate::wrap::join_lines(&unpaired(buffer, &original), delimiter);
                 (joined != original).then(|| Change::new(from, to, joined))
             })
             .collect();
@@ -3544,7 +3544,7 @@ impl App {
                 let from = buffer.line_to_offset(first);
                 let to = buffer.line_to_offset(last) + buffer.line_len(last);
                 let original = buffer.slice(from, to);
-                let joined = crate::wrap::join_lines_with_space(&original);
+                let joined = crate::wrap::join_lines_with_space(&unpaired(buffer, &original));
                 (joined != original).then(|| Change::new(from, to, joined))
             })
             .collect();
@@ -3638,15 +3638,22 @@ impl App {
         self.edit(Transaction::new(changes));
     }
 
-    /// Concatenated text of every operative span, newline-separated when there
-    /// is more than one selection.
-    pub(super) fn selection_text(&self) -> String {
+    /// Concatenated text of every operative span, with `separator` between
+    /// them when there is more than one selection.
+    pub(super) fn selection_text(&self, separator: &str) -> String {
         let buffer = self.active_buffer();
         self.text_spans()
             .into_iter()
             .map(|(from, to)| buffer.slice(from, to))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join(separator)
+    }
+
+    /// The selections as a register holds them. The line break between two is
+    /// the buffer's own, so that a return one of them ends with stays apart
+    /// from it.
+    fn yanked_text(&self) -> String {
+        self.selection_text(self.active_buffer().text().line_break())
     }
 
     fn directory_register(
@@ -3716,7 +3723,7 @@ impl App {
             let text = if linewise {
                 self.line_register().text
             } else {
-                self.selection_text()
+                self.yanked_text()
             };
             let directory = match self.directory_register(TransferMode::Move, false) {
                 Ok(directory) => directory,
@@ -3726,6 +3733,7 @@ impl App {
                 }
             };
             self.write_selected_register(Register {
+                literal_returns: Register::literal_returns_in(self.active_buffer()),
                 text,
                 linewise,
                 directory,
@@ -3869,12 +3877,13 @@ impl App {
             .iter()
             .map(|r| buffer.slice(r.from(), r.to()))
             .collect::<Vec<_>>()
-            .join("\n");
+            .join(buffer.text().line_break());
         let changes = spans
             .iter()
             .map(|r| Change::new(r.from(), r.to(), ""))
             .collect();
         self.write_selected_register(Register {
+            literal_returns: Register::literal_returns_in(buffer),
             text,
             linewise: false,
             directory: None,
@@ -3987,7 +3996,7 @@ impl App {
         } else {
             None
         };
-        let text = rows
+        let text: String = rows
             .into_iter()
             .map(|row| {
                 format!(
@@ -3995,11 +4004,12 @@ impl App {
                     buffer.line_string(row),
                     line_terminator(buffer, row)
                         .map(|(terminator, _)| terminator)
-                        .unwrap_or_else(|| preferred_line_ending(buffer, row))
+                        .unwrap_or_else(|| buffer.text().line_break())
                 )
             })
             .collect();
         self.write_selected_register(Register {
+            literal_returns: Register::literal_returns_in(buffer),
             text,
             linewise: true,
             directory,
@@ -4017,11 +4027,14 @@ impl App {
             .filter(|(from, to)| from < to)
             .map(|(from, to)| {
                 // Replace characters one for one, leaving line structure alone.
+                let pairs = buffer.text().pairs_returns();
                 let source = buffer.slice(from, to);
                 let mut text = String::with_capacity(source.len());
                 for (index, character) in source.chars().enumerate() {
                     if character == '\n'
-                        || character == '\r' && buffer.char_at(from + index + 1) == Some('\n')
+                        || pairs
+                            && character == '\r'
+                            && buffer.char_at(from + index + 1) == Some('\n')
                     {
                         text.push(character);
                     } else {
@@ -4499,8 +4512,10 @@ impl App {
         if linewise {
             return self.line_register();
         }
+        let text = self.yanked_text();
         Register {
-            text: self.selection_text(),
+            literal_returns: Register::literal_returns_in(self.active_buffer()),
+            text,
             linewise: false,
             directory: None,
             block: None,
@@ -4528,19 +4543,21 @@ impl App {
             .collect();
         rows.sort_unstable();
         rows.dedup();
+        let text: String = rows
+            .into_iter()
+            .map(|row| {
+                format!(
+                    "{}{}",
+                    buffer.line_string(row),
+                    line_terminator(buffer, row)
+                        .map(|(terminator, _)| terminator)
+                        .unwrap_or_else(|| buffer.text().line_break())
+                )
+            })
+            .collect();
         Register {
-            text: rows
-                .into_iter()
-                .map(|row| {
-                    format!(
-                        "{}{}",
-                        buffer.line_string(row),
-                        line_terminator(buffer, row)
-                            .map(|(terminator, _)| terminator)
-                            .unwrap_or_else(|| preferred_line_ending(buffer, row))
-                    )
-                })
-                .collect(),
+            literal_returns: Register::literal_returns_in(buffer),
+            text,
             linewise: true,
             directory: None,
             block: None,
@@ -4638,6 +4655,11 @@ impl App {
             });
             return None;
         }
+        if !terminal {
+            // Before the copies meet: a return ending one is not part of a
+            // line break that starts the next.
+            register = register.for_buffer(self.active_buffer());
+        }
         register.text = register.text.repeat(count);
         if let Some(directory) = &mut register.directory {
             directory.entries = directory
@@ -4685,6 +4707,8 @@ impl App {
         }
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
+        let ending = register.line_ending_in(buffer);
+        let register = &register.for_buffer(buffer);
         let clipboard = register.text.clone();
         let half_open = self.active().selection_semantics().is_half_open();
         let line_selection = linewise_extent;
@@ -4745,12 +4769,7 @@ impl App {
                     } else {
                         let line_end = buffer.line_to_offset(row) + buffer.line_len(row);
                         if line_end == buffer.len_chars() && line_end > 0 {
-                            let terminator = if text.ends_with("\r\n") {
-                                "\r\n"
-                            } else {
-                                preferred_line_ending(buffer, row)
-                            };
-                            text.insert_str(0, terminator);
+                            text.insert_str(0, ending.unwrap_or(LineEnding::Lf).as_str());
                         }
                         if row < buffer.last_row() {
                             buffer.line_to_offset(row + 1)
@@ -4867,6 +4886,15 @@ impl App {
                 })
             })
             .collect();
+        // A line of text that replaces part of a row brings no line break.
+        if let Some(ending) = ending
+            && transaction
+                .changes()
+                .iter()
+                .any(|change| change.text.contains('\n'))
+        {
+            self.buffers[buffer_id].decide_line_ending(ending);
+        }
         if self.edit(transaction) {
             let buffer = &self.buffers[buffer_id];
             let ranges = pasted
@@ -4955,6 +4983,15 @@ impl App {
         Ok(())
     }
 
+    /// Lets a register about to be put in the active buffer bring it its first
+    /// line break, and with it the ending the buffer keeps.
+    pub(super) fn decide_line_ending(&mut self, register: &Register) {
+        let buffer = self.active().buffer;
+        if let Some(ending) = register.line_ending_in(&self.buffers[buffer]) {
+            self.buffers[buffer].decide_line_ending(ending);
+        }
+    }
+
     pub(super) fn insert_register(&mut self, name: char) {
         if !crate::keymap::admission::admits_command(
             self.key_binding_scope(),
@@ -4971,7 +5008,9 @@ impl App {
             self.action_failed(format!("register {name} is empty"));
             return;
         };
-        let text = register.text.clone();
+        let register = register.clone();
+        self.decide_line_ending(&register);
+        let text = register.for_buffer(self.active_buffer()).text;
         if !text.is_empty() {
             self.insert_literal_at_carets(&text);
         }
@@ -4988,7 +5027,7 @@ impl App {
         self.status(format!("register {name} selected"));
     }
 
-    pub(super) fn write_selected_register(&mut self, value: Register) {
+    pub(super) fn write_selected_register(&mut self, mut value: Register) {
         let selected = std::mem::replace(&mut self.selected_register, '"');
         if selected == '_' {
             return;
@@ -5000,6 +5039,12 @@ impl App {
         if selected.is_ascii_uppercase() {
             let name = selected.to_ascii_lowercase();
             let target = self.registers.entry(name).or_default();
+            if target.literal_returns != value.literal_returns
+                || target.text.ends_with('\r') && value.text.starts_with('\n')
+            {
+                target.make_returns_literal();
+                value.make_returns_literal();
+            }
             target.text.push_str(&value.text);
             target.linewise |= value.linewise;
             // Appending makes the register characterwise; its rows no longer
@@ -5057,7 +5102,7 @@ fn replaced_span(
             );
         }
         let mut text = register.text.clone();
-        trim_final_line_terminator(&mut text);
+        trim_final_line_terminator(&mut text, register.literal_returns);
         return (start, buffer.len_chars(), text);
     }
     let (from, to) = super::movement::selection_span(
@@ -5074,14 +5119,14 @@ fn replaced_span(
         return (from, to, register.text.clone());
     }
     let mut text = register.text.clone();
-    trim_final_line_terminator(&mut text);
+    trim_final_line_terminator(&mut text, register.literal_returns);
     (from, to, text)
 }
 
-fn trim_final_line_terminator(text: &mut String) {
+fn trim_final_line_terminator(text: &mut String, literal_returns: bool) {
     if text.ends_with('\n') {
         text.pop();
-        if text.ends_with('\r') {
+        if !literal_returns && text.ends_with('\r') {
             text.pop();
         }
     }
@@ -5107,6 +5152,15 @@ fn pasted_range(buffer: &Buffer, start: Offset, len: usize, half_open: bool) -> 
     Range::new(start, end.saturating_sub(1).max(start))
 }
 
+/// `text` from `buffer` with each of its line endings a line feed alone.
+fn unpaired<'a>(buffer: &Buffer, text: &'a str) -> Cow<'a, str> {
+    if buffer.text().pairs_returns() {
+        Cow::Owned(LineEnding::Lf.convert(text, false))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 fn line_terminator(buffer: &Buffer, row: usize) -> Option<(&'static str, Offset)> {
     let end = buffer.line_to_offset(row) + buffer.line_len(row);
     if buffer.char_at(end) == Some('\r') && buffer.char_at(end + 1) == Some('\n') {
@@ -5118,31 +5172,21 @@ fn line_terminator(buffer: &Buffer, row: usize) -> Option<(&'static str, Offset)
     }
 }
 
-/// Line ending to use for a newly inserted row near `row`.
-pub(super) fn preferred_line_ending(buffer: &Buffer, row: usize) -> &'static str {
-    line_terminator(buffer, row)
-        .or_else(|| {
-            (0..row)
-                .rev()
-                .find_map(|candidate| line_terminator(buffer, candidate))
-        })
-        .or_else(|| {
-            (row + 1..buffer.len_lines()).find_map(|candidate| line_terminator(buffer, candidate))
-        })
-        .map_or("\n", |(terminator, _)| terminator)
-}
-
-/// Expands deletions at either side of CRLF and unions any expansions that
-/// now overlap. A selection or insert caret must never leave half a line
+/// Expands deletions at either side of a CRLF ending and unions any expansions
+/// that now overlap. A selection or insert caret must never leave half a line
 /// terminator behind.
 fn crlf_safe_deletions(
     buffer: &Buffer,
     spans: impl IntoIterator<Item = (Offset, Offset)>,
 ) -> Vec<Change> {
+    let pairs = buffer.text().pairs_returns();
     let mut spans = spans
         .into_iter()
         .filter(|(from, to)| from < to)
         .map(|(mut from, mut to)| {
+            if !pairs {
+                return (from, to);
+            }
             if from > 0
                 && buffer.char_at(from) == Some('\n')
                 && buffer.char_at(from - 1) == Some('\r')

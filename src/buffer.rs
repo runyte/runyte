@@ -36,7 +36,7 @@ use crate::{
     path_safety::open_regular_file,
     row_hints::{RowHints, display_cells},
     settings::{SETTINGS_BUFFER_NAME, SettingId},
-    text::{Offset, Text, Transaction},
+    text::{LineEnding, Offset, Text, Transaction},
 };
 
 pub use crate::text::Position;
@@ -415,7 +415,6 @@ pub struct Buffer {
 /// Cheap immutable input for a worker-prepared generated projection.
 #[derive(Clone, Debug)]
 pub(crate) struct PluginProjectionSource {
-    text: Text,
     layout: ContentLayout,
     revision: Option<u64>,
 }
@@ -431,23 +430,18 @@ pub(crate) struct PreparedPluginProjection {
 impl PluginProjectionSource {
     pub fn empty() -> Self {
         Self {
-            text: Text::new(),
             layout: ContentLayout::default(),
             revision: None,
         }
     }
 
-    /// Run on the bounded publication worker. The owned body becomes one
-    /// transaction; inverse text and display measurements never run at commit.
+    /// Run on the bounded publication worker, so that building the text and
+    /// measuring it for display never run at commit.
     pub fn prepare(self, body: String) -> PreparedPluginProjection {
         let layout = self.layout.remeasured(&body);
         let longest_line = body.split('\n').map(str::len).max().unwrap_or_default();
-        let mut text = self.text;
-        let transaction =
-            Transaction::new(vec![crate::text::Change::new(0, text.len_chars(), body)]);
-        text.apply(&transaction);
         PreparedPluginProjection {
-            text,
+            text: Text::from_str(&body),
             layout,
             longest_line,
             revision: self.revision,
@@ -1895,6 +1889,11 @@ impl DocumentSave {
     }
 }
 
+/// How a page showing a patch reads its rows. Git ends its own rows in LF and
+/// quotes the file's as they are, so the mixture says nothing about the page,
+/// and a return before a line feed stays part of the ending.
+const PATCH_LINE_ENDING: LineEnding = LineEnding::Crlf;
+
 impl Buffer {
     pub(crate) fn opened_path_identity(&self) -> Option<&Path> {
         self.opened_path_identity.as_deref()
@@ -2305,7 +2304,8 @@ impl Buffer {
         diff_start: Offset,
     ) -> Self {
         debug_assert!(diff_start <= text.chars().count());
-        let text = Text::from_str(text);
+        let mut text = Text::from_str(text);
+        text.set_line_ending(Some(PATCH_LINE_ENDING));
         Self {
             media_path: None,
             wrap_cache: crate::wrap::Cache::default(),
@@ -2628,7 +2628,10 @@ impl Buffer {
         text: &str,
         diff_start: Option<Offset>,
     ) -> Self {
-        let text = Text::from_str(text);
+        let mut text = Text::from_str(text);
+        if diff_start.is_some() {
+            text.set_line_ending(Some(PATCH_LINE_ENDING));
+        }
         Self {
             media_path: None,
             wrap_cache: crate::wrap::Cache::default(),
@@ -3232,6 +3235,14 @@ impl Buffer {
         true
     }
 
+    /// Settles how rows end in a buffer that has no line break yet, ahead of
+    /// an edit that inserts one.
+    pub(crate) fn decide_line_ending(&mut self, ending: LineEnding) {
+        if self.text.line_ending().is_none() && !self.is_read_only() {
+            self.text.set_line_ending(Some(ending));
+        }
+    }
+
     /// Starts collecting subsequent edits into one undo checkpoint.
     pub fn begin_undo_group(&mut self) {
         self.undo_group.get_or_insert_with(Vec::new);
@@ -3357,13 +3368,12 @@ impl Buffer {
 
     pub(crate) fn plugin_projection_source(&self) -> PluginProjectionSource {
         PluginProjectionSource {
-            text: self.text.clone(),
             layout: self.layout,
             revision: Some(self.revision()),
         }
     }
 
-    /// Adopt only a transaction computed from this exact generated document.
+    /// Adopt only a projection prepared to replace this exact generated document.
     pub(crate) fn install_plugin_projection(&mut self, prepared: PreparedPluginProjection) -> bool {
         if !matches!(
             self.generated_view_identity(),
@@ -3399,6 +3409,16 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        if matches!(
+            self.kind,
+            BufferKind::GitCommit { .. }
+                | BufferKind::Virtual {
+                    diff_start: Some(_),
+                    ..
+                }
+        ) {
+            self.text.set_line_ending(Some(PATCH_LINE_ENDING));
+        }
         // Positions in the old text mean nothing in the new one.
         self.marks = EditorMarks::default();
         // Alignment survives a reprojection, but the width it centres does

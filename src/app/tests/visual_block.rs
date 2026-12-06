@@ -419,9 +419,35 @@ fn scrolling_and_the_ruler_follow_the_drawn_block_caret() {
 #[test]
 fn paste_bounds_count_crlf_terminators_as_single_breaks() {
     use crate::app::visual_block::normalized_size;
-    assert_eq!(normalized_size(""), (0, 0));
-    assert_eq!(normalized_size("ab\ncd"), (5, 1));
+    assert_eq!(normalized_size("", false), (0, 0));
+    assert_eq!(normalized_size("ab\ncd", false), (5, 1));
     // Each CRLF pair reads as one line feed; a lone CR stays a character.
-    assert_eq!(normalized_size("ab\r\ncd\r\n"), (6, 2));
-    assert_eq!(normalized_size("a\rb\n\r"), (5, 1));
+    assert_eq!(normalized_size("ab\r\ncd\r\n", false), (6, 2));
+    assert_eq!(normalized_size("ab\r\ncd\r\n", true), (8, 2));
+    assert_eq!(normalized_size("a\rb\n\r", false), (5, 1));
+}
+
+#[test]
+fn putting_lines_from_an_lf_buffer_over_a_block_leaves_a_buffer_without_a_break_lf() {
+    for linewise in [true, false] {
+        let mut app = editor("xy", 0);
+        app.registers.insert(
+            '"',
+            Register {
+                text: "ab\r\ncd\r\n".to_owned(),
+                linewise,
+                literal_returns: true,
+                ..Register::default()
+            },
+        );
+        keys(&mut app, "Ctrl-v p");
+        let buffer = app.active_buffer();
+        assert_eq!(
+            buffer.text().line_ending(),
+            Some(crate::text::LineEnding::Lf),
+            "{:?}",
+            text(&app)
+        );
+        assert!(text(&app).contains("ab\r\ncd\r"), "{:?}", text(&app));
+    }
 }

@@ -3,7 +3,7 @@
 //! Remote document identity is independent of local filesystem paths.
 
 use super::*;
-use crate::text::Change;
+use crate::text::{Change, LineEnding};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProviderIdentity {
@@ -323,7 +323,9 @@ impl ProviderReloadSource {
         let longest_line = remote.split('\n').map(str::len).max().unwrap_or_default();
         let mut replacement = self.text.clone();
         let (transaction, inverse) = if different {
-            let transaction = Transaction::new(vec![Change::new(0, self.text.len_chars(), remote)]);
+            let ending = LineEnding::of(&remote);
+            let transaction = Transaction::new(vec![Change::new(0, self.text.len_chars(), remote)])
+                .with_line_ending(ending);
             let inverse = replacement.apply(&transaction).into_transaction();
             (Some(transaction), Some(inverse))
         } else {

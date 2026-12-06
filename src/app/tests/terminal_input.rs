@@ -464,6 +464,7 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     for key in ["p", "P"] {

@@ -3208,6 +3208,13 @@ impl App {
                     self.action_failed(reason);
                     return Ok(None);
                 }
+                // Typed characters never hold a line break; pasted text does.
+                let pasted = super::Register {
+                    text,
+                    ..Default::default()
+                };
+                self.decide_line_ending(&pasted);
+                let text = pasted.for_buffer(self.active_buffer()).text;
                 if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::Overwrite {
                     self.replace_mode_text(&text);
                 } else if let Some(character) =
@@ -7991,6 +7998,7 @@ mod extent_parity_tests {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 },
                 super::super::editing::Paste::Replace,
                 line,

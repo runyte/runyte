@@ -16,9 +16,10 @@ use super::{
     Transaction, WORD_COMPLETION_ITEM_LIMIT, WorkspaceMatch, WorkspaceSearchEvent,
     WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
     buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
-    from_lsp_range, is_word_completion_character, language_completion_prefix_start, open_or_new,
-    path_token_before, push_matching_words, response_name, row_is_not_before, to_lsp_position,
-    word_bounds, word_token_before, workspace_edit_path_identity,
+    from_lsp_range, inside_server_ending, is_word_completion_character,
+    language_completion_prefix_start, open_or_new, path_token_before, push_matching_words,
+    response_name, row_is_not_before, to_lsp_position, word_bounds, word_token_before,
+    workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
 use super::{SessionAction, SessionActionMenu};
@@ -458,7 +459,12 @@ impl App {
         if change_sync == ChangeSync::None {
             return false;
         }
-        let changes = if change_sync == ChangeSync::Incremental && !desynced {
+        // A change bounded by the middle of what servers read as one line
+        // ending has no range to send.
+        let expressible = transaction.changes().iter().all(|change| {
+            !inside_server_ending(before, change.from) && !inside_server_ending(before, change.to)
+        });
+        let changes = if change_sync == ChangeSync::Incremental && !desynced && expressible {
             // Descending order, so each range still describes the document the
             // transaction was built against: the server applies content
             // changes in sequence, and an earlier one would shift a later one.
@@ -3545,6 +3551,7 @@ impl App {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 });
                 if selected == '"' {
                     self.status("copied path to register");

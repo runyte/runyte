@@ -149,6 +149,7 @@ fn register(app: &mut App, text: &str, linewise: bool) {
             linewise,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
 }
@@ -3047,6 +3048,7 @@ fn register_empty_accepts_an_empty_directory_payload() {
                 mode: TransferMode::Copy,
             }),
             block: None,
+            literal_returns: false,
         },
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -3354,7 +3356,7 @@ fn line_character_finds_preserve_all_carets_on_partial_failure() {
 #[test]
 fn line_character_finds_count_whole_graphemes_and_exclude_crlf() {
     let mut app = configured("{}");
-    seed(&mut app, "áx👩‍💻xq\r\nx\n");
+    seed(&mut app, "áx👩‍💻xq\r\nx\r\n");
     app.find_character_on_line('x', true, true, 2);
     assert_eq!(app.active().selection.primary(), Range::point(3));
     app.repeat_character_find(false, 1);

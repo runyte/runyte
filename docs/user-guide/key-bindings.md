@@ -319,8 +319,8 @@ the caret in Insert mode, by key or pointer, leaves it where it was put.
 - Entering collapses every selection to its active head.
 - A caret at line end appends instead of overwriting.
 - A newline inserts a line break rather than consuming the existing one.
-- Characters, including whole emoji sequences, are replaced one for one, and
-  CRLF stays one line ending.
+- Characters, including whole emoji sequences, are replaced one for one. In a
+  [CRLF file](files-and-buffers.md#line-endings), CRLF stays one line ending.
 - The whole Replace session is one undo checkpoint.
 - Lowercase `r` is the single-character Normal-mode command and never enters
   Replace mode.
@@ -652,6 +652,9 @@ view near the caret to keep scrolling responsive.
 | Space | `·` |
 | Tab | `→`, followed by enough cells to reach the same tab stop |
 | LF or CRLF line ending | one `¬` |
+
+A carriage return that is not part of a
+[line ending](files-and-buffers.md#line-endings) is always drawn as `^M`.
 
 An unterminated final line has no marker. The markers are display-only: text,
 offsets, selections, wrapping, and saved files are unchanged. The setting is

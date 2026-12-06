@@ -4532,6 +4532,7 @@ fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 },
             );
             app.selected_register = 'b';
@@ -4588,6 +4589,7 @@ fn insert_register_refuses_hidden_text_and_read_only_documents() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     app.mode = Mode::Insert;

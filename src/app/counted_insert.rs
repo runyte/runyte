@@ -322,10 +322,7 @@ impl App {
                     return true;
                 }
                 let indent = indent.to_string();
-                format!(
-                    "{}{indent}{body}",
-                    super::editing::preferred_line_ending(buffer, row)
-                )
+                format!("{}{indent}{body}", buffer.text().line_break())
             } else {
                 body
             };

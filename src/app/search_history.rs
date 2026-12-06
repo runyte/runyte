@@ -217,6 +217,7 @@ impl App {
                         linewise,
                         directory: None,
                         block: None,
+                        literal_returns: false,
                     },
                     count,
                 ) else {
@@ -316,6 +317,7 @@ impl App {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 },
                 super::editing::Paste::AfterOrReplace,
                 false,

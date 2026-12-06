@@ -528,7 +528,7 @@ fn line_selection_extends_from_an_empty_line() {
     assert_eq!(selected_rows(&app), (1, 1));
     press(&mut app, 'x');
     assert_eq!(selected_rows(&app), (1, 2));
-    assert_eq!(app.selection_text(), "\nbravo");
+    assert_eq!(app.selection_text("\n"), "\nbravo");
 }
 
 #[test]
@@ -1573,6 +1573,7 @@ fn linewise_paste_replaces_one_character_blank_and_final_empty_x_lines() {
                 linewise: true,
                 directory: None,
                 block: None,
+                literal_returns: false,
             },
         );
         set_cursor(&mut app, row, 0);
@@ -1596,6 +1597,7 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1616,6 +1618,7 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     mixed.panes.get_mut(&0).unwrap().selection =
@@ -1639,6 +1642,7 @@ fn a_paste_replaces_single_character_search_matches() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
 
@@ -1670,6 +1674,7 @@ fn linewise_paste_replaces_each_characterwise_range_without_widening() {
             linewise: true,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1701,6 +1706,7 @@ fn linewise_paste_over_partial_text_trims_only_the_final_terminator() {
                 linewise: true,
                 directory: None,
                 block: None,
+                literal_returns: false,
             },
         );
         app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(7, 14));
@@ -1723,6 +1729,7 @@ fn a_full_text_characterwise_selection_still_keeps_its_line() {
             linewise: true,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(0, 5));
@@ -1864,12 +1871,13 @@ fn linewise_delete_and_paste_keep_crlf_terminators_atomic() {
             linewise: true,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
 
     press(&mut paste, 'p');
 
-    assert_eq!(text(&paste), "alpha\r\ncopied\nbravo");
+    assert_eq!(text(&paste), "alpha\r\ncopied\r\nbravo");
 }
 
 #[test]
@@ -3142,6 +3150,7 @@ fn explicit_line_points_preserve_dev_character_register_paste_variants() {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 },
                 paste,
                 true,

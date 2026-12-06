@@ -990,7 +990,7 @@ pub(super) fn without_trailing_line_terminator(
         return to;
     }
     let to = to - 1;
-    if to > from && buffer.char_at(to - 1) == Some('\r') {
+    if to > from && buffer.text().pairs_returns() && buffer.char_at(to - 1) == Some('\r') {
         to - 1
     } else {
         to

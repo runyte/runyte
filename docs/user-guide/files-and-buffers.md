@@ -347,6 +347,30 @@ Opening one asks which program should have it instead of loading it as text.
 - Only `:quit-all!!` (`:qa!!`) ends terminals as part of quitting. See
   [Managing terminal sessions](terminals.md#managing-terminal-sessions).
 
+#### Line endings
+
+A line feed (LF) always ends a row. The file decides what a carriage return
+(CR) directly before one is:
+
+| Most rows end in | The file is read as | A CR directly before LF is |
+| --- | --- | --- |
+| CRLF | CRLF | Part of the line ending |
+| LF, or as many of each | LF | A character the cursor can stand on and edits can delete |
+
+- A file is read this way when it is opened and again when it is reloaded.
+  Editing in between does not change it.
+- A new buffer, or a file of one row, is decided by the first line break put
+  in it.
+- New rows get the file's ending. Saving writes every other row back with the
+  ending it had.
+- A CR that is a character is drawn as `^M`, whether or not whitespace markers
+  are on. Finder and list previews leave it out.
+- Pasting a register, the system clipboard, or text from the terminal writes
+  its line breaks with the buffer's ending. A CR elsewhere in the text is kept.
+- If a CRLF file has a row that ends in LF alone, deleting the text between a
+  CR and that LF makes the two one line ending.
+- Read-only Git patches always read CRLF as a line ending.
+
 ### The Finder
 
 `Space f` opens the Finder: one ranked list of files below the project root,
@@ -1124,6 +1148,8 @@ clipboard through:
 
 A missing helper gives an actionable status message and does not affect
 Runyte's own registers.
+
+Pasted line breaks take the buffer's [line ending](files-and-buffers.md#line-endings).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Key bindings](key-bindings.md) · [Next: Panes](panes.md)
