@@ -12,6 +12,7 @@
 //! installed over the same buffer revision. Anything else that changes the
 //! selection starts a new rectangle from the primary range.
 
+use super::editing::{last_cluster, split_change};
 use super::{App, Mode, Register};
 use crate::block_selection::{self as block, Limit, Projection, Rectangle};
 use crate::command::EditorCommand;
@@ -104,6 +105,19 @@ fn vertical(command: EditorCommand) -> bool {
             | EditorCommand::HalfPageUp
             | EditorCommand::HalfPageDown
     )
+}
+
+/// The changes replacing a block row's characters with `rewritten`. The last
+/// character is a change of its own, so a corner on it stays at the block's
+/// edge and `gv` selects the same block. A row rewritten to one character, or
+/// with a glyph cut by the edge, is one change.
+fn rewritten_row(text: &Text, row: &block::Row, rewritten: String) -> Vec<Change> {
+    let (from, to) = (row.range.from(), row.range.to());
+    let cut = (text.previous_grapheme(to), last_cluster(&rewritten));
+    if cut.0 <= from || cut.1 == 0 || row.before > 0 || row.after > 0 {
+        return vec![Change::new(from, to, rewritten)];
+    }
+    split_change(from, to, &rewritten, &[cut])
 }
 
 fn row_end(text: &Text, row: usize) -> usize {
@@ -561,15 +575,16 @@ impl App {
             self.action_failed("block replacement needs a visible character");
             return;
         }
+        let buffer = self.active_buffer().text();
         let changes = projection
             .rows
             .iter()
             .filter(|row| !row.range.is_empty())
-            .map(|row| {
+            .flat_map(|row| {
                 let mut text = " ".repeat(row.before);
                 text.extend(std::iter::repeat_n(replacement, row.selected_width / width));
                 text.push_str(&" ".repeat(row.selected_width % width + row.after));
-                Change::new(row.range.from(), row.range.to(), text)
+                rewritten_row(buffer, row, text)
             })
             .collect::<Vec<_>>();
         self.visual_block = None;
@@ -606,9 +621,9 @@ impl App {
                         }
                     })
                     .collect();
-                (converted != original)
-                    .then(|| Change::new(row.range.from(), row.range.to(), converted))
+                (converted != original).then(|| rewritten_row(text, row, converted))
             })
+            .flatten()
             .collect::<Vec<_>>();
         self.visual_block = None;
         if !changes.is_empty() {

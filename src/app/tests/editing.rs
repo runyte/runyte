@@ -3231,3 +3231,188 @@ fn insert_exit_previous_does_not_cross_rows_or_apply_to_replace() {
         );
     }
 }
+
+/// Presses `keys` in the default preset with `range` selected.
+fn rewrite_selection(initial: &str, range: Range, keys: &str) -> App {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, initial);
+    app.mode = Mode::Select;
+    app.replace_active_selection(Selection::single(range));
+    for character in keys.chars() {
+        press(&mut app, character);
+    }
+    app
+}
+
+#[test]
+fn rewriting_characters_keeps_them_selected() {
+    for (initial, (anchor, head), keys, expected, selected) in [
+        ("abcd\nefgh\n", (0, 1), "rx", "xxcd\nefgh\n", (0, 1)),
+        ("abcd\nefgh\n", (2, 1), "rx", "axxd\nefgh\n", (2, 1)),
+        ("abcd\nefgh\n", (2, 6), "rx", "abxx\nxxgh\n", (2, 6)),
+        ("abcd\nefgh\n", (6, 2), "rx", "abxx\nxxgh\n", (6, 2)),
+        ("abcd\nefgh\n", (0, 3), "rx", "xxxx\nefgh\n", (0, 3)),
+        ("abcd\r\nefgh\r\n", (2, 7), "rx", "abxx\r\nxxgh\r\n", (2, 7)),
+        ("ab\n\ncd\n", (1, 4), "rx", "ax\n\nxd\n", (1, 4)),
+        ("ab\n\ncd\n", (1, 3), "rx", "ax\n\ncd\n", (1, 3)),
+        ("abcd", (1, 2), "r世", "a世世d", (1, 2)),
+        ("abcd", (1, 2), "rx~", "aXXd", (1, 2)),
+        ("abcd\nefgh\n", (0, 1), "~", "ABcd\nefgh\n", (0, 1)),
+        ("abcd\nefgh\n", (6, 2), "~", "abCD\nEFgh\n", (6, 2)),
+        // A last character that becomes several stays covered.
+        ("straße", (3, 4), "~", "strASSe", (3, 5)),
+        ("straße", (4, 3), "~", "strASSe", (5, 3)),
+        ("ßab", (0, 1), "~", "SSAb", (0, 2)),
+        ("xİy", (0, 1), "~", "Xi\u{307}y", (0, 1)),
+        ("ae\u{301}b", (0, 1), "~", "AE\u{301}b", (0, 1)),
+        ("ae\u{301}b", (0, 1), "rx", "xxxb", (0, 2)),
+    ] {
+        let mut app = rewrite_selection(initial, Range::new(anchor, head), keys);
+        assert_eq!(text(&app), expected, "{initial:?} {keys}");
+        assert_eq!(app.mode, Mode::Normal);
+        let range = Range::new(selected.0, selected.1);
+        assert_eq!(
+            app.active().selection.primary(),
+            range,
+            "{initial:?} {anchor}..{head} {keys}"
+        );
+        for _ in 0..keys.matches(['r', '~']).count() {
+            press(&mut app, 'u');
+        }
+        assert_eq!(text(&app), initial, "undo {initial:?} {keys}");
+        assert_eq!(
+            app.active().selection.primary(),
+            Range::new(anchor, head),
+            "undo {initial:?} {anchor}..{head} {keys}"
+        );
+        press(&mut app, 'U');
+        for _ in 1..keys.matches(['r', '~']).count() {
+            press(&mut app, 'U');
+        }
+        assert_eq!(text(&app), expected, "redo {initial:?} {keys}");
+        assert_eq!(
+            app.active().selection.primary(),
+            range,
+            "redo {initial:?} {anchor}..{head} {keys}"
+        );
+    }
+}
+
+#[test]
+fn rewriting_characters_keeps_half_open_ranges_and_carets() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "straße");
+    app.replace_active_selection(Selection::single(Range::new(3, 5)));
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::HalfOpen);
+    app.toggle_case();
+    assert_eq!(text(&app), "strASSe");
+    assert_eq!(app.active().selection.primary(), Range::new(3, 6));
+
+    let app = rewrite_selection("straße", Range::point(4), "~");
+    assert_eq!(text(&app), "straSSe");
+    assert_eq!(app.active().selection.primary(), Range::point(4));
+}
+
+#[test]
+fn rewriting_characters_changes_the_same_text_as_one_change_per_span() {
+    let source = "ab ßİ ΣΑΣ\r\n\r\ne\u{301}fg ŉǰ 👩\u{200d}💻\r\nlast";
+    let length = source.chars().count();
+    let mut state = 236usize;
+    let mut next = |bound: usize| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) % bound
+    };
+    for round in 0..400 {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, source);
+        let buffer = app.active_buffer();
+        let ranges = (0..1 + next(3))
+            .map(|_| {
+                let mut end = || buffer.clamp_offset(next(length), false);
+                Range::new(end(), end())
+            })
+            .collect();
+        let mut selection = Selection::new(ranges, 0);
+        if next(3) == 0 {
+            selection = selection.with_mode_linewise();
+        }
+        app.replace_active_selection(selection);
+        let buffer = app.active_buffer();
+        // Overlapping spans keep only the first, as Transaction::new does.
+        let whole = |convert: &dyn Fn(char) -> String| {
+            let changes = app
+                .operative_edit_spans()
+                .into_iter()
+                .filter(|(from, to)| from < to)
+                .map(|(from, to)| {
+                    let text = buffer
+                        .slice(from, to)
+                        .chars()
+                        .map(convert)
+                        .collect::<String>();
+                    Change::new(from, to, text)
+                })
+                .collect();
+            let mut text = buffer.text().clone();
+            text.apply(&Transaction::new(changes));
+            text.to_string()
+        };
+        // Every return in the source ends a row.
+        let replaced = whole(&|ch| match ch {
+            '\r' | '\n' => ch.to_string(),
+            _ => "x".to_owned(),
+        });
+        let upper = whole(&|ch| ch.to_uppercase().collect());
+        let lower = whole(&|ch| ch.to_lowercase().collect());
+        let toggled = whole(&|ch| {
+            if ch.is_lowercase() {
+                ch.to_uppercase().collect()
+            } else {
+                ch.to_lowercase().collect()
+            }
+        });
+        let original = app.active().selection.clone();
+        let undo_steps = app.active_buffer().history_len();
+        for (index, expected) in [replaced, upper, lower, toggled].into_iter().enumerate() {
+            app.replace_active_selection(original.clone());
+            match index {
+                0 => app.replace_with_char('x'),
+                1 => app.change_case(Some(true)),
+                2 => app.change_case(Some(false)),
+                _ => app.toggle_case(),
+            }
+            assert_eq!(text(&app), expected, "round {round}: {original:?}");
+            // A linewise caret on an empty row has nothing to rewrite.
+            let edited = app.active_buffer().history_len() - undo_steps;
+            assert!(edited <= 1, "round {round}: {original:?}");
+            if edited == 1 {
+                app.undo();
+            }
+            assert_eq!(text(&app), source, "round {round}: {original:?}");
+        }
+    }
+}
+
+#[test]
+fn rewriting_characters_keeps_other_panes_and_jumps_in_place() {
+    let mut app = rewrite_selection("abcdefgh\nijkl\n", Range::new(1, 6), "");
+    let first = app.active_pane;
+    app.split_window(Axis::Horizontal).unwrap();
+    let second = app.active_pane;
+    assert_ne!(first, second);
+    app.panes.get_mut(&second).unwrap().selection = Selection::single(Range::new(3, 4));
+    app.active_pane = first;
+    app.push_jump();
+    let jumps = format!("{:?}", app.active().jumps);
+    app.replace_with_char('x');
+    assert_eq!(text(&app), "axxxxxxh\nijkl\n");
+    assert_eq!(app.panes[&first].selection.primary(), Range::new(1, 6));
+    assert_eq!(app.panes[&second].selection.primary(), Range::new(3, 4));
+    assert_eq!(format!("{:?}", app.active().jumps), jumps);
+    app.undo();
+    assert_eq!(app.panes[&first].selection.primary(), Range::new(1, 6));
+    assert_eq!(app.panes[&second].selection.primary(), Range::new(3, 4));
+}

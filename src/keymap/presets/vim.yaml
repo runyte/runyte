@@ -338,7 +338,7 @@ keys:
       u: [lowercase, {action: mode-enter, arg: normal}, selection-collapse-start]
       U: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
       J: [join-lines, {action: mode-enter, arg: normal}, selection-collapse]
-      r: replace-char
+      r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
       '"': register-select
       Ctrl-a: [number-increment, {action: mode-enter, arg: normal}]
@@ -348,6 +348,8 @@ keys:
     visual-line:
       v: {action: mode-enter, arg: select}
       V: [selection-collapse, {action: mode-enter, arg: normal}]
+      # Vim leaves the cursor in the first row's first column.
+      r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start, move-line-start]
 
     # ── Visual-block. Motions move the active corner of a rectangle of
     #    display columns; the edits read that rectangle, including short rows,

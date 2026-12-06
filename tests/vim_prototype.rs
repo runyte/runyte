@@ -6515,6 +6515,272 @@ const CASES: &[Case] = &[
         "Xfoo bar\n",
         N,
     ),
+    // Rewriting the selected characters leaves Visual and gv on them (#236).
+    vim(
+        "Visual r leaves the caret at the start",
+        "abcd\nefgh\n",
+        0,
+        "v l r x i Z Esc",
+        "Zxxcd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r returns to Normal",
+        "abcd\nefgh\n",
+        0,
+        "v l r x r y",
+        "yxcd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r, then an operator",
+        "abcd\nefgh\n",
+        0,
+        "v l r x d",
+        "xxcd\nefgh\n",
+        "d",
+    ),
+    vim(
+        "Visual r backwards",
+        "abcd\nefgh\n",
+        2,
+        "v h r x r y",
+        "ayxd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r, . after Esc",
+        "abcd\nefgh\n",
+        0,
+        "v l r x Esc j .",
+        "xxcd\nxxgh\n",
+        N,
+    ),
+    vim(
+        "Visual r, .",
+        "abcd\nefgh\n",
+        0,
+        "v l r x j .",
+        "xxcd\nxxgh\n",
+        N,
+    ),
+    vim(
+        "Visual r, gv",
+        "abcd\nefgh\n",
+        0,
+        "v l r x g v d",
+        "cd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r backwards, gv",
+        "abcd\nefgh\n",
+        2,
+        "v h r x g v d",
+        "ad\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r over rows",
+        "abcd\nefgh\n",
+        7,
+        "v k r x i Z Esc",
+        "abZxx\nxxxh\n",
+        N,
+    ),
+    vim(
+        "Visual r over rows, gv",
+        "abcd\nefgh\n",
+        2,
+        "v j r x g v d",
+        "abh\n",
+        N,
+    ),
+    vim(
+        "Visual r over an empty row, gv",
+        "ab\n\ncd\n",
+        0,
+        "v j j r x g v d",
+        "d\n",
+        N,
+    ),
+    vim(
+        "Visual r on an empty row",
+        "ab\n\ncd\n",
+        3,
+        "v r x i Z Esc",
+        "ab\nZ\ncd\n",
+        N,
+    ),
+    vim(
+        "Visual r ignores a count",
+        "abcd\nefgh\n",
+        0,
+        "v l 3 r x",
+        "xxcd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r cancelled",
+        "abcd\nefgh\n",
+        0,
+        "v l r Esc d",
+        "cd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r, undo",
+        "abcd\nefgh\n",
+        2,
+        "v h r x u i Z Esc",
+        "aZbcd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r with a wide character",
+        "abcd\nefgh\n",
+        1,
+        "v l r 世 r y",
+        "ay世d\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual r keeps CRLF",
+        "abc\r\ndef\r\n",
+        1,
+        "v j r x g v d",
+        "af\r\n",
+        N,
+    ),
+    vim(
+        "Visual-line r leaves the caret in the first column",
+        "abcd\nefgh\n",
+        2,
+        "V r x i Z Esc",
+        "Zxxxx\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-line r down",
+        "abcd\nefgh\n",
+        2,
+        "V j r x i Z Esc",
+        "Zxxxx\nxxxx\n",
+        N,
+    ),
+    vim(
+        "Visual-line r up",
+        "abcd\nefgh\n",
+        7,
+        "V k r x i Z Esc",
+        "Zxxxx\nxxxx\n",
+        N,
+    ),
+    vim(
+        "Visual-line r keeps empty rows",
+        "ab\n\ncd\n",
+        1,
+        "V j j r x i Z Esc",
+        "Zxx\n\nxx\n",
+        N,
+    ),
+    vim(
+        "Visual-line r, .",
+        "abcd\nefgh\n",
+        2,
+        "V r x j .",
+        "xxxx\nxxxx\n",
+        N,
+    ),
+    vim(
+        "Visual-line r, gv",
+        "abcd\nefgh\nijkl\n",
+        2,
+        "V j r x g v d",
+        "ijkl\n",
+        N,
+    ),
+    vim(
+        "Visual ~, gv",
+        "abcd\nefgh\n",
+        0,
+        "v l ~ g v d",
+        "cd\nefgh\n",
+        N,
+    ),
+    vim("Visual u, gv", "ABCD\n", 2, "v h u g v d", "AD\n", N),
+    vim(
+        "Visual U over rows, gv",
+        "abcd\nefgh\n",
+        2,
+        "v j U g v d",
+        "abh\n",
+        N,
+    ),
+    vim(
+        "Visual-block r, gv",
+        "abcdefgh\nabcdefgh\n",
+        1,
+        "Ctrl-v j l r x g v d",
+        "adefgh\nadefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-block r in one row, gv",
+        "abcd\nefgh\n",
+        1,
+        "Ctrl-v l r x g v d",
+        "ad\nefgh\n",
+        N,
+    ),
+    vim(
+        "gv reselects a block two columns wide in one row",
+        "abcd\nefgh\n",
+        1,
+        "Ctrl-v l y g v d",
+        "ad\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-block r with one wide character, undo",
+        "abcd\nefgh\n",
+        1,
+        "Ctrl-v l r 世 u i Z Esc",
+        "aZbcd\nefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-block r backwards, gv",
+        "abcdefgh\nabcdefgh\n",
+        12,
+        "Ctrl-v k h r x g v d",
+        "abefgh\nabefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-block ~, gv",
+        "abcdefgh\nabcdefgh\n",
+        1,
+        "Ctrl-v j 2 l ~ g v d",
+        "aefgh\naefgh\n",
+        N,
+    ),
+    vim(
+        "Visual-block u, gv",
+        "ABCD\nABCD\n",
+        1,
+        "Ctrl-v j l u g v d",
+        "AD\nAD\n",
+        N,
+    ),
+    vim(
+        "Visual-block U, gv",
+        "abcdefgh\nabcdefgh\n",
+        1,
+        "Ctrl-v j l U g v d",
+        "adefgh\nadefgh\n",
+        N,
+    ),
 ];
 
 #[test]
@@ -7570,6 +7836,29 @@ fn default_preset_select_mode_keeps_its_word_walk_and_empty_rows() {
             expected,
             "{text:?} from {start}: {keys}"
         );
+    }
+}
+
+#[test]
+fn visual_replace_leaves_a_caret_at_the_start_of_each_selection() {
+    use runyte::selection::Range;
+    for (keys, expected, carets) in [
+        ("v l r x", "axxd\nexxh\n", [1, 6]),
+        ("v h r x", "xxcd\nxxgh\n", [0, 5]),
+        ("V r x", "xxxx\nxxxx\n", [0, 5]),
+    ] {
+        let (_root, mut editor) = editor("abcd\nefgh\n", 0);
+        editor.set_active_selection(Selection::new(vec![Range::point(1), Range::point(6)], 1));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        assert_eq!(
+            editor.active_selection(),
+            Selection::new(carets.map(Range::point).to_vec(), 1),
+            "{keys}"
+        );
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), "abcd\nefgh\n", "{keys}");
     }
 }
 

@@ -4027,33 +4027,14 @@ impl App {
     }
 
     pub(super) fn replace_with_char(&mut self, replacement: char) {
-        let buffer_id = self.active().buffer;
-        let buffer = self.active_buffer();
-        let changes = self
-            .operative_edit_spans()
-            .into_iter()
-            .filter(|(from, to)| from < to)
-            .map(|(from, to)| {
-                // Replace characters one for one, leaving line structure alone.
-                let pairs = buffer.text().pairs_returns();
-                let source = buffer.slice(from, to);
-                let mut text = String::with_capacity(source.len());
-                for (index, character) in source.chars().enumerate() {
-                    if character == '\n'
-                        || pairs
-                            && character == '\r'
-                            && buffer.char_at(from + index + 1) == Some('\n')
-                    {
-                        text.push(character);
-                    } else {
-                        text.push(replacement);
-                    }
-                }
-                Change::new(from, to, text)
-            })
-            .collect();
-        self.edit(Transaction::new(changes));
-        self.normalize_buffer(buffer_id);
+        // Replace characters one for one, leaving line structure alone.
+        self.rewrite_selected_characters(|buffer, offset, character, text| {
+            let line_break = character == '\n'
+                || character == '\r'
+                    && buffer.text().pairs_returns()
+                    && buffer.char_at(offset + 1) == Some('\n');
+            text.push(if line_break { character } else { replacement });
+        });
     }
 
     pub(super) fn toggle_case(&mut self) {
@@ -4061,27 +4042,65 @@ impl App {
     }
 
     pub(super) fn change_case(&mut self, uppercase: Option<bool>) {
+        self.rewrite_selected_characters(|_, _, character, text| {
+            if uppercase.unwrap_or_else(|| character.is_lowercase()) {
+                text.extend(character.to_uppercase());
+            } else {
+                text.extend(character.to_lowercase());
+            }
+        });
+    }
+
+    /// Rewrites each selected character where it stands. `rewrite` appends
+    /// what becomes of the character at an offset.
+    ///
+    /// An inclusive range ends on its last character, inside the rewritten
+    /// span, and a position inside a change moves to the change's end. Each
+    /// span is therefore split into changes at the positions this buffer's
+    /// panes hold in it, so that selections, the last Visual area and undo
+    /// keep covering the same characters.
+    fn rewrite_selected_characters(
+        &mut self,
+        rewrite: impl Fn(&Buffer, Offset, char, &mut String),
+    ) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
-        let changes = self
-            .operative_edit_spans()
-            .into_iter()
-            .filter(|(from, to)| from < to)
-            .map(|(from, to)| {
-                let text = buffer
-                    .slice(from, to)
-                    .chars()
-                    .flat_map(|ch| {
-                        if uppercase.unwrap_or_else(|| ch.is_lowercase()) {
-                            ch.to_uppercase().collect::<Vec<_>>()
-                        } else {
-                            ch.to_lowercase().collect::<Vec<_>>()
-                        }
-                    })
-                    .collect::<String>();
-                Change::new(from, to, text)
-            })
+        let positions: std::collections::BTreeSet<Offset> = self
+            .panes
+            .values()
+            .filter(|pane| pane.buffer == buffer_id)
+            .flat_map(|pane| pane.selection.ranges())
+            .flat_map(|range| [range.anchor, range.head])
             .collect();
+        let mut spans = self.operative_edit_spans();
+        spans.sort_unstable();
+        let mut changes = Vec::new();
+        let mut covered = 0;
+        for (from, to) in spans {
+            // A transaction drops a change that overlaps an earlier one. Drop
+            // the whole span here, or some of its pieces would be kept.
+            if from >= to || from < covered {
+                continue;
+            }
+            covered = to;
+            let mut stops = positions.range(from + 1..to).copied().peekable();
+            let mut cuts: Vec<(Offset, usize)> = Vec::new();
+            let mut text = String::new();
+            for (offset, character) in (from..).zip(buffer.slice(from, to).chars()) {
+                if let Some(stop) = stops.next_if_eq(&offset) {
+                    cuts.push((stop, text.len()));
+                }
+                rewrite(buffer, offset, character, &mut text);
+            }
+            // The last character may become several, as ß becomes SS. A range
+            // ending on it has to end on the last of them.
+            if let Some((stop, cut)) = cuts.last_mut()
+                && *stop == buffer.previous_grapheme(to)
+            {
+                *cut += last_cluster(&text[*cut..]);
+            }
+            changes.extend(split_change(from, to, &text, &cuts));
+        }
         self.edit(Transaction::new(changes));
         self.normalize_buffer(buffer_id);
     }
@@ -5269,6 +5288,33 @@ fn pair_quote_escaped(buffer: &Buffer, offset: Offset) -> bool {
         slashes += 1;
     }
     slashes == 64 || slashes % 2 == 1
+}
+
+/// The byte index where the last user-perceived character of `text` starts.
+pub(super) fn last_cluster(text: &str) -> usize {
+    let start = crate::grapheme::str_previous(text, text.chars().count());
+    text.char_indices().nth(start).map_or(0, |(index, _)| index)
+}
+
+/// The replacement of `[from, to)` with `text`, as adjacent changes. Each cut
+/// pairs an offset inside the span with the byte index in `text` that a
+/// position there moves to. Cuts are in ascending order.
+pub(super) fn split_change(
+    from: Offset,
+    to: Offset,
+    text: &str,
+    cuts: &[(Offset, usize)],
+) -> Vec<Change> {
+    let mut start = (from, 0);
+    cuts.iter()
+        .copied()
+        .chain([(to, text.len())])
+        .map(|end| {
+            let change = Change::new(start.0, end.0, &text[start.1..end.1]);
+            start = end;
+            change
+        })
+        .collect()
 }
 
 /// Merge overlapping projections without joining distinct adjacent selections.
