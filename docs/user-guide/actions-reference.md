@@ -138,10 +138,51 @@ caret, the selection starts at the caret row's first column instead, as Vim's
 change becomes linewise there. They supply the Vim preset's `cw` and `cW`
 operands; ordinary word motions are unchanged.
 
-`move-word-end-backward` and `move-long-word-end-backward` move
-to the preceding word end, treating empty logical lines as stops. They accept
-counts and can extend selections; punctuation splits words only in the first
-variant. Existing word motions keep their behavior.
+`select-word-for-operator` and `select-long-word-for-operator` select from
+each caret up to the counted next word start, following Vim's `w` and `W`
+under an operator: empty rows are words, and the last counted word stops at
+the end of its row rather than at the next row's first word. A scan that
+reaches the end of a row, or runs out of text, includes the row's last
+character and keeps its line break. When the scan ends at the start of a
+later row, the selection ends with the previous row; if only indentation
+precedes the caret, it covers those rows whole instead, as a linewise
+selection. `select-word-for-delete` and `select-long-word-for-delete` add the
+rule of Vim's delete operator: a selection that spans rows, starts in
+indentation and leaves only spaces or tabs after its end on the last row
+covers those rows whole. With several carets the selection is linewise only
+when every caret's is; otherwise whole rows are taken as characters. They
+supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
+
+`move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` and
+their `move-long-word-or-empty-row-` forms move to the next or previous word
+start as Vim's `w`, `b`, `W` and `B` do: an empty row counts as a word and is
+a stop, while a row holding only spaces or tabs is crossed. A forward motion
+that runs out of words stops on the last row's last character, or on that row
+when it is empty; with an exclusive step it ends just past that character
+instead. They accept counts, and in a mode whose motions extend they extend
+to the same offset. They supply the Vim preset's Normal-mode `w`, `W`, `b`
+and `B` and its operator `b` and `B`; the default preset's word motions,
+which step over empty rows, are unchanged.
+
+`move-word-end-forward` and `move-long-word-end-forward` move to the next
+word end as Vim's `e` and `E` do, crossing empty rows. A motion that runs out
+of words stops on the last row's last character, or on that row when it is
+empty; with an exclusive step it ends just past that character instead.
+`move-word-end-backward` and `move-long-word-end-backward` move to the
+preceding word end as Vim's `ge` and `gE` do, treating empty rows as stops.
+All four accept counts, and in a mode whose motions extend they extend to the
+same offset, so an operator's `e` takes the text through the word end. They
+supply the Vim preset's `e`, `E`, `ge` and `gE`; punctuation splits words
+only in the `word` forms.
+
+These four actions, the `move-word-or-empty-row-` actions and the
+`select-word-for-` and `select-long-word-for-` operands read words as Vim
+does. Its blanks are spaces, tabs, U+00A0, U+1680, U+2000 to U+200B, U+2028,
+U+2029, U+202F, U+205F and U+3000: a carriage return inside a row, a vertical
+tab, a form feed and a next-line character (U+0085) are punctuation, and a
+zero-width space is blank. The default preset's word motions and the word
+objects keep Runyte's reading, where those four characters are whitespace and
+a zero-width space is punctuation.
 
 Counted caret edits are opt-in actions. `cut-characters`,
 `cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
@@ -349,6 +390,12 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-long-word-forward` | normal, select | repeats | — | yes | — | any | Move to next WORD start |
 | `move-long-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous WORD start |
 | `move-long-word-end` | normal, select | repeats | — | yes | — | any | Move to next WORD end |
+| `move-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next word start or empty row |
+| `move-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word start or empty row |
+| `move-long-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next WORD start or empty row |
+| `move-long-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous WORD start or empty row |
+| `move-word-end-forward` | normal, select | repeats | — | yes | — | any | Move to the next word end, reading words as Vim does |
+| `move-long-word-end-forward` | normal, select | repeats | — | yes | — | any | Move to the next WORD end, reading words as Vim does |
 | `goto-next-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the next blank paragraph boundary |
 | `goto-previous-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the previous blank paragraph boundary |
 | `goto-next-paragraph` | normal, select | repeats | — | yes | — | any | Go to the next paragraph |
@@ -415,6 +462,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
 | `select-word-for-change` | normal, select | address or extent | — | — | — | any | Select words or whitespace for a change |
 | `select-long-word-for-change` | normal, select | address or extent | — | — | — | any | Select WORDs or whitespace for a change |
+| `select-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next word start for an operator |
+| `select-long-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for an operator |
+| `select-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next word start for a delete |
+| `select-long-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for a delete |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -1005,6 +1056,12 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-long-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-end-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-end-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `goto-next-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-previous-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-next-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
@@ -1120,6 +1177,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
 | `select-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-long-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

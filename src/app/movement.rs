@@ -110,6 +110,27 @@ pub(super) fn document_end(buffer: &Buffer) -> Offset {
     buffer.row_end_offset(buffer.last_row(), false)
 }
 
+/// Where a forward word motion that runs out of words stops.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WordMotionEnd {
+    /// On the last row's last character, or on that row when it is empty.
+    Caret,
+    /// Just past that character, so an exclusive operand still takes it, as
+    /// Vim's operators do at the end of the buffer.
+    Exclusive,
+}
+
+/// The stop for a forward word motion that finds no further word.
+///
+/// Unlike `document_end`, this never reaches the empty row after a final
+/// line break, which is not a Normal-mode caret position. An offset already
+/// past it stays put, so a forward motion never moves back.
+fn word_motion_end(buffer: &Buffer, offset: Offset, end: WordMotionEnd) -> Offset {
+    buffer
+        .row_end_offset(last_document_row(buffer), end == WordMotionEnd::Exclusive)
+        .max(offset)
+}
+
 /// True when `offset` begins a word: it is non-whitespace and the preceding
 /// character position has a different class.
 pub(super) fn is_word_start(buffer: &Buffer, offset: Offset, long: bool) -> bool {
@@ -123,7 +144,12 @@ pub(super) fn is_word_start(buffer: &Buffer, offset: Offset, long: bool) -> bool
         != Some(class)
 }
 
-pub(super) fn word_forward_kind(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+pub(super) fn word_forward_kind(
+    buffer: &Buffer,
+    offset: Offset,
+    long: bool,
+    end: WordMotionEnd,
+) -> Offset {
     let mut previous_class = word_class_at(buffer, offset, long);
     let mut candidate = offset;
     while let Some(next) = word_scan_next(buffer, candidate) {
@@ -134,7 +160,7 @@ pub(super) fn word_forward_kind(buffer: &Buffer, offset: Offset, long: bool) -> 
         previous_class = Some(class);
         candidate = next;
     }
-    document_end(buffer)
+    word_motion_end(buffer, offset, end)
 }
 
 pub(super) fn word_back_kind(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
@@ -333,26 +359,14 @@ fn walk_word_backward(
     (anchor, head)
 }
 
-/// The previous word end is strictly before the current grapheme. Inspect
-/// whole graphemes so combining marks cannot become word ends on their own.
+/// Where Vim's `ge` or `gE` leaves the caret: on the previous word end, or on
+/// the previous empty row, which Vim counts as a word. A scan that reaches the
+/// start of the text stops there.
 pub(super) fn word_end_backward(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
-    let mut at = buffer.grapheme_floor(offset);
-    while at > 0 {
-        at = buffer.previous_grapheme(at);
-        // Vim treats an empty logical line as a word-motion stop.
-        if buffer.line_len(buffer.offset_to_row(at)) == 0 {
-            return at;
-        }
-        let class = word_class_at(buffer, at, long).unwrap_or(0);
-        let next = buffer.next_grapheme(at);
-        if class != 0 && word_class_at(buffer, next, long) != Some(class) {
-            return at;
-        }
-    }
-    0
+    VimRows::new(buffer, long).backward_end_word(buffer.grapheme_floor(offset))
 }
 
-pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool, end: WordMotionEnd) -> Offset {
     // The end found must lie past the whole character under the caret, not
     // on a mark of its own that reads as the end of its word.
     let past = buffer.next_grapheme(offset);
@@ -368,9 +382,52 @@ pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
         }
         match word_scan_next(buffer, candidate) {
             Some(next) => candidate = next,
-            None => return document_end(buffer),
+            None => return word_motion_end(buffer, offset, end),
         }
     }
+}
+
+/// Where Vim's `e` or `E` leaves the caret: on the next word end, crossing
+/// empty rows, which `e` does not count as words.
+///
+/// A motion that runs out of words stops on the last row's last character, or
+/// on that row when it is empty, as `WordMotionEnd::Caret` describes, or just
+/// past that character for `WordMotionEnd::Exclusive`. Words are read with
+/// Vim's blanks, as `VimRows` reads them.
+pub(super) fn word_end_forward(
+    buffer: &Buffer,
+    offset: Offset,
+    long: bool,
+    end: WordMotionEnd,
+) -> Offset {
+    let rows = VimRows::new(buffer, long);
+    rows.caret_end(offset, rows.end_word(offset, 1, false), end)
+}
+
+/// Where Vim's Normal-mode `w` or `W` leaves the caret: on the next word
+/// start, or on the next empty row, which Vim counts as a word. A row holding
+/// only spaces or tabs is not empty and is crossed like other whitespace.
+///
+/// A motion that runs out of words stops on the last row's last character,
+/// as `WordMotionEnd::Caret` describes, or just past it for
+/// `WordMotionEnd::Exclusive`, so an exclusive operand still takes it. That
+/// is Vim's `adjust_cursor`, which steps a caret off a row's terminator
+/// position only after it has moved forward.
+pub(super) fn word_or_empty_row_forward(
+    buffer: &Buffer,
+    offset: Offset,
+    long: bool,
+    end: WordMotionEnd,
+) -> Offset {
+    let rows = VimRows::new(buffer, long);
+    rows.caret_end(offset, rows.forward_word(offset, 1, false), end)
+}
+
+/// Where Vim's Normal-mode `b` or `B` leaves the caret: on the previous word
+/// start, or on the previous empty row. Rows holding only spaces or tabs are
+/// crossed like other whitespace.
+pub(super) fn word_or_empty_row_backward(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+    VimRows::new(buffer, long).backward_word(offset, 1)
 }
 
 /// The half-open operand of `cw` or `cW` from one caret, as Vim computes it.
@@ -393,9 +450,9 @@ pub(super) fn words_for_change(buffer: &Buffer, start: Offset, long: bool, count
     let on_word =
         start < rows.row_end(start_row) && !matches!(base_char(buffer, start), Some(' ' | '\t'));
     let (mut end, mut inclusive) = if on_word {
-        (rows.end_word(start, count), true)
+        (rows.end_word(start, count, true), true)
     } else {
-        (rows.forward_word(start, count), false)
+        (rows.forward_word(start, count, true), false)
     };
     let row = buffer.offset_to_row(end);
     let row_start = buffer.line_to_offset(row);
@@ -420,6 +477,79 @@ pub(super) fn words_for_change(buffer: &Buffer, start: Offset, long: bool, count
         end = buffer.next_grapheme(end);
     }
     Range::new(start, end.max(start))
+}
+
+/// What an operator other than `c` takes from `w` or `W` at one caret.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct WordOperand {
+    /// Half-open. Whole rows, with their terminators, when `linewise`.
+    pub(super) range: Range,
+    pub(super) linewise: bool,
+}
+
+/// The operand of `dw`, `yw`, `>w` and the other operators' `w` or `W` from
+/// one caret, as Vim computes it.
+///
+/// This is Vim's `fwd_word` for an operator: the counted next word start,
+/// where the last counted word stops at the end of its row rather than
+/// reaching into the next one, and each empty row counts as a word. Vim then
+/// steps an end on a row's terminator back onto the row's last character and
+/// includes it, so a scan that runs out of text takes the operand to the end
+/// of the last row, keeping its line break. An exclusive end at the start of
+/// a later row ends the previous row instead, and the operator becomes
+/// linewise when only indentation precedes the caret.
+///
+/// `delete` adds the rule Vim's delete operator keeps from Vi: a delete that
+/// spans rows, starts in indentation and leaves nothing but blanks after its
+/// end deletes the rows whole.
+pub(super) fn words_for_operator(
+    buffer: &Buffer,
+    start: Offset,
+    long: bool,
+    count: usize,
+    delete: bool,
+) -> WordOperand {
+    let rows = VimRows::new(buffer, long);
+    let start_row = buffer.offset_to_row(start);
+    let mut end = rows.forward_word(start, count.max(1), true);
+    let mut inclusive = false;
+    let mut end_row = buffer.offset_to_row(end);
+    let row_start = buffer.line_to_offset(end_row);
+    if end > start && end > row_start && end == rows.row_end(end_row) {
+        end = rows.retreat(end);
+        inclusive = true;
+    }
+    let line_start = buffer.line_to_offset(start_row);
+    let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+    let in_indent = (line_start..start).all(blank);
+    let whole_rows = |last: usize| WordOperand {
+        range: Range::new(
+            line_start,
+            if last < buffer.last_row() {
+                buffer.line_to_offset(last + 1)
+            } else {
+                buffer.len_chars()
+            },
+        ),
+        linewise: true,
+    };
+    if !inclusive && end_row > start_row && end == row_start {
+        end_row -= 1;
+        if in_indent {
+            return whole_rows(end_row);
+        }
+        end = rows.row_end(end_row);
+    }
+    if inclusive && end < rows.row_end(end_row) {
+        end = buffer.next_grapheme(end);
+    }
+    if delete && end_row > start_row && in_indent && (end..rows.row_end(end_row)).all(blank) {
+        return whole_rows(end_row);
+    }
+    WordOperand {
+        range: Range::new(start, end.max(start)),
+        linewise: false,
+    }
 }
 
 /// Whitespace as Vim's word classes read it. A carriage return, a vertical
@@ -523,32 +653,51 @@ impl<'a> VimRows<'a> {
         }
     }
 
-    /// Vim's `fwd_word` for an operator: the last count stops at the end of
-    /// the row it starts on, whether the row ends inside a word or in the
-    /// whitespace after it. A scan that runs out of text stops where it ran
-    /// out.
-    fn forward_word(&self, mut offset: Offset, count: usize) -> Offset {
+    /// Vim's `adjust_cursor` after a forward motion from `origin` to
+    /// `target`: a caret that moved onto a row's terminator position steps
+    /// back onto the row's last character. An exclusive end stays there, just
+    /// past that character.
+    fn caret_end(&self, origin: Offset, target: Offset, end: WordMotionEnd) -> Offset {
+        let row = self.buffer.offset_to_row(target);
+        if end == WordMotionEnd::Caret
+            && target > origin
+            && target > self.buffer.line_to_offset(row)
+            && target == self.row_end(row)
+        {
+            self.retreat(target)
+        } else {
+            target
+        }
+    }
+
+    /// Vim's `fwd_word`: each count moves to the next word start or empty
+    /// row. With `eol`, as an operator calls it, the last count stops at the
+    /// end of the row it starts on, whether the row ends inside a word or in
+    /// the whitespace after it. A scan that runs out of text stops where it
+    /// ran out, which may be the last row's terminator position.
+    fn forward_word(&self, mut offset: Offset, count: usize, eol: bool) -> Offset {
         for remaining in (0..count).rev() {
+            let row_end_stops = eol && remaining == 0;
             let class = self.class(offset);
             let last_row = self.buffer.offset_to_row(offset) >= self.last;
             let step = self.advance(&mut offset);
             if step == Step::Stuck || (step.crossed() && last_row) {
                 return offset;
             }
-            if step.crossed() && remaining == 0 {
+            if step.crossed() && row_end_stops {
                 return offset;
             }
             if class != 0 {
                 while self.class(offset) == class {
                     let step = self.advance(&mut offset);
-                    if step == Step::Stuck || (step.crossed() && remaining == 0) {
+                    if step == Step::Stuck || (step.crossed() && row_end_stops) {
                         return offset;
                     }
                 }
             }
             while self.class(offset) == 0 && !self.on_empty_row(offset) {
                 let step = self.advance(&mut offset);
-                if step == Step::Stuck || (step.crossed() && (last_row || remaining == 0)) {
+                if step == Step::Stuck || (step.crossed() && (last_row || row_end_stops)) {
                     return offset;
                 }
             }
@@ -556,11 +705,72 @@ impl<'a> VimRows<'a> {
         offset
     }
 
-    /// Vim's `end_word` as `cw` calls it: a caret at a word's end stays there
-    /// for the first count. A scan that runs out of text stops where it ran
-    /// out.
-    fn end_word(&self, mut offset: Offset, count: usize) -> Offset {
-        let mut stop = true;
+    /// Vim's `bck_word` as `b` and `B` call it: each count moves to the
+    /// previous word start, or to an empty row, which counts as a word. A scan
+    /// that reaches the start of the text stops there.
+    fn backward_word(&self, mut offset: Offset, count: usize) -> Offset {
+        'counts: for _ in 0..count {
+            if !self.back(&mut offset) {
+                return offset;
+            }
+            while self.class(offset) == 0 {
+                if self.on_empty_row(offset) {
+                    continue 'counts;
+                }
+                if !self.back(&mut offset) {
+                    return offset;
+                }
+            }
+            let class = self.class(offset);
+            while self.class(offset) == class {
+                if !self.back(&mut offset) {
+                    return offset;
+                }
+            }
+            // The scan overshot the word's first character by one.
+            self.advance(&mut offset);
+        }
+        offset
+    }
+
+    /// Vim's `dec_cursor`: one step back, onto the previous row's terminator
+    /// position from a row's start. False, without moving, at the start.
+    fn back(&self, offset: &mut Offset) -> bool {
+        if *offset == 0 {
+            return false;
+        }
+        *offset = self.retreat(*offset);
+        true
+    }
+
+    /// Vim's `bckend_word` as `ge` and `gE` call it: one step back to the
+    /// previous word end, or to an empty row, which counts as a word. A scan
+    /// that reaches the start of the text stops there.
+    fn backward_end_word(&self, mut offset: Offset) -> Offset {
+        let class = self.class(offset);
+        if !self.back(&mut offset) {
+            return offset;
+        }
+        if class != 0 {
+            while self.class(offset) == class {
+                if !self.back(&mut offset) {
+                    return offset;
+                }
+            }
+        }
+        while self.class(offset) == 0 && !self.on_empty_row(offset) {
+            if !self.back(&mut offset) {
+                return offset;
+            }
+        }
+        offset
+    }
+
+    /// Vim's `end_word`: each count moves to the next word end, skipping
+    /// blanks and empty rows. With `stop`, as `cw` calls it, a caret at a
+    /// word's end stays there for the first count. A scan that runs out of
+    /// text stops where it ran out.
+    fn end_word(&self, mut offset: Offset, count: usize, mut stop: bool) -> Offset {
         for _ in 0..count {
             let class = self.class(offset);
             if self.advance(&mut offset) == Step::Stuck {
@@ -797,19 +1007,24 @@ pub(super) fn trailing_whitespace_changes_iter(
     })
 }
 
-/// Vim's opt-in exclusive motion rule at the start of a later row. Ordinary
-/// half-open selections never pass through this projection.
+/// Vim's opt-in exclusive motion rule for an operand that ends at the start
+/// of a later row than it starts on: the end moves back to the end of the
+/// previous row, and the operand becomes linewise when nothing but spaces or
+/// tabs precede its start. The end is the target of a forward motion and the
+/// origin of a backward one. Ordinary half-open selections never pass
+/// through this projection.
 pub(super) fn exclusive_motion_selection(buffer: &Buffer, selection: &Selection) -> Selection {
     let mut all_linewise = true;
     let mut adjusted = selection.transform(|range| {
-        let origin_row = buffer.offset_to_row(range.anchor);
-        let target_row = buffer.offset_to_row(range.head);
-        if target_row <= origin_row || range.head != buffer.line_to_offset(target_row) {
+        let (from, to) = (range.from(), range.to());
+        let from_row = buffer.offset_to_row(from);
+        let to_row = buffer.offset_to_row(to);
+        if to_row <= from_row || to != buffer.line_to_offset(to_row) {
             all_linewise = false;
             return range;
         }
-        let start = buffer.line_to_offset(origin_row);
-        let end = start + buffer.line_len(origin_row);
+        let start = buffer.line_to_offset(from_row);
+        let end = start + buffer.line_len(from_row);
         let first = (start..end)
             .find(|offset| {
                 buffer
@@ -817,14 +1032,20 @@ pub(super) fn exclusive_motion_selection(buffer: &Buffer, selection: &Selection)
                     .is_some_and(|ch| !matches!(ch, ' ' | '\t'))
             })
             .unwrap_or(end);
-        if range.anchor <= first {
-            Range::new(start, range.head)
-        } else {
-            all_linewise = false;
-            Range::new(
-                range.anchor,
-                buffer.line_to_offset(target_row - 1) + buffer.line_len(target_row - 1),
-            )
+        let previous_row_end = buffer.line_to_offset(to_row - 1) + buffer.line_len(to_row - 1);
+        match (from <= first, range.anchor <= range.head) {
+            (true, true) => Range::new(start, range.head),
+            // A backward operand keeps its start, where Vim leaves the caret
+            // after a yank; a change still takes the first row whole.
+            (true, false) => range,
+            (false, forward) => {
+                all_linewise = false;
+                if forward {
+                    Range::new(range.anchor, previous_row_end)
+                } else {
+                    Range::new(previous_row_end, range.head)
+                }
+            }
         }
     });
     if all_linewise {
@@ -1094,14 +1315,24 @@ fn move_offset_unsnapped(
         Motion::LineEnd => buffer.row_end_offset(position.row, false),
         Motion::FileStart => 0,
         Motion::FileEnd => document_end(buffer),
-        Motion::WordForward => word_forward_kind(buffer, offset, false),
+        Motion::WordForward => word_forward_kind(buffer, offset, false, WordMotionEnd::Caret),
         Motion::WordBack => word_back_kind(buffer, offset, false),
-        Motion::WordEnd => word_end(buffer, offset, false),
+        Motion::WordEnd => word_end(buffer, offset, false, WordMotionEnd::Caret),
         Motion::WordEndBackward => word_end_backward(buffer, offset, false),
         Motion::LongWordEndBackward => word_end_backward(buffer, offset, true),
-        Motion::LongWordForward => word_forward_kind(buffer, offset, true),
+        Motion::LongWordForward => word_forward_kind(buffer, offset, true, WordMotionEnd::Caret),
         Motion::LongWordBack => word_back_kind(buffer, offset, true),
-        Motion::LongWordEnd => word_end(buffer, offset, true),
+        Motion::LongWordEnd => word_end(buffer, offset, true, WordMotionEnd::Caret),
+        Motion::WordOrEmptyRowForward => {
+            word_or_empty_row_forward(buffer, offset, false, WordMotionEnd::Caret)
+        }
+        Motion::WordOrEmptyRowBack => word_or_empty_row_backward(buffer, offset, false),
+        Motion::LongWordOrEmptyRowForward => {
+            word_or_empty_row_forward(buffer, offset, true, WordMotionEnd::Caret)
+        }
+        Motion::LongWordOrEmptyRowBack => word_or_empty_row_backward(buffer, offset, true),
+        Motion::WordEndForward => word_end_forward(buffer, offset, false, WordMotionEnd::Caret),
+        Motion::LongWordEndForward => word_end_forward(buffer, offset, true, WordMotionEnd::Caret),
         Motion::NextParagraphBoundary => paragraph_boundary(buffer, offset, true),
         Motion::PreviousParagraphBoundary => paragraph_boundary(buffer, offset, false),
         Motion::NextParagraph => next_paragraph(buffer, offset),

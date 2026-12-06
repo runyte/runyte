@@ -135,6 +135,12 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveWordOrEmptyRowForward
+        | C::MoveWordOrEmptyRowBackward
+        | C::MoveLongWordOrEmptyRowForward
+        | C::MoveLongWordOrEmptyRowBackward
+        | C::MoveWordEndForward
+        | C::MoveLongWordEndForward
         | C::GotoNextParagraphBoundary
         | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
@@ -514,7 +520,12 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectWordForChange | C::SelectLongWordForChange => ActionPolicy {
+        C::SelectWordForChange
+        | C::SelectLongWordForChange
+        | C::SelectWordForOperator
+        | C::SelectLongWordForOperator
+        | C::SelectWordForDelete
+        | C::SelectLongWordForDelete => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Interpret,

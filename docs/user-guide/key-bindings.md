@@ -176,6 +176,8 @@ text they cross, as in Helix:
   next word, and `b` back to the start of the previous one.
 - `f` selects from the caret through the found character, `t` up to it.
 - Each press starts a fresh selection, which never contains a line break.
+- `w` on the document's last word selects to its end; with nothing left to
+  cross, a further press leaves the selection alone.
 - Anything that reads a selection reads this one: `p` replaces it, `s` and `/`
   search inside it, and `*` searches for it.
 - Other motions still move a caret, and Select mode still extends. Its word
@@ -186,6 +188,9 @@ Set `editor.selecting_motions: false` to make these motions move a caret too.
 An explicit `modes.normal.motions` takes priority over this shorthand; see
 [Mode properties](custom-key-bindings.md#mode-properties).
 A word is then selected with `v` first: `v e d` deletes to the end of the word.
+A caret `w`, `W`, `e` or `E` with no word left to reach stops on the last
+row's last character, as in Vim, never on the empty row after a final line
+break.
 
 #### Yank and paste
 

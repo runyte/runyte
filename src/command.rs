@@ -673,6 +673,12 @@ editor_commands! {
     MoveLongWordForward => ("move-long-word-forward", "Move to next WORD start"),
     MoveLongWordBackward => ("move-long-word-backward", "Move to previous WORD start"),
     MoveLongWordEnd => ("move-long-word-end", "Move to next WORD end"),
+    MoveWordOrEmptyRowForward => ("move-word-or-empty-row-forward", "Move to the next word start or empty row"),
+    MoveWordOrEmptyRowBackward => ("move-word-or-empty-row-backward", "Move to the previous word start or empty row"),
+    MoveLongWordOrEmptyRowForward => ("move-long-word-or-empty-row-forward", "Move to the next WORD start or empty row"),
+    MoveLongWordOrEmptyRowBackward => ("move-long-word-or-empty-row-backward", "Move to the previous WORD start or empty row"),
+    MoveWordEndForward => ("move-word-end-forward", "Move to the next word end, reading words as Vim does"),
+    MoveLongWordEndForward => ("move-long-word-end-forward", "Move to the next WORD end, reading words as Vim does"),
     GotoNextParagraphBoundary => ("goto-next-paragraph-boundary", "Go to the next blank paragraph boundary"),
     GotoPreviousParagraphBoundary => ("goto-previous-paragraph-boundary", "Go to the previous blank paragraph boundary"),
     GotoNextParagraph => ("goto-next-paragraph", "Go to the next paragraph"),
@@ -805,6 +811,10 @@ editor_commands! {
     SelectAroundTag => ("select-around-tag", "Select the enclosing tag pair"),
     SelectWordForChange => ("select-word-for-change", "Select words or whitespace for a change"),
     SelectLongWordForChange => ("select-long-word-for-change", "Select WORDs or whitespace for a change"),
+    SelectWordForOperator => ("select-word-for-operator", "Select to the next word start for an operator"),
+    SelectLongWordForOperator => ("select-long-word-for-operator", "Select to the next WORD start for an operator"),
+    SelectWordForDelete => ("select-word-for-delete", "Select to the next word start for a delete"),
+    SelectLongWordForDelete => ("select-long-word-for-delete", "Select to the next WORD start for a delete"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1374,6 +1384,12 @@ impl EditorCommand {
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
+            | Self::MoveWordOrEmptyRowForward
+            | Self::MoveWordOrEmptyRowBackward
+            | Self::MoveLongWordOrEmptyRowForward
+            | Self::MoveLongWordOrEmptyRowBackward
+            | Self::MoveWordEndForward
+            | Self::MoveLongWordEndForward
             | Self::GotoNextParagraph
             | Self::GotoNextParagraphBoundary
             | Self::GotoPreviousParagraphBoundary
@@ -1513,6 +1529,10 @@ impl EditorCommand {
             | Self::SelectAroundTag
             | Self::SelectWordForChange
             | Self::SelectLongWordForChange
+            | Self::SelectWordForOperator
+            | Self::SelectLongWordForOperator
+            | Self::SelectWordForDelete
+            | Self::SelectLongWordForDelete
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord

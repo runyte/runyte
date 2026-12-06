@@ -37,6 +37,10 @@ pub(crate) fn is_atomic_selection_action(command: C) -> bool {
             | C::SelectAroundTag
             | C::SelectWordForChange
             | C::SelectLongWordForChange
+            | C::SelectWordForOperator
+            | C::SelectLongWordForOperator
+            | C::SelectWordForDelete
+            | C::SelectLongWordForDelete
             | C::SelectInsideWord
             | C::SelectAroundWord
             | C::SelectInsideLongWord

@@ -8,6 +8,10 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
     match command {
         C::SelectWordForChange
         | C::SelectLongWordForChange
+        | C::SelectWordForOperator
+        | C::SelectLongWordForOperator
+        | C::SelectWordForDelete
+        | C::SelectLongWordForDelete
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
@@ -40,6 +44,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveWordOrEmptyRowForward
+        | C::MoveWordOrEmptyRowBackward
+        | C::MoveLongWordOrEmptyRowForward
+        | C::MoveLongWordOrEmptyRowBackward
+        | C::MoveWordEndForward
+        | C::MoveLongWordEndForward
         | C::GotoNextParagraphBoundary
         | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph

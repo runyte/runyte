@@ -245,6 +245,52 @@ fn word_forward_from_the_last_word_of_a_row_lands_on_the_next_rows_word() {
     }
 }
 
+/// A caret word motion that runs out of words stops on the last row's last
+/// character, as Vim's does. The empty row after a final line break is not a
+/// caret position: Insert there would add a row (#219).
+#[test]
+fn word_motions_without_a_next_word_stop_on_the_last_row() {
+    let cases = [
+        ("alpha\nbravo\n", (1, 0), "wW", Position::new(1, 4)),
+        ("alpha\nbravo\n", (1, 4), "wWeE", Position::new(1, 4)),
+        ("alpha\nbravo  \n", (1, 4), "wWeE", Position::new(1, 6)),
+        ("alpha\r\nbravo\r\n", (1, 0), "wW", Position::new(1, 4)),
+        ("alpha\nbravo", (1, 0), "wW", Position::new(1, 4)),
+        // Trailing empty rows are rows; only the one after the last break
+        // is not, so the caret stops on the last of them.
+        ("alpha\nbravo\n\n\n", (1, 4), "wWeE", Position::new(3, 0)),
+        // A caret already past every row stays: a forward motion never
+        // moves back.
+        ("alpha\nbravo\n", (2, 0), "wWeE", Position::new(2, 0)),
+    ];
+
+    for (seeded, (row, col), motions, expected) in cases {
+        for motion in motions.chars() {
+            let mut app = App::new(caret_motions(), None).unwrap();
+            seed(&mut app, seeded);
+            set_cursor(&mut app, row, col);
+
+            press(&mut app, motion);
+
+            assert_eq!(cursor(&app), expected, "{motion} in {seeded:?}");
+        }
+    }
+}
+
+/// Selecting word motions already stop there: `w` on the last word selects
+/// the word, and with nothing left to cross it leaves the selection alone.
+#[test]
+fn selecting_word_motions_on_the_last_word_stay_on_the_last_row() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "alpha\nbravo\n");
+    set_cursor(&mut app, 1, 0);
+
+    press(&mut app, 'w');
+    assert_eq!(app.active().selection.primary(), Range::new(6, 10));
+    press(&mut app, 'w');
+    assert_eq!(app.active().selection.primary(), Range::new(6, 10));
+}
+
 #[test]
 fn word_back_from_an_empty_final_row_stops_on_the_previous_line() {
     let mut app = App::new(Config::default(), None).unwrap();
