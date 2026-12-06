@@ -2802,6 +2802,34 @@ fn a_repository_switch_collapses_a_complete_git_diff() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Collapsing that comparison leaves focus on a pane outside it, where the
+/// person ran `:git-refresh`, rather than moving it to the comparison's
+/// surviving pane.
+#[test]
+fn a_repository_switch_keeps_focus_outside_the_collapsed_git_diff() {
+    use crate::git::{MemoryGitProvider, Repository};
+
+    let (root, mut app, _) = complete_git_diff_app("switch-complete-git-diff-focus", true);
+    assert_eq!(app.panes.len(), 3);
+    let outside = *app
+        .panes
+        .keys()
+        .find(|pane| !app.diffs[0].has_pane(**pane))
+        .unwrap();
+    app.activate_pane(outside);
+    app.ports
+        .replace_git(Box::new(MemoryGitProvider::new(Repository::new(
+            root.parent().unwrap(),
+        ))));
+
+    app.execute_command("git-refresh").unwrap();
+
+    assert_eq!(app.panes.len(), 2);
+    assert!(app.diffs.is_empty());
+    assert_eq!(app.active_pane, outside);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn closing_a_complete_git_diff_after_its_origin_is_gone_opens_the_explorer() {
     let (root, mut app, source) = complete_git_diff_app("closed-complete-git-diff-origin", false);

@@ -1575,3 +1575,64 @@ fn late_failures_in_a_replaced_repository_are_not_reported() {
     );
     assert_eq!(app.git.repository(), Some(&nested));
 }
+
+/// `Space g c` that joined a refresh of the parent asks for one more read
+/// when that refresh answers. If a nested repository replaced the parent in
+/// between, the late answer asks the nested repository for nothing.
+#[test]
+fn a_late_commit_open_read_of_a_replaced_repository_is_not_retried() {
+    let parent = Repository::new(std::env::temp_dir());
+    let (mut app, operations, _) = attached_with_log_view(&parent);
+    app.execute_command("git-commit").unwrap();
+    let preflight = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(preflight, GitOperation::Conflicts { .. }),
+        "{preflight:?}"
+    );
+    answer(
+        &mut app,
+        3,
+        preflight,
+        Ok(GitResponse::Conflicts(crate::git::ConflictInventory {
+            operation: crate::git::RepositoryOperation::Idle,
+            head_oid: Some("1".repeat(40)),
+            entries: Vec::new(),
+            index_identity: String::new(),
+            current_identity: String::new(),
+            other_identity: String::new(),
+        })),
+    );
+    let commit_read = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&commit_read, GitOperation::Refresh { repository, .. } if *repository == parent),
+        "{commit_read:?}"
+    );
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    let nested = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        5,
+        discovery,
+        Ok(GitResponse::Discovered(Some(nested.clone()))),
+    );
+    while operations.try_recv().is_ok() {}
+
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(4),
+        operation: commit_read,
+        result: Box::new(Ok(GitResponse::Snapshot(Box::new(empty_snapshot(
+            &parent, 1,
+        ))))),
+        state: GitServiceState::Completed,
+        coalesced: true,
+    });
+
+    assert!(
+        operations.try_recv().is_err(),
+        "nothing is read on the replaced repository's account"
+    );
+    assert!(!app.active_buffer().is_commit_message());
+    assert_eq!(app.git.repository(), Some(&nested));
+}

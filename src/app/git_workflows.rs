@@ -841,8 +841,14 @@ impl App {
                 }
             })
             .collect::<Vec<_>>();
+        // Collapsing focuses the survivor; a pane outside every collapsed
+        // comparison keeps the focus it had.
+        let focused = self.active_pane;
         for pane in comparisons {
             let _ = self.close_temporary_comparison(pane);
+        }
+        if self.active_pane != focused && self.panes.contains_key(&focused) {
+            self.activate_pane(focused);
         }
         for buffer in views {
             self.close_buffer(buffer);
@@ -1043,11 +1049,24 @@ impl App {
                 {
                     return;
                 }
+                // A read of a repository `:git-refresh` has since let go of,
+                // whatever its outcome, would reopen views just closed,
+                // install another index's bases as gutter marks, offer rows
+                // that act on the repository attached now, report a failure
+                // of, and mark stale, a repository no longer shown, or ask
+                // the repository attached now to open a commit on its
+                // account. Only its bookkeeping is finished. A mutation
+                // already happened, so its result is still reported.
+                let detached = !operation.is_mutation()
+                    && operation
+                        .repository()
+                        .is_some_and(|repository| self.git.repository() != Some(repository));
                 let mut requested_views = RequestedGitViews {
                     index: self.git_state.index_open_requests.remove(&id),
                     commit: self.git_state.commit_open_request == Some(id),
                 };
                 let retry_commit_open = requested_views.commit
+                    && !detached
                     && coalesced
                     && state == GitServiceState::Completed
                     && matches!(result.as_ref(), Ok(GitResponse::Snapshot(_)));
@@ -1069,17 +1088,6 @@ impl App {
                 if !self.accept_deletion_preflight(id, &operation, result.as_ref().as_ref().ok()) {
                     return;
                 }
-                // A read of a repository `:git-refresh` has since let go of,
-                // whatever its outcome, would reopen views just closed,
-                // install another index's bases as gutter marks, offer rows
-                // that act on the repository attached now, or report a
-                // failure of, and mark stale, a repository no longer shown.
-                // Only its bookkeeping is finished. A mutation already
-                // happened, so its result is still reported.
-                let detached = !operation.is_mutation()
-                    && operation
-                        .repository()
-                        .is_some_and(|repository| self.git.repository() != Some(repository));
                 if !detached
                     && matches!(
                         state,
