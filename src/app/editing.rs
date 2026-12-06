@@ -12,13 +12,13 @@ use super::{
     Modifiers, Motion, Offset, Outline, Pane, PickerItem, Press, Range, Regex, Register, Result,
     SearchSelectionPresentation, Selection, SelectionSemantics, ShrinkResult, SyntaxError,
     SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform, TerminalId,
-    TextObjectPart, Transaction, TransferMode, WordTarget, buffer_language,
+    TextObjectPart, Transaction, TransferMode, WordMotionEnd, WordTarget, buffer_language,
     column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
     is_single_cell, is_word, merged_line_spans, move_offset, move_offset_projected,
     navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
     select_delimiter, select_text_object, select_word_motion, syntax_object_label,
     syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
-    visual_column, without_trailing_line_terminator,
+    visual_column, without_trailing_line_terminator, word_end, word_forward_kind,
 };
 
 /// Which edit a register paste makes at each range.
@@ -707,7 +707,7 @@ impl App {
     /// expansion leaves, is converted first and the result is inclusive.
     pub(super) fn word_motion(&mut self, motion: Motion, command: EditorCommand) {
         if self.step_exclusive && self.motion_extends() {
-            self.motion(motion);
+            self.exclusive_word_motion(motion);
             return;
         }
         let (target, long) = match motion {
@@ -743,6 +743,36 @@ impl App {
         if extend {
             pane.mark_selection_semantics(SelectionSemantics::Runyte);
         }
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// An exclusive extend by a word motion, as an exclusive operator step
+    /// configures. A forward motion that runs out of words ends just past the
+    /// last character rather than on it, so the operand still takes it.
+    fn exclusive_word_motion(&mut self, motion: Motion) {
+        let (long, word_ends) = match motion {
+            Motion::WordForward => (false, false),
+            Motion::LongWordForward => (true, false),
+            Motion::WordEnd => (false, true),
+            Motion::LongWordEnd => (true, true),
+            _ => {
+                self.motion(motion);
+                return;
+            }
+        };
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let selection = self.active().selection.transform(|range| {
+            let head = if word_ends {
+                word_end(buffer, range.head, long, WordMotionEnd::Exclusive)
+            } else {
+                word_forward_kind(buffer, range.head, long, WordMotionEnd::Exclusive)
+            };
+            range.extend_to(head)
+        });
+        let pane = self.active_mut();
+        pane.preserve_scroll = false;
+        pane.replace_selection(selection);
         self.reveal_active_selection_from_folds();
     }
 

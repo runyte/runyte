@@ -110,6 +110,27 @@ pub(super) fn document_end(buffer: &Buffer) -> Offset {
     buffer.row_end_offset(buffer.last_row(), false)
 }
 
+/// Where a forward word motion that runs out of words stops.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WordMotionEnd {
+    /// On the last row's last character, or on that row when it is empty.
+    Caret,
+    /// Just past that character, so an exclusive operand still takes it, as
+    /// Vim's operators do at the end of the buffer.
+    Exclusive,
+}
+
+/// The stop for a forward word motion that finds no further word.
+///
+/// Unlike `document_end`, this never reaches the empty row after a final
+/// line break, which is not a Normal-mode caret position. An offset already
+/// past it stays put, so a forward motion never moves back.
+fn word_motion_end(buffer: &Buffer, offset: Offset, end: WordMotionEnd) -> Offset {
+    buffer
+        .row_end_offset(last_document_row(buffer), end == WordMotionEnd::Exclusive)
+        .max(offset)
+}
+
 /// True when `offset` begins a word: it is non-whitespace and the preceding
 /// character position has a different class.
 pub(super) fn is_word_start(buffer: &Buffer, offset: Offset, long: bool) -> bool {
@@ -123,7 +144,12 @@ pub(super) fn is_word_start(buffer: &Buffer, offset: Offset, long: bool) -> bool
         != Some(class)
 }
 
-pub(super) fn word_forward_kind(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+pub(super) fn word_forward_kind(
+    buffer: &Buffer,
+    offset: Offset,
+    long: bool,
+    end: WordMotionEnd,
+) -> Offset {
     let mut previous_class = word_class_at(buffer, offset, long);
     let mut candidate = offset;
     while let Some(next) = word_scan_next(buffer, candidate) {
@@ -134,7 +160,7 @@ pub(super) fn word_forward_kind(buffer: &Buffer, offset: Offset, long: bool) -> 
         previous_class = Some(class);
         candidate = next;
     }
-    document_end(buffer)
+    word_motion_end(buffer, offset, end)
 }
 
 pub(super) fn word_back_kind(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
@@ -352,7 +378,7 @@ pub(super) fn word_end_backward(buffer: &Buffer, offset: Offset, long: bool) -> 
     0
 }
 
-pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
+pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool, end: WordMotionEnd) -> Offset {
     // The end found must lie past the whole character under the caret, not
     // on a mark of its own that reads as the end of its word.
     let past = buffer.next_grapheme(offset);
@@ -368,7 +394,7 @@ pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
         }
         match word_scan_next(buffer, candidate) {
             Some(next) => candidate = next,
-            None => return document_end(buffer),
+            None => return word_motion_end(buffer, offset, end),
         }
     }
 }
@@ -1167,14 +1193,14 @@ fn move_offset_unsnapped(
         Motion::LineEnd => buffer.row_end_offset(position.row, false),
         Motion::FileStart => 0,
         Motion::FileEnd => document_end(buffer),
-        Motion::WordForward => word_forward_kind(buffer, offset, false),
+        Motion::WordForward => word_forward_kind(buffer, offset, false, WordMotionEnd::Caret),
         Motion::WordBack => word_back_kind(buffer, offset, false),
-        Motion::WordEnd => word_end(buffer, offset, false),
+        Motion::WordEnd => word_end(buffer, offset, false, WordMotionEnd::Caret),
         Motion::WordEndBackward => word_end_backward(buffer, offset, false),
         Motion::LongWordEndBackward => word_end_backward(buffer, offset, true),
-        Motion::LongWordForward => word_forward_kind(buffer, offset, true),
+        Motion::LongWordForward => word_forward_kind(buffer, offset, true, WordMotionEnd::Caret),
         Motion::LongWordBack => word_back_kind(buffer, offset, true),
-        Motion::LongWordEnd => word_end(buffer, offset, true),
+        Motion::LongWordEnd => word_end(buffer, offset, true, WordMotionEnd::Caret),
         Motion::NextParagraphBoundary => paragraph_boundary(buffer, offset, true),
         Motion::PreviousParagraphBoundary => paragraph_boundary(buffer, offset, false),
         Motion::NextParagraph => next_paragraph(buffer, offset),

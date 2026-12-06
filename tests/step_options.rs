@@ -221,6 +221,20 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![0],
             "two\n",
         ),
+        // Out of words, an exclusive word motion ends past the last
+        // character, so the operand takes it and keeps the final line break.
+        (
+            "[{action: move-word-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![4],
+            "one \n",
+        ),
+        (
+            "[{action: move-long-word-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two",
+            vec![4],
+            "one ",
+        ),
         (
             "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
             "abcd\n",

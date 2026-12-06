@@ -1110,7 +1110,9 @@ support; describe-key and copy-key-binding retain the authored options.
 `exclusive: true` uses the motion endpoints as a half-open range: a
 forward motion excludes its destination and a backward motion excludes its
 starting character. It applies once after the complete count. Word motions
-use their caret destinations, without the usual crossed-word adjustment.
+use their caret destinations, without the usual crossed-word adjustment;
+a forward word motion that runs out of words ends just past the last
+character, so the range still takes it and keeps the final line break.
 `exclusive: backward` excludes the higher endpoint only when the action’s
 semantic direction is backward. It is accepted for character-find actions
 and their repeats; reversing a repeat does not change the remembered find
