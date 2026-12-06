@@ -59,6 +59,7 @@ fn retained_decisions_and_mode_actions_keep_their_contracts() {
         C::PasteAfterOrReplace,
         C::CutSelection,
         C::CutSelectionForChange,
+        C::CutSelectionOrLinesForChange,
         C::ShrinkSyntaxSelection,
         C::DeleteSelection,
         C::DeleteSelectionForChange,

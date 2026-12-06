@@ -389,6 +389,7 @@ impl Analysis<'_> {
                         | C::ReplaceWithRegister
                         | C::CutSelection
                         | C::CutSelectionForChange
+                        | C::CutSelectionOrLinesForChange
                 )
             {
                 s.temporary = None;

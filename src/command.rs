@@ -756,6 +756,7 @@ editor_commands! {
     ToggleComments => ("toggle-comments", "Comment or uncomment the selected lines"),
     CutSelection => ("cut-selection", "Yank, then delete the selection or character"),
     CutSelectionForChange => ("cut-selection-for-change", "Yank, then change the selection or character"),
+    CutSelectionOrLinesForChange => ("cut-selection-or-lines-for-change", "Yank, then change the selection, or its whole lines"),
     DeleteSelection => ("delete-selection", "Delete the selection or character without yanking"),
     DeleteSelectionForChange => ("delete-selection-for-change", "Delete without yanking, preserving the insertion seam and mode"),
 
@@ -1471,6 +1472,7 @@ impl EditorCommand {
             | Self::ToggleComments
             | Self::CutSelection
             | Self::CutSelectionForChange
+            | Self::CutSelectionOrLinesForChange
             | Self::DeleteSelection
             | Self::DeleteSelectionForChange
             | Self::DeleteWordBackward

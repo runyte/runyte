@@ -202,10 +202,10 @@ keeps the characterwise default and its existing explicit line-selection keys.
 
 `include-empty-row-break: true` makes a selection that ends on an empty row
 take that row's line break when `cut-selection`, `cut-selection-for-change`,
-`delete-selection`, `yank` or a replacing paste acts on it, as Vim's Visual
-mode does. It applies to inclusive characterwise selections, whichever way they
-run, and leaves the last row's break alone. The Vim preset sets it in Visual;
-the Runyte preset leaves it off.
+`cut-selection-or-lines-for-change`, `delete-selection`, `yank` or a replacing
+paste acts on it, as Vim's Visual mode does. It applies to inclusive
+characterwise selections, whichever way they run, and leaves the last row's
+break alone. The Vim preset sets it in Visual; the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized

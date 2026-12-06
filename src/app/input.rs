@@ -4803,6 +4803,7 @@ impl App {
                 command,
                 Command::CutSelection
                     | Command::CutSelectionForChange
+                    | Command::CutSelectionOrLinesForChange
                     | Command::ReplaceWithRegister
                     | Command::DeleteSelection
                     | Command::PasteAfter
@@ -4847,6 +4848,7 @@ impl App {
                 command,
                 Command::CutSelection
                     | Command::CutSelectionForChange
+                    | Command::CutSelectionOrLinesForChange
                     | Command::ReplaceWithRegister
                     | Command::DeleteSelection
                     | Command::DeleteSelectionForChange
@@ -5081,6 +5083,7 @@ impl App {
             Command::ToggleComments => self.toggle_comments(),
             Command::CutSelection => self.cut_selection(false, linewise_extent),
             Command::CutSelectionForChange => self.cut_selection(true, false),
+            Command::CutSelectionOrLinesForChange => self.cut_selection(true, linewise_extent),
             Command::DeleteSelection => self.delete_selection_or_char(false, linewise_extent),
             Command::DeleteSelectionForChange => self.delete_selection_or_char(true, false),
             Command::SelectLine => self.extend_line(true),

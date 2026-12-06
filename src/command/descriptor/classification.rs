@@ -457,6 +457,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
+        C::CutSelectionOrLinesForChange => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Chooses whole lines or operative-span register content, or a directory move payload, and coordinates deletion; independent yank/delete steps cannot retain that ownership.",
+            ),
+            pending_split: None,
+        },
         C::CutSelectionForChange => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Chooses operative-span register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership.",

@@ -347,6 +347,7 @@ impl EditorCommand {
                     | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
+                    | EditorCommand::CutSelectionOrLinesForChange
                     | EditorCommand::BlockCut
                     | EditorCommand::BlockChange
                     | EditorCommand::BlockYank

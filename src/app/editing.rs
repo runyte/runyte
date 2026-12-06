@@ -3698,19 +3698,22 @@ impl App {
 
     /// Delete without writing a register, retaining delete/change caret semantics.
     pub(super) fn delete_selection_or_char(&mut self, for_change: bool, linewise_extent: bool) {
-        self.delete_selection_inner(for_change, linewise_extent && !for_change, false);
+        self.delete_selection_inner(for_change, linewise_extent, false);
     }
 
     pub(super) fn cut_selection(&mut self, for_change: bool, linewise_extent: bool) {
-        self.delete_selection_inner(for_change, linewise_extent && !for_change, true);
+        self.delete_selection_inner(for_change, linewise_extent, true);
     }
 
+    /// With `linewise_extent` a delete takes the selected rows whole, while a
+    /// change empties them and keeps the last one's line break. A motion that
+    /// turned linewise is changed that way whichever change runs.
     fn delete_selection_inner(&mut self, for_change: bool, linewise_extent: bool, yank: bool) {
         let buffer_id = self.active().buffer;
-        let exclusive_line_change = for_change
-            && self.active().selection.is_linewise()
-            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion;
-        let linewise = linewise_extent || exclusive_line_change;
+        let linewise_extent = linewise_extent
+            || for_change
+                && self.active().selection.is_linewise()
+                && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion;
         if yank && !self.empty_exclusive_selection(linewise_extent) {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
@@ -3721,7 +3724,7 @@ impl App {
             // Recording a move instead makes the paste one move owned by the
             // destination, and `pending_move_sources` keeps the source
             // listing from saving its deletion first.
-            let text = if linewise {
+            let text = if linewise_extent {
                 self.line_register().text
             } else {
                 self.yanked_text()
@@ -3736,32 +3739,12 @@ impl App {
             self.write_selected_register(Register {
                 literal_returns: Register::literal_returns_in(self.active_buffer()),
                 text,
-                linewise,
+                linewise: linewise_extent,
                 directory,
                 block: None,
             });
         }
         let buffer = self.active_buffer();
-        if exclusive_line_change {
-            let row_start = |offset| buffer.line_to_offset(buffer.offset_to_row(offset));
-            let changes = self
-                .operative_edit_spans()
-                .into_iter()
-                .map(|(from, to)| {
-                    let from = row_start(from);
-                    Change::new(from, without_trailing_line_terminator(buffer, from, to), "")
-                })
-                .collect();
-            // The preserved final terminator lies before the old head. Change
-            // begins at each edited row's start, not on the untouched next row.
-            let selection = self
-                .active()
-                .selection
-                .transform(|range| Range::point(row_start(range.from())));
-            self.active_mut().replace_selection(selection);
-            self.finish_delete(buffer_id, changes, true);
-            return;
-        }
         if !linewise_extent {
             let changes = self
                 .text_spans()
@@ -3804,6 +3787,27 @@ impl App {
                 }
                 _ => merged.push((first, last)),
             }
+        }
+        if for_change {
+            let changes = merged
+                .into_iter()
+                .map(|(first_row, last_row)| {
+                    Change::new(
+                        buffer.line_to_offset(first_row),
+                        buffer.row_end_offset(last_row, true),
+                        "",
+                    )
+                })
+                .filter(|change| change.from < change.to)
+                .collect();
+            // Insert begins where each range's rows did, not after the line
+            // break that stays.
+            let selection = self.active().selection.transform(|range| {
+                Range::point(buffer.line_to_offset(buffer.offset_to_row(range.from())))
+            });
+            self.active_mut().replace_selection(selection);
+            self.finish_delete(buffer_id, changes, true);
+            return;
         }
         let changes = merged
             .into_iter()

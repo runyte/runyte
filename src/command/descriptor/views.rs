@@ -109,7 +109,7 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::YankLine => {
             views!(Terminal: "Copy whole review rows to the selected register, preserving selection and mode", Directory: "Copy selected entry lines and record a directory copy payload")
         }
-        C::CutSelection | C::CutSelectionForChange => {
+        C::CutSelection | C::CutSelectionForChange | C::CutSelectionOrLinesForChange => {
             views!(Directory: "Record selected entries as a move payload without removing files; delete or change the listing selection")
         }
         C::PasteAfter => {

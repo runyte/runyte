@@ -49,7 +49,7 @@ modes:
   change-pending:
     inherits: operator-pending
     display-name: c
-    after-each: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+    after-each: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
   yank-pending:
     inherits: operator-pending
     display-name: y
@@ -255,7 +255,7 @@ keys:
       x: cut-characters
       X: [{action: move-left-on-line, extend: true, exclusive: true}, cut-selection, selection-collapse]
       s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
-      S: [select-line, cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      S: [select-line, cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       # The second step takes the row's last character, or nothing on an
       # empty row.
       D:
@@ -328,8 +328,8 @@ keys:
       o: selection-flip
       d: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
       x: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
-      c: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
-      s: [cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      c: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      s: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
       '=': [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
       '>': [indent, {action: mode-enter, arg: normal}, selection-collapse]

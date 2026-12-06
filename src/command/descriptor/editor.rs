@@ -498,7 +498,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::CutSelectionForChange => ActionPolicy {
+        C::CutSelectionForChange | C::CutSelectionOrLinesForChange => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Register, Text, Selection],
             count: CountBehavior::Reject,

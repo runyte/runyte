@@ -208,6 +208,14 @@ lands on its last character. These actions leave ordinary carets afterward.
 `cut-characters-for-change` permits an insertion caret at the end of the line;
 follow it with `mode-enter` targeting `insert` to enter Insert.
 
+`cut-selection-for-change` and `cut-selection-or-lines-for-change` differ only
+for a linewise selection, such as one made by `select-line` or a paragraph
+object. `cut-selection-for-change` yanks and deletes it as characters, and on
+an empty line it deletes the line break. `cut-selection-or-lines-for-change`
+yanks whole lines, which paste as lines, and leaves one empty line in their
+place, as Vim's `cc` does. The Vim preset's `c` and `S` use it, as do `c` and
+`s` in Visual; the default preset's `c` keeps `cut-selection-for-change`.
+
 `yank-lines` copies the counted lines starting at each caret and preserves
 selection and mode. In directory buffers its file payload covers exactly the
 same rows as its text. Existing selection-wide actions retain their original
@@ -388,6 +396,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
 | `cut-selection` | normal, select | — | yes | — | — | any | Yank, then delete the selection or character |
 | `cut-selection-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection or character |
+| `cut-selection-or-lines-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection, or its whole lines |
 | `delete-selection` | normal, select | — | — | — | — | any | Delete the selection or character without yanking |
 | `delete-selection-for-change` | normal, select | — | — | — | — | any | Delete without yanking, preserving the insertion seam and mode |
 | `trim-trailing-whitespace` | normal, select | — | — | — | — | any | Delete trailing whitespace from every selected line |
@@ -1179,6 +1188,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `toggle-comments` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `cut-selection` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses linewise register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
 | `cut-selection-for-change` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses operative-span register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
+| `cut-selection-or-lines-for-change` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses whole lines or operative-span register content, or a directory move payload, and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
 | `delete-selection` | text | not accepted | false | false | none | none | palette argument, if any |  | decision: Delete and change place the caret and treat whole rows differently. |
 | `delete-selection-for-change` | text | not accepted | false | false | none | none | palette argument, if any |  | decision: Delete and change place the caret and treat whole rows differently. |
 | `select-line` | selection | repeats | false | false | none | none | palette argument, if any | terminal: Select or extend captured output with whole-line extent, preserving mode | atomic operation |

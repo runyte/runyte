@@ -80,6 +80,10 @@ operator runs on nothing, as in Vim: `dh` at a row's first column changes
 nothing, and `ch` there, or `cl` on an empty row, enters Insert mode. The same
 holds for `0` and `^`, and for `$`, `D` and `C` on an empty row.
 
+A change of whole rows, such as `cc`, `S`, `cj`, `cip` or `Vc`, leaves one
+empty row to type on and yanks the rows as lines. It also removes the first
+row's indentation, as Vim does with `autoindent` off.
+
 `.` repeats the last change command, even one that changed nothing: after an
 `x` on an empty row it repeats the `x`, not the change before it. A command
 that failed, such as an operator whose motion found nothing, is not repeated. A
