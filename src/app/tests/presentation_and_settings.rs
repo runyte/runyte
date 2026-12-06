@@ -1775,6 +1775,9 @@ fn asynchronous_git_mutation_failure_echoes_its_message_inline() {
 #[test]
 fn asynchronous_git_one_shot_read_failure_has_no_prior_state_to_show() {
     let mut app = App::new(Config::default(), None).unwrap();
+    // Attached but never read: a failure of a repository the editor has let
+    // go of is not reported at all.
+    app.git.attach(Some(Repository::new("/repository")));
 
     app.apply_git_service_event(GitServiceEvent::Completed {
         id: GitRequestId::from_raw(12),

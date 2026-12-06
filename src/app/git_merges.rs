@@ -110,6 +110,18 @@ impl App {
             self.merge_ui.commit_buffer = None;
         }
     }
+    /// Drops what was known about a merge in a repository that is no longer
+    /// attached: an unsubmitted review or completion plan, and the conflict
+    /// inventory that would otherwise route `Space g c` and refuse ordinary
+    /// commits in the repository attached now. A merge commit already running
+    /// keeps its plan until it reports.
+    pub(super) fn forget_repository_merge(&mut self) {
+        self.invalidate_unsubmitted_merge_review();
+        self.merge_ui.inventory = None;
+        self.merge_ui.rows.clear();
+        self.merge_ui.conflict_buffer = None;
+        self.merge_ui.file = None;
+    }
     pub(super) fn merge_commit_running(&self, buffer: usize) -> bool {
         self.merge_ui.commit_buffer == Some(buffer) && self.merge_ui.commit_request.is_some()
     }

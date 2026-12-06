@@ -402,6 +402,17 @@ impl GitOperation {
     fn repository_key(&self) -> PathBuf {
         match self {
             Self::Discover { start } => start.clone(),
+            _ => self.repository().map_or_else(PathBuf::new, |repository| {
+                repository.common_dir().to_path_buf()
+            }),
+        }
+    }
+
+    /// The repository this operation reads or changes; `None` for
+    /// discovery, which is what finds one.
+    pub fn repository(&self) -> Option<&Repository> {
+        match self {
+            Self::Discover { .. } => None,
             Self::ConflictSides { repository, .. }
             | Self::PrepareMerge { repository, .. }
             | Self::Conflicts { repository }
@@ -428,7 +439,7 @@ impl GitOperation {
             | Self::Blame { repository, .. }
             | Self::Refresh { repository, .. }
             | Self::Reconcile { repository, .. }
-            | Self::Mutate { repository, .. } => repository.common_dir().to_path_buf(),
+            | Self::Mutate { repository, .. } => Some(repository),
         }
     }
 
