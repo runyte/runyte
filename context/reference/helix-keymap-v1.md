@@ -602,11 +602,19 @@ never restart stopped sessions or take over an occupied attachment.
 
 ## Git discovery recovery
 
-`:git-refresh` remains an added Git command with its existing bindings. It
-refreshes an attached repository, or starts one asynchronous discovery attempt
-when none is attached: after discovery failed, and after it found the project
-outside Git, which may since have become a repository (#208). The shared
-registry keeps it unavailable only while discovery runs. Other Git commands
+`:git-refresh` remains an added Git command with its existing bindings. Every
+use starts one asynchronous discovery attempt before anything is read: after
+discovery failed, after it found the project outside Git, which may since have
+become a repository (#208), and with a repository attached, which may since
+have been deleted or replaced by a nearer one (#211). An unchanged answer
+refreshes the attached repository; no answer detaches it, leaving the project
+as one found outside Git; a different answer switches to it. Either change
+closes the old repository's views. A failed attempt detaches the repository
+and latches its diagnostic; one that `:git-cancel` stops, or that the queue
+refuses, leaves the attached repository as it was. `:reload` in the
+changed-file list runs the same refresh. Automatic refresh never switches
+repositories. The shared registry keeps it unavailable only while discovery
+runs. Other Git commands
 keep their repository requirement and expose the retained failure, or the
 repository absence, with a `:git-refresh` hint; key-driven refusals carry it
 as well as the palette. A failed discovery is never retried automatically or

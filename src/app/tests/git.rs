@@ -2768,6 +2768,40 @@ fn diff_off_collapses_a_complete_git_diff_and_restores_the_previous_buffer() {
     }
 }
 
+/// Issue #211: `:git-refresh` that finds the project in another repository
+/// collapses a temporary comparison of the old one as `:diff-off` would,
+/// rather than closing its sides and leaving the split behind.
+#[test]
+fn a_repository_switch_collapses_a_complete_git_diff() {
+    use crate::git::{MemoryGitProvider, Repository};
+
+    let (root, mut app, source) = complete_git_diff_app("switch-complete-git-diff", false);
+    assert_eq!(app.panes.len(), 2);
+    assert_eq!(app.diffs.len(), 1);
+    app.ports
+        .replace_git(Box::new(MemoryGitProvider::new(Repository::new(
+            root.parent().unwrap(),
+        ))));
+
+    app.execute_command("git-refresh").unwrap();
+
+    assert_eq!(
+        app.git.repository(),
+        Some(&Repository::new(root.parent().unwrap()))
+    );
+    assert_eq!(app.panes.len(), 1);
+    assert!(app.diffs.is_empty());
+    assert_eq!(app.active().buffer, source);
+    assert!(app.buffers.iter().enumerate().all(|(index, buffer)| {
+        app.closed_buffers.contains(&index)
+            || !matches!(
+                buffer.generated_view_identity(),
+                Some(crate::buffer::GeneratedViewIdentity::GitDiffSide { .. })
+            )
+    }));
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn closing_a_complete_git_diff_after_its_origin_is_gone_opens_the_explorer() {
     let (root, mut app, source) = complete_git_diff_app("closed-complete-git-diff-origin", false);

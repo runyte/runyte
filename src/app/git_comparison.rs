@@ -105,6 +105,14 @@ impl App {
             && !self.closed_buffers.contains(&buffer)
     }
 
+    /// Whether the active pane shows a revision comparison.
+    pub(super) fn shows_revision_comparison(&self) -> bool {
+        self.git_state
+            .comparisons
+            .documents
+            .contains_key(&self.active().buffer)
+    }
+
     pub(super) fn refresh_revision_comparison(&mut self) -> bool {
         let buffer = self.active().buffer;
         let Some(document) = self.git_state.comparisons.documents.get(&buffer) else {

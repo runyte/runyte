@@ -3038,7 +3038,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "git-refresh",
         [],
         "git-refresh",
-        "Refresh Git state, or look for the repository again",
+        "Look for the repository again, then refresh Git state",
         NoArguments
     ),
     spec!(
