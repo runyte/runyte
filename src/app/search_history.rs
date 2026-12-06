@@ -851,6 +851,7 @@ impl App {
             .any(|session| session.has_buffer(buffer_id))
             .then(|| self.buffers[buffer_id].text().clone());
         let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
+        let panes = self.panes_on_text_rows(buffer_id);
         if let Some(transactions) = self.buffers[buffer_id].undo_with_transactions() {
             if let Some(before) = diff_before.as_ref() {
                 let after = self.buffers[buffer_id].text();
@@ -861,6 +862,7 @@ impl App {
             self.map_transaction_views(buffer_id, &transactions);
             self.resync_replaced_buffer(buffer_id, language_before);
             self.normalize_buffer(buffer_id);
+            self.keep_carets_on_text_rows(buffer_id, &panes);
             self.status("undo");
             self.report_new_registry_errors();
         } else {
@@ -877,6 +879,7 @@ impl App {
             .any(|session| session.has_buffer(buffer_id))
             .then(|| self.buffers[buffer_id].text().clone());
         let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
+        let panes = self.panes_on_text_rows(buffer_id);
         if let Some(transactions) = self.buffers[buffer_id].redo_with_transactions() {
             if let Some(before) = diff_before.as_ref() {
                 let after = self.buffers[buffer_id].text();
@@ -887,6 +890,7 @@ impl App {
             self.map_transaction_views(buffer_id, &transactions);
             self.resync_replaced_buffer(buffer_id, language_before);
             self.normalize_buffer(buffer_id);
+            self.keep_carets_on_text_rows(buffer_id, &panes);
             self.status("redo");
             self.report_new_registry_errors();
         } else {
@@ -1360,7 +1364,13 @@ impl App {
     }
 
     pub(super) fn scroll_view(&mut self, direction: i32) {
-        self.scroll_pane(self.active_pane, direction);
+        let last_row = {
+            let pane = self.active();
+            let buffer = &self.buffers[pane.buffer];
+            self.last_caret_row(buffer)
+                .max(buffer.offset_to_row(pane.head()))
+        };
+        self.scroll_pane_within(self.active_pane, direction, last_row);
         // Keyboard view scrolling keeps the primary caret inside the scroll
         // margin. Wheel scrolling deliberately leaves selections untouched.
         let pane = self.active();
@@ -1401,7 +1411,7 @@ impl App {
             .iter()
             .enumerate()
             .filter_map(|(index, visual)| {
-                let row = visual.document_row?;
+                let row = visual.document_row.filter(|row| *row <= last_row)?;
                 if let Some(table) = visual.segment.and_then(|segment| segment.table)
                     && crate::wrap::table_layout(buffer, row, width, tab_width)
                         .is_some_and(|layout| layout.is_separator(table))
@@ -1462,9 +1472,17 @@ impl App {
     }
 
     pub(super) fn scroll_pane(&mut self, pane_id: usize, direction: i32) {
+        let last_row = self.buffers[self.panes[&pane_id].buffer].last_row();
+        self.scroll_pane_within(pane_id, direction, last_row);
+    }
+
+    /// Scrolls one step, bringing no row below `last_row` to the top.
+    fn scroll_pane_within(&mut self, pane_id: usize, direction: i32, last_row: usize) {
         let buffer_id = self.panes[&pane_id].buffer;
         let width = self.panes[&pane_id].wrap_width.max(1);
         let row = self.panes[&pane_id].scroll_row;
+        // A viewport already past that row does not move back up.
+        let last_row = last_row.max(row.min(self.buffers[buffer_id].last_row()));
         let segment = self.panes[&pane_id].scroll_wrap;
         let soft_wrap = self.pane_soft_wrap(pane_id);
         let folds = self.resolved_folds(pane_id);
@@ -1487,7 +1505,6 @@ impl App {
                 .len()
                 .saturating_sub(1)
             });
-            let last_row = self.buffers[buffer_id].last_row();
             let pane = self.panes.get_mut(&pane_id).unwrap();
             if direction < 0 {
                 if segment > 0 {
@@ -1506,7 +1523,6 @@ impl App {
             pane.preserve_scroll = true;
             return;
         }
-        let last_row = self.buffers[buffer_id].last_row();
         let pane = self.panes.get_mut(&pane_id).unwrap();
         if direction < 0 {
             pane.scroll_row = previous_visible_row(&folds, pane.scroll_row);

@@ -563,6 +563,73 @@ impl App {
         })
     }
 
+    /// The last row a command may move a caret to. The row shown after a
+    /// final line break is left out when the mode stops there.
+    pub(super) fn last_caret_row(&self, buffer: &crate::buffer::Buffer) -> usize {
+        let stops = self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.stop_at_final_line_break(id))
+        });
+        if stops {
+            super::movement::last_document_row(buffer)
+        } else {
+            buffer.last_row()
+        }
+    }
+
+    /// The panes showing a buffer whose carets an edit must keep off the row
+    /// after a final line break, read before the edit. A pane with a caret
+    /// there already is left alone, and so is a text whose last row holds no
+    /// break: a break that becomes its last one still starts that row.
+    pub(super) fn panes_on_text_rows(&self, buffer_id: usize) -> Vec<usize> {
+        let buffer = &self.buffers[buffer_id];
+        let last = super::movement::last_document_row(buffer);
+        if !buffer.text().is_empty() && last == buffer.last_row() {
+            return Vec::new();
+        }
+        self.panes
+            .iter()
+            .filter(|(_, pane)| {
+                pane.buffer == buffer_id
+                    && pane
+                        .selection
+                        .ranges()
+                        .iter()
+                        .all(|range| !range.is_empty() || buffer.offset_to_row(range.head) <= last)
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Moves those panes' carets to the last row when the edit left them on
+    /// the one after it.
+    pub(super) fn keep_carets_on_text_rows(&mut self, buffer_id: usize, panes: &[usize]) {
+        let buffer = &self.buffers[buffer_id];
+        let last = self.last_caret_row(buffer);
+        for id in panes {
+            let Some(pane) = self.panes.get(id).filter(|pane| pane.buffer == buffer_id) else {
+                continue;
+            };
+            let past = |range: &crate::selection::Range| {
+                range.is_empty() && buffer.offset_to_row(range.head) > last
+            };
+            if !pane.selection.ranges().iter().any(past) {
+                continue;
+            }
+            let selection = pane.selection.transform(|range| {
+                if past(&range) {
+                    crate::selection::Range::point(super::movement::first_non_blank(buffer, last))
+                } else {
+                    range
+                }
+            });
+            if let Some(pane) = self.panes.get_mut(id) {
+                pane.replace_selection(selection);
+            }
+        }
+    }
+
     pub(super) fn apply_mode_selection_extent(&mut self) {
         self.apply_block_extent();
         if self.mode_forces_linewise_extent()

@@ -622,6 +622,9 @@ impl App {
             self.refresh_markdown_page(target.buffer);
         }
         self.set_editing_role(Mode::Normal);
+        if terminal.is_none() {
+            self.keep_carets_on_text_rows(self.active().buffer, &[pane_id]);
+        }
         self.status(if backward {
             "jumped back"
         } else {
@@ -852,7 +855,9 @@ impl App {
         let buffer = &self.buffers[buffer_id];
         let folds = self.resolved_folds(pane_id);
         let diff = self.diff_projection(pane_id);
+        let last_caret_row = self.last_caret_row(buffer);
         let selection = self.panes[&pane_id].selection.transform(|range| {
+            let last_row = last_caret_row.max(buffer.offset_to_row(range.head));
             let head = if matches!(
                 motion,
                 Motion::Up
@@ -875,9 +880,15 @@ impl App {
                     soft_wrap,
                     &folds,
                     diff,
+                    last_row,
                 )
             } else {
-                move_offset(buffer, range.head, motion, viewport_height, scroll_row)
+                let head = move_offset(buffer, range.head, motion, viewport_height, scroll_row);
+                if buffer.offset_to_row(head) > last_row {
+                    buffer.row_end_offset(last_row, false)
+                } else {
+                    head
+                }
             };
             if extend {
                 range.extend_to(head)
@@ -896,12 +907,7 @@ impl App {
         let last = super::movement::last_document_row(self.active_buffer());
         let buffer = self.active_buffer();
         let row = one_based.unwrap_or(last + 1).saturating_sub(1).min(last);
-        let head = buffer
-            .line_string(row)
-            .chars()
-            .position(|ch| !ch.is_whitespace())
-            .map(|column| buffer.grapheme_floor(buffer.line_to_offset(row) + column))
-            .unwrap_or_else(|| buffer.row_end_offset(row, false));
+        let head = super::movement::first_non_blank(buffer, row);
         let selection = if self.motion_extends() {
             self.active()
                 .selection
@@ -916,7 +922,10 @@ impl App {
 
     pub(super) fn goto_line(&mut self, one_based: usize) {
         let buffer = self.active_buffer();
-        let row = one_based.saturating_sub(1).min(buffer.last_row());
+        let last = self
+            .last_caret_row(buffer)
+            .max(buffer.offset_to_row(self.active().head()));
+        let row = one_based.saturating_sub(1).min(last);
         let head = buffer.clamp_offset(buffer.line_to_offset(row), false);
         let selection = if self.motion_extends() {
             self.active()
@@ -2329,6 +2338,7 @@ impl App {
         };
         let buffer = self.active_buffer();
         let live = self.active().selection.is_linewise();
+        let last_caret_row = self.last_caret_row(buffer);
         let selection = original.transform(|range| {
             let mut first = buffer.offset_to_row(range.from());
             let mut last = buffer.offset_to_row(range.to());
@@ -2337,7 +2347,7 @@ impl App {
                 && range.to() == buffer.row_end_offset(last, false);
             if full {
                 if down {
-                    last = (last + 1).min(buffer.last_row());
+                    last = (last + 1).min(last_caret_row.max(last));
                 } else {
                     first = first.saturating_sub(1);
                 }
@@ -3829,7 +3839,9 @@ impl App {
                 }
             })
             .collect();
+        let panes = self.panes_on_text_rows(buffer_id);
         self.finish_delete(buffer_id, changes, for_change);
+        self.keep_carets_on_text_rows(buffer_id, &panes);
     }
 
     fn finish_delete(&mut self, buffer_id: usize, changes: Vec<Change>, for_change: bool) {
@@ -4946,6 +4958,7 @@ impl App {
         {
             self.buffers[buffer_id].decide_line_ending(ending);
         }
+        let panes = self.panes_on_text_rows(buffer_id);
         if self.edit(transaction) {
             let buffer = &self.buffers[buffer_id];
             let ranges = pasted
@@ -4958,6 +4971,7 @@ impl App {
                 .collect();
             self.active_mut()
                 .replace_selection(Selection::new(ranges, primary));
+            self.keep_carets_on_text_rows(buffer_id, &panes);
         }
         self.normalize_buffer(buffer_id);
     }

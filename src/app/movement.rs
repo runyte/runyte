@@ -1147,6 +1147,7 @@ pub(super) fn move_offset_projected(
     soft_wrap: bool,
     folds: &[ResolvedFold],
     diff: Option<DiffProjection<'_>>,
+    last_row: usize,
 ) -> Offset {
     let (viewport_height, scroll_row, scroll_wrap) = viewport;
     let position = buffer.position_of(offset);
@@ -1168,7 +1169,7 @@ pub(super) fn move_offset_projected(
             {
                 (position.row, current + 1)
             } else {
-                let row = next_visible_row(folds, position.row, buffer.last_row());
+                let row = next_visible_row(folds, position.row, last_row);
                 if row == position.row {
                     return position;
                 }
@@ -1242,7 +1243,7 @@ pub(super) fn move_offset_projected(
             )
             .into_iter()
             .filter_map(|visual| {
-                let row = visual.document_row?;
+                let row = visual.document_row.filter(|row| *row <= last_row)?;
                 if let Some(index) = visual.segment.and_then(|segment| segment.table)
                     && crate::wrap::table_layout(buffer, row, width, tab_width)
                         .is_some_and(|layout| layout.is_separator(index))
@@ -1447,6 +1448,16 @@ pub(super) fn last_document_row(buffer: &Buffer) -> usize {
     } else {
         last
     }
+}
+
+/// The first non-blank character of a row, or its last when it has none.
+pub(super) fn first_non_blank(buffer: &Buffer, row: usize) -> Offset {
+    buffer
+        .line_string(row)
+        .chars()
+        .position(|ch| !ch.is_whitespace())
+        .map(|column| buffer.grapheme_floor(buffer.line_to_offset(row) + column))
+        .unwrap_or_else(|| buffer.row_end_offset(row, false))
 }
 
 /// Paragraph boundaries are empty lines, not whitespace-only lines. Leave

@@ -2147,8 +2147,16 @@ impl App {
         // Filler belongs to no line, so clicking it is like clicking the blank
         // area past the end of a buffer: it selects nothing rather than
         // silently snapping to a neighbour the person did not aim at.
-        let document_row = projected.document_row?;
+        let shown_row = projected.document_row?;
         let buffer = self.buffers.get(pane.buffer_id)?;
+        // An Insert caret may be put on the row after a final line break.
+        let document_row = if insert {
+            shown_row
+        } else {
+            let caret_row = buffer.offset_to_row(live_pane.head());
+            shown_row.min(self.last_caret_row(buffer).max(caret_row))
+        };
+        let segment = projected.segment.filter(|_| document_row == shown_row);
         let line = buffer.line_string(document_row);
         // Content alignment moves the text, not the buffer, so a pointer is
         // translated back through the same indent before it names a column.
@@ -2158,7 +2166,7 @@ impl App {
             (pane.gutter_width + pane.content_indent + pane.row_prefix_width) as u16,
         );
         let screen_cell = usize::from(column.saturating_sub(text_x));
-        if let Some(index) = projected.segment.and_then(|segment| segment.table) {
+        if let Some(index) = segment.and_then(|segment| segment.table) {
             let layout = crate::wrap::table_layout(
                 buffer,
                 document_row,
@@ -2176,11 +2184,10 @@ impl App {
                     buffer.clamp_offset(buffer.line_to_offset(document_row) + column, insert)
                 });
         }
-        let start = projected
-            .segment
+        let start = segment
             .map(|segment| segment.start)
             .unwrap_or(pane.scroll_col);
-        let column_for_cell = if projected.segment.is_some() {
+        let column_for_cell = if segment.is_some() {
             crate::wrap::column_for_cell_from
         } else {
             crate::wrap::column_for_scrolled_cell
@@ -2191,7 +2198,7 @@ impl App {
             screen_cell,
             self.indentation_for(pane.buffer_id).tab_width,
         );
-        if let Some(segment) = projected.segment {
+        if let Some(segment) = segment {
             character = character.min(segment.end);
         }
         character = character.min(self.buffers[pane.buffer_id].line_len(document_row));

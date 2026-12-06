@@ -180,6 +180,7 @@ that supplies an inspected binding.
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
 | `include-empty-row-break` | true, false; null inherits | inherited value, or false | Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's. |
+| `stop-at-final-line-break` | true, false; null inherits | inherited value, or false | Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
@@ -206,6 +207,12 @@ take that row's line break when `cut-selection`, `cut-selection-for-change`,
 paste acts on it, as Vim's Visual mode does. It applies to inclusive
 characterwise selections, whichever way they run, and leaves the last row's
 break alone. The Vim preset sets it in Visual; the Runyte preset leaves it off.
+
+`stop-at-final-line-break: true` keeps carets on the text's rows. A text that
+ends in a line break is shown with an empty row after it, where Vim has none;
+in such a mode no motion, whole-row deletion, undo, jump or click moves a caret
+there. A caret already there stays, such as one that typing left. The Vim preset
+sets it in Normal, in Visual and for operators; the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized

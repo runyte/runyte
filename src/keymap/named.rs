@@ -898,6 +898,7 @@ pub(super) fn plugin_bindings(
                         motions: None,
                         selection_extent: None,
                         include_empty_row_break: None,
+                        stop_at_final_line_break: None,
                         after_each: None,
                         leave_on_failure: None,
                         insert_exit_previous: None,

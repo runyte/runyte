@@ -84,6 +84,10 @@ A change of whole rows, such as `cc`, `S`, `cj`, `cip` or `Vc`, leaves one
 empty row to type on and yanks the rows as lines. It also removes the first
 row's indentation, as Vim does with `autoindent` off.
 
+A final line break ends the last row, so in Normal mode, in Visual mode and
+after an operator the cursor does not move onto the empty row shown after it:
+`j` stops on the last row, and `dd` there leaves the cursor on the row above.
+
 `.` repeats the last change command, even one that changed nothing: after an
 `x` on an empty row it repeats the `x`, not the change before it. A command
 that failed, such as an operator whose motion found nothing, is not repeated. A
@@ -170,6 +174,15 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **`l` in Visual mode stops on the row's last character.** Vim's moves one
   further, onto the line break, so there `v l d` on a row's last character also
   joins the next row; here it deletes only that character.
+- **An empty last row needs its own line break.** In text with no final line
+  break, such as a new buffer, Enter at the end opens an empty row. The cursor
+  can stay there after `Esc`, but once it has left, `j` and `G` stop on the row
+  above, because the break that Enter typed is now the text's final one. Vim
+  still counts that row.
+- **Down or a click in Insert mode reaches the empty row** shown after a final
+  line break. After `Esc` the cursor is still there, and the row acts as an empty
+  last row does in Vim: typing starts a new last row, and `dd` removes the final
+  line break.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,

@@ -93,7 +93,14 @@ impl App {
             }
         }
         let buffer = self.active_buffer();
-        let clamp = |offset: usize| buffer.clamp_offset(offset, true);
+        let last = self.last_caret_row(buffer);
+        let clamp = |offset: usize| {
+            if buffer.offset_to_row(offset) > last {
+                super::movement::first_non_blank(buffer, last)
+            } else {
+                buffer.clamp_offset(offset, true)
+            }
+        };
         let range = Range::new(clamp(mark.anchor), clamp(mark.head));
         // Entering Visual-block began a block at the caret. Without this, an area
         // equal to that block's half-open row would be taken for it.

@@ -235,6 +235,29 @@ impl App {
             "include-empty-row-break: {}\n  Source: {source}\n",
             graph.include_empty_row_break(id)
         ));
+        let source = graph
+            .stop_at_final_line_break_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "stop-at-final-line-break") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "stop-at-final-line-break")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.stop-at-final-line-break")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "stop-at-final-line-break: {}\n  Source: {source}\n",
+            graph.stop_at_final_line_break(id)
+        ));
         let hook_source = graph
             .chain(id)
             .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());

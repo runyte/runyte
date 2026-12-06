@@ -46,6 +46,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's.",
     },
     Property {
+        name: "stop-at-final-line-break",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays.",
+    },
+    Property {
         name: "leave-on-failure",
         values: "true, false; null inherits",
         default: "inherited value, or false",

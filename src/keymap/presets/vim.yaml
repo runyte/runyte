@@ -29,7 +29,8 @@ buffer-types:
   text: {normal: vim-normal, select: visual, insert: insert, replace: replace}
 
 modes:
-  vim-nav: {inherits: modal-keys, use-bindings: [op-motions]}
+  # A final line break ends the last row; commands do not move past it.
+  vim-nav: {inherits: modal-keys, use-bindings: [op-motions], stop-at-final-line-break: true}
   vim-normal: {inherits: vim-nav, motions: move, display-name: NORMAL}
   vim-visual-base: {inherits: vim-nav}
   vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
@@ -41,7 +42,7 @@ modes:
   # and the load-time mode-flow analysis stays within its work bound.
   op-motions: {}
   op-objects: {inherits: op-motions}
-  operator-pending: {use-bindings: [op-motions, op-objects], motions: extend, leave-on-failure: true}
+  operator-pending: {use-bindings: [op-motions, op-objects], motions: extend, leave-on-failure: true, stop-at-final-line-break: true}
   delete-pending:
     inherits: operator-pending
     display-name: d
@@ -399,6 +400,9 @@ keys:
       # would add a row to a range that already covers whole rows.
       G: [{action: move-last-line, extend: true}, {action: select-line-up, count: none}]
       g g: [{action: move-file-start, extend: true}, {action: select-line-up, count: none}]
+      H: [{action: goto-window-top, extend: true}, {action: select-line-up, count: none}]
+      M: [{action: goto-window-center, extend: true}, {action: select-line-up, count: none}]
+      L: [{action: goto-window-bottom, extend: true}, {action: select-line-up, count: none}]
       ";": {action: repeat-find, exclusive: backward}
       ",": {action: repeat-find-reverse, exclusive: backward}
       # An h or l that cannot move is an empty operand: dh at a row's first
