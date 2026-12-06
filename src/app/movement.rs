@@ -404,6 +404,25 @@ pub(super) fn word_end_forward(
     rows.caret_end(offset, rows.end_word(offset, 1, false), end)
 }
 
+/// The half-open operand of an operator's `e` or `E` from one range, as
+/// Vim's inclusive motion takes it: through the character the motion reaches.
+///
+/// A caret with no word end left to reach stays where it is, and the operand
+/// still takes the character under it, so `de` on the text's last character
+/// deletes it. A caret on an empty last row has no character to take, and its
+/// operand is empty.
+pub(super) fn word_end_for_operator(buffer: &Buffer, range: Range, long: bool) -> Range {
+    let head = word_end_forward(buffer, range.head, long, WordMotionEnd::Caret);
+    // The scan reads code points; the end rests on a character.
+    let range = range.extend_to(buffer.grapheme_floor(head));
+    let row = buffer.offset_to_row(range.head);
+    if range.is_empty() && range.head == buffer.row_end_offset(row, true) {
+        return range;
+    }
+    let (from, to) = operative_span(buffer, &range);
+    Range::new(from, to)
+}
+
 /// Where Vim's Normal-mode `w` or `W` leaves the caret: on the next word
 /// start, or on the next empty row, which Vim counts as a word. A row holding
 /// only spaces or tabs is not empty and is crossed like other whitespace.

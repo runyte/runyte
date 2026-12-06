@@ -1949,6 +1949,314 @@ const CASES: &[Case] = &[
         "a\nfoo bar\n\nX\n",
         N,
     ),
+    // An operator's e or E with no word end left to reach still takes the
+    // character under the caret, as Vim's inclusive motion does; on an
+    // empty last row there is nothing to take (#225).
+    vim(
+        "de on the buffer's last character",
+        "aaa\n",
+        2,
+        "d e",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "de on the last character without a final newline",
+        "aaa",
+        2,
+        "d e",
+        "aa",
+        N,
+    ),
+    vim(
+        "dE on the buffer's last character",
+        "foo aaa\n",
+        6,
+        "d E",
+        "foo aa\n",
+        N,
+    ),
+    vim(
+        "de on the last character of a later row",
+        "foo\nbar\n",
+        6,
+        "d e",
+        "foo\nba\n",
+        N,
+    ),
+    vim(
+        "de on a later row without a final newline",
+        "foo\nbar",
+        6,
+        "d e",
+        "foo\nba",
+        N,
+    ),
+    vim(
+        "de on the buffer's last punctuation",
+        "x aa;\n",
+        4,
+        "d e",
+        "x aa\n",
+        N,
+    ),
+    vim(
+        "d2e on the buffer's last character",
+        "aaa\n",
+        2,
+        "d 2 e",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "2de on the buffer's last character",
+        "aaa\n",
+        2,
+        "2 d e",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "d3E on the buffer's last character",
+        "a.b\n",
+        2,
+        "d 3 E",
+        "a.\n",
+        N,
+    ),
+    vim(
+        "ye on the buffer's last character",
+        "aaa\n",
+        2,
+        "y e P",
+        "aaaa\n",
+        N,
+    ),
+    vim(
+        "yE on the buffer's last character",
+        "x aa;\n",
+        4,
+        "y E P",
+        "x aa;;\n",
+        N,
+    ),
+    vim(
+        "ce on the buffer's last character",
+        "aaa\n",
+        2,
+        "c e X Esc",
+        "aaX\n",
+        N,
+    ),
+    vim(
+        "cE on the buffer's last character",
+        "a.b\n",
+        2,
+        "c E X Esc",
+        "a.X\n",
+        N,
+    ),
+    vim(
+        ">e on the buffer's last character",
+        "aaa\n",
+        2,
+        "> e",
+        "  aaa\n",
+        N,
+    ),
+    vim(
+        "<e on the buffer's last character",
+        "  aA\n",
+        3,
+        "< e",
+        "aA\n",
+        N,
+    ),
+    vim(
+        "g~e on the buffer's last character",
+        "aaa\n",
+        2,
+        "g ~ e",
+        "aaA\n",
+        N,
+    ),
+    vim(
+        "gUe on the buffer's last character",
+        "foo\nbar",
+        6,
+        "g U e",
+        "foo\nbaR",
+        N,
+    ),
+    vim(
+        "guE on the buffer's last character",
+        "  aA\n",
+        3,
+        "g u E",
+        "  aa\n",
+        N,
+    ),
+    vim("de on a trailing blank", "aaa  \n", 4, "d e", "aaa \n", N),
+    vim(
+        "de on a last row of blanks",
+        "aa\n  \n",
+        4,
+        "d e",
+        "aa\n \n",
+        N,
+    ),
+    vim(
+        "de on the last character, CRLF",
+        "aaa\r\n",
+        2,
+        "d e",
+        "aa\r\n",
+        N,
+    ),
+    vim(
+        "ce on a later row's last character, CRLF",
+        "foo\r\nbar\r\n",
+        7,
+        "c e X Esc",
+        "foo\r\nbaX\r\n",
+        N,
+    ),
+    vim("de on a last grapheme", "ab\u{301}\n", 1, "d e", "a\n", N),
+    vim(
+        "ce on a last wide character",
+        "a\u{65e5}\n",
+        1,
+        "c e X Esc",
+        "aX\n",
+        N,
+    ),
+    vim("de on an empty last row", "aaa\n\n", 4, "d e", "aaa\n\n", N),
+    vim(
+        "ye on an empty last row",
+        "aaa\n\n",
+        4,
+        "y e P",
+        "aaa\n\n",
+        N,
+    ),
+    vim(">e on an empty last row", "aaa\n\n", 4, "> e", "aaa\n\n", N),
+    vim("de on an empty buffer row", "\n", 0, "d E", "\n", N),
+    vim(
+        "de on an empty last row, CRLF",
+        "aaa\r\n\r\n",
+        5,
+        "d e",
+        "aaa\r\n\r\n",
+        N,
+    ),
+    vim("de onto an empty last row", "aa\n\n", 1, "d e", "a\n", N),
+    vim(
+        "e on the buffer's last character fails",
+        "aaa\n",
+        2,
+        "e x",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "E on a trailing blank fails",
+        "aaa  \n",
+        4,
+        "E x",
+        "aaa \n",
+        N,
+    ),
+    vim(
+        "v e on the buffer's last character",
+        "aaa\n",
+        2,
+        "v e d",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "de dot on the last character",
+        "aaaa\n",
+        3,
+        "d e .",
+        "aa\n",
+        N,
+    ),
+    vim(
+        "de dot from a word to the end",
+        "ab cd\n",
+        0,
+        "d e $ .",
+        " c\n",
+        N,
+    ),
+    vim(
+        "ce dot on the last character",
+        "aaaa\n",
+        3,
+        "c e X Esc .",
+        "aaaX\n",
+        N,
+    ),
+    vim(
+        ">e dot on the last character",
+        "aaa\n",
+        2,
+        "> e .",
+        "    aaa\n",
+        N,
+    ),
+    vim(
+        "d2e resumes from the word end",
+        "ab.c d\n",
+        0,
+        "d 2 e",
+        "c d\n",
+        N,
+    ),
+    vim(
+        "2de resumes from the word end",
+        "ab.c d\n",
+        0,
+        "2 d e",
+        "c d\n",
+        N,
+    ),
+    vim("d3e through punctuation", "ab.c d\n", 0, "d 3 e", " d\n", N),
+    vim(
+        "c2e through punctuation",
+        "ab.c d\n",
+        0,
+        "c 2 e X Esc",
+        "Xc d\n",
+        N,
+    ),
+    vim(
+        "y2e through punctuation",
+        "ab.c d\n",
+        0,
+        "y 2 e P",
+        "ab.ab.c d\n",
+        N,
+    ),
+    vim("d9e runs out of words", "ab.c d\n", 0, "d 9 e", "\n", N),
+    vim("d2e over an empty row", "ab\n\ncd\n", 1, "d 2 e", "a\n", N),
+    vim(
+        "de undo on the last character",
+        "aaa\n",
+        2,
+        "d e u",
+        "aaa\n",
+        N,
+    ),
+    vim(
+        "ce undo on the last character",
+        "foo\nbar",
+        6,
+        "c e X Esc u",
+        "foo\nbar",
+        N,
+    ),
     // Normal-mode w, W, b and B stop on empty rows, which Vim counts as
     // words, and cross rows of spaces or tabs. b and B under an operator
     // stop there too, and an operand that ends at a later row's first
@@ -4073,6 +4381,36 @@ fn word_operand_includes_the_last_character_at_a_cursor_at_the_end() {
         assert_eq!(editor.mode_display_name(), N, "{keys}");
         press(&mut editor, "u");
         assert_eq!(editor.active_text(), original, "undo {keys}");
+    }
+}
+
+#[test]
+fn word_end_operand_takes_the_character_at_each_cursor_that_cannot_move() {
+    use runyte::selection::Range;
+    // Only a caret on the text's last character cannot move; the others
+    // move, and each caret takes its own operand. Vim gives the same text
+    // applying the operator at each caret in turn, the last first (#225).
+    for (original, carets, keys, expected) in [
+        ("foo aaa\n", &[0, 6][..], "d e", " aa\n"),
+        ("foo bar  \n", &[0, 7, 8], "d e", " bar\n"),
+        ("ab cd\nef gh", &[1, 10], "d e", "a\nef g"),
+        ("ab cd\nef gh", &[1, 10], "c e X Esc", "aX\nef gX"),
+        ("ab cd\nef gh", &[1, 10], "g U e", "aB CD\nef gH"),
+        ("aa bb cc\n", &[0, 7], "d 2 e", " c\n"),
+        // A caret on an empty last row takes nothing, while the others act.
+        ("ab\n\n", &[0, 3], "d e", "\n\n"),
+        ("ab\n\n", &[0, 3], "c e X Esc", "X\nX\n"),
+    ] {
+        let (_root, mut editor) = editor(original, carets[0]);
+        editor.set_active_selection(Selection::new(
+            carets.iter().map(|&caret| Range::point(caret)).collect(),
+            0,
+        ));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{original:?} {keys}");
+        assert_eq!(editor.mode_display_name(), N, "{original:?} {keys}");
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), original, "undo {original:?} {keys}");
     }
 }
 

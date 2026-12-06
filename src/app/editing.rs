@@ -751,12 +751,52 @@ impl App {
     /// an empty row, or on a word end. It moves a caret or extends a selection
     /// to the same offset in every mode; only an exclusive step changes where
     /// a motion that runs out of words ends.
+    ///
+    /// In a submode with a hook, such as an operator's, `e` and `E` select
+    /// each caret's operand instead, so one that cannot move still takes the
+    /// character under the caret, as Vim's inclusive motion does.
     pub(super) fn vim_forward_word_motion(&mut self, motion: Motion) {
+        let word_end = match motion {
+            Motion::WordEndForward => Some(false),
+            Motion::LongWordEndForward => Some(true),
+            _ => None,
+        };
         if self.step_exclusive && self.motion_extends() {
             self.exclusive_word_motion(motion);
+        } else if let Some(long) = word_end.filter(|_| {
+            self.motion_extends()
+                && self.grammar.has_pending_hook()
+                && self.active_terminal().is_none()
+        }) {
+            self.select_word_end_for_operator(long);
         } else {
             self.motion(motion);
         }
+    }
+
+    /// The operand of an operator's `e`/`E`, evaluated independently for
+    /// each caret. An empty operand (an empty last row) takes nothing; when
+    /// every caret's operand is empty the operator does not run, as Vim
+    /// deletes nothing there.
+    fn select_word_end_for_operator(&mut self, long: bool) {
+        self.counted_insert = None;
+        let mut selection = self.active().selection.clone();
+        // A count runs the motion again from the end the last step reached.
+        if self.active().selection_semantics().is_half_open() {
+            selection = self.half_open_to_inclusive(selection);
+        }
+        let buffer = self.active_buffer();
+        let selection = selection
+            .transform(|range| super::movement::word_end_for_operator(buffer, range, long));
+        if selection.ranges().iter().all(Range::is_empty) {
+            return;
+        }
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        self.grammar.note_binding_effect();
     }
 
     /// An exclusive extend by a word motion, as an exclusive operator step

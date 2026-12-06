@@ -171,9 +171,14 @@ empty; with an exclusive step it ends just past that character instead.
 `move-word-end-backward` and `move-long-word-end-backward` move to the
 preceding word end as Vim's `ge` and `gE` do, treating empty rows as stops.
 All four accept counts, and in a mode whose motions extend they extend to the
-same offset, so an operator's `e` takes the text through the word end. They
-supply the Vim preset's `e`, `E`, `ge` and `gE`; punctuation splits words
-only in the `word` forms.
+same offset, so an operator's `e` takes the text through the word end. In a
+submode with an `after-each` program or `leave-on-failure`, such as an
+operator's, the two forward actions select each caret's operand through the
+character they reach, so a caret with no word end left to reach still takes
+the character under it, as Vim's inclusive `e` does. A caret on an empty last
+row takes nothing, and with every caret there the step is a no-op. They supply
+the Vim preset's `e`, `E`, `ge` and `gE`; punctuation splits words only in the
+`word` forms.
 
 These four actions, the `move-word-or-empty-row-` actions and the
 `select-word-for-` and `select-long-word-for-` operands read words as Vim
