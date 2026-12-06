@@ -709,6 +709,193 @@ const CASES: &[Case] = &[
         ") b\n",
         N,
     ),
+    // An operator's w that runs out of text at the end of the buffer ends on
+    // the last character and includes it (#222).
+    vim(
+        "dw on the buffer's last character",
+        "ab c\n",
+        3,
+        "d w",
+        "ab \n",
+        N,
+    ),
+    vim(
+        "dw on the last character without a final newline",
+        "ab c",
+        3,
+        "d w",
+        "ab ",
+        N,
+    ),
+    vim(
+        "dw on the last character of the last word",
+        "ab cd",
+        4,
+        "d w",
+        "ab c",
+        N,
+    ),
+    vim(
+        "d2w on the buffer's last punctuation",
+        "ab -",
+        3,
+        "d 2 w",
+        "ab ",
+        N,
+    ),
+    vim(
+        "d2w on the last punctuation of a later row",
+        "a-a  \naa -",
+        9,
+        "d 2 w",
+        "a-a  \naa ",
+        N,
+    ),
+    vim(
+        "2dw on the buffer's last punctuation",
+        "ab -",
+        3,
+        "2 d w",
+        "ab ",
+        N,
+    ),
+    vim(
+        "dW on the buffer's last character",
+        "ab c-d",
+        5,
+        "d W",
+        "ab c-",
+        N,
+    ),
+    vim(
+        "d2W on the buffer's last character",
+        "ab -\n",
+        3,
+        "d 2 W",
+        "ab \n",
+        N,
+    ),
+    vim(
+        "yw on the buffer's last character",
+        "ab cd",
+        4,
+        "y w P",
+        "ab cdd",
+        N,
+    ),
+    vim(
+        "y2w on the buffer's last character",
+        "ab cd",
+        4,
+        "y 2 w P",
+        "ab cdd",
+        N,
+    ),
+    vim(
+        "gUw on the buffer's last character",
+        "ab cd",
+        4,
+        "g U w",
+        "ab cD",
+        N,
+    ),
+    vim(
+        "g~w on the buffer's last character",
+        "ab cd\n",
+        4,
+        "g ~ w",
+        "ab cD\n",
+        N,
+    ),
+    vim(
+        ">w on the buffer's last character",
+        "ab cd",
+        4,
+        "> w",
+        "  ab cd",
+        N,
+    ),
+    vim(
+        "cw on the buffer's last character",
+        "ab cd",
+        4,
+        "c w X Esc",
+        "ab cX",
+        N,
+    ),
+    vim(
+        "c2w on the buffer's last character",
+        "ab cd",
+        4,
+        "c 2 w X Esc",
+        "ab cX",
+        N,
+    ),
+    vim(
+        "dw on the last character keeps CRLF",
+        "ab cd\r\n",
+        4,
+        "d w",
+        "ab c\r\n",
+        N,
+    ),
+    vim(
+        "dw on the last character after a CRLF row",
+        "x\r\nab cd",
+        7,
+        "d w",
+        "x\r\nab c",
+        N,
+    ),
+    vim(
+        "dw on the last character before an empty row",
+        "ab cd\n\n",
+        4,
+        "d w",
+        "ab c\n\n",
+        N,
+    ),
+    vim("dw on a last grapheme", "ab ce\u{301}", 4, "d w", "ab c", N),
+    vim(
+        "gUw on a last grapheme",
+        "ab ce\u{301}\n",
+        4,
+        "g U w",
+        "ab cE\u{301}\n",
+        N,
+    ),
+    vim(
+        "dw on trailing blanks at the end",
+        "ab cd  ",
+        5,
+        "d w",
+        "ab cd",
+        N,
+    ),
+    vim(
+        "dw on the last trailing blank",
+        "ab cd  \n",
+        6,
+        "d w",
+        "ab cd \n",
+        N,
+    ),
+    vim(
+        "dw dot on the buffer's last character",
+        "ab cd ef\nab cd",
+        3,
+        "d w j l .",
+        "ab ef\nab c",
+        N,
+    ),
+    vim(
+        "d2w dot on the buffer's last punctuation",
+        "a b c\nxy -",
+        2,
+        "d 2 w j l l .",
+        "a \nxy ",
+        N,
+    ),
     vim(
         "block linewise CRLF paste",
         "abcd\r\nabcd\r\nxy\r\n",
@@ -3189,4 +3376,25 @@ fn word_operand_deletes_whole_rows_only_when_every_cursor_does() {
     mixed.set_active_selection(Selection::new(vec![Range::point(2), Range::point(5)], 0));
     press(&mut mixed, "d w");
     assert_eq!(mixed.active_text(), "x\ny \n");
+}
+
+#[test]
+fn word_operand_includes_the_last_character_at_a_cursor_at_the_end() {
+    use runyte::selection::Range;
+    // One caret on the buffer's last character (#222); Vim gives the same
+    // text applying the operator at each caret in turn, the last first.
+    for (keys, expected) in [
+        ("d w", "acd\nef g"),
+        ("c w X Esc", "aX cd\nef gX"),
+        ("g U w", "aB cd\nef gH"),
+    ] {
+        let original = "ab cd\nef gh";
+        let (_root, mut editor) = editor(original, 1);
+        editor.set_active_selection(Selection::new(vec![Range::point(1), Range::point(10)], 0));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), original, "undo {keys}");
+    }
 }
