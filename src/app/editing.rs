@@ -2329,6 +2329,63 @@ impl App {
             .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
+    /// The operand of a doubled operator or of an operator's `j` or `k`: each
+    /// caret's row with `above` rows over it and `below` rows under it. A
+    /// caret with no such row is dropped. When none has one, the operator
+    /// fails, as in Vim.
+    pub(super) fn select_rows_for_operator(&mut self, above: usize, below: usize) {
+        self.counted_insert = None;
+        let original = if self.active().selection_semantics().is_half_open() {
+            self.half_open_to_inclusive(self.active().selection.clone())
+        } else {
+            self.active().selection.clone()
+        };
+        let buffer = self.active_buffer();
+        let Some((spans, primary)) = super::movement::grow_row_spans(
+            original.ranges().iter().map(|range| {
+                (
+                    buffer.offset_to_row(range.from()),
+                    buffer.offset_to_row(range.to()),
+                )
+            }),
+            original.primary_index(),
+            above,
+            below,
+            self.last_caret_row(buffer),
+        ) else {
+            self.fail_without_row(above > 0);
+            return;
+        };
+        let ranges = spans
+            .into_iter()
+            .map(|(first, last)| {
+                let start = buffer.line_to_offset(first);
+                let end = buffer.row_end_offset(last, false);
+                if above > 0 {
+                    Range::new(end, start)
+                } else {
+                    Range::new(start, end)
+                }
+            })
+            .collect();
+        let selection = Selection::new(ranges, primary).with_extent(SelectionExtent::Linewise);
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        self.grammar.note_binding_effect();
+    }
+
+    /// Fails a command that needs a row above or below the caret, so that the
+    /// rest of its binding does not run.
+    pub(super) fn fail_without_row(&mut self, above: bool) {
+        self.status(if above {
+            "no line above"
+        } else {
+            "no line below"
+        });
+        self.sequence_halted = true;
+    }
+
     /// Grow at an outer line boundary, never retract the existing selection.
     pub(super) fn extend_line(&mut self, down: bool) {
         let original = if self.active().selection_semantics().is_half_open() {
@@ -3980,21 +4037,30 @@ impl App {
     }
 
     /// Yank a counted run of lines from each caret without changing selection.
+    /// With a count above one, a caret on the last line yanks nothing, and the
+    /// command fails when every caret is there, as in Vim.
     pub(super) fn yank_lines(&mut self, count: usize) {
         let buffer = self.active_buffer();
         let last = super::movement::last_document_row(buffer);
-        let mut rows = self
-            .active()
-            .selection
-            .ranges()
-            .iter()
-            .flat_map(|range| {
-                let first = buffer.offset_to_row(range.head).min(last);
-                first..=first.saturating_add(count.max(1) - 1).min(last)
-            })
+        let selection = &self.active().selection;
+        let carets = selection.ranges().iter().map(|range| {
+            let row = buffer.offset_to_row(range.head).min(last);
+            (row, row)
+        });
+        let Some((spans, _)) = super::movement::grow_row_spans(
+            carets,
+            selection.primary_index(),
+            0,
+            count.saturating_sub(1),
+            last,
+        ) else {
+            self.fail_without_row(false);
+            return;
+        };
+        let rows = spans
+            .into_iter()
+            .flat_map(|(first, last)| first..=last)
             .collect::<Vec<_>>();
-        rows.sort_unstable();
-        rows.dedup();
         let directory = if buffer.is_directory() {
             let entries = rows
                 .iter()

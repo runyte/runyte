@@ -153,6 +153,16 @@ covers those rows whole. With several carets the selection is linewise only
 when every caret's is; otherwise whole rows are taken as characters. They
 supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
 
+`select-lines-for-operator`, `select-lines-down-for-operator` and
+`select-lines-up-for-operator` select each caret's line whole. The first selects
+as many lines as the count, from the caret's line down; the others add as many
+lines as the count, below or above. A count that goes past the first or last
+line stops there. A caret that needs another line and has none is dropped from
+the selection. When that leaves no caret, the step fails: it keeps the selection
+as it was and stops the rest of the binding, as Vim's `dj` and `2dd` do on the
+last line. They supply the Vim preset's `j`, `k`, Down and Up after an operator,
+its doubled operators and `S`.
+
 `move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
 and `l` do, stopping at the row's first and last character; a count that goes
 further stops there too. An exclusive `move-right-on-line` step can end just
@@ -217,9 +227,10 @@ place, as Vim's `cc` does. The Vim preset's `c` and `S` use it, as do `c` and
 `s` in Visual; the default preset's `c` keeps `cut-selection-for-change`.
 
 `yank-lines` copies the counted lines starting at each caret and preserves
-selection and mode. In directory buffers its file payload covers exactly the
-same rows as its text. Existing selection-wide actions retain their original
-count policies.
+selection and mode. With a count above 1, a caret on the last line copies
+nothing, and when every caret is there the action fails. In directory buffers
+its file payload covers exactly the same rows as its text. Existing
+selection-wide actions retain their original count policies.
 
 `find-next-char-on-line`, `find-previous-char-on-line`,
 `find-till-next-char-on-line` and `find-till-previous-char-on-line` find the
@@ -515,6 +526,9 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-long-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for an operator |
 | `select-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next word start for a delete |
 | `select-long-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for a delete |
+| `select-lines-for-operator` | normal, select | address or extent | — | — | — | any | Select the counted lines for a doubled operator |
+| `select-lines-down-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines below it for an operator |
+| `select-lines-up-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines above it for an operator |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -1234,6 +1248,9 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-long-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-long-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-down-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-up-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

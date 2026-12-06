@@ -4962,6 +4962,11 @@ impl App {
                     Command::SelectWordForDelete | Command::SelectLongWordForDelete
                 ),
             ),
+            Command::SelectLinesForOperator => {
+                self.select_rows_for_operator(0, count.saturating_sub(1));
+            }
+            Command::SelectLinesDownForOperator => self.select_rows_for_operator(0, count),
+            Command::SelectLinesUpForOperator => self.select_rows_for_operator(count, 0),
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
             Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
             Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
@@ -7046,6 +7051,9 @@ impl App {
                 | EditorCommand::SelectLongWordForOperator
                 | EditorCommand::SelectWordForDelete
                 | EditorCommand::SelectLongWordForDelete
+                | EditorCommand::SelectLinesForOperator
+                | EditorCommand::SelectLinesDownForOperator
+                | EditorCommand::SelectLinesUpForOperator
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
