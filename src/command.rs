@@ -803,6 +803,8 @@ editor_commands! {
     SelectInsideBackticks => ("select-inside-backticks", "Select inside backticks"),
     SelectInsideTag => ("select-inside-tag", "Select inside the enclosing tag pair"),
     SelectAroundTag => ("select-around-tag", "Select the enclosing tag pair"),
+    SelectWordForChange => ("select-word-for-change", "Select words or whitespace for a change"),
+    SelectLongWordForChange => ("select-long-word-for-change", "Select WORDs or whitespace for a change"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1509,6 +1511,8 @@ impl EditorCommand {
             | Self::SelectInsideClosestDelimiter
             | Self::SelectInsideTag
             | Self::SelectAroundTag
+            | Self::SelectWordForChange
+            | Self::SelectLongWordForChange
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord

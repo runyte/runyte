@@ -514,6 +514,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
+        C::SelectWordForChange | C::SelectLongWordForChange => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::SelectAll | C::CollapseSelection => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],

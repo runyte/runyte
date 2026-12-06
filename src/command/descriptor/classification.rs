@@ -6,7 +6,9 @@ use crate::command::{ColonCommand, EditorCommand};
 pub(super) const fn editor_classification(command: EditorCommand) -> ActionClassification {
     use EditorCommand as C;
     match command {
-        C::InsertText
+        C::SelectWordForChange
+        | C::SelectLongWordForChange
+        | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
         | C::TerminalClipboardPasteText

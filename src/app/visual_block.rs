@@ -976,9 +976,10 @@ impl App {
         projection: &Projection,
         count: usize,
     ) -> Option<usize> {
-        let body = register.text.strip_suffix('\n').unwrap_or(&register.text);
+        let normalized = register.text.replace("\r\n", "\n");
+        let body = normalized.strip_suffix('\n').unwrap_or(&normalized);
         let count = count.max(1);
-        if (body.len() + 2).saturating_mul(count) > MAX_PASTE_BYTES {
+        if (body.len() + body.matches('\n').count() + 2).saturating_mul(count) > MAX_PASTE_BYTES {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
@@ -1021,13 +1022,14 @@ impl App {
         let text = self.active_buffer().text();
         let newline = super::editing::preferred_line_ending(self.active_buffer(), top.row);
         // Counted after line endings are converted, which can lengthen it.
-        let breaks = register.text.matches('\n').count();
-        let size = register.text.len() + breaks * (newline.len() - 1);
+        let normalized = register.text.replace("\r\n", "\n");
+        let breaks = normalized.matches('\n').count();
+        let size = normalized.len() + breaks * (newline.len() - 1);
         if size.saturating_mul(count) > MAX_PASTE_BYTES {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
-        let inserted = register.text.replace('\n', newline).repeat(count);
+        let inserted = normalized.replace('\n', newline).repeat(count);
         let mut changes = Self::block_deletions(projection);
         let caret = if top.range.is_empty() {
             let insertion =

@@ -373,6 +373,46 @@ pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool) -> Offset {
     }
 }
 
+/// Half-open change operand: whitespace uses exclusive `w`, while a word
+/// includes its current end (even when the caret already rests there).
+pub(super) fn words_for_change(buffer: &Buffer, start: Offset, long: bool, count: usize) -> Range {
+    let mut end = start;
+    if word_class_at(buffer, start, long).unwrap_or(0) == 0 {
+        for step in 0..count.max(1) {
+            let mut next = word_forward_kind(buffer, end, long);
+            // An operator's final `w` stops before the line break, even if
+            // the next word starts after indentation on the following row.
+            if step + 1 == count.max(1) {
+                let row = buffer.offset_to_row(end);
+                let row_end = buffer.line_to_offset(row) + buffer.line_len(row);
+                if next >= row_end
+                    || (buffer.next_grapheme(next) == buffer.len_chars()
+                        && word_class_at(buffer, next, long) == Some(0))
+                {
+                    next = row_end;
+                }
+            }
+            if next == end {
+                break;
+            }
+            end = next;
+        }
+        return Range::new(start, end);
+    }
+    let next = buffer.next_grapheme(start);
+    if word_class_at(buffer, next, long) == word_class_at(buffer, start, long) {
+        end = word_end(buffer, start, long);
+    }
+    for _ in 1..count.max(1) {
+        let next = word_end(buffer, end, long);
+        if next == end {
+            break;
+        }
+        end = next;
+    }
+    Range::new(start, buffer.next_grapheme(end))
+}
+
 pub(super) fn insert_word_back(buffer: &Buffer, offset: Offset) -> Offset {
     let Some(mut candidate) = previous_offset(buffer, offset) else {
         return 0;

@@ -127,7 +127,12 @@ area does not exist for the buffer type shown, the buffer type's Select role
 takes its place.
 
 `lowercase` and `uppercase` convert every operative selection in one
-transaction. `move-word-end-backward` and `move-long-word-end-backward` move
+transaction. `select-word-for-change` and `select-long-word-for-change` select
+from each caret through the counted word end, or, when starting on whitespace,
+up to the next counted word start. They supply the Vim preset’s `cw` and `cW`
+operands; ordinary word-end motions are unchanged.
+
+`move-word-end-backward` and `move-long-word-end-backward` move
 to the preceding word end, treating empty logical lines as stops. They accept
 counts and can extend selections; punctuation splits words only in the first
 variant. Existing word motions keep their behavior.
@@ -402,6 +407,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-inside-backticks` | normal, select | — | — | — | — | any | Select inside backticks |
 | `select-inside-tag` | normal, select | address or extent | — | — | — | any | Select inside the enclosing tag pair |
 | `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
+| `select-word-for-change` | normal, select | address or extent | — | — | — | any | Select words or whitespace for a change |
+| `select-long-word-for-change` | normal, select | address or extent | — | — | — | any | Select WORDs or whitespace for a change |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -1105,6 +1112,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-inside-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
 | `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
+| `select-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

@@ -73,6 +73,10 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
+`cw` and `cW` change through the word end when started on a word. When
+started on whitespace, they change up to the next word, leaving it intact.
+Counts apply to the word motion in either case.
+
 #### Visual-block
 
 `Ctrl-v` selects a rectangle of display columns. Runyte draws it as one

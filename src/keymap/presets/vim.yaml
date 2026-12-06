@@ -395,9 +395,9 @@ keys:
       d: select-line
     change-pending:
       c: select-line
-      # cw changes to the end of the word, as ce does.
-      w: move-word-end
-      W: move-long-word-end
+      # On a word, include its end; on whitespace, stop before the next word.
+      w: select-word-for-change
+      W: select-long-word-for-change
     yank-pending:
       y: select-line
     reindent-pending:

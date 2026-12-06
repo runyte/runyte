@@ -630,6 +630,23 @@ impl App {
             .unwrap_or(self.motion_policy() == crate::keymap::mode_graph::Motions::Extend)
     }
 
+    /// The operand of `cw`/`cW`, independently evaluated for each caret.
+    pub(super) fn select_words_for_change(&mut self, long: bool, count: usize) {
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let selection = self
+            .active()
+            .selection
+            .transform(|range| super::movement::words_for_change(buffer, range.head, long, count));
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        // Changing an empty row is still a successful operand: enter Insert.
+        self.grammar.note_binding_effect();
+    }
+
     pub(super) fn motion(&mut self, motion: Motion) {
         self.counted_insert = None;
         self.motion_with_extension(motion, self.motion_extends());

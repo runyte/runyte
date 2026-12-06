@@ -118,6 +118,143 @@ const fn differs(
 
 const CASES: &[Case] = &[
     vim(
+        "cw preserves final single-letter word",
+        "one   t",
+        3,
+        "c w X Esc",
+        "oneXt",
+        N,
+    ),
+    vim(
+        "cw on blank row",
+        "   \ntwo\n",
+        0,
+        "c w X Esc",
+        "X\ntwo\n",
+        N,
+    ),
+    vim("cw on empty row", "\ntwo\n", 0, "c w X Esc", "X\ntwo\n", N),
+    vim(
+        "cw preserves next row indent",
+        "one   \n  two\n",
+        3,
+        "c w X Esc",
+        "oneX\n  two\n",
+        N,
+    ),
+    vim(
+        "cw at unterminated EOF",
+        "one   ",
+        3,
+        "c w X Esc",
+        "oneX",
+        N,
+    ),
+    vim(
+        "cw on spaces",
+        "one   two\n",
+        3,
+        "c w X Esc",
+        "oneXtwo\n",
+        N,
+    ),
+    vim(
+        "cW on tabs",
+        "one\t\ttwo-three\n",
+        3,
+        "c W X Esc",
+        "oneXtwo-three\n",
+        N,
+    ),
+    vim(
+        "counted cw on spaces",
+        "one   two three\n",
+        3,
+        "c 2 w X Esc",
+        "oneXthree\n",
+        N,
+    ),
+    vim(
+        "counted cW on spaces",
+        "one   two-three four\n",
+        3,
+        "2 c W X Esc",
+        "oneXfour\n",
+        N,
+    ),
+    vim(
+        "cw at word end",
+        "one two\n",
+        2,
+        "c w X Esc",
+        "onX two\n",
+        N,
+    ),
+    vim(
+        "cw keeps following newline",
+        "one   \ntwo\n",
+        3,
+        "c w X Esc",
+        "oneX\ntwo\n",
+        N,
+    ),
+    vim(
+        "cw whitespace undo",
+        "one   two\n",
+        3,
+        "c w X Esc u",
+        "one   two\n",
+        N,
+    ),
+    vim(
+        "cw whitespace dot",
+        "a  b  c\n",
+        1,
+        "c w X Esc l l .",
+        "aXbXc\n",
+        N,
+    ),
+    vim(
+        "cw grapheme",
+        "e\u{301} rest\n",
+        0,
+        "c w X Esc",
+        "X rest\n",
+        N,
+    ),
+    vim(
+        "block linewise CRLF paste",
+        "abcd\r\nabcd\r\nxy\r\n",
+        12,
+        "y y g g 0 l Ctrl-v j l p",
+        "ad\r\nad\r\nxy\r\nxy\r\n",
+        N,
+    ),
+    vim(
+        "block counted linewise CRLF paste",
+        "abcd\r\nabcd\r\nxy\r\nzz\r\n",
+        12,
+        "2 y y g g 0 l Ctrl-v j l 2 p",
+        "ad\r\nad\r\nxy\r\nzz\r\nxy\r\nzz\r\nxy\r\nzz\r\n",
+        N,
+    ),
+    vim(
+        "block characterwise CRLF paste",
+        "ab\r\ncd\r\nwxyz\r\nwxyz\r\nwxyz\r\n",
+        0,
+        "v j y 0 j j l Ctrl-v j l p",
+        "ab\r\ncd\r\nwab\r\ncz\r\nwz\r\nwxyz\r\n",
+        N,
+    ),
+    vim(
+        "block CRLF paste undo",
+        "abcd\r\nabcd\r\nxy\r\n",
+        12,
+        "y y g g 0 l Ctrl-v j l p u",
+        "abcd\r\nabcd\r\nxy\r\n",
+        N,
+    ),
+    vim(
         "search preserves preceding newline",
         "abc\none\n",
         1,
@@ -2506,4 +2643,15 @@ fn reindent_dot_repeats_the_operator_as_a_separate_undo_unit() {
     assert_eq!(editor.active_text(), "fn f() {\n  a();\nb();\n}\n");
     press(&mut editor, "u");
     assert_eq!(editor.active_text(), original);
+}
+
+#[test]
+fn change_word_evaluates_whitespace_separately_for_each_cursor() {
+    use runyte::selection::Range;
+    let (_root, mut editor) = editor("one   two\nthree four\n", 3);
+    editor.set_active_selection(Selection::new(vec![Range::point(3), Range::point(10)], 0));
+    press(&mut editor, "c w X Esc");
+    assert_eq!(editor.active_text(), "oneXtwo\nX four\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), "one   two\nthree four\n");
 }

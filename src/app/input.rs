@@ -4887,6 +4887,9 @@ impl App {
                 self.push_jump();
                 self.motion(Motion::FileEnd);
             }
+            Command::SelectWordForChange | Command::SelectLongWordForChange => {
+                self.select_words_for_change(command == Command::SelectLongWordForChange, count);
+            }
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
             Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
             Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
@@ -6944,6 +6947,8 @@ impl App {
                 | EditorCommand::RepeatFindReverse
                 | EditorCommand::SelectInsideTag
                 | EditorCommand::SelectAroundTag
+                | EditorCommand::SelectWordForChange
+                | EditorCommand::SelectLongWordForChange
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters

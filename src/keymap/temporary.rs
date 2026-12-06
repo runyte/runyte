@@ -35,6 +35,8 @@ pub(crate) fn is_atomic_selection_action(command: C) -> bool {
             | C::SelectInsideBackticks
             | C::SelectInsideTag
             | C::SelectAroundTag
+            | C::SelectWordForChange
+            | C::SelectLongWordForChange
             | C::SelectInsideWord
             | C::SelectAroundWord
             | C::SelectInsideLongWord
