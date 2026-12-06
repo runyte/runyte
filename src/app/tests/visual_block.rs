@@ -451,3 +451,49 @@ fn putting_lines_from_an_lf_buffer_over_a_block_leaves_a_buffer_without_a_break_
         assert!(text(&app).contains("ab\r\ncd\r"), "{:?}", text(&app));
     }
 }
+
+#[test]
+fn a_block_that_empties_an_unterminated_last_row_stays_on_it_beside_another_pane() {
+    for (other, other_row) in [(1, 0), (3, 1), (4, 1)] {
+        for (source, expected, row) in [
+            ("Ctrl-v h c X Esc", "ab\nX", 1),
+            ("Ctrl-v k h c X Esc", "X\nX", 0),
+            ("Ctrl-v h d", "ab\n", 1),
+            ("Ctrl-v h d p", "ab\ncd", 1),
+            ("Ctrl-v h d u", "ab\ncd", 1),
+            ("Ctrl-v h d u Ctrl-r", "ab\n", 1),
+        ] {
+            let context = format!("{source} beside {other}");
+            let mut app = editor("ab\ncd", 4);
+            let first = app.active_pane;
+            app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
+            let second = app.active_pane;
+            app.replace_active_selection(Selection::point(other));
+            app.activate_pane(first);
+            app.replace_active_selection(Selection::point(4));
+            keys(&mut app, source);
+            assert_eq!(text(&app), expected, "{context}");
+            let buffer = app.active_buffer();
+            for (pane, row) in [(first, row), (second, other_row)] {
+                let caret = app.panes[&pane].head();
+                assert!(caret <= buffer.len_chars(), "{context}");
+                assert_eq!(buffer.offset_to_row(caret), row, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn another_pane_pastes_on_the_row_a_block_emptied() {
+    let mut app = editor("ab\ncd", 4);
+    let first = app.active_pane;
+    app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
+    let second = app.active_pane;
+    app.replace_active_selection(Selection::point(4));
+    app.activate_pane(first);
+    app.replace_active_selection(Selection::point(4));
+    keys(&mut app, "Ctrl-v h d");
+    app.activate_pane(second);
+    keys(&mut app, "p");
+    assert_eq!(text(&app), "ab\ncd");
+}

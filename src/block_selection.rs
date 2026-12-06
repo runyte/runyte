@@ -308,7 +308,8 @@ fn locate(
     if desired >= MAX_COLUMN {
         return Err(Limit::Columns);
     }
-    let row = row.min(last_row(text));
+    // Not `last_row`: an edit may have emptied a row the block had selected.
+    let row = row.min(text.last_row());
     let start = text.line_to_offset(row);
     let len = text.line_len(row);
     let mut column = 0;
@@ -457,6 +458,20 @@ mod tests {
         assert_eq!(corner(&lf, 3, 4).unwrap().column, 4);
         assert_eq!(last_row(&Text::from("")), 0);
         assert_eq!(last_row(&Text::from("\n\n")), 1);
+    }
+
+    #[test]
+    fn an_emptied_last_row_is_located_though_no_block_selects_it() {
+        for (source, start) in [("ab\n", 3), ("ab\r\n", 4), ("\n", 1)] {
+            let text = Text::from(source);
+            assert_eq!(last_row(&text), 0);
+            let (corner, offset) = at_column(&text, 1, 0, 4).unwrap();
+            assert_eq!((corner.row, corner.column, offset), (1, 0, start));
+            let place = insertion(&text, 1, 2, 4).unwrap();
+            assert_eq!((place.from, place.to, place.before), (start, start, 2));
+            let rows = rect((0, 0), (1, 0), false).project(&text, 4).unwrap().rows;
+            assert_eq!(rows.len(), 1);
+        }
     }
 
     #[test]
