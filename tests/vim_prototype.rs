@@ -3204,6 +3204,387 @@ const CASES: &[Case] = &[
         "aX\u{c}b\n",
         N,
     ),
+    // Visual w, W, b and B reach the Normal-mode motions' place, and the
+    // selection takes the character there. One that ends on an empty row takes
+    // its line break (#226).
+    vim(
+        "v w d takes the next word's first character",
+        "foo bar\n",
+        0,
+        "v w d",
+        "ar\n",
+        N,
+    ),
+    vim(
+        "v W d takes the next WORD's first character",
+        "foo bar\n",
+        0,
+        "v W d",
+        "ar\n",
+        N,
+    ),
+    vim("v 2 w d", "foo bar baz\n", 0, "v 2 w d", "az\n", N),
+    vim("v w w d", "foo bar baz\n", 0, "v w w d", "az\n", N),
+    vim(
+        "v w d to punctuation",
+        "foo.bar x\n",
+        0,
+        "v w d",
+        "bar x\n",
+        N,
+    ),
+    vim(
+        "v W d to the last character",
+        "foo.bar x\n",
+        0,
+        "v W d",
+        "\n",
+        N,
+    ),
+    vim(
+        "v w d onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v w d",
+        "bar\n",
+        N,
+    ),
+    vim(
+        "v 2 w d over an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v 2 w d",
+        "ar\n",
+        N,
+    ),
+    vim(
+        "v w d to a later row",
+        "ab cd\nef\n",
+        3,
+        "v w d",
+        "ab f\n",
+        N,
+    ),
+    vim(
+        "v b d onto an empty row",
+        "foo\n\nbar\n",
+        5,
+        "v b d",
+        "foo\nar\n",
+        N,
+    ),
+    vim(
+        "v B d onto an empty row",
+        "foo\n\nbar\n",
+        5,
+        "v B d",
+        "foo\nar\n",
+        N,
+    ),
+    vim(
+        "v W d onto an empty row",
+        "a-b\n\nc\n",
+        0,
+        "v W d",
+        "c\n",
+        N,
+    ),
+    vim(
+        "v b d from an empty row",
+        "foo\n\nbar\n",
+        4,
+        "v b d",
+        "bar\n",
+        N,
+    ),
+    vim(
+        "v w d from an empty row",
+        "foo\n\nbar\n",
+        4,
+        "v w d",
+        "foo\nar\n",
+        N,
+    ),
+    vim(
+        "v w d from one empty row to another",
+        "a\n\n\nb\n",
+        2,
+        "v w d",
+        "a\nb\n",
+        N,
+    ),
+    vim(
+        "v 2 w d counts each empty row",
+        "a\n\n\nb\n",
+        0,
+        "v 2 w d",
+        "b\n",
+        N,
+    ),
+    vim(
+        "v 2 B d crosses two empty rows",
+        "a\n\n\nb\n",
+        4,
+        "v 2 B d",
+        "a\n\n",
+        N,
+    ),
+    vim(
+        "v w d onto the last empty row keeps the final break",
+        "foo bar\n\n",
+        4,
+        "v w d",
+        "foo \n",
+        N,
+    ),
+    vim(
+        "v w d onto an empty row before indentation",
+        "foo\n\n  bar\n",
+        0,
+        "v w d",
+        "  bar\n",
+        N,
+    ),
+    vim(
+        "v w d crosses a row of blanks",
+        "a b\n  \nc d\n",
+        2,
+        "v w d",
+        "a  d\n",
+        N,
+    ),
+    vim(
+        "v w d at the buffer end",
+        "foo bar\n",
+        4,
+        "v w d",
+        "foo \n",
+        N,
+    ),
+    vim(
+        "v 5 w d runs out of words",
+        "foo bar\n",
+        0,
+        "v 5 w d",
+        "\n",
+        N,
+    ),
+    vim(
+        "v W d at an unterminated end",
+        "foo b.r",
+        4,
+        "v W d",
+        "foo ",
+        N,
+    ),
+    vim(
+        "v 9 b d runs out of words",
+        "foo bar\n",
+        5,
+        "v 9 b d",
+        "r\n",
+        N,
+    ),
+    vim("v w d, CRLF", "ab cd\r\nef\r\n", 3, "v w d", "ab f\r\n", N),
+    vim(
+        "v w d onto an empty row, CRLF",
+        "ab\r\n\r\ncd\r\n",
+        0,
+        "v w d",
+        "cd\r\n",
+        N,
+    ),
+    vim(
+        "v b d onto an empty row, CRLF",
+        "ab\r\n\r\ncd\r\n",
+        6,
+        "v b d",
+        "ab\r\nd\r\n",
+        N,
+    ),
+    vim(
+        "v w b d returns",
+        "foo bar baz\n",
+        0,
+        "v w b d",
+        "oo bar baz\n",
+        N,
+    ),
+    vim(
+        "v b w d returns past the anchor",
+        "foo bar baz\n",
+        4,
+        "v b w d",
+        "foo ar baz\n",
+        N,
+    ),
+    vim(
+        "v w o b d extends the other end",
+        "foo bar baz qux\n",
+        4,
+        "v w o b d",
+        "az qux\n",
+        N,
+    ),
+    vim(
+        "v i w w d extends an object",
+        "foo bar baz\n",
+        5,
+        "v i w w d",
+        "foo az\n",
+        N,
+    ),
+    vim(
+        "v w d stops on a form feed",
+        "ab\u{c}cd ef\n",
+        0,
+        "v w d",
+        "cd ef\n",
+        N,
+    ),
+    vim(
+        "v w d crosses a zero-width space",
+        "ab\u{200b}cd ef\n",
+        0,
+        "v w d",
+        "d ef\n",
+        N,
+    ),
+    vim("v w y P", "foo bar\n", 0, "v w y P", "foo bfoo bar\n", N),
+    vim(
+        "v w y P onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v w y P",
+        "foo\n\nfoo\n\nbar\n",
+        N,
+    ),
+    vim("v b y P", "foo bar\n", 5, "v b y P", "foo babar\n", N),
+    vim("v w c", "foo bar\n", 0, "v w c X Esc", "Xar\n", N),
+    vim(
+        "v w c onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v w c X Esc",
+        "Xbar\n",
+        N,
+    ),
+    vim(
+        "v w s onto an empty row, CRLF",
+        "ab\r\n\r\ncd\r\n",
+        0,
+        "v w s X Esc",
+        "Xcd\r\n",
+        N,
+    ),
+    vim("v B c", "foo b.r\n", 6, "v B c X Esc", "foo X\n", N),
+    vim("v w >", "foo bar\nbaz\n", 0, "v w >", "  foo bar\nbaz\n", N),
+    vim(
+        "v w > to a later row",
+        "foo\nbar\nbaz\n",
+        0,
+        "v w >",
+        "  foo\n  bar\nbaz\n",
+        N,
+    ),
+    vim(
+        "v w > onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v w >",
+        "  foo\n\nbar\n",
+        N,
+    ),
+    vim("v w U", "foo bar\n", 0, "v w U", "FOO Bar\n", N),
+    vim(
+        "v w p replaces onto an empty row",
+        "ab foo\n\nbar\n",
+        0,
+        "y l w v w p",
+        "ab abar\n",
+        N,
+    ),
+    vim(
+        "v w d undo",
+        "foo\n\nbar\n",
+        0,
+        "v w d u",
+        "foo\n\nbar\n",
+        N,
+    ),
+    vim(
+        "v w Esc g v d",
+        "foo\n\nbar\n",
+        0,
+        "v w Esc g v d",
+        "bar\n",
+        N,
+    ),
+    vim(
+        "v j d onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v j d",
+        "bar\n",
+        N,
+    ),
+    vim(
+        "v } y P onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "v } y P",
+        "foo\n\nfoo\n\nbar\n",
+        N,
+    ),
+    vim(
+        "V w d to a later row",
+        "ab cd\nef\ngh\n",
+        3,
+        "V w d",
+        "gh\n",
+        N,
+    ),
+    vim(
+        "V w d onto an empty row",
+        "foo\n\nbar\n",
+        0,
+        "V w d",
+        "bar\n",
+        N,
+    ),
+    vim(
+        "V b d onto an empty row",
+        "foo\n\nbar\n",
+        5,
+        "V b d",
+        "foo\n",
+        N,
+    ),
+    vim(
+        "Ctrl-v w d",
+        "foo bar\nbaz\n",
+        0,
+        "Ctrl-v w d",
+        "ar\nbaz\n",
+        N,
+    ),
+    vim(
+        "Ctrl-v j W d",
+        "a.b cd\na.b cd\n",
+        0,
+        "Ctrl-v j W d",
+        "d\nd\n",
+        N,
+    ),
+    vim("Ctrl-v b d", "foo bar\n", 6, "Ctrl-v b d", "foo \n", N),
+    vim(
+        "Ctrl-v w d to a later row",
+        "ab cd\nef gh\n",
+        3,
+        "Ctrl-v w d",
+        "d\nh\n",
+        N,
+    ),
     // Visual-block. Expectations come from Vim 9.2 with tabstop=2.
     vim(
         "block delete",
@@ -4800,6 +5181,56 @@ fn word_end_operand_takes_the_character_at_each_cursor_that_cannot_move() {
         assert_eq!(editor.mode_display_name(), N, "{original:?} {keys}");
         press(&mut editor, "u");
         assert_eq!(editor.active_text(), original, "undo {original:?} {keys}");
+    }
+}
+
+#[test]
+fn visual_word_motions_extend_each_cursor() {
+    use runyte::selection::Range;
+    // Vim gives the same text applying the keys at each caret in turn, the
+    // last first (#226).
+    for (original, carets, keys, expected) in [
+        ("foo bar\nbaz qux\n", [0, 8], "v w d", "ar\nux\n"),
+        ("foo bar\nbaz qux\n", [6, 14], "v b d", "foo \nbaz \n"),
+        ("foo bar\nbaz qux\n", [0, 8], "v w c X Esc", "Xar\nXux\n"),
+        // Only the first selection ends on the empty row and takes its break.
+        ("foo\n\nbar baz\n", [0, 5], "v w d", "az\n"),
+    ] {
+        let (_root, mut editor) = editor(original, carets[0]);
+        editor.set_active_selection(Selection::new(carets.map(Range::point).to_vec(), 0));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{original:?} {keys}");
+        press(&mut editor, "u");
+        assert_eq!(editor.active_text(), original, "undo {original:?} {keys}");
+    }
+}
+
+/// #226 changes only the Vim preset: the default preset's Select mode stops
+/// before the next word, steps over empty rows, and leaves the line break of
+/// an empty row it ends on.
+#[test]
+fn default_preset_select_mode_keeps_its_word_walk_and_empty_rows() {
+    for (text, start, keys, expected) in [
+        ("foo bar\n", 0, "v w d", "bar\n"),
+        ("foo.bar x\n", 0, "v W d", "x\n"),
+        ("foo\n\nbar\n", 5, "v b d", "ar\n"),
+        ("foo\n\nbar\n", 0, "v j d", "\nbar\n"),
+        ("foo\n\nbar\n", 4, "v b d", "\nbar\n"),
+    ] {
+        let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let root = OwnedTempDir::new().unwrap();
+        let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
+        editor
+            .apply_transaction(Transaction::insert(0, text))
+            .unwrap();
+        editor.set_active_selection(Selection::point(start));
+        editor.snapshot(100, 30);
+        press(&mut editor, keys);
+        assert_eq!(
+            editor.active_text(),
+            expected,
+            "{text:?} from {start}: {keys}"
+        );
     }
 }
 

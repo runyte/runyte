@@ -1368,6 +1368,32 @@ impl App {
         merge_operative_spans(spans)
     }
 
+    /// The spans a cut, change or yank takes, and a paste replaces.
+    fn text_spans(&self) -> Vec<(Offset, Offset)> {
+        if self.takes_empty_row_breaks() {
+            let buffer = self.active_buffer();
+            self.active()
+                .selection
+                .ranges()
+                .iter()
+                .map(|range| super::movement::operative_span_with_empty_row_break(buffer, range))
+                .collect()
+        } else {
+            self.operative_edit_spans()
+        }
+    }
+
+    /// Whether those spans take the line break of an empty row a range ends
+    /// on. Only inclusive characterwise selections do: half-open ranges name
+    /// their end, linewise ones own their breaks, and a directory listing
+    /// transfers entries rather than text.
+    fn takes_empty_row_breaks(&self) -> bool {
+        self.mode_includes_empty_row_break()
+            && !self.active().selection.is_linewise()
+            && !self.active().selection_semantics().is_half_open()
+            && !self.active_buffer().is_directory()
+    }
+
     pub(super) fn insert_char(&mut self, ch: char) {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(ch.to_string()));
@@ -3616,7 +3642,7 @@ impl App {
     /// is more than one selection.
     pub(super) fn selection_text(&self) -> String {
         let buffer = self.active_buffer();
-        self.operative_edit_spans()
+        self.text_spans()
             .into_iter()
             .map(|(from, to)| buffer.slice(from, to))
             .collect::<Vec<_>>()
@@ -3729,7 +3755,7 @@ impl App {
         }
         if !linewise_extent {
             let changes = self
-                .operative_edit_spans()
+                .text_spans()
                 .into_iter()
                 .filter(|(from, to)| from < to)
                 .map(|(from, to)| Change::new(from, to, ""))
@@ -4662,6 +4688,7 @@ impl App {
         let clipboard = register.text.clone();
         let half_open = self.active().selection_semantics().is_half_open();
         let line_selection = linewise_extent;
+        let empty_row_breaks = self.takes_empty_row_breaks();
         // In Runyte's inclusive grammar a selected single character and a
         // Normal-mode caret both have equal endpoints. Select mode is what
         // distinguishes the former, including one-character search matches.
@@ -4687,7 +4714,7 @@ impl App {
                     }
                 };
                 if replace {
-                    let (from, to, text) = replaced_span(
+                    let (from, mut to, text) = replaced_span(
                         buffer,
                         range,
                         register,
@@ -4695,6 +4722,9 @@ impl App {
                         line_selection,
                         self.active().selection.mode_imposed_linewise(),
                     );
+                    if empty_row_breaks {
+                        to = super::movement::operative_span_with_empty_row_break(buffer, range).1;
+                    }
                     return (from, to, text, true);
                 }
                 let mut text = clipboard.clone();

@@ -33,7 +33,8 @@ modes:
   vim-normal: {inherits: vim-nav, motions: move, display-name: NORMAL}
   vim-visual-base: {inherits: vim-nav}
   vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
-  visual: {inherits: vim-visual-objects, motions: extend, display-name: VISUAL}
+  # A selection that ends on an empty row takes its line break, as in Vim.
+  visual: {inherits: vim-visual-objects, motions: extend, include-empty-row-break: true, display-name: VISUAL}
   visual-line: {inherits: visual, selection-extent: linewise, display-name: V-LINE}
   visual-block: {inherits: visual, selection-extent: block, display-name: V-BLOCK}
   # Operators do not inherit Runyte's keys: a stray key cannot run inside d,
@@ -144,16 +145,17 @@ keys:
       Down: move-down
       Up: move-up
       Right: move-right
-      w: move-word-forward
-      b: move-word-backward
-      # e, E, ge and gE read words as Vim does and reach the same offset
-      # whether they move the cursor or extend.
+      # The word motions read words as Vim does and reach the same offset
+      # whether they move the cursor or extend. w, W, b and B stop on empty
+      # rows, which Vim counts as words.
+      w: move-word-or-empty-row-forward
+      W: move-long-word-or-empty-row-forward
+      b: move-word-or-empty-row-backward
+      B: move-long-word-or-empty-row-backward
+      e: move-word-end-forward
+      E: move-long-word-end-forward
       g e: move-word-end-backward
       g E: move-long-word-end-backward
-      e: move-word-end-forward
-      W: move-long-word-forward
-      B: move-long-word-backward
-      E: move-long-word-end-forward
       '0': move-line-start
       Home: move-line-start
       ^: move-first-non-whitespace
@@ -224,13 +226,6 @@ keys:
       ":": open-command-palette
       # Esc also drops extra cursors.
       Esc: [selection-keep-primary, selection-collapse]
-
-      # Word motions that stop on empty rows, as Vim's do. Visual keeps the
-      # op-motions word walk.
-      w: move-word-or-empty-row-forward
-      W: move-long-word-or-empty-row-forward
-      b: move-word-or-empty-row-backward
-      B: move-long-word-or-empty-row-backward
 
       # Entering Insert and Replace
       i: {action: insert-counted, arg: before}

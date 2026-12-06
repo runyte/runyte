@@ -897,6 +897,7 @@ pub(super) fn plugin_bindings(
                         display_name: Some(parent.display_name().into()),
                         motions: None,
                         selection_extent: None,
+                        include_empty_row_break: None,
                         after_each: None,
                         leave_on_failure: None,
                         insert_exit_previous: None,

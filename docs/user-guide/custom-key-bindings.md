@@ -179,6 +179,7 @@ that supplies an inspected binding.
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
+| `include-empty-row-break` | true, false; null inherits | inherited value, or false | Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
@@ -198,6 +199,13 @@ property unless they explicitly choose `characterwise`, which resumes the
 ordinary action-defined extent; it does not discard an existing explicit line
 selection. The Runyte preset
 keeps the characterwise default and its existing explicit line-selection keys.
+
+`include-empty-row-break: true` makes a selection that ends on an empty row
+take that row's line break when `cut-selection`, `cut-selection-for-change`,
+`delete-selection`, `yank` or a replacing paste acts on it, as Vim's Visual
+mode does. It applies to inclusive characterwise selections, whichever way they
+run, and leaves the last row's break alone. The Vim preset sets it in Visual;
+the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized

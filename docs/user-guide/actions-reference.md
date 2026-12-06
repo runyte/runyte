@@ -160,9 +160,9 @@ a stop, while a row holding only spaces or tabs is crossed. A forward motion
 that runs out of words stops on the last row's last character, or on that row
 when it is empty; with an exclusive step it ends just past that character
 instead. They accept counts, and in a mode whose motions extend they extend
-to the same offset. They supply the Vim preset's Normal-mode `w`, `W`, `b`
-and `B` and its operator `b` and `B`; the default preset's word motions,
-which step over empty rows, are unchanged.
+to the same offset. They supply the Vim preset's `w`, `W`, `b` and `B` in
+Normal and Visual mode and its operator `b` and `B`; the default preset's word
+motions, which step over empty rows, are unchanged.
 
 `move-word-end-forward` and `move-long-word-end-forward` move to the next
 word end as Vim's `e` and `E` do, crossing empty rows. A motion that runs out

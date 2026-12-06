@@ -212,6 +212,29 @@ impl App {
             "insert-exit-previous: {}\n  Source: {source}\n",
             graph.insert_exit_previous(id)
         ));
+        let source = graph
+            .include_empty_row_break_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "include-empty-row-break") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "include-empty-row-break")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.include-empty-row-break")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "include-empty-row-break: {}\n  Source: {source}\n",
+            graph.include_empty_row_break(id)
+        ));
         let hook_source = graph
             .chain(id)
             .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());

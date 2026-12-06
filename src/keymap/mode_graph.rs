@@ -87,6 +87,8 @@ pub struct Properties {
     #[serde(default)]
     pub selection_extent: Option<SelectionExtent>,
     #[serde(default)]
+    pub include_empty_row_break: Option<bool>,
+    #[serde(default)]
     pub leave_on_failure: Option<bool>,
     #[serde(default)]
     pub insert_exit_previous: Option<bool>,
@@ -274,6 +276,19 @@ impl ModeGraph {
             .unwrap_or_default()
     }
 
+    pub fn include_empty_row_break_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.include_empty_row_break.is_some())
+        })
+    }
+
+    pub fn include_empty_row_break(&self, id: ModeId) -> bool {
+        self.include_empty_row_break_source(id)
+            .and_then(|id| self.get(id)?.authored.include_empty_row_break)
+            .unwrap_or(false)
+    }
+
     /// Identity generations differ between compilations; execution structure does not.
     pub(crate) fn same_structure(&self, other: &Self) -> bool {
         self.modes.len() == other.modes.len()
@@ -284,6 +299,7 @@ impl ModeGraph {
                     && a.authored.use_bindings == b.authored.use_bindings
                     && a.authored.motions == b.authored.motions
                     && a.authored.selection_extent == b.authored.selection_extent
+                    && a.authored.include_empty_row_break == b.authored.include_empty_row_break
                     && a.authored.after_each == b.authored.after_each
                     && a.authored.leave_on_failure == b.authored.leave_on_failure
                     && a.authored.insert_exit_previous == b.authored.insert_exit_previous

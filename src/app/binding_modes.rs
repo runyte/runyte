@@ -554,6 +554,15 @@ impl App {
         })
     }
 
+    /// Whether the mode's selections take an empty row's line break.
+    pub(super) fn mode_includes_empty_row_break(&self) -> bool {
+        self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.include_empty_row_break(id))
+        })
+    }
+
     pub(super) fn apply_mode_selection_extent(&mut self) {
         self.apply_block_extent();
         if self.mode_forces_linewise_extent()

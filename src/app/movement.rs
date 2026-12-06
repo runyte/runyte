@@ -1103,6 +1103,22 @@ pub(super) fn selection_span(
     }
 }
 
+/// The operative span of a range that also takes the line break of an empty
+/// row it ends on, as Vim's Visual mode does. `operative_span` stops before
+/// that break, since the row holds no character. The last row's break stays:
+/// Vim cannot join past it.
+pub(super) fn operative_span_with_empty_row_break(
+    buffer: &Buffer,
+    range: &Range,
+) -> (Offset, Offset) {
+    let row = buffer.offset_to_row(range.to());
+    if !range.is_empty() && buffer.line_len(row) == 0 && row < last_document_row(buffer) {
+        (range.from(), buffer.line_to_offset(row + 1))
+    } else {
+        operative_span(buffer, range)
+    }
+}
+
 pub(super) fn operative_span(buffer: &Buffer, range: &Range) -> (Offset, Offset) {
     let from = range.from();
     let to = range.to();

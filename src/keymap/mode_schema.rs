@@ -40,6 +40,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend.",
     },
     Property {
+        name: "include-empty-row-break",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's.",
+    },
+    Property {
         name: "leave-on-failure",
         values: "true, false; null inherits",
         default: "inherited value, or false",
