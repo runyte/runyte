@@ -378,6 +378,10 @@ impl EditorCommand {
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::MoveWordOrEmptyRowForward
+                    | EditorCommand::MoveWordOrEmptyRowBackward
+                    | EditorCommand::MoveLongWordOrEmptyRowForward
+                    | EditorCommand::MoveLongWordOrEmptyRowBackward
                     | EditorCommand::GotoNextParagraphBoundary
                     | EditorCommand::GotoPreviousParagraphBoundary
                     | EditorCommand::GotoNextParagraph

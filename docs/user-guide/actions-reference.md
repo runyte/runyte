@@ -153,6 +153,17 @@ covers those rows whole. With several carets the selection is linewise only
 when every caret's is; otherwise whole rows are taken as characters. They
 supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
 
+`move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` and
+their `move-long-word-or-empty-row-` forms move to the next or previous word
+start as Vim's `w`, `b`, `W` and `B` do: an empty row counts as a word and is
+a stop, while a row holding only spaces or tabs is crossed. A forward motion
+that runs out of words stops on the last row's last character, or on that row
+when it is empty; with an exclusive step it ends just past that character
+instead. They accept counts, and in a mode whose motions extend they extend
+to the same offset. They supply the Vim preset's Normal-mode `w`, `W`, `b`
+and `B` and its operator `b` and `B`; the default preset's word motions,
+which step over empty rows, are unchanged.
+
 `move-word-end-backward` and `move-long-word-end-backward` move
 to the preceding word end, treating empty logical lines as stops. They accept
 counts and can extend selections; punctuation splits words only in the first
@@ -364,6 +375,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-long-word-forward` | normal, select | repeats | — | yes | — | any | Move to next WORD start |
 | `move-long-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous WORD start |
 | `move-long-word-end` | normal, select | repeats | — | yes | — | any | Move to next WORD end |
+| `move-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next word start or empty row |
+| `move-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word start or empty row |
+| `move-long-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next WORD start or empty row |
+| `move-long-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous WORD start or empty row |
 | `goto-next-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the next blank paragraph boundary |
 | `goto-previous-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the previous blank paragraph boundary |
 | `goto-next-paragraph` | normal, select | repeats | — | yes | — | any | Go to the next paragraph |
@@ -1024,6 +1039,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-long-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `goto-next-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-previous-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-next-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |

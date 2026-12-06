@@ -19,6 +19,7 @@ use super::{
     select_delimiter, select_text_object, select_word_motion, syntax_object_label,
     syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
     visual_column, without_trailing_line_terminator, word_end, word_forward_kind,
+    word_or_empty_row_forward,
 };
 
 /// Which edit a register paste makes at each range.
@@ -746,28 +747,40 @@ impl App {
         self.reveal_active_selection_from_folds();
     }
 
+    /// Runs a forward word motion that stops on empty rows. It moves a caret
+    /// or extends a selection to the same offset in every mode; only an
+    /// exclusive step changes where a motion that runs out of words ends.
+    pub(super) fn empty_row_word_motion(&mut self, motion: Motion) {
+        if self.step_exclusive && self.motion_extends() {
+            self.exclusive_word_motion(motion);
+        } else {
+            self.motion(motion);
+        }
+    }
+
     /// An exclusive extend by a word motion, as an exclusive operator step
     /// configures. A forward motion that runs out of words ends just past the
     /// last character rather than on it, so the operand still takes it.
     fn exclusive_word_motion(&mut self, motion: Motion) {
-        let (long, word_ends) = match motion {
-            Motion::WordForward => (false, false),
-            Motion::LongWordForward => (true, false),
-            Motion::WordEnd => (false, true),
-            Motion::LongWordEnd => (true, true),
+        let scan: fn(&Buffer, Offset, bool, WordMotionEnd) -> Offset = match motion {
+            Motion::WordForward | Motion::LongWordForward => word_forward_kind,
+            Motion::WordEnd | Motion::LongWordEnd => word_end,
+            Motion::WordOrEmptyRowForward | Motion::LongWordOrEmptyRowForward => {
+                word_or_empty_row_forward
+            }
             _ => {
                 self.motion(motion);
                 return;
             }
         };
+        let long = matches!(
+            motion,
+            Motion::LongWordForward | Motion::LongWordEnd | Motion::LongWordOrEmptyRowForward
+        );
         self.counted_insert = None;
         let buffer = self.active_buffer();
         let selection = self.active().selection.transform(|range| {
-            let head = if word_ends {
-                word_end(buffer, range.head, long, WordMotionEnd::Exclusive)
-            } else {
-                word_forward_kind(buffer, range.head, long, WordMotionEnd::Exclusive)
-            };
+            let head = scan(buffer, range.head, long, WordMotionEnd::Exclusive);
             // The scans read code points; the head rests on a character,
             // as `move_offset` leaves it.
             range.extend_to(buffer.grapheme_floor(head))
@@ -3650,10 +3663,12 @@ impl App {
         }
         let buffer = self.active_buffer();
         if exclusive_line_change {
+            let row_start = |offset| buffer.line_to_offset(buffer.offset_to_row(offset));
             let changes = self
                 .operative_edit_spans()
                 .into_iter()
                 .map(|(from, to)| {
+                    let from = row_start(from);
                     Change::new(from, without_trailing_line_terminator(buffer, from, to), "")
                 })
                 .collect();
@@ -3662,7 +3677,7 @@ impl App {
             let selection = self
                 .active()
                 .selection
-                .transform(|range| Range::point(range.from()));
+                .transform(|range| Range::point(row_start(range.from())));
             self.active_mut().replace_selection(selection);
             self.finish_delete(buffer_id, changes, true);
             return;

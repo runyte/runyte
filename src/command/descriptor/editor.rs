@@ -135,6 +135,10 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveWordOrEmptyRowForward
+        | C::MoveWordOrEmptyRowBackward
+        | C::MoveLongWordOrEmptyRowForward
+        | C::MoveLongWordOrEmptyRowBackward
         | C::GotoNextParagraphBoundary
         | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph

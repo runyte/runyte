@@ -1119,12 +1119,14 @@ and their repeats; reversing a repeat does not change the remembered find
 direction. This is useful for Vim-style operator motions, while Visual
 bindings can keep inclusive endpoints.
 
-A forward exclusive motion ending at column zero of a later row excludes the
-preceding row's line terminator. If its origin is at or before the first
-nonblank character, it instead selects whole rows through the preceding row.
-When every range qualifies, the selection and register become linewise; a
-change preserves the final line terminator. Mixed multi-selection spans keep
-a characterwise register. Pointer and syntax half-open selections do not use
+An exclusive range whose end is at column zero of a later row than its start
+excludes the preceding row's line terminator. The end is a forward motion's
+destination or a backward motion's origin. If the range's start is at or
+before the first nonblank character of its row, it instead selects whole rows
+through the preceding row. When every range qualifies, the selection and
+register become linewise; a change replaces those rows from their first
+column and preserves the final line terminator. Mixed multi-selection spans
+keep a characterwise register. Pointer and syntax half-open selections do not use
 this rule.
 
 The resulting range remains exclusive for edits and history; the next

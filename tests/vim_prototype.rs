@@ -1949,6 +1949,307 @@ const CASES: &[Case] = &[
         "a\nfoo bar\n\nX\n",
         N,
     ),
+    // Normal-mode w, W, b and B stop on empty rows, which Vim counts as
+    // words, and cross rows of spaces or tabs. b and B under an operator
+    // stop there too, and an operand that ends at a later row's first
+    // column ends with the previous row instead, linewise from
+    // indentation (#218).
+    vim(
+        "w stops on an empty row",
+        "a\n\nb\n",
+        0,
+        "w i X Esc",
+        "a\nX\nb\n",
+        N,
+    ),
+    vim(
+        "w w stops on each empty row",
+        "a\n\n\nb\n",
+        0,
+        "w w i X Esc",
+        "a\n\nX\nb\n",
+        N,
+    ),
+    vim(
+        "b stops on an empty row",
+        "a\n\nb\n",
+        3,
+        "b i X Esc",
+        "a\nX\nb\n",
+        N,
+    ),
+    vim(
+        "w then e from an empty row",
+        "a\n\nb c\n",
+        0,
+        "w e a X Esc",
+        "a\n\nbX c\n",
+        N,
+    ),
+    vim(
+        "W stops on an empty row",
+        "a-b\n\nc\n",
+        0,
+        "W i X Esc",
+        "a-b\nX\nc\n",
+        N,
+    ),
+    vim(
+        "B stops on an empty row",
+        "a\n\nb-c\n",
+        5,
+        "B i X Esc",
+        "a\n\nXb-c\n",
+        N,
+    ),
+    vim(
+        "2b crosses two empty rows",
+        "a\n\n\nb\n",
+        4,
+        "2 b i X Esc",
+        "a\nX\n\nb\n",
+        N,
+    ),
+    vim(
+        "3w counts each empty row",
+        "a\n\n\nb c\n",
+        0,
+        "3 w i X Esc",
+        "a\n\n\nXb c\n",
+        N,
+    ),
+    vim(
+        "2W counts each empty row",
+        "a\n\n\nb c\n",
+        0,
+        "2 W i X Esc",
+        "a\n\nX\nb c\n",
+        N,
+    ),
+    vim(
+        "3B counts each empty row",
+        "a-b\n\n\nc d\n",
+        6,
+        "3 B i X Esc",
+        "Xa-b\n\n\nc d\n",
+        N,
+    ),
+    vim(
+        "w crosses a row of spaces",
+        "a\n  \nb\n",
+        0,
+        "w i X Esc",
+        "a\n  \nXb\n",
+        N,
+    ),
+    vim(
+        "w crosses a row of tabs",
+        "a\n\t\nb\n",
+        0,
+        "w i X Esc",
+        "a\n\t\nXb\n",
+        N,
+    ),
+    vim(
+        "b crosses a row of spaces",
+        "a\n  \nb\n",
+        5,
+        "b i X Esc",
+        "Xa\n  \nb\n",
+        N,
+    ),
+    vim(
+        "w stops on the first trailing empty row",
+        "a b\n\n\n",
+        2,
+        "w i X Esc",
+        "a b\nX\n\n",
+        N,
+    ),
+    vim(
+        "2w stops on the second trailing empty row",
+        "a b\n\n\n",
+        2,
+        "2 w i X Esc",
+        "a b\n\nX\n",
+        N,
+    ),
+    vim(
+        "3w stays on the last trailing empty row",
+        "a b\n\n\n",
+        2,
+        "3 w i X Esc",
+        "a b\n\nX\n",
+        N,
+    ),
+    vim(
+        "w onto an empty last row",
+        "a\n\n",
+        0,
+        "w i X Esc",
+        "a\nX\n",
+        N,
+    ),
+    vim(
+        "w on an empty last row stays",
+        "a\n\n",
+        2,
+        "w i X Esc",
+        "a\nX\n",
+        N,
+    ),
+    vim(
+        "w to an empty row without a final line break",
+        "a\n\nb",
+        0,
+        "w i X Esc",
+        "a\nX\nb",
+        N,
+    ),
+    vim(
+        "b to an empty row without a final line break",
+        "a\n\nb",
+        3,
+        "b i X Esc",
+        "a\nX\nb",
+        N,
+    ),
+    vim(
+        "w stops on an empty row, CRLF",
+        "a\r\n\r\nb\r\n",
+        0,
+        "w i X Esc",
+        "a\r\nX\r\nb\r\n",
+        N,
+    ),
+    vim(
+        "b stops on an empty row, CRLF",
+        "a\r\n\r\nb\r\n",
+        5,
+        "b i X Esc",
+        "a\r\nX\r\nb\r\n",
+        N,
+    ),
+    vim(
+        "w from a leading empty row",
+        "\n\na\n",
+        0,
+        "w i X Esc",
+        "\nX\na\n",
+        N,
+    ),
+    vim(
+        "b onto a leading empty row",
+        "\n\na\n",
+        2,
+        "b i X Esc",
+        "\nX\na\n",
+        N,
+    ),
+    vim(
+        "w after trailing blanks stops on an empty row",
+        "x  \n\n  y\n",
+        0,
+        "w i X Esc",
+        "x  \nX\n  y\n",
+        N,
+    ),
+    vim(
+        "d2w across an empty row",
+        "a \n\nb\n",
+        1,
+        "d 2 w",
+        "a\nb\n",
+        N,
+    ),
+    vim(
+        "d2w counts empty rows",
+        "a\n\n\nb\n",
+        0,
+        "d 2 w",
+        "\nb\n",
+        N,
+    ),
+    vim(
+        "db deletes back to an empty row",
+        "a\n\nb\n",
+        3,
+        "d b",
+        "a\nb\n",
+        N,
+    ),
+    vim(
+        "dB deletes back to an empty row",
+        "a-b\n\nc\n",
+        5,
+        "d B",
+        "a-b\nc\n",
+        N,
+    ),
+    vim(
+        "d2b crosses two empty rows",
+        "a\n\n\nb\n",
+        4,
+        "d 2 b",
+        "a\nb\n",
+        N,
+    ),
+    vim(
+        "d2b from a row start ends with the previous row",
+        "x a\n\nb\n",
+        5,
+        "d 2 b",
+        "x \nb\n",
+        N,
+    ),
+    vim(
+        "cb onto an empty row changes it",
+        "a\n\nb\n",
+        3,
+        "c b X Esc",
+        "a\nX\nb\n",
+        N,
+    ),
+    vim(
+        "cb from an empty row changes the previous row",
+        "a\n\nb c\n",
+        2,
+        "c b X Esc",
+        "X\n\nb c\n",
+        N,
+    ),
+    vim(
+        "cb to indentation changes the whole row",
+        "  a\n\n  b\n",
+        4,
+        "c b X Esc",
+        "X\n\n  b\n",
+        N,
+    ),
+    vim(
+        "cb onto an empty row, CRLF",
+        "a\r\n\r\nb\r\n",
+        5,
+        "c b X Esc",
+        "a\r\nX\r\nb\r\n",
+        N,
+    ),
+    vim(
+        "yb onto an empty row",
+        "a\n\nb\n",
+        3,
+        "y b P",
+        "a\n\n\nb\n",
+        N,
+    ),
+    vim(
+        "yb from a row start keeps the caret",
+        "  a\nb c\n",
+        4,
+        "y b i X Esc",
+        "  Xa\nb c\n",
+        N,
+    ),
     vim("% from before a pair", "a (bc)\n", 0, "% x", "a (bc\n", N),
     differs(
         "% uses raw text-object pairing, including quoted delimiters",
@@ -3497,5 +3798,84 @@ fn word_operand_includes_the_last_character_at_a_cursor_at_the_end() {
         assert_eq!(editor.mode_display_name(), N, "{keys}");
         press(&mut editor, "u");
         assert_eq!(editor.active_text(), original, "undo {keys}");
+    }
+}
+
+/// The default preset keeps Helix's word motions, which step over empty rows,
+/// whether Normal mode selects what a motion crosses or moves a caret (#218
+/// changes only the Vim preset). Each row is the text, the caret, the key, the
+/// selection a selecting motion leaves and the caret a caret motion leaves.
+#[test]
+fn default_preset_word_motions_still_step_over_empty_rows() {
+    /// Text, caret, key, selecting (anchor, head), caret-mode head.
+    type Motion = (&'static str, usize, &'static str, (usize, usize), usize);
+    const MOTIONS: &[Motion] = &[
+        ("a\n\nb\n", 0, "w", (3, 3), 3),
+        ("a\n\nb\n", 0, "b", (0, 0), 0),
+        ("a\n\nb\n", 0, "W", (3, 3), 3),
+        ("a\n\nb\n", 0, "B", (0, 0), 0),
+        ("a\n\n\nb\n", 0, "w", (4, 4), 4),
+        ("a\n\n\nb\n", 0, "b", (0, 0), 0),
+        ("a\n\n\nb\n", 0, "W", (4, 4), 4),
+        ("a\n\n\nb\n", 0, "B", (0, 0), 0),
+        ("a\n\nb\n", 3, "w", (3, 3), 3),
+        ("a\n\nb\n", 3, "b", (0, 0), 0),
+        ("a\n\nb\n", 3, "W", (3, 3), 3),
+        ("a\n\nb\n", 3, "B", (0, 0), 0),
+        ("a\n\nb c\n", 0, "w", (3, 4), 3),
+        ("a\n\nb c\n", 0, "b", (0, 0), 0),
+        ("a\n\nb c\n", 0, "W", (3, 4), 3),
+        ("a\n\nb c\n", 0, "B", (0, 0), 0),
+        ("a \n\nb\n", 1, "w", (4, 4), 4),
+        ("a \n\nb\n", 1, "b", (1, 0), 0),
+        ("a \n\nb\n", 1, "W", (4, 4), 4),
+        ("a \n\nb\n", 1, "B", (1, 0), 0),
+        ("a\n  \nb\n", 0, "w", (2, 3), 5),
+        ("a\n  \nb\n", 0, "b", (0, 0), 0),
+        ("a\n  \nb\n", 0, "W", (2, 3), 5),
+        ("a\n  \nb\n", 0, "B", (0, 0), 0),
+        ("a b\n\n\n", 2, "w", (2, 2), 5),
+        ("a b\n\n\n", 2, "b", (1, 0), 0),
+        ("a b\n\n\n", 2, "W", (2, 2), 5),
+        ("a b\n\n\n", 2, "B", (1, 0), 0),
+        ("a\n\nb", 3, "w", (3, 3), 3),
+        ("a\n\nb", 3, "b", (0, 0), 0),
+        ("a\n\nb", 3, "W", (3, 3), 3),
+        ("a\n\nb", 3, "B", (0, 0), 0),
+        ("a\r\n\r\nb\r\n", 0, "w", (5, 5), 5),
+        ("a\r\n\r\nb\r\n", 0, "b", (0, 0), 0),
+        ("a\r\n\r\nb\r\n", 0, "W", (5, 5), 5),
+        ("a\r\n\r\nb\r\n", 0, "B", (0, 0), 0),
+        ("a\r\n\r\nb\r\n", 5, "w", (5, 5), 5),
+        ("a\r\n\r\nb\r\n", 5, "b", (0, 0), 0),
+        ("a\r\n\r\nb\r\n", 5, "W", (5, 5), 5),
+        ("a\r\n\r\nb\r\n", 5, "B", (0, 0), 0),
+        ("a-b\n\nc-d\n", 6, "w", (7, 7), 7),
+        ("a-b\n\nc-d\n", 6, "b", (5, 5), 5),
+        ("a-b\n\nc-d\n", 6, "W", (6, 7), 7),
+        ("a-b\n\nc-d\n", 6, "B", (6, 5), 5),
+    ];
+    for selecting in [true, false] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "editor: {{scratch_markdown: false, selecting_motions: {selecting}}}\n"
+        ))
+        .unwrap();
+        for &(text, start, keys, range, caret) in MOTIONS {
+            let root = OwnedTempDir::new().unwrap();
+            let mut editor = HeadlessEditor::configured_in(root.path(), config.clone()).unwrap();
+            editor
+                .apply_transaction(Transaction::insert(0, text))
+                .unwrap();
+            editor.set_active_selection(Selection::point(start));
+            editor.snapshot(100, 30);
+            press(&mut editor, keys);
+            let primary = editor.active_selection().primary();
+            let expected = if selecting { range } else { (caret, caret) };
+            assert_eq!(
+                (primary.anchor, primary.head),
+                expected,
+                "{keys} from {start} in {text:?}, selecting_motions: {selecting}"
+            );
+        }
     }
 }

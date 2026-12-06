@@ -223,6 +223,13 @@ keys:
       # Esc also drops extra cursors.
       Esc: [selection-keep-primary, selection-collapse]
 
+      # Word motions that stop on empty rows, as Vim's do. Visual keeps the
+      # op-motions word walk.
+      w: move-word-or-empty-row-forward
+      W: move-long-word-or-empty-row-forward
+      b: move-word-or-empty-row-backward
+      B: move-long-word-or-empty-row-backward
+
       # Entering Insert and Replace
       i: {action: insert-counted, arg: before}
       a: {action: insert-counted, arg: after}
@@ -385,8 +392,8 @@ keys:
       ",": {action: repeat-find-reverse, exclusive: backward}
       l: {action: move-right, exclusive: true}
       h: {action: move-left, exclusive: true}
-      b: {action: move-word-backward, exclusive: true}
-      B: {action: move-long-word-backward, exclusive: true}
+      b: {action: move-word-or-empty-row-backward, exclusive: true}
+      B: {action: move-long-word-or-empty-row-backward, exclusive: true}
       '0': {action: move-line-start, exclusive: true}
       ^: {action: move-first-non-whitespace, exclusive: true}
       F: {action: find-previous-char-on-line, exclusive: true}

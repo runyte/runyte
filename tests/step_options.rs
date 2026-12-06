@@ -235,6 +235,39 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![4],
             "one ",
         ),
+        // The Vim preset's word motions that stop on empty rows end the same
+        // way, and an operand that ends at a later row's first column ends
+        // with the previous row, linewise from indentation.
+        (
+            "[{action: move-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![4],
+            "one \n",
+        ),
+        (
+            "[{action: move-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "one\n\ntwo\n",
+            vec![0],
+            "\ntwo\n",
+        ),
+        (
+            "[{action: move-long-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "x one\n\ntwo\n",
+            vec![2],
+            "x \n\ntwo\n",
+        ),
+        (
+            "[{action: move-long-word-or-empty-row-backward, extend: true, exclusive: true}, cut-selection]",
+            "a-b\n\nc\n",
+            vec![5],
+            "a-b\nc\n",
+        ),
+        (
+            "[{action: move-word-or-empty-row-backward, count: 2, extend: true, exclusive: true}, cut-selection]",
+            "x a\n\nb\n",
+            vec![5],
+            "x \nb\n",
+        ),
         // The word end scan stops on the combining mark; the destination is
         // the whole `e\u{301}` a caret `e` lands on, so the operand ends
         // before it rather than splitting it.

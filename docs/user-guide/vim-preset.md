@@ -73,6 +73,12 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
+In Normal mode, `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as
+words, and cross rows that hold only spaces or tabs. So do `b` and `B` after
+an operator: `db` from the start of a row onto an empty row deletes that row,
+and `cb` there replaces it. Visual mode keeps Runyte's word walk, which steps
+over empty rows.
+
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,
 leaving it intact. Counts apply to the word motion in either case. The

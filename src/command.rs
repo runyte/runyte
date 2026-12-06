@@ -673,6 +673,10 @@ editor_commands! {
     MoveLongWordForward => ("move-long-word-forward", "Move to next WORD start"),
     MoveLongWordBackward => ("move-long-word-backward", "Move to previous WORD start"),
     MoveLongWordEnd => ("move-long-word-end", "Move to next WORD end"),
+    MoveWordOrEmptyRowForward => ("move-word-or-empty-row-forward", "Move to the next word start or empty row"),
+    MoveWordOrEmptyRowBackward => ("move-word-or-empty-row-backward", "Move to the previous word start or empty row"),
+    MoveLongWordOrEmptyRowForward => ("move-long-word-or-empty-row-forward", "Move to the next WORD start or empty row"),
+    MoveLongWordOrEmptyRowBackward => ("move-long-word-or-empty-row-backward", "Move to the previous WORD start or empty row"),
     GotoNextParagraphBoundary => ("goto-next-paragraph-boundary", "Go to the next blank paragraph boundary"),
     GotoPreviousParagraphBoundary => ("goto-previous-paragraph-boundary", "Go to the previous blank paragraph boundary"),
     GotoNextParagraph => ("goto-next-paragraph", "Go to the next paragraph"),
@@ -1378,6 +1382,10 @@ impl EditorCommand {
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
+            | Self::MoveWordOrEmptyRowForward
+            | Self::MoveWordOrEmptyRowBackward
+            | Self::MoveLongWordOrEmptyRowForward
+            | Self::MoveLongWordOrEmptyRowBackward
             | Self::GotoNextParagraph
             | Self::GotoNextParagraphBoundary
             | Self::GotoPreviousParagraphBoundary

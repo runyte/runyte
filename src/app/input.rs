@@ -4910,6 +4910,16 @@ impl App {
             Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward, command),
             Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
             Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
+            Command::MoveWordOrEmptyRowForward => {
+                self.empty_row_word_motion(Motion::WordOrEmptyRowForward);
+            }
+            Command::MoveWordOrEmptyRowBackward => self.motion(Motion::WordOrEmptyRowBack),
+            Command::MoveLongWordOrEmptyRowForward => {
+                self.empty_row_word_motion(Motion::LongWordOrEmptyRowForward);
+            }
+            Command::MoveLongWordOrEmptyRowBackward => {
+                self.motion(Motion::LongWordOrEmptyRowBack);
+            }
             Command::GotoNextParagraphBoundary => self.motion(Motion::NextParagraphBoundary),
             Command::GotoPreviousParagraphBoundary => {
                 self.motion(Motion::PreviousParagraphBoundary)
