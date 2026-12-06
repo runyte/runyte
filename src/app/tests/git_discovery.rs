@@ -951,3 +951,311 @@ fn a_batch_staged_read_installs_only_live_buffers() {
     assert!(app.git.tracks(&open));
     assert!(!app.git.tracks(&closed));
 }
+
+/// A repository attached by the initial discovery, with its first refresh
+/// drained, and a log view of it open in the active pane.
+fn attached_with_log_view(repository: &Repository) -> (App, Receiver<GitOperation>, usize) {
+    let (mut app, operations) = discovery_app();
+    answer(
+        &mut app,
+        1,
+        next_discovery(&operations),
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert!(matches!(
+        operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+        GitOperation::Refresh { .. }
+    ));
+    let mut log = Buffer::scratch();
+    log.kind = crate::buffer::BufferKind::GitLog;
+    app.buffers.push(log);
+    app.syntax.push(None);
+    let log = app.buffers.len() - 1;
+    app.active_mut().retarget(log);
+    (app, operations, log)
+}
+
+fn empty_snapshot(repository: &Repository, generation: u64) -> RepositorySnapshot {
+    RepositorySnapshot {
+        repository: repository.clone(),
+        generation: RepositoryGeneration::from_raw(generation),
+        started_at: Instant::now(),
+        requested: RefreshSpec::default(),
+        status: crate::git::RepositoryStatus {
+            head: crate::git::Head::Branch("main".to_owned()),
+            upstream: None,
+            divergence: crate::git::Divergence::default(),
+            files: Vec::new(),
+        },
+        stats: crate::git::StatusStats::default(),
+        head_oid: Some("1".repeat(40)),
+        staged: Vec::new(),
+        branches: None,
+        staged_diff: None,
+        file_diffs: Vec::new(),
+        worktrees: None,
+        log: None,
+        requested_log_anchors: Vec::new(),
+        reachable_log_anchors: Vec::new(),
+        stashes: None,
+    }
+}
+
+/// With a repository attached, `:git-refresh` looks for the repository
+/// before reading it, and an unchanged answer is an ordinary refresh: the
+/// same repository, its views left open, nothing more announced.
+#[test]
+fn git_refresh_confirms_an_unchanged_repository_before_refreshing_it() {
+    let repository = Repository::new(std::env::temp_dir().join("runyte-unchanged"));
+    let (mut app, operations, log) = attached_with_log_view(&repository);
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    assert_eq!(app.status, "refreshing Git in the background");
+    // The attached repository stays usable while discovery answers, but a
+    // second request waits for this one, and the palette says so.
+    assert!(app.command_capabilities().git_project.is_available());
+    assert!(!refresh_available(&app));
+    app.execute_command("git-refresh").unwrap();
+    assert_eq!(app.status, "Git repository discovery is still in progress");
+    assert!(operations.try_recv().is_err(), "one attempt at a time");
+
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(!app.closed_buffers.contains(&log));
+    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&refresh, GitOperation::Refresh { repository: found, .. } if *found == repository),
+        "{refresh:?}"
+    );
+    assert!(
+        operations.try_recv().is_err(),
+        "an unchanged repository needs no read of hidden files"
+    );
+}
+
+/// Issue #211: deleting `.git` under a running editor. `:git-refresh` leaves
+/// the workspace as a project found outside Git would start: no repository,
+/// Git commands refused with the way back, the root watched for `.git`, and
+/// no view of the old repository left open. A read queued before the change
+/// cannot attach it again.
+#[test]
+fn git_refresh_detaches_a_repository_that_is_gone() {
+    use crate::git_monitor::GitMonitorTarget;
+
+    let repository = Repository::new(std::env::temp_dir().join("runyte-gone"));
+    let (mut app, operations, log) = attached_with_log_view(&repository);
+    app.apply_repository_snapshot(empty_snapshot(&repository, 4), true, false);
+    assert!(app.git.status().is_some());
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    answer(&mut app, 2, discovery, Ok(GitResponse::Discovered(None)));
+
+    assert!(app.git.repository().is_none());
+    assert!(app.git.status().is_none());
+    assert_eq!(
+        app.status,
+        "the Git repository is gone; this project is not in a Git repository"
+    );
+    assert!(!app.status_error);
+    assert_eq!(
+        app.command_capabilities().git_project,
+        CommandAvailability::Unavailable(NOT_A_REPOSITORY_REASON.to_owned())
+    );
+    assert!(refresh_available(&app));
+    assert_eq!(
+        app.git_monitor_target(),
+        Some(GitMonitorTarget::UnattachedRoot(app.project_root.clone()))
+    );
+    assert!(app.closed_buffers.contains(&log));
+    assert!(operations.try_recv().is_err(), "nothing is left to read");
+
+    app.apply_repository_snapshot(empty_snapshot(&repository, 5), true, false);
+    assert!(app.git.repository().is_none(), "a late read stays dropped");
+}
+
+/// Issue #211: `git init` in a project that discovery had placed in a parent
+/// repository. The nearer repository replaces the parent, its generations
+/// start afresh, and every open file is read against it.
+#[test]
+fn git_refresh_moves_to_a_nested_repository() {
+    let parent = Repository::new(std::env::temp_dir());
+    let (mut app, operations, log) = attached_with_log_view(&parent);
+    app.apply_repository_snapshot(empty_snapshot(&parent, 9), true, false);
+    // Hidden behind the log view now; shown again once the view closes.
+    let file = app.project_root.join("file.rs");
+    app.buffers[0].path = Some(file.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    let nested = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(nested.clone()))),
+    );
+
+    assert_eq!(app.git.repository(), Some(&nested));
+    assert_eq!(
+        app.status,
+        "the project is in a different Git repository now; refreshing Git in the background"
+    );
+    assert!(app.closed_buffers.contains(&log));
+    assert_eq!(app.active().buffer, 0);
+    assert!(app.command_capabilities().git_project.is_available());
+    let refresh = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(&refresh, GitOperation::Refresh { repository: found, spec }
+            if *found == nested && spec.staged_paths == [file.clone()]),
+        "{refresh:?}"
+    );
+
+    // The parent's late answer is dropped; the nested repository's first
+    // snapshot applies although the parent had counted further.
+    app.apply_repository_snapshot(empty_snapshot(&parent, 10), true, false);
+    assert_eq!(app.git.repository(), Some(&nested));
+    assert!(app.git.status().is_none());
+    app.apply_repository_snapshot(empty_snapshot(&nested, 1), true, false);
+    assert!(app.git.status().is_some());
+}
+
+/// A refresh whose discovery fails leaves the project where a failed first
+/// discovery would: no repository, the diagnostic kept, and only another
+/// `:git-refresh` to try again.
+#[test]
+fn a_failed_rediscovery_detaches_the_repository_until_retried() {
+    let repository = Repository::new(std::env::temp_dir().join("runyte-refused"));
+    let (mut app, operations, log) = attached_with_log_view(&repository);
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    answer(&mut app, 2, discovery, Err(launch_failure()));
+
+    assert!(app.git.repository().is_none());
+    assert!(app.closed_buffers.contains(&log));
+    assert!(app.status_error);
+    assert!(
+        app.status.contains("Git repository discovery failed"),
+        "{}",
+        app.status
+    );
+    assert!(matches!(
+        app.command_capabilities().git_project,
+        CommandAvailability::Unavailable(reason) if reason.contains("use :git-refresh to retry")
+    ));
+    assert_eq!(app.git_monitor_target(), None);
+    assert!(refresh_available(&app));
+    assert!(operations.try_recv().is_err());
+}
+
+/// Runs `git` in `directory` with nothing inherited that could point it at
+/// another repository, as the editor's own children run.
+fn real_git(directory: &std::path::Path, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    for variable in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+    ] {
+        command.env_remove(variable);
+    }
+    let output = command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .args(args)
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn real_repository(directory: &std::path::Path) {
+    real_git(directory, &["init", "-q", "-b", "main"]);
+    real_git(directory, &["config", "user.name", "Runyte Test"]);
+    real_git(
+        directory,
+        &["config", "user.email", "runyte@example.invalid"],
+    );
+}
+
+/// Issue #211 through a real `git`: a project inside a parent repository
+/// moves to its own repository after `git init` and `:git-refresh`, back to
+/// the parent when that `.git` is deleted, and out of Git when the parent's
+/// is deleted too.
+#[test]
+fn git_refresh_follows_the_repository_that_owns_the_project() {
+    use crate::git::GitCliProvider;
+
+    let parent = super::language::temporary("git-nested");
+    let project = parent.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let parent = parent.canonicalize().unwrap();
+    #[cfg(windows)]
+    let parent = crate::windows_fs::ordinary_working_directory(&parent).unwrap();
+    let project = parent.join("project");
+    real_repository(&parent);
+    fs::write(project.join("tracked.txt"), "base\n").unwrap();
+    real_git(&parent, &["add", "project/tracked.txt"]);
+    real_git(&parent, &["commit", "-qm", "base"]);
+
+    let mut ports = HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
+        String::new(),
+    )))));
+    ports.replace_git(Box::new(
+        GitCliProvider::discover(std::env::var_os("PATH").as_deref())
+            .expect("these tests need `git` on PATH"),
+    ));
+    let mut app = App::new_in_isolated_project(&project, ports).unwrap();
+    let workdir = |app: &App| {
+        app.git
+            .repository()
+            .map(|found| found.workdir().to_path_buf())
+    };
+    assert_eq!(workdir(&app), Some(parent.clone()));
+
+    real_repository(&project);
+    app.execute_command("git-refresh").unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(workdir(&app), Some(project.clone()));
+
+    fs::remove_dir_all(project.join(".git")).unwrap();
+    app.execute_command("git-refresh").unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(workdir(&app), Some(parent.clone()));
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert!(app.active_buffer().is_git_status(), "{}", app.status);
+
+    fs::remove_dir_all(parent.join(".git")).unwrap();
+    app.execute_command("git-refresh").unwrap();
+    assert_eq!(workdir(&app), None);
+    assert!(!app.active_buffer().is_git_status(), "the list closed");
+    for character in [' ', 'g', 'g'] {
+        press(&mut app, character);
+    }
+    assert!(!app.active_buffer().is_git_status());
+    assert!(
+        app.status.contains("not in a Git repository"),
+        "{}",
+        app.status
+    );
+    fs::remove_dir_all(parent).unwrap();
+}

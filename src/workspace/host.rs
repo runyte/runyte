@@ -2090,6 +2090,16 @@ mod tests {
             staged_paths: vec![path.clone()],
             ..RefreshSpec::default()
         };
+        // A snapshot applies only to the attached repository.
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(90),
+            operation: GitOperation::Discover {
+                start: root.clone(),
+            },
+            result: Box::new(Ok(GitResponse::Discovered(Some(repository.clone())))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
         let started_at = Instant::now();
         let mutation = GitMutation::Stage(vec![path.clone()]);
         host.apply_event(HostEvent::Git(GitServiceEvent::Completed {

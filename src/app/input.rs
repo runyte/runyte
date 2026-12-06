@@ -259,6 +259,9 @@ impl App {
         // project was found outside Git.
         let git_refresh = if self.has_git() && self.git_state.discovery_complete() {
             CommandAvailability::Available
+        } else if self.has_git() && self.git.repository().is_some() {
+            // Every refresh starts with discovery, and one runs already.
+            CommandAvailability::Unavailable("Git repository discovery is still in progress".into())
         } else {
             git_project.clone()
         };
