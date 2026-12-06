@@ -1408,3 +1408,59 @@ fn a_comparison_is_rerun_only_after_discovery_confirms_its_repository() {
         operations.try_recv()
     );
 }
+
+/// A merge still running in the parent when a nested repository replaces it
+/// is reported when it ends, but its conflicts do not become the merge state
+/// of the repository attached now.
+#[test]
+fn a_late_merge_in_a_replaced_repository_does_not_restore_its_conflicts() {
+    let parent = Repository::new(std::env::temp_dir());
+    let (mut app, operations, _) = attached_with_log_view(&parent);
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    let nested = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(nested.clone()))),
+    );
+
+    let mutation = GitMutation::Stage(Vec::new());
+    answer(
+        &mut app,
+        3,
+        GitOperation::Mutate {
+            repository: parent.clone(),
+            mutation: mutation.clone(),
+            refresh: RefreshSpec::default(),
+        },
+        Ok(GitResponse::Merged {
+            applied: crate::git::MergeApplyResult {
+                diagnostic: None,
+                outcome: crate::git::MergeApplied::Conflicted,
+                inventory: crate::git::ConflictInventory {
+                    operation: crate::git::RepositoryOperation::Merge {
+                        parents: vec!["2".repeat(40)],
+                    },
+                    head_oid: Some("1".repeat(40)),
+                    entries: Vec::new(),
+                    index_identity: String::new(),
+                    current_identity: String::new(),
+                    other_identity: String::new(),
+                },
+            },
+            response: Box::new(GitResponse::Mutation {
+                mutation,
+                applied_paths: Vec::new(),
+                summary: None,
+                failure: None,
+                snapshot: Box::new(Ok(empty_snapshot(&parent, 1))),
+            }),
+        }),
+    );
+
+    assert_eq!(app.git.repository(), Some(&nested));
+    assert!(app.merge_ui.inventory.is_none());
+    assert!(app.merge_ui.conflict_buffer.is_none());
+}

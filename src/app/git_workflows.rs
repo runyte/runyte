@@ -1071,6 +1071,13 @@ impl App {
                         self.git_state.commit_messages.remove(&id);
                         self.network_request_failed(id);
                         self.merge_request_failed(id);
+                        if let GitOperation::PreparePartial { selection, .. } = &operation
+                            && let (Some((buffer, _)), Some(guard)) =
+                                (selection.buffer, selection.guard.as_ref())
+                            && let Some(index) = buffer.index()
+                        {
+                            self.forget_partial_guard(index, guard.id(), true);
+                        }
                     }
                     Ok(response) => {
                         self.apply_git_response(
@@ -1300,6 +1307,12 @@ impl App {
                     .take()
                     .is_some_and(|origin| origin.matches(self))
                     && applied.outcome == crate::git::MergeApplied::Conflicted;
+                // A merge in a repository `:git-refresh` has since let go of
+                // is still reported, but its conflicts must not become the
+                // merge state of the repository attached now.
+                let attached = operation
+                    .repository()
+                    .is_none_or(|repository| self.git.repository() == Some(repository));
                 self.apply_git_response(
                     operation,
                     *response,
@@ -1309,7 +1322,9 @@ impl App {
                     action,
                 );
                 let has_index_conflicts = !applied.inventory.entries.is_empty();
-                self.show_git_conflicts(applied.inventory, activate);
+                if attached {
+                    self.show_git_conflicts(applied.inventory, activate);
+                }
                 if let Some(diagnostic) = applied.diagnostic {
                     if applied.outcome == crate::git::MergeApplied::Conflicted
                         && has_index_conflicts

@@ -1769,9 +1769,13 @@ impl WorkspaceHost {
             return;
         };
         // A snapshot of a repository the editor has since let go of was
-        // dropped there, so it reconciles nothing here either.
+        // dropped there, so it reconciles nothing here either. Nor does it
+        // say anything about the repository attached now, which must not be
+        // marked stale or retried on its account.
+        if !self.app.git_attached_to(&completed.repository) {
+            return;
+        }
         let accepted = completed.generation >= generation_before
-            && self.app.git_attached_to(&completed.repository)
             && (completed.state == GitServiceState::Completed
                 || (completed.mutation && completed.state == GitServiceState::Failed));
         if let Some(pending) = pending {
@@ -2215,6 +2219,72 @@ mod tests {
             Some(GitMonitorTarget::UnattachedRoot(root))
         );
         assert!(!host.git_dirty);
+    }
+
+    /// An automatic refresh of a repository `:git-refresh` has since let go
+    /// of neither reconciles the repository attached now nor marks it stale
+    /// and schedules a retry on its account.
+    #[test]
+    fn a_refresh_of_a_detached_repository_is_discarded() {
+        let mut host = host();
+        let root = host.project_root.clone();
+        let nested = Repository::new(&root);
+        let parent = Repository::new(root.parent().unwrap());
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(90),
+            operation: GitOperation::Discover {
+                start: root.clone(),
+            },
+            result: Box::new(Ok(GitResponse::Discovered(Some(nested.clone())))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
+        let last_success = host.last_git_refresh;
+        host.git_dirty = true;
+        host.pending_git_refresh = Some(PendingAutomaticGitRefresh {
+            id: GitRequestId::from_raw(93),
+            spec: RefreshSpec::default(),
+            fallback: false,
+        });
+
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(93),
+            operation: GitOperation::Refresh {
+                repository: parent.clone(),
+                spec: RefreshSpec::default(),
+            },
+            result: Box::new(Ok(GitResponse::Snapshot(Box::new(RepositorySnapshot {
+                repository: parent,
+                generation: RepositoryGeneration::from_raw(1),
+                started_at: Instant::now(),
+                requested: RefreshSpec::default(),
+                status: RepositoryStatus {
+                    head: Head::Branch("main".to_owned()),
+                    upstream: None,
+                    divergence: Divergence::default(),
+                    files: Vec::new(),
+                },
+                stats: Default::default(),
+                head_oid: Some("a".repeat(40)),
+                staged: Vec::new(),
+                branches: None,
+                staged_diff: None,
+                file_diffs: Vec::new(),
+                worktrees: None,
+                log: None,
+                requested_log_anchors: Vec::new(),
+                reachable_log_anchors: Vec::new(),
+                stashes: None,
+            })))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
+
+        assert!(host.pending_git_refresh.is_none());
+        assert!(host.git_reconciled.is_none());
+        assert!(host.next_git_retry.is_none());
+        assert_eq!(host.last_git_refresh, last_success);
+        assert!(host.app.git_attached_to(nested.workdir()));
     }
 
     #[test]
