@@ -5,9 +5,10 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use crate::command::Mode;
 use crate::input::KeyStroke;
 use crate::keymap::{
-    BindingAvailability, BindingRole, BindingScope, KeySequence, Keymap, default_keymap,
+    Binding, BindingAvailability, BindingRole, BindingScope, KeySequence, Keymap, default_keymap,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -179,6 +180,22 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     if let Some(sequence) = matches.first() {
         return Ok(sequence.to_string());
     }
+    // A command only some buffer types bind, such as the directory listing's:
+    // its key in the first mode the default binds it in, since a preset may
+    // leave it out of Select.
+    if let Some(original) = default_keymap().bindings().iter().find(|binding| {
+        binding.target.name() == name
+            && binding.role == role
+            && binding.is_plain_action()
+            && binding.scope != BindingScope::Global
+    }) {
+        return Ok(original_spelling(
+            original,
+            &original.sequence,
+            &original.modes[..1],
+            keymap,
+        ));
+    }
     if default_keymap()
         .bindings()
         .iter()
@@ -202,12 +219,23 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
         return Err(format!("unknown default binding {body:?}"));
     }
     let original = originals[0];
-    let mut by_mode = Vec::new();
-    for &mode in original
+    let modes = original
         .alias_modes
         .filter(|_| original.alias.as_ref() == Some(&default))
-        .unwrap_or(original.modes)
-    {
+        .unwrap_or(original.modes);
+    Ok(original_spelling(original, &default, modes, keymap))
+}
+
+/// How `keymap` types in `modes` what the default preset binds as `original`
+/// and types as `default`.
+fn original_spelling(
+    original: &Binding,
+    default: &KeySequence,
+    modes: &[Mode],
+    keymap: &Keymap,
+) -> String {
+    let mut by_mode = Vec::new();
+    for &mode in modes {
         let mut candidates = keymap
             .bindings_for_scope(mode, original.scope)
             .filter(|binding| {
@@ -220,7 +248,7 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
             .collect::<Vec<_>>();
         candidates.sort_by_key(|sequence| (sequence.len(), sequence.to_string()));
         let chosen = keymap
-            .spelling_for_default(&default)
+            .spelling_for_default(default)
             .filter(|preferred| candidates.contains(preferred))
             .or_else(|| candidates.first().copied());
         let spelling = chosen.map_or_else(
@@ -233,15 +261,15 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
         .iter()
         .all(|(_, spelling)| *spelling == by_mode[0].1)
     {
-        return Ok(by_mode[0].1.clone());
+        return by_mode[0].1.clone();
     }
-    Ok(by_mode
+    by_mode
         .into_iter()
         .map(|(mode, spelling)| {
             format!("{spelling} ({})", role_label(keymap, mode, original.scope))
         })
         .collect::<Vec<_>>()
-        .join(" / "))
+        .join(" / ")
 }
 
 /// What the status line calls the mode a role resolves to, so a configured

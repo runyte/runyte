@@ -3551,6 +3551,7 @@ impl App {
         if self.edit(Transaction::new(changes)) {
             self.status("joined the lines");
         } else {
+            self.note_change_refused();
             self.status("no line below to join");
         }
     }
@@ -3929,6 +3930,9 @@ impl App {
 
     pub(super) fn toggle_case_characters(&mut self, count: usize) {
         let selection = self.counted_character_selection(count, false).unwrap();
+        if selection.ranges().iter().all(Range::is_empty) {
+            self.note_change_refused();
+        }
         let buffer = self.active_buffer();
         let changes = selection
             .ranges()

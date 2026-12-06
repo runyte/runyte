@@ -484,6 +484,7 @@ impl ActiveGrammar {
                     action.target(),
                     BindingTarget::Editor(
                         EditorCommand::RepeatLastChange
+                            | EditorCommand::RepeatLastChangeCommand
                             | EditorCommand::ReplayMacro
                             | EditorCommand::ReplayMacroOrLast
                             | EditorCommand::ReplayLastMacro

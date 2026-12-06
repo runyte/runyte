@@ -3074,6 +3074,7 @@ impl App {
                         invocation.id(),
                         crate::command::CommandId::Editor(
                             EditorCommand::RepeatLastChange
+                                | EditorCommand::RepeatLastChangeCommand
                                 | EditorCommand::ReplayMacro
                                 | EditorCommand::ReplayMacroOrLast
                                 | EditorCommand::ReplayLastMacro
@@ -3195,6 +3196,17 @@ impl App {
                 {
                     self.grammar.note_binding_effect();
                 }
+                if let Some(command) = command
+                    && !self.status_error
+                    && result.as_ref().is_ok_and(|outcome| {
+                        !matches!(
+                            outcome,
+                            CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
+                        )
+                    })
+                {
+                    self.note_change_command_ran(command);
+                }
                 self.step_extend = previous_extend;
                 self.step_exclusive = previous_exclusive;
                 if extend == Some(false)
@@ -3278,11 +3290,17 @@ impl App {
                     GrammarNotice::PendingSequence(sequence) => {
                         self.status(format!("{sequence} …"))
                     }
-                    GrammarNotice::Count(count) => self.status(format!("{count} …")),
+                    GrammarNotice::Count(count) => {
+                        self.note_change_count_key();
+                        self.status(format!("{count} …"));
+                    }
                     GrammarNotice::CountOverflow => {
                         self.action_failed("count product exceeds 999999")
                     }
-                    GrammarNotice::SequenceCancelled => self.status("key sequence cancelled"),
+                    GrammarNotice::SequenceCancelled => {
+                        self.note_change_sequence_cancelled();
+                        self.status("key sequence cancelled");
+                    }
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
                         self.leave_failed_submode();
@@ -4984,6 +5002,9 @@ impl App {
             Command::RecordDefaultMacro => self.record_default_macro(),
             Command::RepeatLastChange => {
                 self.repeat_last_change(None)?;
+            }
+            Command::RepeatLastChangeCommand => {
+                self.repeat_last_change_command(None)?;
             }
             Command::ReplayDefaultMacro => {
                 self.replay_macro(DEFAULT_MACRO_REGISTER, 1)?;
@@ -6981,6 +7002,9 @@ impl App {
         }
         if command == EditorCommand::RepeatLastChange {
             return self.repeat_last_change(execution.count());
+        }
+        if command == EditorCommand::RepeatLastChangeCommand {
+            return self.repeat_last_change_command(execution.count());
         }
         if matches!(
             command,

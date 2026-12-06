@@ -254,9 +254,16 @@ keys:
       X: [{action: move-left-on-line, extend: true, exclusive: true}, cut-selection, selection-collapse]
       s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       S: [select-line, cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
-      D: [{action: move-line-end, extend: true}, cut-selection, selection-collapse]
+      # The second step takes the row's last character, or nothing on an
+      # empty row.
+      D:
+        - {action: move-line-end, extend: true}
+        - {action: move-right-on-line, extend: true, exclusive: true, count: none}
+        - cut-selection
+        - selection-collapse
       C:
         - {action: move-line-end, extend: true}
+        - {action: move-right-on-line, extend: true, exclusive: true, count: none}
         - cut-selection-for-change
         - {action: mode-enter, arg: insert}
         - selection-collapse-start
@@ -268,7 +275,7 @@ keys:
       P: [paste-before, selection-collapse]
       u: undo
       Ctrl-r: redo
-      '.': repeat-last-change
+      '.': repeat-last-change-command
       '"': register-select
       # Numbers: decimal, 0x hexadecimal and 0b binary, as nrformats=bin,hex.
       Ctrl-a: number-increment
@@ -396,8 +403,13 @@ keys:
       Right: {action: move-right-on-line, exclusive: true}
       b: {action: move-word-or-empty-row-backward, exclusive: true}
       B: {action: move-long-word-or-empty-row-backward, exclusive: true}
+      # 0 and ^ are empty operands too when they cannot move. $ takes the
+      # row's last character, or nothing on an empty row.
       '0': {action: move-line-start, exclusive: true}
+      Home: {action: move-line-start, exclusive: true}
       ^: {action: move-first-non-whitespace, exclusive: true}
+      $: [move-line-end, {action: move-right-on-line, exclusive: true, count: none}]
+      End: [move-line-end, {action: move-right-on-line, exclusive: true, count: none}]
       F: {action: find-previous-char-on-line, exclusive: true}
       T: {action: find-till-previous-char-on-line, exclusive: true}
       # An operator's last w stops at the end of its row, as in Vim.

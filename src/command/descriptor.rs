@@ -309,7 +309,13 @@ impl EditorCommand {
     /// `ch` at a row's first column enters Insert mode. Vim cancels the
     /// operator for the motions not listed, such as `b`.
     pub(crate) const fn takes_empty_operand(self) -> bool {
-        matches!(self, Self::MoveLeftOnLine | Self::MoveRightOnLine)
+        matches!(
+            self,
+            Self::MoveLeftOnLine
+                | Self::MoveRightOnLine
+                | Self::MoveLineStart
+                | Self::MoveFirstNonWhitespace
+        )
     }
 
     pub const fn action_policy(self) -> ActionPolicy {
@@ -333,6 +339,7 @@ impl EditorCommand {
             uses_register: matches!(
                 self,
                 EditorCommand::RepeatLastChange
+                    | EditorCommand::RepeatLastChangeCommand
                     | EditorCommand::Yank
                     | EditorCommand::YankLine
                     | EditorCommand::YankLines

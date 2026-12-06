@@ -77,7 +77,15 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 and after an operator, and a count that goes further stops at the row's edge.
 `dl` on a row's last character deletes it. When the motion cannot move, the
 operator runs on nothing, as in Vim: `dh` at a row's first column changes
-nothing, and `ch` there, or `cl` on an empty row, enters Insert mode.
+nothing, and `ch` there, or `cl` on an empty row, enters Insert mode. The same
+holds for `0` and `^`, and for `$`, `D` and `C` on an empty row.
+
+`.` repeats the last change command, even one that changed nothing: after an
+`x` on an empty row it repeats the `x`, not the change before it. A command
+that failed, such as an operator whose motion found nothing, is not repeated. A
+count on `.` replaces the count the change was given, before the operator or
+before the motion, and later repeats keep it: `d2w3..` deletes two, three and
+three words. After a Visual change the count is ignored.
 
 `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
 cross rows that hold only spaces or tabs. In Visual mode they reach the same
@@ -156,8 +164,8 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **`l` in Visual mode stops on the row's last character.** Vim's moves one
   further, onto the line break, so there `v l d` on a row's last character also
   joins the next row; here it deletes only that character.
-- **Yanking nothing keeps the register.** `yh` at a row's first column, or `yl`
-  on an empty row, leaves the register alone; Vim empties it.
+- **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
+  or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
   `:normal`, `:s` and `:g` are not available.
 - **Search uses Runyte's regular expressions**, the syntax of the Rust

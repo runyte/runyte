@@ -285,6 +285,23 @@ configured macros, and dot repeat leave it alone. Before the first replay,
 these actions report that no macro has been replayed. `macro-replay` and
 `macro-replay-default` keep their existing register semantics.
 
+`repeat-last-change` and `repeat-last-change-command` both
+[repeat a change](key-bindings.md#repeating-a-change) and differ in two ways,
+in which the second follows Vim's `.`:
+
+- `repeat-last-change` skips a gesture that left the text as it was.
+  `repeat-last-change-command` repeats the last editing command that ran, even
+  if it changed nothing: a cut of an empty row, an indent with nothing to
+  shift, or Insert left without typing. A command that failed, or an operator
+  whose motion failed, is not repeated.
+- A count replaces the count typed before the gesture in both.
+  `repeat-last-change-command` also drops the counts typed in a submode, such as
+  the 2 of `d2w`, and later repeats keep the new count. For a change made
+  through Visual or Select mode it ignores the count.
+
+The Vim preset binds `.` to `repeat-last-change-command`; the default preset
+keeps `repeat-last-change`.
+
 `select-inside-tag` and `select-around-tag` select the counted enclosing tag
 pair without requiring a syntax tree. Names use ASCII letters, digits,
 namespace colons, underscores, dots and hyphens, and compare without case.
@@ -683,6 +700,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `macro-replay-or-last` | normal, select | repeats | — | — | one character | last | Replay a named macro, or the last replayed macro with @ |
 | `macro-replay-last` | normal, select | repeats | — | — | — | last | Replay the last replayed macro |
 | `repeat-last-change` | normal, select | repeats | yes | — | — | last | Repeat the last text change |
+| `repeat-last-change-command` | normal, select | repeats | yes | — | — | last | Repeat the last change command, even one that changed nothing |
 | `macro-replay-default` | normal, select | repeats | — | — | — | last | Replay the default macro |
 | `macro-list` | normal, select | — | — | — | — | any | List the recorded macros |
 
@@ -1512,6 +1530,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `macro-replay-or-last` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-replay-last` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
+| `repeat-last-change-command` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

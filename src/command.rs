@@ -1268,6 +1268,7 @@ editor_commands! {
     ReplayMacroOrLast => ("macro-replay-or-last", "Replay a named macro, or the last replayed macro with @"),
     ReplayLastMacro => ("macro-replay-last", "Replay the last replayed macro"),
     RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
+    RepeatLastChangeCommand => ("repeat-last-change-command", "Repeat the last change command, even one that changed nothing"),
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
@@ -1754,6 +1755,7 @@ impl EditorCommand {
             | Self::ReplayMacroOrLast
             | Self::ReplayLastMacro
             | Self::RepeatLastChange
+            | Self::RepeatLastChangeCommand
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,
             Self::OpenChangedFile

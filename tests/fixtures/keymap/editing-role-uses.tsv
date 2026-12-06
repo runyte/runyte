@@ -127,3 +127,4 @@ src/app/editing.rs	select_tag_object	2	role adapter: tag objects from a linewise
 src/app/visual_marks.rs	record_visual_mark	1	role adapter: the Select role identifies the Visual areas gv restores, excluding operator submodes
 src/app/visual_marks.rs	select_last_visual	2	role adapter: gv falls back to the buffer type's Select role when the remembered mode is unavailable
 src/app/visual_marks.rs	insert_at_last_insert	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/repeat_change.rs	finish_change_input	1	role adapter: the Select role identifies changes made through a Visual selection, excluding operator submodes

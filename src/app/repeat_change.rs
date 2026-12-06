@@ -1,21 +1,55 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Session-wide change recording and bounded, live-keymap repetition.
+use std::sync::Arc;
+
 use super::{
     App, EditorCommand, InputEvent, InputGrammar, MAX_MACRO_REPLAY_WORK, MacroReplayIdentity, Mode,
     Result,
 };
+use crate::command::descriptor::ActionEffect;
 
 #[derive(Clone, Debug)]
 pub(super) struct Change {
     inputs: Vec<InputEvent>,
     count: Option<usize>,
     register: char,
+    /// Positions in `inputs` of count digits typed in a submode, such as the
+    /// 2 of `d2w`.
+    submode_count_keys: Vec<usize>,
+    /// The change was made through Visual or Select mode.
+    selected: bool,
+}
+
+impl Change {
+    /// This change with every count it was given replaced by one.
+    fn with_count(&self, count: usize) -> Self {
+        Self {
+            inputs: self
+                .inputs
+                .iter()
+                .enumerate()
+                .filter(|(position, _)| self.submode_count_keys.binary_search(position).is_err())
+                .map(|(_, input)| input.clone())
+                .collect(),
+            count: Some(count),
+            submode_count_keys: Vec::new(),
+            ..*self
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct ChangeUnit {
     change: Change,
+    /// The unit altered text.
     changed: bool,
+    /// The unit ran an editing command, which may have altered nothing.
+    ran_edit: bool,
+    /// The editing command in progress could not run at all.
+    refused_edit: bool,
+    /// The unit cancelled a key sequence in a submode, so dropping the count
+    /// before the cancelling key would change what that key cancels.
+    cancelled_in_submode: bool,
     excluded: bool,
     work: usize,
     started: bool,
@@ -67,8 +101,13 @@ impl App {
                     inputs: Vec::new(),
                     count: self.grammar.pending_count(),
                     register: self.selected_register,
+                    submode_count_keys: Vec::new(),
+                    selected: false,
                 },
                 changed: false,
+                ran_edit: false,
+                refused_edit: false,
+                cancelled_in_submode: false,
                 excluded: false,
                 work: 0,
                 started: false,
@@ -94,8 +133,13 @@ impl App {
         if self.replaying_change() {
             return;
         }
+        let typing = self.accepts_text_input() && self.active_terminal().is_none();
         if let Some(unit) = self.change_unit.as_mut() {
             unit.excluded |= !success;
+            // Entering Insert or Replace is a change command even when nothing
+            // is typed there; entering a terminal's input is not.
+            unit.ran_edit |= typing;
+            unit.change.selected |= self.mode == Mode::Select;
         }
         if self.prompt_operand.is_some() {
             return;
@@ -126,10 +170,18 @@ impl App {
                 .as_ref()
                 .is_none_or(|replay| replay.commands.is_empty())
             && let Some(unit) = self.change_unit.take()
-            && unit.changed
+            && (unit.changed || unit.ran_edit)
             && !unit.excluded
         {
-            self.last_change = Some(unit.change);
+            let mut change = unit.change;
+            if unit.cancelled_in_submode {
+                change.submode_count_keys.clear();
+            }
+            let change = Arc::new(change);
+            if unit.changed {
+                self.last_change = Some(Arc::clone(&change));
+            }
+            self.last_change_command = Some(change);
         }
     }
 
@@ -156,6 +208,42 @@ impl App {
         }
     }
 
+    /// The input being handled is a count digit.
+    pub(super) fn note_change_count_key(&mut self) {
+        if self.submode_return.is_some()
+            && let Some(unit) = self.change_unit.as_mut()
+            && !unit.excluded
+            && let Some(position) = unit.change.inputs.len().checked_sub(1)
+        {
+            unit.change.submode_count_keys.push(position);
+        }
+    }
+
+    pub(super) fn note_change_sequence_cancelled(&mut self) {
+        if self.submode_return.is_some()
+            && let Some(unit) = self.change_unit.as_mut()
+        {
+            unit.cancelled_in_submode = true;
+        }
+    }
+
+    /// The running editing command found it could not run, as opposed to
+    /// running and leaving the text as it was. A command on a Visual selection
+    /// always runs, as in Vim.
+    pub(super) fn note_change_refused(&mut self) {
+        if let Some(unit) = self.change_unit.as_mut() {
+            unit.refused_edit = !unit.change.selected;
+        }
+    }
+
+    /// `command` finished without reporting a failure.
+    pub(super) fn note_change_command_ran(&mut self, command: EditorCommand) {
+        if let Some(unit) = self.change_unit.as_mut() {
+            let refused = std::mem::take(&mut unit.refused_edit);
+            unit.ran_edit |= !refused && edits_text(command);
+        }
+    }
+
     pub(super) fn note_change_command(&mut self, command: EditorCommand) {
         use EditorCommand::*;
         if matches!(
@@ -173,18 +261,46 @@ impl App {
     }
 
     pub(super) fn repeat_last_change(&mut self, count: Option<usize>) -> Result<()> {
-        if !crate::keymap::admission::admits_command(
-            self.key_binding_scope(),
-            EditorCommand::RepeatLastChange,
-        ) {
-            self.action_failed("repeat-last-change needs a buffer");
+        if !self.admits_repeat(EditorCommand::RepeatLastChange) {
             return Ok(());
         }
-        self.change_unit = None;
         let Some(change) = self.last_change.clone() else {
             self.action_failed("no text change to repeat");
             return Ok(());
         };
+        self.replay_change(&change, count.or(change.count))
+    }
+
+    /// Repeats the last change command, whether or not it changed the text.
+    /// A count replaces every count the command was given and stays for later
+    /// repeats; a change made through a selection has no count to replace.
+    pub(super) fn repeat_last_change_command(&mut self, count: Option<usize>) -> Result<()> {
+        if !self.admits_repeat(EditorCommand::RepeatLastChangeCommand) {
+            return Ok(());
+        }
+        let Some(mut change) = self.last_change_command.clone() else {
+            self.action_failed("no change to repeat");
+            return Ok(());
+        };
+        if let Some(count) = count
+            && !change.selected
+        {
+            change = Arc::new(change.with_count(count));
+            self.last_change_command = Some(Arc::clone(&change));
+        }
+        self.replay_change(&change, change.count)
+    }
+
+    fn admits_repeat(&mut self, command: EditorCommand) -> bool {
+        if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
+            self.action_failed(format!("{} needs a buffer", command.metadata().name));
+            return false;
+        }
+        self.change_unit = None;
+        true
+    }
+
+    fn replay_change(&mut self, change: &Change, count: Option<usize>) -> Result<()> {
         let register = if self.selected_register == '"' && !self.grammar.step_register_explicit() {
             change.register
         } else {
@@ -196,7 +312,7 @@ impl App {
             && let Some(frame) = replay.frames.last_mut()
             && frame.register == MacroReplayIdentity::RepeatChange
         {
-            frame.prefix = Some((count.or(change.count), register));
+            frame.prefix = Some((count, register));
             if self.repeat_undo.is_none() {
                 self.repeat_undo = Some(Vec::new());
             }
@@ -226,6 +342,22 @@ impl App {
             self.buffers[buffer].commit_undo_group();
         }
     }
+}
+
+/// Whether running `command` is a change on its own, even one that alters no
+/// text. Commands that may edit as a side effect, such as saving, or only
+/// after a prompt or background result are not.
+fn edits_text(command: EditorCommand) -> bool {
+    let policy = command.action_policy();
+    policy.requires_writable_buffer
+        && policy.effects.contains(&ActionEffect::Text)
+        && !policy.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                ActionEffect::Background | ActionEffect::Prompt | ActionEffect::File
+            )
+        })
+        && !matches!(command, EditorCommand::Undo | EditorCommand::Redo)
 }
 
 #[cfg(test)]
