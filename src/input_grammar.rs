@@ -600,6 +600,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::MoveWordOrEmptyRowBackward
             | Command::MoveLongWordOrEmptyRowForward
             | Command::MoveLongWordOrEmptyRowBackward
+            | Command::MoveWordEndForward
+            | Command::MoveLongWordEndForward
             | Command::PageUp
             | Command::PageDown
             | Command::HalfPageUp

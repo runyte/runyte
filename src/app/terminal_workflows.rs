@@ -849,6 +849,8 @@ impl App {
             | Command::MoveWordOrEmptyRowBackward
             | Command::MoveLongWordOrEmptyRowForward
             | Command::MoveLongWordOrEmptyRowBackward
+            | Command::MoveWordEndForward
+            | Command::MoveLongWordEndForward
             | Command::GotoNextParagraph
             | Command::GotoPreviousParagraph
             | Command::PageUp
@@ -875,14 +877,16 @@ impl App {
                     Command::MoveWordBackward | Command::MoveWordOrEmptyRowBackward => {
                         ReviewMotion::WordBackward
                     }
-                    Command::MoveWordEnd => ReviewMotion::WordEnd,
+                    Command::MoveWordEnd | Command::MoveWordEndForward => ReviewMotion::WordEnd,
                     Command::MoveLongWordForward | Command::MoveLongWordOrEmptyRowForward => {
                         ReviewMotion::LongWordForward
                     }
                     Command::MoveLongWordBackward | Command::MoveLongWordOrEmptyRowBackward => {
                         ReviewMotion::LongWordBackward
                     }
-                    Command::MoveLongWordEnd => ReviewMotion::LongWordEnd,
+                    Command::MoveLongWordEnd | Command::MoveLongWordEndForward => {
+                        ReviewMotion::LongWordEnd
+                    }
                     Command::GotoNextParagraph => ReviewMotion::NextParagraph,
                     Command::GotoPreviousParagraph => ReviewMotion::PreviousParagraph,
                     Command::PageUp => ReviewMotion::PageUp,

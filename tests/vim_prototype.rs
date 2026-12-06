@@ -2617,6 +2617,281 @@ const CASES: &[Case] = &[
         "axc",
         N,
     ),
+    // Word motions read words with Vim's blanks: a carriage return, a
+    // vertical tab, a form feed and a next-line character are punctuation,
+    // and a zero-width space is blank. The CR cases are rows of an LF file
+    // (#220).
+    vim(
+        "w over a lone CR",
+        "a\rb c\n",
+        0,
+        "w i X Esc",
+        "aX\rb c\n",
+        N,
+    ),
+    vim("dw before a lone CR", "a\rb c\n", 0, "d w", "\rb c\n", N),
+    vim(
+        "dw before a form feed",
+        "a\u{c}b c\n",
+        0,
+        "d w",
+        "\u{c}b c\n",
+        N,
+    ),
+    vim(
+        "w over a zero-width space",
+        "a\u{200b}b c\n",
+        0,
+        "w i X Esc",
+        "a\u{200b}Xb c\n",
+        N,
+    ),
+    vim(
+        "e stops on a lone CR",
+        "ab\rcd ef\n",
+        1,
+        "e i X Esc",
+        "abX\rcd ef\n",
+        N,
+    ),
+    vim(
+        "e stops on a vertical tab",
+        "ab\u{b}cd ef\n",
+        1,
+        "e i X Esc",
+        "abX\u{b}cd ef\n",
+        N,
+    ),
+    vim(
+        "e stops on a form feed",
+        "ab\u{c}cd ef\n",
+        1,
+        "e i X Esc",
+        "abX\u{c}cd ef\n",
+        N,
+    ),
+    vim(
+        "e stops on a next-line character",
+        "ab\u{85}cd ef\n",
+        1,
+        "e i X Esc",
+        "abX\u{85}cd ef\n",
+        N,
+    ),
+    vim(
+        "e crosses a zero-width space",
+        "ab\u{200b}cd ef\n",
+        1,
+        "e i X Esc",
+        "ab\u{200b}cXd ef\n",
+        N,
+    ),
+    vim(
+        "e crosses an ideographic space",
+        "ab\u{3000}cd ef\n",
+        1,
+        "e i X Esc",
+        "ab\u{3000}cXd ef\n",
+        N,
+    ),
+    vim(
+        "e stops on a CR at a row start",
+        "a\n\rx\n",
+        0,
+        "e i X Esc",
+        "a\nX\rx\n",
+        N,
+    ),
+    vim(
+        "3e over CR and VT",
+        "a\rb\u{b}c\n",
+        0,
+        "3 e i X Esc",
+        "a\rbX\u{b}c\n",
+        N,
+    ),
+    vim(
+        "E takes a form feed into the WORD",
+        "ab\u{c}cd ef\n",
+        0,
+        "E i X Esc",
+        "ab\u{c}cXd ef\n",
+        N,
+    ),
+    vim(
+        "E stops before a zero-width space",
+        "ab\u{200b}cd ef\n",
+        0,
+        "E i X Esc",
+        "aXb\u{200b}cd ef\n",
+        N,
+    ),
+    vim(
+        "2E over NEL and ZWSP",
+        "a\u{85}b c\u{200b}d e\n",
+        0,
+        "2 E i X Esc",
+        "a\u{85}b Xc\u{200b}d e\n",
+        N,
+    ),
+    vim(
+        "ge stops on a lone CR",
+        "ab\rcd\n",
+        4,
+        "g e i X Esc",
+        "abX\rcd\n",
+        N,
+    ),
+    vim(
+        "ge stops on a next-line character",
+        "ab\u{85}cd\n",
+        4,
+        "g e i X Esc",
+        "abX\u{85}cd\n",
+        N,
+    ),
+    vim(
+        "ge crosses a zero-width space",
+        "ab\u{200b}cd\n",
+        4,
+        "g e i X Esc",
+        "aXb\u{200b}cd\n",
+        N,
+    ),
+    vim(
+        "2ge over VT",
+        "ab\u{b}cd ef\n",
+        7,
+        "2 g e i X Esc",
+        "abX\u{b}cd ef\n",
+        N,
+    ),
+    vim(
+        "gE crosses a zero-width space",
+        "ab\u{200b}cd\n",
+        4,
+        "g E i X Esc",
+        "aXb\u{200b}cd\n",
+        N,
+    ),
+    vim(
+        "gE takes a vertical tab into the WORD",
+        "ab cd\u{b}ef\n",
+        7,
+        "g E i X Esc",
+        "aXb cd\u{b}ef\n",
+        N,
+    ),
+    vim("de to a vertical tab", "ab\u{b}cd\n", 1, "d e", "acd\n", N),
+    vim(
+        "de over a zero-width space",
+        "ab\u{200b}cd e\n",
+        1,
+        "d e",
+        "a e\n",
+        N,
+    ),
+    vim(
+        "ce to a next-line character",
+        "ab\u{85}cd\n",
+        1,
+        "c e X Esc",
+        "aXcd\n",
+        N,
+    ),
+    vim("ce to a lone CR", "ab\rcd\n", 1, "c e X Esc", "aXcd\n", N),
+    vim(
+        "dE stops before a zero-width space",
+        "ab\u{200b}cd ef\n",
+        0,
+        "d E",
+        "\u{200b}cd ef\n",
+        N,
+    ),
+    vim(
+        "cE takes a form feed into the WORD",
+        "ab\u{c}cd ef\n",
+        0,
+        "c E X Esc",
+        "X ef\n",
+        N,
+    ),
+    vim("d2e over FF", "a\u{c}b c\n", 0, "d 2 e", " c\n", N),
+    vim("dge to a form feed", "ab\u{c}cd\n", 4, "d g e", "ab\n", N),
+    vim(
+        "dgE over a zero-width space",
+        "ab\u{200b}cd\n",
+        4,
+        "d g E",
+        "a\n",
+        N,
+    ),
+    vim("v e d to a lone CR", "ab\rcd\n", 1, "v e d", "acd\n", N),
+    vim(
+        "v E d over a zero-width space",
+        "ab\u{200b}cd e\n",
+        0,
+        "v E d",
+        "\u{200b}cd e\n",
+        N,
+    ),
+    vim(
+        "de crosses to a later row",
+        "ab\ncd ef\n",
+        1,
+        "d e",
+        "a ef\n",
+        N,
+    ),
+    vim(
+        "v e y from a row end",
+        "ab\ncd ef\n",
+        1,
+        "v e y P",
+        "ab\ncdb\ncd ef\n",
+        N,
+    ),
+    vim(
+        "W over a zero-width space",
+        "ab\u{200b}cd\n",
+        0,
+        "W i X Esc",
+        "ab\u{200b}Xcd\n",
+        N,
+    ),
+    vim(
+        "B takes a vertical tab into the WORD",
+        "ab\u{b}cd\n",
+        3,
+        "B i X Esc",
+        "Xab\u{b}cd\n",
+        N,
+    ),
+    vim(
+        "dw before a next-line character",
+        "a\u{85}b c\n",
+        0,
+        "d w",
+        "\u{85}b c\n",
+        N,
+    ),
+    vim(
+        "cw before a vertical tab",
+        "a\u{b}b c\n",
+        0,
+        "c w X Esc",
+        "X\u{b}b c\n",
+        N,
+    ),
+    vim("d2w over a lone CR", "a\rb c\n", 0, "d 2 w", "b c\n", N),
+    vim(
+        "b stops on a form feed",
+        "a\u{c}b\n",
+        2,
+        "b i X Esc",
+        "aX\u{c}b\n",
+        N,
+    ),
     // Visual-block. Expectations come from Vim 9.2 with tabstop=2.
     vim(
         "block delete",
@@ -3801,15 +4076,44 @@ fn word_operand_includes_the_last_character_at_a_cursor_at_the_end() {
     }
 }
 
+/// A default-preset motion: text, caret, key, the selection a selecting
+/// motion leaves as (anchor, head), and the caret a caret motion leaves.
+type DefaultMotion = (&'static str, usize, &'static str, (usize, usize), usize);
+
+/// Runs each motion in the default preset, once with
+/// `editor.selecting_motions` on and once with it off.
+fn check_default_preset_motions(motions: &[DefaultMotion]) {
+    for selecting in [true, false] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "editor: {{scratch_markdown: false, selecting_motions: {selecting}}}\n"
+        ))
+        .unwrap();
+        for &(text, start, keys, range, caret) in motions {
+            let root = OwnedTempDir::new().unwrap();
+            let mut editor = HeadlessEditor::configured_in(root.path(), config.clone()).unwrap();
+            editor
+                .apply_transaction(Transaction::insert(0, text))
+                .unwrap();
+            editor.set_active_selection(Selection::point(start));
+            editor.snapshot(100, 30);
+            press(&mut editor, keys);
+            let primary = editor.active_selection().primary();
+            let expected = if selecting { range } else { (caret, caret) };
+            assert_eq!(
+                (primary.anchor, primary.head),
+                expected,
+                "{keys} from {start} in {text:?}, selecting_motions: {selecting}"
+            );
+        }
+    }
+}
+
 /// The default preset keeps Helix's word motions, which step over empty rows,
 /// whether Normal mode selects what a motion crosses or moves a caret (#218
-/// changes only the Vim preset). Each row is the text, the caret, the key, the
-/// selection a selecting motion leaves and the caret a caret motion leaves.
+/// changes only the Vim preset).
 #[test]
 fn default_preset_word_motions_still_step_over_empty_rows() {
-    /// Text, caret, key, selecting (anchor, head), caret-mode head.
-    type Motion = (&'static str, usize, &'static str, (usize, usize), usize);
-    const MOTIONS: &[Motion] = &[
+    const MOTIONS: &[DefaultMotion] = &[
         ("a\n\nb\n", 0, "w", (3, 3), 3),
         ("a\n\nb\n", 0, "b", (0, 0), 0),
         ("a\n\nb\n", 0, "W", (3, 3), 3),
@@ -3855,27 +4159,95 @@ fn default_preset_word_motions_still_step_over_empty_rows() {
         ("a-b\n\nc-d\n", 6, "W", (6, 7), 7),
         ("a-b\n\nc-d\n", 6, "B", (6, 5), 5),
     ];
-    for selecting in [true, false] {
-        let config: Config = serde_yaml::from_str(&format!(
-            "editor: {{scratch_markdown: false, selecting_motions: {selecting}}}\n"
-        ))
-        .unwrap();
-        for &(text, start, keys, range, caret) in MOTIONS {
-            let root = OwnedTempDir::new().unwrap();
-            let mut editor = HeadlessEditor::configured_in(root.path(), config.clone()).unwrap();
-            editor
-                .apply_transaction(Transaction::insert(0, text))
-                .unwrap();
-            editor.set_active_selection(Selection::point(start));
-            editor.snapshot(100, 30);
-            press(&mut editor, keys);
-            let primary = editor.active_selection().primary();
-            let expected = if selecting { range } else { (caret, caret) };
-            assert_eq!(
-                (primary.anchor, primary.head),
-                expected,
-                "{keys} from {start} in {text:?}, selecting_motions: {selecting}"
-            );
-        }
-    }
+    check_default_preset_motions(MOTIONS);
+}
+
+/// The default preset keeps its own word classes, in which a carriage
+/// return, a vertical tab, a form feed and a next-line character are
+/// whitespace and a zero-width space is punctuation, whether Normal mode
+/// selects what a motion crosses or moves a caret (#220 changes only the Vim
+/// preset).
+#[test]
+fn default_preset_word_motions_keep_runyte_word_classes() {
+    const MOTIONS: &[DefaultMotion] = &[
+        ("a\rb c\n", 0, "w", (2, 3), 2),
+        ("a\rb c\n", 0, "b", (0, 0), 0),
+        ("a\rb c\n", 0, "e", (2, 2), 2),
+        ("a\rb c\n", 0, "W", (2, 3), 2),
+        ("a\rb c\n", 0, "B", (0, 0), 0),
+        ("a\rb c\n", 0, "E", (2, 2), 2),
+        ("a\rb c\n", 1, "w", (2, 3), 2),
+        ("a\rb c\n", 1, "b", (0, 0), 0),
+        ("a\rb c\n", 1, "e", (2, 2), 2),
+        ("a\rb c\n", 1, "W", (2, 3), 2),
+        ("a\rb c\n", 1, "B", (0, 0), 0),
+        ("a\rb c\n", 1, "E", (2, 2), 2),
+        ("a\u{c}b c\n", 0, "w", (0, 1), 2),
+        ("a\u{c}b c\n", 0, "b", (0, 0), 0),
+        ("a\u{c}b c\n", 0, "e", (1, 2), 2),
+        ("a\u{c}b c\n", 0, "W", (0, 1), 2),
+        ("a\u{c}b c\n", 0, "B", (0, 0), 0),
+        ("a\u{c}b c\n", 0, "E", (1, 2), 2),
+        ("a\u{c}b c\n", 1, "w", (2, 3), 2),
+        ("a\u{c}b c\n", 1, "b", (1, 0), 0),
+        ("a\u{c}b c\n", 1, "e", (1, 2), 2),
+        ("a\u{c}b c\n", 1, "W", (2, 3), 2),
+        ("a\u{c}b c\n", 1, "B", (1, 0), 0),
+        ("a\u{c}b c\n", 1, "E", (1, 2), 2),
+        ("a\u{200b}b c\n", 0, "w", (1, 1), 1),
+        ("a\u{200b}b c\n", 0, "b", (0, 0), 0),
+        ("a\u{200b}b c\n", 0, "e", (1, 1), 1),
+        ("a\u{200b}b c\n", 0, "W", (0, 3), 4),
+        ("a\u{200b}b c\n", 0, "B", (0, 0), 0),
+        ("a\u{200b}b c\n", 0, "E", (0, 2), 2),
+        ("a\u{200b}b c\n", 1, "w", (2, 3), 2),
+        ("a\u{200b}b c\n", 1, "b", (0, 0), 0),
+        ("a\u{200b}b c\n", 1, "e", (2, 2), 2),
+        ("a\u{200b}b c\n", 1, "W", (1, 3), 4),
+        ("a\u{200b}b c\n", 1, "B", (1, 0), 0),
+        ("a\u{200b}b c\n", 1, "E", (1, 2), 2),
+        ("ab\rcd ef\n", 1, "w", (3, 5), 3),
+        ("ab\rcd ef\n", 1, "b", (1, 0), 0),
+        ("ab\rcd ef\n", 1, "e", (3, 4), 4),
+        ("ab\rcd ef\n", 1, "W", (3, 5), 3),
+        ("ab\rcd ef\n", 1, "B", (1, 0), 0),
+        ("ab\rcd ef\n", 1, "E", (3, 4), 4),
+        ("ab\u{b}cd ef\n", 1, "w", (1, 2), 3),
+        ("ab\u{b}cd ef\n", 1, "b", (1, 0), 0),
+        ("ab\u{b}cd ef\n", 1, "e", (2, 4), 4),
+        ("ab\u{b}cd ef\n", 1, "W", (1, 2), 3),
+        ("ab\u{b}cd ef\n", 1, "B", (1, 0), 0),
+        ("ab\u{b}cd ef\n", 1, "E", (2, 4), 4),
+        ("ab\u{c}cd ef\n", 1, "w", (1, 2), 3),
+        ("ab\u{c}cd ef\n", 1, "b", (1, 0), 0),
+        ("ab\u{c}cd ef\n", 1, "e", (2, 4), 4),
+        ("ab\u{c}cd ef\n", 1, "W", (1, 2), 3),
+        ("ab\u{c}cd ef\n", 1, "B", (1, 0), 0),
+        ("ab\u{c}cd ef\n", 1, "E", (2, 4), 4),
+        ("ab\u{85}cd ef\n", 1, "w", (1, 2), 3),
+        ("ab\u{85}cd ef\n", 1, "b", (1, 0), 0),
+        ("ab\u{85}cd ef\n", 1, "e", (2, 4), 4),
+        ("ab\u{85}cd ef\n", 1, "W", (1, 2), 3),
+        ("ab\u{85}cd ef\n", 1, "B", (1, 0), 0),
+        ("ab\u{85}cd ef\n", 1, "E", (2, 4), 4),
+        ("ab\u{200b}cd ef\n", 1, "w", (2, 2), 2),
+        ("ab\u{200b}cd ef\n", 1, "b", (1, 0), 0),
+        ("ab\u{200b}cd ef\n", 1, "e", (2, 2), 2),
+        ("ab\u{200b}cd ef\n", 1, "W", (1, 5), 6),
+        ("ab\u{200b}cd ef\n", 1, "B", (1, 0), 0),
+        ("ab\u{200b}cd ef\n", 1, "E", (1, 4), 4),
+        ("a\u{85}b c\u{200b}d e\n", 0, "w", (0, 1), 2),
+        ("a\u{85}b c\u{200b}d e\n", 0, "b", (0, 0), 0),
+        ("a\u{85}b c\u{200b}d e\n", 0, "e", (1, 2), 2),
+        ("a\u{85}b c\u{200b}d e\n", 0, "W", (0, 1), 2),
+        ("a\u{85}b c\u{200b}d e\n", 0, "B", (0, 0), 0),
+        ("a\u{85}b c\u{200b}d e\n", 0, "E", (1, 2), 2),
+        ("a\u{85}b c\u{200b}d e\n", 1, "w", (2, 3), 2),
+        ("a\u{85}b c\u{200b}d e\n", 1, "b", (1, 0), 0),
+        ("a\u{85}b c\u{200b}d e\n", 1, "e", (1, 2), 2),
+        ("a\u{85}b c\u{200b}d e\n", 1, "W", (2, 3), 2),
+        ("a\u{85}b c\u{200b}d e\n", 1, "B", (1, 0), 0),
+        ("a\u{85}b c\u{200b}d e\n", 1, "E", (1, 2), 2),
+    ];
+    check_default_preset_motions(MOTIONS);
 }

@@ -76,8 +76,17 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 In Normal mode, `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as
 words, and cross rows that hold only spaces or tabs. So do `b` and `B` after
 an operator: `db` from the start of a row onto an empty row deletes that row,
-and `cb` there replaces it. Visual mode keeps Runyte's word walk, which steps
-over empty rows.
+and `cb` there replaces it. Visual mode keeps Runyte's word walk for `w`,
+`W`, `b` and `B`, which steps over empty rows.
+
+`e`, `E`, `ge` and `gE` reach the same place in Normal mode, in Visual mode
+and after an operator, so `de` deletes through the word end even when it lies
+on a later row. The word motions and the operators' `w` read words as Vim
+does: a carriage return inside a row, a vertical tab, a form feed and a
+next-line character (U+0085) are punctuation, and a zero-width space is
+blank, where Runyte's preset reads the first four as whitespace and the last
+as punctuation. Visual-mode `w`, `W`, `b` and `B` and the word objects `iw`,
+`aw`, `iW` and `aW` still read words Runyte's way.
 
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,

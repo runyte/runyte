@@ -277,6 +277,33 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![0],
             "e\u{301} b\n",
         ),
+        // The Vim preset's word end reads words as Vim does, so it stops on
+        // a vertical tab and keeps a form feed inside a WORD; out of words, it
+        // ends past the last character.
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "ab\u{b}cd\n",
+            vec![1],
+            "a\u{b}cd\n",
+        ),
+        (
+            "[{action: move-long-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "x a\u{c}b\n",
+            vec![2],
+            "x b\n",
+        ),
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![6],
+            "one tw\n",
+        ),
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "ae\u{301} b\n",
+            vec![0],
+            "e\u{301} b\n",
+        ),
         (
             "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
             "abcd\n",

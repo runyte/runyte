@@ -1200,6 +1200,9 @@ enum Motion {
     WordOrEmptyRowBack,
     LongWordOrEmptyRowForward,
     LongWordOrEmptyRowBack,
+    /// Vim's `e` and `E`, which read words with Vim's blanks.
+    WordEndForward,
+    LongWordEndForward,
     NextParagraphBoundary,
     PreviousParagraphBoundary,
     NextParagraph,

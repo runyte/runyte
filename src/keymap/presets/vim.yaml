@@ -146,12 +146,14 @@ keys:
       Right: move-right
       w: move-word-forward
       b: move-word-backward
+      # e, E, ge and gE read words as Vim does and reach the same offset
+      # whether they move the cursor or extend.
       g e: move-word-end-backward
       g E: move-long-word-end-backward
-      e: move-word-end
+      e: move-word-end-forward
       W: move-long-word-forward
       B: move-long-word-backward
-      E: move-long-word-end
+      E: move-long-word-end-forward
       '0': move-line-start
       Home: move-line-start
       ^: move-first-non-whitespace

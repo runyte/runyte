@@ -4911,11 +4911,11 @@ impl App {
             Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
             Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
             Command::MoveWordOrEmptyRowForward => {
-                self.empty_row_word_motion(Motion::WordOrEmptyRowForward);
+                self.vim_forward_word_motion(Motion::WordOrEmptyRowForward);
             }
             Command::MoveWordOrEmptyRowBackward => self.motion(Motion::WordOrEmptyRowBack),
             Command::MoveLongWordOrEmptyRowForward => {
-                self.empty_row_word_motion(Motion::LongWordOrEmptyRowForward);
+                self.vim_forward_word_motion(Motion::LongWordOrEmptyRowForward);
             }
             Command::MoveLongWordOrEmptyRowBackward => {
                 self.motion(Motion::LongWordOrEmptyRowBack);
@@ -4988,6 +4988,10 @@ impl App {
             Command::ToggleCase => self.toggle_case(),
             Command::Lowercase => self.change_case(Some(false)),
             Command::Uppercase => self.change_case(Some(true)),
+            Command::MoveWordEndForward => self.vim_forward_word_motion(Motion::WordEndForward),
+            Command::MoveLongWordEndForward => {
+                self.vim_forward_word_motion(Motion::LongWordEndForward);
+            }
             Command::MoveWordEndBackward => self.motion(Motion::WordEndBackward),
             Command::MoveLongWordEndBackward => self.motion(Motion::LongWordEndBackward),
             Command::CutCharacters => self.cut_characters(count, false),

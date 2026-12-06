@@ -677,6 +677,8 @@ editor_commands! {
     MoveWordOrEmptyRowBackward => ("move-word-or-empty-row-backward", "Move to the previous word start or empty row"),
     MoveLongWordOrEmptyRowForward => ("move-long-word-or-empty-row-forward", "Move to the next WORD start or empty row"),
     MoveLongWordOrEmptyRowBackward => ("move-long-word-or-empty-row-backward", "Move to the previous WORD start or empty row"),
+    MoveWordEndForward => ("move-word-end-forward", "Move to the next word end, reading words as Vim does"),
+    MoveLongWordEndForward => ("move-long-word-end-forward", "Move to the next WORD end, reading words as Vim does"),
     GotoNextParagraphBoundary => ("goto-next-paragraph-boundary", "Go to the next blank paragraph boundary"),
     GotoPreviousParagraphBoundary => ("goto-previous-paragraph-boundary", "Go to the previous blank paragraph boundary"),
     GotoNextParagraph => ("goto-next-paragraph", "Go to the next paragraph"),
@@ -1386,6 +1388,8 @@ impl EditorCommand {
             | Self::MoveWordOrEmptyRowBackward
             | Self::MoveLongWordOrEmptyRowForward
             | Self::MoveLongWordOrEmptyRowBackward
+            | Self::MoveWordEndForward
+            | Self::MoveLongWordEndForward
             | Self::GotoNextParagraph
             | Self::GotoNextParagraphBoundary
             | Self::GotoPreviousParagraphBoundary

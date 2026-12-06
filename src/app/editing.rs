@@ -18,7 +18,7 @@ use super::{
     navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
     select_delimiter, select_text_object, select_word_motion, syntax_object_label,
     syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
-    visual_column, without_trailing_line_terminator, word_end, word_forward_kind,
+    visual_column, without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
     word_or_empty_row_forward,
 };
 
@@ -747,10 +747,11 @@ impl App {
         self.reveal_active_selection_from_folds();
     }
 
-    /// Runs a forward word motion that stops on empty rows. It moves a caret
-    /// or extends a selection to the same offset in every mode; only an
-    /// exclusive step changes where a motion that runs out of words ends.
-    pub(super) fn empty_row_word_motion(&mut self, motion: Motion) {
+    /// Runs one of Vim's forward word motions, which stop on a word start or
+    /// an empty row, or on a word end. It moves a caret or extends a selection
+    /// to the same offset in every mode; only an exclusive step changes where
+    /// a motion that runs out of words ends.
+    pub(super) fn vim_forward_word_motion(&mut self, motion: Motion) {
         if self.step_exclusive && self.motion_extends() {
             self.exclusive_word_motion(motion);
         } else {
@@ -768,6 +769,7 @@ impl App {
             Motion::WordOrEmptyRowForward | Motion::LongWordOrEmptyRowForward => {
                 word_or_empty_row_forward
             }
+            Motion::WordEndForward | Motion::LongWordEndForward => word_end_forward,
             _ => {
                 self.motion(motion);
                 return;
@@ -775,7 +777,10 @@ impl App {
         };
         let long = matches!(
             motion,
-            Motion::LongWordForward | Motion::LongWordEnd | Motion::LongWordOrEmptyRowForward
+            Motion::LongWordForward
+                | Motion::LongWordEnd
+                | Motion::LongWordOrEmptyRowForward
+                | Motion::LongWordEndForward
         );
         self.counted_insert = None;
         let buffer = self.active_buffer();

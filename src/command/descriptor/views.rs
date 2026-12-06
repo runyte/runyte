@@ -58,6 +58,8 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         | C::MoveWordOrEmptyRowBackward
         | C::MoveLongWordOrEmptyRowForward
         | C::MoveLongWordOrEmptyRowBackward
+        | C::MoveWordEndForward
+        | C::MoveLongWordEndForward
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph => {
             views!(Terminal: "Move or extend the review selection within captured output")
