@@ -4127,11 +4127,8 @@ impl App {
 
     fn indent_unrecorded(&mut self, unindent: bool) {
         let buffer_id = self.active().buffer;
-        let width = self.active_indentation().tab_width.max(1);
-        let unit = match self.active_indentation().style {
-            crate::config::IndentStyle::Spaces => " ".repeat(width),
-            crate::config::IndentStyle::Tabs => "\t".to_owned(),
-        };
+        let indentation = self.active_indentation();
+        let width = indentation.tab_width.max(1);
         let buffer = &self.buffers[buffer_id];
 
         let mut rows: Vec<usize> = self
@@ -4163,7 +4160,8 @@ impl App {
                     .push(offset - buffer.line_to_offset(row));
             }
         }
-        let mut insert_columns = std::collections::BTreeMap::new();
+        // Each shifted row's old length, old and new columns, and new blanks.
+        let mut rewritten = std::collections::BTreeMap::new();
         let changes: Vec<Change> = rows
             .into_iter()
             .filter_map(|row| {
@@ -4218,35 +4216,50 @@ impl App {
                             result
                         }
                     };
-                    insert_columns.insert(row, (leading, columns, target, replacement.clone()));
+                    rewritten.insert(row, (leading, columns, target, replacement.clone()));
                     let old: String = line.chars().take(leading).collect();
                     return (replacement != old)
                         .then(|| Change::new(start, start + leading, replacement));
                 }
-                if unindent {
-                    let line = buffer.line_string(row);
-                    let removed = if line.starts_with('\t') {
-                        1
-                    } else {
-                        line.chars().take(width).take_while(|ch| *ch == ' ').count()
-                    };
-                    (removed > 0).then(|| Change::new(start, start + removed, ""))
-                } else if buffer.line_len(row) > 0 || self.accepts_text_input() {
-                    Some(Change::new(start, start, unit.clone()))
-                } else {
-                    None
+                // An empty row stays empty, as in Vim; a row of blanks shifts.
+                if !unindent && buffer.line_len(row) == 0 && !self.accepts_text_input() {
+                    return None;
                 }
+                let old: String = buffer
+                    .text()
+                    .line(row)
+                    .chars()
+                    .take_while(|ch| matches!(ch, ' ' | '\t'))
+                    .collect();
+                let new = indentation.shifted(&old, unindent);
+                if new == old {
+                    return None;
+                }
+                // Blanks are ASCII, so bytes are characters. Leaving the tail
+                // both spellings share keeps positions there from collapsing.
+                let kept = old
+                    .bytes()
+                    .rev()
+                    .zip(new.bytes().rev())
+                    .take_while(|(old, new)| old == new)
+                    .count();
+                let change = Change::new(start, start + old.len() - kept, &new[..new.len() - kept]);
+                rewritten.insert(
+                    row,
+                    (
+                        old.len(),
+                        indentation.columns(&old),
+                        indentation.columns(&new),
+                        new,
+                    ),
+                );
+                Some(change)
             })
             .collect();
         if changes.is_empty() {
             return;
         }
         let transaction = Transaction::new(changes);
-        if insert_columns.is_empty() {
-            self.edit(transaction);
-            self.normalize_buffer(buffer_id);
-            return;
-        }
         let selection = self.active().selection.clone();
         // A caret inside replaced indentation follows the change in visual
         // width; ordinary transaction mapping would put it at the prefix end.
@@ -4258,7 +4271,7 @@ impl App {
                     let row = buffer.offset_to_row(offset);
                     let col = offset - buffer.line_to_offset(row);
                     let override_col =
-                        insert_columns
+                        rewritten
                             .get(&row)
                             .and_then(|(leading, old, new, replacement)| {
                                 (col <= *leading).then(|| {

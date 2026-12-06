@@ -119,6 +119,10 @@ take `w` as Vim does under an operator:
   of `foo` on rows `foo` and `bar` deletes both rows. `y2w` there yanks the
   same text as characters, as Vim does.
 
+`>` and `<` shift rows as Vim does with `shiftwidth` equal to `tabstop`:
+`editor.tab_width` is both, and `editor.indent` takes the place of `expandtab`.
+Each row's indentation is measured in columns and rewritten whole in that style.
+
 #### Visual-block
 
 `Ctrl-v` selects a rectangle of display columns. Runyte draws it as one

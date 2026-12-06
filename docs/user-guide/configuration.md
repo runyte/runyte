@@ -342,7 +342,7 @@ are on the page.
 | `editor.line_numbers` | `true` | boolean | Show line numbers beside editable buffers. |
 | `editor.relative_line_numbers` | `false` | boolean | Show document-line distances from each pane's cursor, keeping the cursor line absolute. Requires `editor.line_numbers`. Wrapped continuations keep their arrows; folded lines still count in distances. |
 | `editor.tab_width` | `4` | 1–16 | Display and indentation width of a tab. |
-| `editor.indent` | `spaces` | `spaces`, `tabs` | Style of new indentation. `Tab` inserts this style, `Shift-Tab` the other. |
+| `editor.indent` | `spaces` | `spaces`, `tabs` | Style of new indentation. `Tab` inserts this style, `Shift-Tab` the other. `>` and `<` rewrite a row's whole indentation in this style. |
 | `editor.smart_newline` | `true` | boolean | Add syntax indentation and continue Markdown lists on a new line. `false` keeps only the leading indent. |
 | `editor.auto_close` | `false` | boolean | Pair typed brackets and quotes in Insert mode. |
 | `editor.scroll_offset` | `3` | 0–100 | Rows kept visible above and below the cursor. |

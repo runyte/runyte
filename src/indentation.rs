@@ -258,6 +258,37 @@ impl Scope {
     }
 }
 
+impl Indentation {
+    /// The display columns a row's leading spaces and tabs reach.
+    pub(crate) fn columns(&self, line: &str) -> usize {
+        let width = self.tab_width.max(1);
+        line.chars()
+            .take_while(|ch| matches!(ch, ' ' | '\t'))
+            .fold(0, |column, ch| match ch {
+                '\t' => column + width - column % width,
+                _ => column + 1,
+            })
+    }
+
+    /// The leading blanks of a row shifted one unit of `tab_width` columns,
+    /// stopping at zero and written in this style whatever was there before.
+    /// Tabs are followed by spaces for the columns no whole tab covers. This is
+    /// Vim's `>` and `<` without `shiftround`.
+    pub(crate) fn shifted(&self, line: &str, unindent: bool) -> String {
+        let width = self.tab_width.max(1);
+        let columns = self.columns(line);
+        let target = if unindent {
+            columns.saturating_sub(width)
+        } else {
+            columns + width
+        };
+        match self.style {
+            IndentStyle::Spaces => " ".repeat(target),
+            IndentStyle::Tabs => "\t".repeat(target / width) + &" ".repeat(target % width),
+        }
+    }
+}
+
 /// Character offset of the preceding visual stop in an indentation prefix.
 /// Stop at the first non-indentation character: ordinary Backspace on a long
 /// code line must not copy or scan its entire prefix.

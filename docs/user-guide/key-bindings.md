@@ -66,7 +66,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `delete-selection-for-change` do the same without yanking and have no default key |
 | `y` / `p` / `P` | Yank selection or cursor character, leaving a caret / replace the selection, or paste after a bare caret / paste before |
 | `Y` | Yank every line the selection touches, as whole lines, leaving a caret |
-| `>` / `<` | Indent / unindent |
+| `>` / `<` | Indent / unindent the selected lines by one `editor.tab_width`, rewriting their indentation in the `editor.indent` style |
 | `J` | Join the selected lines with a space, or pull the line below up to a single-line selection or caret |
 | `Ctrl-c` | Comment or uncomment every line the selection touches, using the buffer language's line comment; also bound in Insert mode |
 | `u` / `U` | Undo / redo |

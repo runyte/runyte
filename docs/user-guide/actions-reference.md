@@ -225,10 +225,14 @@ and `indentexpr`; it does not invoke an external formatter.
 
 Reindentation is bounded to a 4 MiB source, 16,384 selected rows, 262,144 scan
 work units, 128 structural levels and 1 MiB of replacement indentation. A limit
-failure leaves the entire document unchanged. Existing `indent` / `unindent`
-actions still add or remove one indentation unit in Normal and Select. In Insert,
-they round the current lines up or down to the next indentation-width boundary,
-including empty lines.
+failure leaves the entire document unchanged.
+
+In Normal and Select, `indent` and `unindent` make each selected row's
+indentation exactly one `editor.tab_width` wider or narrower, measured in
+display columns and stopping at zero. They rewrite the row's whole indentation
+in the active style, so mixed tabs and spaces become spaces, or tabs followed by
+any spaces left over. Empty rows stay empty. In Insert, they round the current
+lines up or down to the next indentation-width boundary, including empty lines.
 
 `mode-enter` also accepts `temporary: command` in a binding step. It restores
 the originating mode after one complete command, including an operator,

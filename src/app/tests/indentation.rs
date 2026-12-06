@@ -569,3 +569,82 @@ fn failed_override_removal_retains_the_row_and_explains_the_retry_action() {
     assert!(!text(&app).contains("language: yaml"));
     assert_eq!(app.config.indentation.languages["yaml"].tab_width, None);
 }
+
+fn indenting(source: &str, style: IndentStyle, tab_width: usize) -> App {
+    let mut config = Config::default();
+    config.editor.indent = style;
+    config.editor.tab_width = tab_width;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, source);
+    app
+}
+
+#[test]
+fn indent_and_unindent_measure_columns_and_write_the_configured_style() {
+    use IndentStyle::{Spaces, Tabs};
+    let source = " \ta\n   b\n\n  \n\t c\n";
+    for (style, tab_width, keys, expected) in [
+        (Spaces, 2, ">", "    a\n     b\n\n    \n     c\n"),
+        (Spaces, 2, "<", "a\n b\n\n\n c\n"),
+        (Tabs, 2, ">", "\t\ta\n\t\t b\n\n\t\t\n\t\t c\n"),
+        (Tabs, 2, "<", "a\n b\n\n\n c\n"),
+        (
+            Spaces,
+            4,
+            ">",
+            "        a\n       b\n\n      \n         c\n",
+        ),
+        (Spaces, 4, "<", "a\nb\n\n\n c\n"),
+        (Tabs, 4, ">", "\t\ta\n\t   b\n\n\t  \n\t\t c\n"),
+        (Tabs, 4, "<", "a\nb\n\n\n c\n"),
+        // The selection still covers every row for the second press.
+        (Tabs, 4, "><", "\ta\n   b\n\n  \n\t c\n"),
+    ] {
+        let mut app = indenting(source, style, tab_width);
+        press(&mut app, '%');
+        for key in keys.chars() {
+            press(&mut app, key);
+        }
+        assert_eq!(text(&app), expected, "{style:?} {tab_width} {keys}");
+        for _ in keys.chars() {
+            press(&mut app, 'u');
+        }
+        assert_eq!(text(&app), source, "undo {style:?} {tab_width} {keys}");
+    }
+}
+
+#[test]
+fn shifting_uses_the_buffers_indentation_override() {
+    let (mut app, root, _) =
+        editor("editor: {tab_width: 4}\nindentation: {files: {Makefile: {indent: tabs}}}\n");
+    app.buffers[0].path = Some(root.path().join("Makefile"));
+    seed(&mut app, "    run");
+    press(&mut app, '>');
+    assert_eq!(text(&app), "\t\trun");
+}
+
+#[test]
+fn carets_in_rewritten_indentation_follow_its_width() {
+    // Carets in cells 1, 2 and 5 move two cells right and stay separate.
+    let mut app = indenting("  \t ab", IndentStyle::Spaces, 2);
+    app.replace_active_selection(Selection::new(
+        vec![Range::point(1), Range::point(2), Range::point(4)],
+        0,
+    ));
+    press(&mut app, '>');
+    assert_eq!(text(&app), "       ab");
+    let heads: Vec<_> = app
+        .active()
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| range.head)
+        .collect();
+    assert_eq!(heads, [3, 4, 7]);
+
+    // A caret on the text stays on it.
+    let mut app = indenting(" \tab", IndentStyle::Tabs, 2);
+    set_cursor(&mut app, 0, 3);
+    press(&mut app, '<');
+    assert_eq!((text(&app).as_str(), cursor(&app).col), ("ab", 1));
+}
