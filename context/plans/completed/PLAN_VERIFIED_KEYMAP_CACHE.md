@@ -1,6 +1,8 @@
 # Remember clean keymap flow verification across processes
 
-Status: active; implementation authorized on 2026-12-04.
+Status: implementation completed 2026-12-04 in
+[PR #204](https://github.com/runyte/runyte/pull/204); validation completed and
+archived 2026-12-06.
 Tracking: [#203](https://github.com/runyte/runyte/issues/203).
 
 ## Problem and prerequisites
@@ -194,3 +196,16 @@ stayed within the 5% readiness bound on both. PR #204 merged after its
 cross-platform CI passed. Three-run acceptance/CI duration comparisons,
 retained memo/store size and build-identity rerun cost remain outstanding,
 and this plan remains active until they are recorded.
+
+## Completion (2026-12-06)
+
+The outstanding measurements are recorded in the
+[performance register](../../reference/startup-performance.md) (2026-12-06).
+Over six CI runs before PR #204 and nine after it, no job became slower; the
+cache cannot take credit for the decrease, because CI fixtures start with
+empty cache roots and so measure misses. The store holds at most 4,186 bytes
+at 64 entries, and the process memo eight compilations. A commit-only change
+recompiles the `runyte` crate through `RUNYTE_BUILD_ID`: about 10 s in debug
+and about 3–4 minutes in release on a 20-thread x86-64 machine. The accepted
+limitation stands: uncommitted compiler edits in a development build can reuse
+a marker recorded for the same commit.

@@ -18,6 +18,62 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-06 — Cross-process keymap verification: CI duration and rebuild cost
+
+These close the measurements the
+[verified keymap cache plan](../plans/completed/PLAN_VERIFIED_KEYMAP_CACHE.md)
+left open after PR #204 ([#203](https://github.com/runyte/runyte/issues/203)).
+The marker store size was recorded with the 2026-12-04 entry below: 4,186 bytes
+at 64 entries with an 8 KiB read limit, and a process memo of eight entries.
+
+### CI duration
+
+Successful CI runs on pull requests, read from the GitHub Actions API: six
+before PR #204 merged into `dev` (2026-12-04 11:20 UTC, `03a81ec4`) and nine
+after it. Median job wall time in minutes, with the range:
+
+| Job | Before (6 runs) | After (9 runs) |
+| --- | ---: | ---: |
+| Gates (ubuntu-latest) | 30.1 (18.2–34.4) | 24.8 (17.0–29.6) |
+| Gates coverage test step | 27.6 (16.2–31.7) | 22.2 (15.5–27.7) |
+| Tests (macos-latest) | 47.2 (28.9–50.3) | 37.6 (31.0–44.0) |
+| Native Windows | 52.2 (39.0–62.0) | 47.8 (34.5–57.8) |
+| Native Windows test steps | 28.5 (25.6–36.9) | 27.6 (20.5–34.1) |
+
+No job became slower. The decrease is not attributable to the cache: unit tests
+and constructors inject no store, and every editor or persistent-session host
+that a fixture launches gets a fresh temporary cache root, so CI exercises
+cache misses only. The later runs also include the Vim-style preset and its
+tests, and the ranges overlap widely. What the comparison establishes is that
+misses and the build-identity work added no measurable CI cost. Raw samples:
+[CI durations](../../benchmarks/results/verified-keymaps-ci-durations-2026-12-06.json).
+
+### Rebuild after a commit-only change
+
+`build.rs` embeds the Git commit in `RUNYTE_BUILD_ID`, which the runyte library
+reads, so every new commit recompiles the `runyte` crate and relinks the
+binary even when no source changed. Measured with `cargo build --locked --bin
+runyte` in a detached scratch worktree with its own target directory: each
+round times a build with no change, then an empty local commit and the rebuild
+it causes. Linux x86-64, AMD Ryzen AI 9 365 (20 logical CPUs), rustc 1.97.1,
+source `d54789bc`, on a shared machine where another agent ran Cargo builds
+during some rounds.
+
+| Profile | No change | Commit-only rebuild, wall seconds | Median |
+| --- | ---: | --- | ---: |
+| debug | 0.2–0.4 s | 9.0, 9.6, 245.4, 9.6, 11.6 | 9.6 s |
+| release | 0.2–6.8 s | 171.8, 234.3, 316.4, 192.3 | 213.3 s |
+
+Only `runyte` recompiled in every round. The 245 s debug sample waited on
+Cargo's shared package-cache lock while another Cargo ran (its CPU time
+matched the other rounds); the 316 s release sample started at a one-minute
+load of 80. On a quiet start a release rebuild took 172–234 s, close to the
+crate's full release compile: release builds are not incremental and the
+profile links with LTO.
+In development the cost is about ten seconds per commit; a release binary
+rebuilt after each commit pays about three to four minutes. Raw samples:
+[rebuild cost](../../benchmarks/results/verified-keymaps-build-identity-rebuild-2026-12-06.json).
+
 ## 2026-12-05 — Vim-style preset
 
 [PR #207](https://github.com/runyte/runyte/pull/207) ships `keys.preset: vim`
@@ -101,7 +157,7 @@ copied unmodified from the run's artifacts, with
 holding the commits, runner details and binary hashes. Absolute times do not
 compare with the x86-64 host.
 
-## 2026-12-04 — Cross-process keymap verification (in progress)
+## 2026-12-04 — Cross-process keymap verification
 
 [PR #204](https://github.com/runyte/runyte/pull/204) remembers only raw-clean
 flow verification across both fast-pane variants and all intermediate candidates.

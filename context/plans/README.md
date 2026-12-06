@@ -29,12 +29,12 @@ Current desktop ownership, supported behavior and measurements are recorded in
 [document preview reference](../reference/native-document-preview.md) retaining
 its rendering and asset limits.
 
-Active work:
-
-- [Verified keymap cache](active/PLAN_VERIFIED_KEYMAP_CACHE.md): remember clean
-  flow verification across processes ([#203](https://github.com/runyte/runyte/issues/203)).
-
 The retained completed records cover:
+
+- [Verified keymap cache](completed/PLAN_VERIFIED_KEYMAP_CACHE.md): a bounded
+  per-user marker that lets later processes trust a keymap whose mode flow was
+  verified clean for the same build and configuration
+  ([#203](https://github.com/runyte/runyte/issues/203)). Archived 2026-12-06.
 
 - [Vim-style preset](completed/PLAN_VIM_PRESET.md): the embedded
   `keys.preset: vim` with Visual-block, exclusive motions, counted edits and

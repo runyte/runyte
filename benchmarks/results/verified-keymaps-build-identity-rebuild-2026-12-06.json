@@ -1,0 +1,186 @@
+{
+  "description": "Rebuild caused by a commit-only change. build.rs embeds the Git commit in RUNYTE_BUILD_ID, which src/verified_keymaps.rs reads, so a new HEAD recompiles the runyte library crate and relinks the runyte binary. Each round times a build with no change, then an empty commit on a detached scratch worktree (never pushed) and the rebuild it causes. Separate CARGO_TARGET_DIR; initial full builds were untimed.",
+  "collected": "2026-12-06",
+  "source_commit": "d54789bc",
+  "host": {
+    "cpu": "AMD Ryzen AI 9 365 (20 logical CPUs)",
+    "memory_gib": 27,
+    "os": "Linux x86-64",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "conditions": "Shared development machine. Another agent ran Cargo builds and tests during some rounds; load_1m_before records the one-minute load average when each sample started.",
+  "untimed_initial_build_seconds": {
+    "debug": 64,
+    "release": 234
+  },
+  "summary": {
+    "debug_commit_only_wall_seconds": [
+      9.004,
+      9.606,
+      245.446,
+      9.646,
+      11.554
+    ],
+    "debug_commit_only_median_wall_seconds": 9.65,
+    "debug_unchanged_wall_seconds_max": 0.379,
+    "release_commit_only_wall_seconds": [
+      171.779,
+      234.3,
+      316.419,
+      192.325
+    ],
+    "release_commit_only_median_wall_seconds": 213.31
+  },
+  "debug": {
+    "profile": "debug",
+    "command": "cargo build --locked --bin runyte",
+    "samples": [
+      {
+        "round": 0,
+        "unchanged": {
+          "wall_seconds": 0.209,
+          "cpu_seconds": 0.206,
+          "load_1m_before": 3.68,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 9.004,
+          "cpu_seconds": 11.505,
+          "load_1m_before": 3.68,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      },
+      {
+        "round": 1,
+        "unchanged": {
+          "wall_seconds": 0.237,
+          "cpu_seconds": 0.21,
+          "load_1m_before": 3.79,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 9.606,
+          "cpu_seconds": 11.651,
+          "load_1m_before": 3.79,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      },
+      {
+        "round": 2,
+        "unchanged": {
+          "wall_seconds": 0.229,
+          "cpu_seconds": 0.184,
+          "load_1m_before": 4.05,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 245.446,
+          "cpu_seconds": 20.583,
+          "load_1m_before": 4.05,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ],
+          "note": "Wall time includes waiting for Cargo's shared package-cache lock while another agent's Cargo ran; CPU time is in line with the other rounds."
+        }
+      },
+      {
+        "round": 3,
+        "unchanged": {
+          "wall_seconds": 0.379,
+          "cpu_seconds": 0.231,
+          "load_1m_before": 66.75,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 9.646,
+          "cpu_seconds": 11.752,
+          "load_1m_before": 61.64,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      },
+      {
+        "round": 4,
+        "unchanged": {
+          "wall_seconds": 0.334,
+          "cpu_seconds": 0.189,
+          "load_1m_before": 57.02,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 11.554,
+          "cpu_seconds": 13.186,
+          "load_1m_before": 52.62,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      }
+    ]
+  },
+  "release": {
+    "profile": "release",
+    "command": "cargo build --locked --bin runyte --release",
+    "samples": [
+      {
+        "round": 0,
+        "unchanged": {
+          "wall_seconds": 171.779,
+          "cpu_seconds": 290.946,
+          "load_1m_before": 6.26,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ],
+          "note": "Not an unchanged build: the five debug-round commits followed the initial release build, so the build script saw a new HEAD and this sample is a commit-only release rebuild."
+        },
+        "commit_only": {
+          "wall_seconds": 234.3,
+          "cpu_seconds": 316.536,
+          "load_1m_before": 1.85,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      },
+      {
+        "round": 1,
+        "unchanged": {
+          "wall_seconds": 6.754,
+          "cpu_seconds": 0.401,
+          "load_1m_before": 70.63,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 316.419,
+          "cpu_seconds": 386.017,
+          "load_1m_before": 80.03,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      },
+      {
+        "round": 2,
+        "unchanged": {
+          "wall_seconds": 0.173,
+          "cpu_seconds": 0.174,
+          "load_1m_before": 13.71,
+          "compiled": []
+        },
+        "commit_only": {
+          "wall_seconds": 192.325,
+          "cpu_seconds": 321.402,
+          "load_1m_before": 13.71,
+          "compiled": [
+            "Compiling runyte v0.4.5"
+          ]
+        }
+      }
+    ]
+  }
+}
