@@ -1206,6 +1206,7 @@ fn git_refresh_follows_the_repository_that_owns_the_project() {
     let parent = super::language::temporary("git-nested");
     let project = parent.join("project");
     fs::create_dir_all(&project).unwrap();
+    let _removed = RemovedOnDrop(parent.clone());
     let parent = parent.canonicalize().unwrap();
     #[cfg(windows)]
     let parent = crate::windows_fs::ordinary_working_directory(&parent).unwrap();
@@ -1257,7 +1258,15 @@ fn git_refresh_follows_the_repository_that_owns_the_project() {
         "{}",
         app.status
     );
-    fs::remove_dir_all(parent).unwrap();
+}
+
+/// Removes a fixture directory however the test that made it ends.
+struct RemovedOnDrop(std::path::PathBuf);
+
+impl Drop for RemovedOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// `:git-cancel` on the discovery a refresh starts with stops the refresh;
@@ -1463,4 +1472,106 @@ fn a_late_merge_in_a_replaced_repository_does_not_restore_its_conflicts() {
     assert_eq!(app.git.repository(), Some(&nested));
     assert!(app.merge_ui.inventory.is_none());
     assert!(app.merge_ui.conflict_buffer.is_none());
+}
+
+/// A `:git-refresh` whose look cannot be queued says nothing about the
+/// attached repository: it stays attached and usable, with no failure
+/// latched over it, and the refresh can simply be asked for again.
+#[test]
+fn a_rediscovery_the_queue_rejects_keeps_the_attached_repository() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    let (service, paused) = GitServiceHandle::saturated_for_test();
+    app.attach_git_service(service);
+    paused.next_operation();
+    app.execute_command("git-refresh").unwrap();
+    let discovery = GitOperation::Discover {
+        start: app.project_root.clone(),
+    };
+    let repository = Repository::new(std::env::temp_dir().join("runyte-busy"));
+    answer(
+        &mut app,
+        1,
+        discovery,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(app.git_state.discovery_error().is_none());
+
+    app.execute_command("git-refresh").unwrap();
+
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(app.git_state.discovery_complete());
+    assert!(
+        app.status.contains("could not be queued")
+            && app.status.contains("the attached repository is unchanged"),
+        "{}",
+        app.status
+    );
+    assert!(app.command_capabilities().git_project.is_available());
+    assert!(refresh_available(&app));
+}
+
+/// A read of the parent that fails or is cancelled after a nested repository
+/// replaced it reports nothing and leaves the nested repository's state
+/// alone: no stale mark, no refresh asked for on its account.
+#[test]
+fn late_failures_in_a_replaced_repository_are_not_reported() {
+    let parent = Repository::new(std::env::temp_dir());
+    let (mut app, operations, _) = attached_with_log_view(&parent);
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    let nested = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(nested.clone()))),
+    );
+    while operations.try_recv().is_ok() {}
+    app.apply_repository_snapshot(empty_snapshot(&nested, 1), true, false);
+    let status = app.status.clone();
+
+    answer(
+        &mut app,
+        3,
+        GitOperation::Refresh {
+            repository: parent.clone(),
+            spec: RefreshSpec::default(),
+        },
+        Err(GitError::Failed {
+            command: "git status".to_owned(),
+            code: Some(128),
+            signal: None,
+            stderr: "not a git repository".to_owned(),
+        }),
+    );
+    assert_eq!(app.status, status);
+    assert!(!app.status_error);
+    assert!(!app.git_state.snapshot_stale());
+
+    for state in [
+        GitServiceState::Cancelled,
+        GitServiceState::CompletedWithUncertainState,
+    ] {
+        app.apply_git_service_event(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(4),
+            operation: GitOperation::Refresh {
+                repository: parent.clone(),
+                spec: RefreshSpec::default(),
+            },
+            result: Box::new(Err(GitError::Cancelled {
+                command: "git status".to_owned(),
+            })),
+            state,
+            coalesced: false,
+        });
+    }
+    assert_eq!(app.status, status);
+    assert!(!app.git_state.snapshot_stale());
+    assert!(
+        operations.try_recv().is_err(),
+        "nothing is refreshed for a repository no longer attached"
+    );
+    assert_eq!(app.git.repository(), Some(&nested));
 }

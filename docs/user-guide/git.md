@@ -847,7 +847,8 @@ starts. If the project is not in one, Git commands are unavailable and report
 **A repository that changes.** Runyte uses the nearest repository that
 contains the project root, which can be a parent of the project. Once it has
 found one, only `:git-refresh` (`Space g r`) looks again: it finds the
-repository first, then re-reads it.
+repository first, then re-reads it. `:reload` in the changed-file list does
+the same.
 
 - **Deleted.** After `rm -rf .git`, the project is treated as if it had been
   found outside Git: no branch, `Space g` dimmed, and the root watched for
@@ -856,12 +857,14 @@ repository first, then re-reads it.
   repository, the new, nearer repository is used. Deleting it again goes back
   to the parent.
 - **Views of the old repository close.** This covers the branch, log, stash,
-  worktree, blame, commit and diff views. The changed-file list shows the new
-  repository's files, or closes when there is none. A commit message you are
-  writing stays open.
+  worktree, blame, commit and diff views. A side-by-side comparison closes as
+  `:diff-off` closes it, giving back the pane it split. The changed-file list
+  shows the new repository's files, or closes when there is none. A commit
+  message you are writing stays open.
 - **A failed look** lets go of the repository, as a failed look at startup
-  does, until `:git-refresh` succeeds. Stopping the look with `:git-cancel`
-  keeps the repository as it was.
+  does, until `:git-refresh` succeeds. Stopping the look with `:git-cancel`,
+  or a look that cannot start because Git is busy, keeps the repository as it
+  was.
 - Automatic refresh never switches repositories. After `rm -rf .git` it
   reports the failed read and keeps showing the last known state, so run
   `:git-refresh` after changing which repository the project is in.

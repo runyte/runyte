@@ -443,15 +443,26 @@ impl App {
                     );
                     return None;
                 }
+                // A look that never started says nothing about the attached
+                // repository, which stays as it was, with no failure latched
+                // over it: latching one would refuse every command on a
+                // repository that is still attached and still refreshed.
+                let rediscovering = discovering && self.git.repository().is_some();
                 if discovering {
                     self.git_state.discovery_complete = true;
+                }
+                if discovering && !rediscovering {
                     // A full or disconnected queue must not leave discovery
                     // pending forever or erase the failure being retried.
                     self.git_state
                         .discovery_error
                         .get_or_insert_with(|| error.clone());
                 }
-                let message = if discovering {
+                let message = if rediscovering {
+                    format!(
+                        "Git repository discovery could not be queued: {error}; the attached repository is unchanged"
+                    )
+                } else if discovering {
                     format!(
                         "Git repository discovery could not be queued: {error}; use :git-refresh to retry"
                     )
@@ -723,13 +734,11 @@ impl App {
         self.config.git.refresh_interval_seconds
     }
 
-    /// Whether `workdir` is the attached repository's, so a snapshot of it
-    /// is one the editor applied rather than dropped as describing a
-    /// repository `:git-refresh` has since let go of.
-    pub(crate) fn git_attached_to(&self, workdir: &std::path::Path) -> bool {
-        self.git
-            .repository()
-            .is_some_and(|repository| repository.workdir() == workdir)
+    /// The attached repository, which the persistent-session host compares
+    /// with an operation's to tell a result the editor applied from one it
+    /// dropped as describing a repository `:git-refresh` has since let go of.
+    pub(crate) fn git_repository(&self) -> Option<&Repository> {
+        self.git.repository()
     }
 
     pub fn git_monitor_repository(&self) -> Option<Repository> {
@@ -812,6 +821,29 @@ impl App {
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
+        // A comparison opened as a temporary split is collapsed as `:diff-off`
+        // would, so its extra pane goes and the survivor returns to what the
+        // pair replaced, rather than leaving two panes behind once its sides
+        // close.
+        let comparisons = self
+            .diffs
+            .iter()
+            .filter(|session| {
+                session.pane_close_return().is_some()
+                    && views.iter().any(|buffer| session.has_buffer(*buffer))
+            })
+            .map(|session| {
+                let panes = session.panes();
+                if panes.contains(&self.active_pane) {
+                    self.active_pane
+                } else {
+                    panes[0]
+                }
+            })
+            .collect::<Vec<_>>();
+        for pane in comparisons {
+            let _ = self.close_temporary_comparison(pane);
+        }
         for buffer in views {
             self.close_buffer(buffer);
         }
@@ -1037,10 +1069,23 @@ impl App {
                 if !self.accept_deletion_preflight(id, &operation, result.as_ref().as_ref().ok()) {
                     return;
                 }
-                if matches!(
-                    state,
-                    GitServiceState::Cancelled | GitServiceState::CompletedWithUncertainState
-                ) {
+                // A read of a repository `:git-refresh` has since let go of,
+                // whatever its outcome, would reopen views just closed,
+                // install another index's bases as gutter marks, offer rows
+                // that act on the repository attached now, or report a
+                // failure of, and mark stale, a repository no longer shown.
+                // Only its bookkeeping is finished. A mutation already
+                // happened, so its result is still reported.
+                let detached = !operation.is_mutation()
+                    && operation
+                        .repository()
+                        .is_some_and(|repository| self.git.repository() != Some(repository));
+                if !detached
+                    && matches!(
+                        state,
+                        GitServiceState::Cancelled | GitServiceState::CompletedWithUncertainState
+                    )
+                {
                     self.git_state.snapshot_stale = true;
                     let _ = self.request_git_refresh();
                 }
@@ -1056,18 +1101,7 @@ impl App {
                     return;
                 }
                 match *result {
-                    // A read of a repository `:git-refresh` has since let go
-                    // of would reopen views just closed, install another
-                    // index's bases as gutter marks, or offer rows that act
-                    // on the repository attached now. Only its bookkeeping is
-                    // finished. A mutation already happened, so its result
-                    // is still reported.
-                    Ok(_)
-                        if !operation.is_mutation()
-                            && operation.repository().is_some_and(|repository| {
-                                self.git.repository() != Some(repository)
-                            }) =>
-                    {
+                    _ if detached => {
                         self.git_state.commit_messages.remove(&id);
                         self.network_request_failed(id);
                         self.merge_request_failed(id);
