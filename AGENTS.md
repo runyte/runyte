@@ -407,3 +407,65 @@ When a change can affect the desktop edition, also run:
 cargo clippy -p runyte-native -p runyte-desktop -p runyte-preview --all-targets -- -D warnings
 cargo test -p runyte-native -p runyte-desktop -p runyte-preview
 ```
+
+An agent runs these through `contrib/agent cargo`, as described below.
+
+## Parallel agent work
+
+Compiling and testing this workspace is what exhausts a machine: linking the
+debug test binaries takes gigabytes of memory, their output takes tens of
+gigabytes of disk, and two builds at once can stall the machine. Reading code,
+reasoning, and running external oracles cost little. Work spread over several
+agents runs the second kind in parallel and builds one at a time.
+
+- One orchestrating agent talks to the person. It splits the work, dispatches
+  subagents, reviews their commits, merges into `dev`, pushes, opens pull
+  requests, and writes issues and comments. It gathers the subagents' design
+  questions and puts them to the person together. Subagents report to the
+  orchestrator; they do not push, merge, or write on GitHub, and they keep
+  their slot until the orchestrator says their branch is merged.
+- A task moves through research, implementation, build and test, review, and
+  merge. Research (the issue and its discussion, the code, oracles such as
+  `vim --clean`, a written plan with its open questions) runs no build, so
+  research and editing may run in parallel freely. Every cargo command goes
+  through `contrib/agent cargo …`, which waits for the build lock shared by
+  all of the person's sessions on the machine and applies the limits in
+  `.agents/machine.env`; `cargo fmt` compiles nothing and does not wait. Run
+  it in the background when the wait could outlast a command timeout.
+  `contrib/agent status` shows who holds the lock and which slots are in use.
+  However the runner ends, whether by a signal, a kill, or a harness timeout,
+  every process left in the build's process group is killed before the lock is
+  free; one that starts a session of its own, as terminal sessions and
+  persistent-session hosts do, may run on. Cargo reads its input from
+  `/dev/null`, so the runner is for non-interactive commands.
+  Worktrees run the main checkout's copy of `contrib/agent`.
+- `.agents/` is Git-ignored and holds this machine's agent state:
+  `machine.env`, the target directories, and the worktree slots. When
+  `.agents/machine.env` is missing, run `contrib/agent init`, show the person
+  the values it measured, and start no parallel work until they accept or
+  adjust them.
+- Implementation happens in a worktree slot, `.agents/worktrees/slot-N`,
+  claimed with `contrib/agent slot N <branch>` and freed with
+  `contrib/agent release N` once the branch is merged; `release` keeps a
+  branch that the main checkout's branch (`dev`) does not contain. The
+  orchestrator assigns slots. Subagents build only in their slot; the
+  orchestrator builds the integrated `dev` in the main checkout. Never use
+  `git stash`: all worktrees share one stash.
+- Each worktree builds into its own directory under `.agents/target`: `main`
+  for the main checkout and `wt-<name>` for the others, after git's own unique
+  name for the worktree. Never point two worktrees at one target directory:
+  cargo identifies this workspace's crates by their path inside the
+  workspace, so it can treat another worktree's binaries as up to date and run
+  them. A slot keeps its name, so its build output is reused from task to
+  task, and disk use grows with the worktrees that build: the slots and the
+  main checkout.
+- Tasks that change the same files run in sequence. Frequent collisions are
+  `src/keymap/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
+  lists, and the action inventory counts in `src/app/tests/commands.rs` and
+  `src/key_hints.rs`. Merges into `dev` are fast-forward and one at a time; a
+  branch based on an older `dev` rebases and passes its checks again before
+  review.
+- Iterate with targeted tests. Run the full checks above once per branch, and
+  the desktop checks once on the integrated `dev`.
+- Keep scratch output small. `RUNYTE_AGENT_TMP` in `machine.env` records
+  whether `/tmp` is backed by memory.
