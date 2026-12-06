@@ -73,6 +73,21 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
+In Normal mode, `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as
+words, and cross rows that hold only spaces or tabs. So do `b` and `B` after
+an operator: `db` from the start of a row onto an empty row deletes that row,
+and `cb` there replaces it. Visual mode keeps Runyte's word walk for `w`,
+`W`, `b` and `B`, which steps over empty rows.
+
+`e`, `E`, `ge` and `gE` reach the same place in Normal mode, in Visual mode
+and after an operator, so `de` deletes through the word end even when it lies
+on a later row. The word motions and the operators' `w` read words as Vim
+does: a carriage return inside a row, a vertical tab, a form feed and a
+next-line character (U+0085) are punctuation, and a zero-width space is
+blank, where Runyte's preset reads the first four as whitespace and the last
+as punctuation. Visual-mode `w`, `W`, `b` and `B` and the word objects `iw`,
+`aw`, `iW` and `aW` still read words Runyte's way.
+
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,
 leaving it intact. Counts apply to the word motion in either case. The
@@ -88,6 +103,18 @@ details follow Vim:
   a later row, it replaces the rows from the starting row's first column, as
   `cc` does. This matches Vim with `autoindent` off; with it on, as in
   Neovim by default, the indentation is kept.
+
+The other operators (`dw`, `yw`, `>w`, `g~w` and so on, and their `W` forms)
+take `w` as Vim does under an operator:
+
+- The last counted word stops at the end of its row, so `dw` on a row's last
+  word deletes to the end of the row and keeps the line break and the next
+  row. Earlier counts cross rows, and each empty row counts as a word.
+- `dw` on an empty row deletes the row, unless it is the last row.
+- A `d` that spans rows, starts at or before the first non-blank of its row
+  and leaves only blanks after it deletes the rows whole: `d2w` at the start
+  of `foo` on rows `foo` and `bar` deletes both rows. `y2w` there yanks the
+  same text as characters, as Vim does.
 
 #### Visual-block
 

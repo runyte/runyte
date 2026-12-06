@@ -1195,6 +1195,14 @@ enum Motion {
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    /// Vim's Normal-mode `w`, `b`, `W` and `B`, which stop on empty rows.
+    WordOrEmptyRowForward,
+    WordOrEmptyRowBack,
+    LongWordOrEmptyRowForward,
+    LongWordOrEmptyRowBack,
+    /// Vim's `e` and `E`, which read words with Vim's blanks.
+    WordEndForward,
+    LongWordEndForward,
     NextParagraphBoundary,
     PreviousParagraphBoundary,
     NextParagraph,

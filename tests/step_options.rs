@@ -221,6 +221,89 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![0],
             "two\n",
         ),
+        // Out of words, an exclusive word motion ends past the last
+        // character, so the operand takes it and keeps the final line break.
+        (
+            "[{action: move-word-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![4],
+            "one \n",
+        ),
+        (
+            "[{action: move-long-word-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two",
+            vec![4],
+            "one ",
+        ),
+        // The Vim preset's word motions that stop on empty rows end the same
+        // way, and an operand that ends at a later row's first column ends
+        // with the previous row, linewise from indentation.
+        (
+            "[{action: move-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![4],
+            "one \n",
+        ),
+        (
+            "[{action: move-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "one\n\ntwo\n",
+            vec![0],
+            "\ntwo\n",
+        ),
+        (
+            "[{action: move-long-word-or-empty-row-forward, extend: true, exclusive: true}, cut-selection]",
+            "x one\n\ntwo\n",
+            vec![2],
+            "x \n\ntwo\n",
+        ),
+        (
+            "[{action: move-long-word-or-empty-row-backward, extend: true, exclusive: true}, cut-selection]",
+            "a-b\n\nc\n",
+            vec![5],
+            "a-b\nc\n",
+        ),
+        (
+            "[{action: move-word-or-empty-row-backward, count: 2, extend: true, exclusive: true}, cut-selection]",
+            "x a\n\nb\n",
+            vec![5],
+            "x \nb\n",
+        ),
+        // The word end scan stops on the combining mark; the destination is
+        // the whole `e\u{301}` a caret `e` lands on, so the operand ends
+        // before it rather than splitting it.
+        (
+            "[{action: move-word-end, extend: true, exclusive: true}, cut-selection]",
+            "ae\u{301} b\n",
+            vec![0],
+            "e\u{301} b\n",
+        ),
+        // The Vim preset's word end reads words as Vim does, so it stops on
+        // a vertical tab and keeps a form feed inside a WORD; out of words, it
+        // ends past the last character.
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "ab\u{b}cd\n",
+            vec![1],
+            "a\u{b}cd\n",
+        ),
+        (
+            "[{action: move-long-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "x a\u{c}b\n",
+            vec![2],
+            "x b\n",
+        ),
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "one two\n",
+            vec![6],
+            "one tw\n",
+        ),
+        (
+            "[{action: move-word-end-forward, extend: true, exclusive: true}, cut-selection]",
+            "ae\u{301} b\n",
+            vec![0],
+            "e\u{301} b\n",
+        ),
         (
             "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
             "abcd\n",

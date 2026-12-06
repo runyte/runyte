@@ -845,6 +845,12 @@ impl App {
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd
+            | Command::MoveWordOrEmptyRowForward
+            | Command::MoveWordOrEmptyRowBackward
+            | Command::MoveLongWordOrEmptyRowForward
+            | Command::MoveLongWordOrEmptyRowBackward
+            | Command::MoveWordEndForward
+            | Command::MoveLongWordEndForward
             | Command::GotoNextParagraph
             | Command::GotoPreviousParagraph
             | Command::PageUp
@@ -865,12 +871,22 @@ impl App {
                     Command::MoveFirstNonWhitespace => ReviewMotion::FirstNonWhitespace,
                     Command::MoveFileStart => ReviewMotion::FileStart,
                     Command::MoveFileEnd => ReviewMotion::FileEnd,
-                    Command::MoveWordForward => ReviewMotion::WordForward,
-                    Command::MoveWordBackward => ReviewMotion::WordBackward,
-                    Command::MoveWordEnd => ReviewMotion::WordEnd,
-                    Command::MoveLongWordForward => ReviewMotion::LongWordForward,
-                    Command::MoveLongWordBackward => ReviewMotion::LongWordBackward,
-                    Command::MoveLongWordEnd => ReviewMotion::LongWordEnd,
+                    Command::MoveWordForward | Command::MoveWordOrEmptyRowForward => {
+                        ReviewMotion::WordForward
+                    }
+                    Command::MoveWordBackward | Command::MoveWordOrEmptyRowBackward => {
+                        ReviewMotion::WordBackward
+                    }
+                    Command::MoveWordEnd | Command::MoveWordEndForward => ReviewMotion::WordEnd,
+                    Command::MoveLongWordForward | Command::MoveLongWordOrEmptyRowForward => {
+                        ReviewMotion::LongWordForward
+                    }
+                    Command::MoveLongWordBackward | Command::MoveLongWordOrEmptyRowBackward => {
+                        ReviewMotion::LongWordBackward
+                    }
+                    Command::MoveLongWordEnd | Command::MoveLongWordEndForward => {
+                        ReviewMotion::LongWordEnd
+                    }
                     Command::GotoNextParagraph => ReviewMotion::NextParagraph,
                     Command::GotoPreviousParagraph => ReviewMotion::PreviousParagraph,
                     Command::PageUp => ReviewMotion::PageUp,

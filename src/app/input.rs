@@ -4890,12 +4890,36 @@ impl App {
             Command::SelectWordForChange | Command::SelectLongWordForChange => {
                 self.select_words_for_change(command == Command::SelectLongWordForChange, count);
             }
+            Command::SelectWordForOperator
+            | Command::SelectLongWordForOperator
+            | Command::SelectWordForDelete
+            | Command::SelectLongWordForDelete => self.select_words_for_operator(
+                matches!(
+                    command,
+                    Command::SelectLongWordForOperator | Command::SelectLongWordForDelete
+                ),
+                count,
+                matches!(
+                    command,
+                    Command::SelectWordForDelete | Command::SelectLongWordForDelete
+                ),
+            ),
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
             Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
             Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
             Command::MoveLongWordForward => self.word_motion(Motion::LongWordForward, command),
             Command::MoveLongWordBackward => self.word_motion(Motion::LongWordBack, command),
             Command::MoveLongWordEnd => self.word_motion(Motion::LongWordEnd, command),
+            Command::MoveWordOrEmptyRowForward => {
+                self.vim_forward_word_motion(Motion::WordOrEmptyRowForward);
+            }
+            Command::MoveWordOrEmptyRowBackward => self.motion(Motion::WordOrEmptyRowBack),
+            Command::MoveLongWordOrEmptyRowForward => {
+                self.vim_forward_word_motion(Motion::LongWordOrEmptyRowForward);
+            }
+            Command::MoveLongWordOrEmptyRowBackward => {
+                self.motion(Motion::LongWordOrEmptyRowBack);
+            }
             Command::GotoNextParagraphBoundary => self.motion(Motion::NextParagraphBoundary),
             Command::GotoPreviousParagraphBoundary => {
                 self.motion(Motion::PreviousParagraphBoundary)
@@ -4964,6 +4988,10 @@ impl App {
             Command::ToggleCase => self.toggle_case(),
             Command::Lowercase => self.change_case(Some(false)),
             Command::Uppercase => self.change_case(Some(true)),
+            Command::MoveWordEndForward => self.vim_forward_word_motion(Motion::WordEndForward),
+            Command::MoveLongWordEndForward => {
+                self.vim_forward_word_motion(Motion::LongWordEndForward);
+            }
             Command::MoveWordEndBackward => self.motion(Motion::WordEndBackward),
             Command::MoveLongWordEndBackward => self.motion(Motion::LongWordEndBackward),
             Command::CutCharacters => self.cut_characters(count, false),
@@ -6949,6 +6977,10 @@ impl App {
                 | EditorCommand::SelectAroundTag
                 | EditorCommand::SelectWordForChange
                 | EditorCommand::SelectLongWordForChange
+                | EditorCommand::SelectWordForOperator
+                | EditorCommand::SelectLongWordForOperator
+                | EditorCommand::SelectWordForDelete
+                | EditorCommand::SelectLongWordForDelete
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
