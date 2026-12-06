@@ -768,7 +768,9 @@ impl App {
             } else {
                 word_forward_kind(buffer, range.head, long, WordMotionEnd::Exclusive)
             };
-            range.extend_to(head)
+            // The scans read code points; the head rests on a character,
+            // as `move_offset` leaves it.
+            range.extend_to(buffer.grapheme_floor(head))
         });
         let pane = self.active_mut();
         pane.preserve_scroll = false;

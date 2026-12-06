@@ -235,6 +235,15 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![4],
             "one ",
         ),
+        // The word end scan stops on the combining mark; the destination is
+        // the whole `e\u{301}` a caret `e` lands on, so the operand ends
+        // before it rather than splitting it.
+        (
+            "[{action: move-word-end, extend: true, exclusive: true}, cut-selection]",
+            "ae\u{301} b\n",
+            vec![0],
+            "e\u{301} b\n",
+        ),
         (
             "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
             "abcd\n",
