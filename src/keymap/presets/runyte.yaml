@@ -628,7 +628,11 @@ keys:
         role: compatibility
       Ctrl-w p:
         steps:
-          - previous-destination
+          - pane-floating-toggle-all
+        role: compatibility
+      Ctrl-w P:
+        steps:
+          - pane-floating-new
         role: compatibility
       Ctrl-w a:
         steps:
@@ -646,6 +650,9 @@ keys:
       Space b n: new-buffer
       Space t t: terminal-open-list
       Space t n: terminal-open
+      Space t f: terminal-floating-toggle
+      Space t N: terminal-floating-new
+      Space t c: terminal-floating-next
       Space t q: terminal-leave
       Space t r: terminal-rename
       Space t y: terminal-copy-output
@@ -750,14 +757,6 @@ keys:
       Space x ] f: goto-next-syntax-function
       Space x ] c: goto-next-syntax-class
       Space x ] p: goto-next-syntax-parameter
-      Ctrl-w w:
-        steps:
-          - pane-next
-        role: compatibility
-      Ctrl-w Ctrl-w:
-        steps:
-          - pane-next
-        role: compatibility
       Ctrl-w x:
         steps:
           - pane-swap
@@ -816,7 +815,7 @@ keys:
         role: compatibility
       Ctrl-w t:
         steps:
-          - terminal-open
+          - terminal-floating-toggle
         role: compatibility
       Ctrl-w h:
         steps:
@@ -1060,7 +1059,11 @@ keys:
         role: compatibility
       Ctrl-w p:
         steps:
-          - previous-destination
+          - pane-floating-toggle-all
+        role: compatibility
+      Ctrl-w P:
+        steps:
+          - pane-floating-new
         role: compatibility
       Ctrl-w a:
         steps:
@@ -1068,14 +1071,6 @@ keys:
         role: compatibility
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
-      Ctrl-w w:
-        steps:
-          - pane-next
-        role: compatibility
-      Ctrl-w Ctrl-w:
-        steps:
-          - pane-next
-        role: compatibility
       Ctrl-w x:
         steps:
           - pane-swap
@@ -1405,6 +1400,7 @@ keys:
       Space c p: terminal-clipboard-paste-text
       Space c P: terminal-clipboard-paste-text
     terminal-insert: &id001
+      Ctrl-w t: terminal-floating-toggle
       Ctrl-w v:
         steps:
           - pane-split-vertical

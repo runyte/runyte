@@ -42,6 +42,34 @@ const MODES: [Mode; 6] = [
     Mode::List,
 ];
 
+/// Where a namespace check applies, spelled as configuration spells it: the
+/// named mode a buffer type's role resolves to, when there is a mode graph.
+fn namespace_place(
+    overrides: &super::effective::Overrides,
+    mode: Mode,
+    scope: BindingScope,
+) -> String {
+    let role = match mode {
+        Mode::Normal => "normal",
+        Mode::Select => "select",
+        Mode::Insert => "insert",
+        Mode::Replace => "replace",
+        Mode::Command => "command",
+        Mode::List => "list",
+    };
+    let buffer_type = super::named::buffer_type(scope);
+    let named = overrides.1.as_ref().and_then(|tables| {
+        tables
+            .mode_for(mode, scope)
+            .and_then(|id| tables.graph.get(id))
+            .map(|named| named.name().to_owned())
+    });
+    match named {
+        Some(name) => format!("in mode {name}, the {role} role of buffer type {buffer_type}"),
+        None => format!("in {role} {buffer_type}"),
+    }
+}
+
 pub fn validate(
     bindings: &[Binding],
     namespaces: &[BindingNamespace],
@@ -53,6 +81,79 @@ pub fn validate(
         actions,
         &super::effective::Overrides::default(),
     )
+}
+
+/// The bindings whose advertised alias does not reach their command, as
+/// pairs of the binding's sequence and the alias: the alias part of
+/// [`with_input_policy`] alone, for removing such advertisements without
+/// validating everything else again.
+pub(super) fn broken_aliases(
+    bindings: &[Binding],
+    overrides: &super::effective::Overrides,
+) -> HashSet<(KeySequence, KeySequence)> {
+    let mut views: HashMap<(Mode, BindingScope), Vec<usize>> = HashMap::new();
+    alias_violations(bindings, overrides, |mode, scope| {
+        views
+            .entry((mode, scope))
+            .or_insert_with(|| super::effective::indices(bindings, overrides, mode, scope))
+            .iter()
+            .map(|&index| &bindings[index])
+            .collect::<Vec<_>>()
+            .into_iter()
+    })
+    .into_iter()
+    .filter_map(
+        |violation| match <[KeySequence; 2]>::try_from(violation.sequences) {
+            Ok([sequence, alias]) => Some((sequence, alias)),
+            Err(_) => None,
+        },
+    )
+    .collect()
+}
+
+/// An alias advertises another spelling of its binding's command in each of
+/// its modes, so it must reach that command there.
+fn alias_violations<'a, V: Iterator<Item = &'a Binding>>(
+    bindings: &[Binding],
+    overrides: &super::effective::Overrides,
+    mut view: impl FnMut(Mode, BindingScope) -> V,
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for binding in bindings {
+        let Some(alias) = &binding.alias else {
+            continue;
+        };
+        for &mode in binding.alias_modes.unwrap_or(binding.modes) {
+            if overrides
+                .1
+                .as_ref()
+                .is_some_and(|tables| tables.mode_for(mode, binding.scope).is_none())
+            {
+                continue;
+            }
+            let reached = view(mode, binding.scope)
+                .find(|candidate| candidate.sequence == *alias)
+                .map(|candidate| candidate.target);
+            if reached != Some(binding.target)
+                && !overrides.affects(mode, binding.scope, alias, false)
+            {
+                violations.push(Violation {
+                    named_mode: None,
+                    kind: ViolationKind::AliasBroken,
+                    mode,
+                    scope: binding.scope,
+                    sequences: vec![binding.sequence.clone(), alias.clone()],
+                    message: format!(
+                        "{} advertises alias {}, which does not reach {}",
+                        binding.sequence,
+                        alias,
+                        binding.target.name()
+                    ),
+                });
+            }
+        }
+    }
+    violations
 }
 
 pub(super) fn with_overrides(
@@ -83,9 +184,10 @@ pub(super) fn with_input_policy(
     if let Some(tables) = &overrides.1 {
         let mut owners = HashSet::new();
         for binding in bindings {
-            if let Some(owner) = &binding.binding_mode
-                && !owners.insert((owner, &binding.sequence))
-            {
+            for owner in binding.owners() {
+                if owners.insert((owner, &binding.sequence)) {
+                    continue;
+                }
                 violations.push(Violation {
                     named_mode: tables.graph.id(owner),
                     kind: ViolationKind::DuplicateEffectiveSequence,
@@ -336,7 +438,11 @@ pub(super) fn with_input_policy(
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("namespace {} is executable", namespace.sequence),
+                    message: format!(
+                        "namespace {} is executable {}",
+                        namespace.sequence,
+                        namespace_place(overrides, mode, namespace.scope)
+                    ),
                 });
             } else if !descendant
                 && !overrides.affects(mode, namespace.scope, &namespace.sequence, true)
@@ -347,47 +453,19 @@ pub(super) fn with_input_policy(
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("namespace {} has no reachable binding", namespace.sequence),
-                });
-            }
-        }
-    }
-
-    for binding in bindings {
-        let Some(alias) = &binding.alias else {
-            continue;
-        };
-        for &mode in binding.alias_modes.unwrap_or(binding.modes) {
-            if overrides
-                .1
-                .as_ref()
-                .is_some_and(|tables| tables.mode_for(mode, binding.scope).is_none())
-            {
-                continue;
-            }
-            let reached = views[&(mode, binding.scope)]
-                .iter()
-                .find(|candidate| candidate.sequence == *alias)
-                .map(|candidate| candidate.target);
-            if reached != Some(binding.target)
-                && !overrides.affects(mode, binding.scope, alias, false)
-            {
-                violations.push(Violation {
-                    named_mode: None,
-                    kind: ViolationKind::AliasBroken,
-                    mode,
-                    scope: binding.scope,
-                    sequences: vec![binding.sequence.clone(), alias.clone()],
                     message: format!(
-                        "{} advertises alias {}, which does not reach {}",
-                        binding.sequence,
-                        alias,
-                        binding.target.name()
+                        "namespace {} has no reachable binding {}",
+                        namespace.sequence,
+                        namespace_place(overrides, mode, namespace.scope)
                     ),
                 });
             }
         }
     }
+
+    violations.extend(alias_violations(bindings, overrides, |mode, scope| {
+        views[&(mode, scope)].iter().copied()
+    }));
 
     let mut seen_actions = HashSet::new();
     for action in actions {

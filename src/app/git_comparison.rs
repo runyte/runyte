@@ -36,7 +36,7 @@ impl App {
 
     pub(super) fn open_revision_comparison(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let target = if self.active_buffer().is_git_branches() {
@@ -242,7 +242,12 @@ impl App {
 
     fn comparison_width(&self) -> usize {
         self.areas.get(&self.active_pane).map_or(100, |area| {
-            usize::from(self.pane_chrome(*area).2.width.saturating_sub(6))
+            usize::from(
+                self.pane_chrome(self.active_pane, *area)
+                    .2
+                    .width
+                    .saturating_sub(6),
+            )
         })
     }
 
@@ -434,8 +439,8 @@ impl App {
         }
         // Shared text uses the narrowest visible pane, without alternating layouts.
         let mut widths = std::collections::BTreeMap::<usize, usize>::new();
-        for (pane, area) in &self.areas {
-            let pane = &self.panes[pane];
+        for (pane_id, area) in &self.areas {
+            let pane = &self.panes[pane_id];
             if pane.terminal.is_some()
                 || !self
                     .git_state
@@ -445,7 +450,7 @@ impl App {
             {
                 continue;
             }
-            let width = usize::from(self.pane_chrome(*area).2.width.saturating_sub(6));
+            let width = usize::from(self.pane_chrome(*pane_id, *area).2.width.saturating_sub(6));
             widths
                 .entry(pane.buffer)
                 .and_modify(|old| *old = (*old).min(width))

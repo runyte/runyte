@@ -1,0 +1,157 @@
+{
+  "date": "2026-12-03",
+  "platform": "Linux x86_64",
+  "profile": "debug",
+  "candidate": "a6c2d908",
+  "baseline": "3c3f174d",
+  "load_before_samples": [
+    2.1767578125,
+    6.4990234375,
+    13.2587890625
+  ],
+  "notes": [
+    "Three fresh-process samples after a discarded warm-up.",
+    "Direct compilation bypasses the memo. cached_app constructs the same configuration again within its process.",
+    "Acceptance timings use four test threads and exclude compilation; one before/after pair, not a statistical startup-readiness result.",
+    "Baseline load was sampled during the run, not before it: 2.99, 1.74, 1.07."
+  ],
+  "samples": [
+    [
+      {
+        "case": "empty",
+        "preset_ns": 59452635,
+        "compile_ns": 222046153,
+        "bindings": 744,
+        "app_ns": 2804688,
+        "cached_app_ns": 2258506,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 0,
+        "reload_ns": 296581821,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 260912451,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "stock-without-defaults",
+        "preset_ns": 59452635,
+        "compile_ns": 819376265,
+        "bindings": 740,
+        "app_ns": 1589431683,
+        "cached_app_ns": 1533556,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 354291654,
+        "reload_ns": 245540263,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 250856807,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "preview",
+        "preset_ns": 59452635,
+        "compile_ns": 701629402,
+        "bindings": 748,
+        "app_ns": 1043770053,
+        "cached_app_ns": 2458204,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 384531217,
+        "reload_ns": 949004682,
+        "reload_flow_ns": 52828884,
+        "unchanged_reload_ns": 269573573,
+        "unchanged_reload_flow_ns": 0
+      }
+    ],
+    [
+      {
+        "case": "empty",
+        "preset_ns": 51708367,
+        "compile_ns": 163584901,
+        "bindings": 744,
+        "app_ns": 2173075,
+        "cached_app_ns": 1681176,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 0,
+        "reload_ns": 301374574,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 276247640,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "stock-without-defaults",
+        "preset_ns": 51708367,
+        "compile_ns": 834520162,
+        "bindings": 740,
+        "app_ns": 1621484871,
+        "cached_app_ns": 1631181,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 353157171,
+        "reload_ns": 250749744,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 251993133,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "preview",
+        "preset_ns": 51708367,
+        "compile_ns": 711744780,
+        "bindings": 748,
+        "app_ns": 1068598975,
+        "cached_app_ns": 2559295,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 387483213,
+        "reload_ns": 977724954,
+        "reload_flow_ns": 52582828,
+        "unchanged_reload_ns": 277401239,
+        "unchanged_reload_flow_ns": 0
+      }
+    ],
+    [
+      {
+        "case": "empty",
+        "preset_ns": 45016716,
+        "compile_ns": 157495077,
+        "bindings": 744,
+        "app_ns": 2040365,
+        "cached_app_ns": 1912042,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 0,
+        "reload_ns": 290364215,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 264124459,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "stock-without-defaults",
+        "preset_ns": 45016716,
+        "compile_ns": 815024445,
+        "bindings": 740,
+        "app_ns": 1593699626,
+        "cached_app_ns": 1561059,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 349038100,
+        "reload_ns": 245858294,
+        "reload_flow_ns": 0,
+        "unchanged_reload_ns": 246658275,
+        "unchanged_reload_flow_ns": 0
+      },
+      {
+        "case": "preview",
+        "preset_ns": 45016716,
+        "compile_ns": 709285825,
+        "bindings": 748,
+        "app_ns": 1046939410,
+        "cached_app_ns": 2480135,
+        "cached_app_flow_ns": 0,
+        "compile_flow_ns": 389657390,
+        "reload_ns": 949547648,
+        "reload_flow_ns": 53028661,
+        "unchanged_reload_ns": 269465649,
+        "unchanged_reload_flow_ns": 0
+      }
+    ]
+  ],
+  "acceptance_presets": {
+    "before_seconds": 122.22968994200346,
+    "after_seconds": 7.472006256997702,
+    "passed": 23
+  }
+}

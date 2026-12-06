@@ -18,6 +18,7 @@ import time
 import zlib
 
 from native_readiness import has_debug_witness, painted_host, wait_until
+from native_process import stop_process, wait_pty_exit
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=pathlib.Path, default=pathlib.Path("target/debug/runyte-desktop"))
@@ -1038,10 +1039,13 @@ try:
             while b'--window' not in output and time.monotonic()<deadline:
                 if select.select([master],[],[],.1)[0]:output.extend(os.read(master,65536))
             assert b'Media viewing needs' in output and b'--window' in output, output[-2000:]
-            os.write(master,b':detach\r');terminal.wait(timeout=15);assert terminal.returncode==0
+            os.write(master,b':detach\r')
+            assert wait_pty_exit(terminal, master) == 0
         finally:
-            if terminal.poll() is None:terminal.terminate();terminal.wait(timeout=15)
-            os.close(master)
+            try:
+                stop_process(terminal)
+            finally:
+                os.close(master)
         existing=set(children(x.XDefaultRootWindow(d)))
         previous_attachment=attachment(root) if args.mux else None
         p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
@@ -1103,9 +1107,21 @@ except Exception:
             print('Could not read fixture log:', error, flush=True)
     raise
 finally:
-    if p.poll() is None:p.terminate();p.wait(timeout=15)
-    if args.mux:
-        for project in [root, storage/'other']:
-            subprocess.run([str(binary),'--session-stop','--force',str(project)],cwd=root,env=env,stdout=log,stderr=log,timeout=15)
-    log.close()
-    fixture.cleanup()
+    cleanup_errors = []
+    try:
+        stop_process(p)
+    finally:
+        try:
+            if args.mux:
+                for project in [root, storage/'other']:
+                    try:
+                        # A project may already have been stopped by quit-all,
+                        # or never started after an earlier fixture failure.
+                        subprocess.run([str(binary),'--session-stop','--force',str(project)],cwd=root,env=env,stdout=log,stderr=log,timeout=15)
+                    except (OSError, subprocess.SubprocessError) as error:
+                        cleanup_errors.append(f'{project.name}: {error}')
+        finally:
+            log.close()
+            fixture.cleanup()
+        if cleanup_errors:
+            raise RuntimeError('Could not stop fixture hosts: ' + '; '.join(cleanup_errors))

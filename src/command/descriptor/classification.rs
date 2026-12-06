@@ -6,7 +6,9 @@ use crate::command::{ColonCommand, EditorCommand};
 pub(super) const fn editor_classification(command: EditorCommand) -> ActionClassification {
     use EditorCommand as C;
     match command {
-        C::InsertText
+        C::SelectWordForChange
+        | C::SelectLongWordForChange
+        | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
         | C::TerminalClipboardPasteText
@@ -28,15 +30,26 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLineEnd
         | C::MoveFirstNonWhitespace
         | C::MoveFileStart
+        | C::MoveLastLine
         | C::MoveFileEnd
         | C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd
+        | C::MoveWordEndBackward
+        | C::MoveLongWordEndBackward
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::GotoNextParagraphBoundary
+        | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph
+        | C::FindNextCharOnLine
+        | C::FindPreviousCharOnLine
+        | C::FindTillNextCharOnLine
+        | C::FindTillPreviousCharOnLine
+        | C::RepeatFind
+        | C::RepeatFindReverse
         | C::FindNextChar
         | C::FindPreviousChar
         | C::FindTillNextChar
@@ -47,11 +60,20 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::HalfPageDown
         | C::ReplaceChar
         | C::ToggleCase
+        | C::Lowercase
+        | C::Uppercase
+        | C::CutCharacters
+        | C::CutCharactersForChange
+        | C::ToggleCaseCharacters
+        | C::ReplaceCharacters
+        | C::YankLines
         | C::Undo
         | C::Redo
         | C::Yank
         | C::YankLine
         | C::PasteAfter
+        | C::InsertRegister
+        | C::Reindent
         | C::Indent
         | C::Unindent
         | C::ToggleComments
@@ -248,11 +270,14 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::RecordDefaultMacro
         | C::StopMacroRecording
         | C::ReplayMacro
+        | C::ReplayMacroOrLast
+        | C::ReplayLastMacro
         | C::RepeatLastChange
         | C::ReplayDefaultMacro
         | C::ListMacros
         | C::ShellPipe
-        | C::MatchBracket => ActionClassification {
+        | C::MatchBracket
+        | C::MatchPair => ActionClassification {
             semantic: SemanticClass::Atomic,
             pending_split: None,
         },
@@ -276,12 +301,53 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         },
         C::TerminalEnterInput
         | C::ModeEnter
+        | C::InsertCounted
+        | C::InsertAtLastInsert
         | C::AppendAfter
         | C::InsertLineStart
         | C::InsertLineEnd
         | C::OpenLineBelow
         | C::OpenLineAbove => ActionClassification {
             semantic: SemanticClass::ModeAction,
+            pending_split: None,
+        },
+        C::NumberIncrement
+        | C::NumberDecrement
+        | C::NumberIncrementProgressive
+        | C::NumberDecrementProgressive => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text.",
+            ),
+            pending_split: None,
+        },
+        C::SelectLastVisual => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Restores a remembered area and the mode that owned it, which no single selection or mode step expresses.",
+            ),
+            pending_split: None,
+        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionClassification {
+            semantic: SemanticClass::Atomic,
+            pending_split: None,
+        },
+        C::BlockCut
+        | C::BlockYank
+        | C::BlockPut
+        | C::BlockReplace
+        | C::BlockLowercase
+        | C::BlockUppercase
+        | C::BlockToggleCase
+        | C::BlockIndent
+        | C::BlockUnindent => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner.",
+            ),
+            pending_split: None,
+        },
+        C::BlockChange | C::BlockInsert | C::BlockAppend => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends.",
+            ),
             pending_split: None,
         },
         C::DeleteSelection | C::DeleteSelectionForChange => ActionClassification {
@@ -327,6 +393,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             semantic: SemanticClass::Atomic,
             pending_split: None,
         },
+        C::SelectInsideTag | C::SelectAroundTag => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role.",
+            ),
+            pending_split: None,
+        },
         C::ShrinkSyntaxSelection => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Restores selection and mode from expansion history that is not visible between program steps.",
@@ -343,6 +415,10 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             pending_split: None,
         },
         C::PasteBefore
+        | C::SearchCursorWordForward
+        | C::SearchCursorWordBackward
+        | C::SearchCursorRepeat
+        | C::SearchCursorReverse
         | C::SearchNext
         | C::SearchPrevious
         | C::ClipboardPasteAfter
@@ -377,6 +453,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         C::Search => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Owns the search prompt and enters Select only when its accepted search succeeds (decision 30).",
+            ),
+            pending_split: None,
+        },
+        C::SearchCursorForward | C::SearchCursorBackward => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Accepts a regular-expression prompt operand and resumes the motion in its captured mode.",
             ),
             pending_split: None,
         },
@@ -457,6 +539,19 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::FocusWindowDown
         | C::FocusWindowUp
         | C::FocusWindowRight
+        | C::ToggleFloatingPane
+        | C::NewFloatingPane
+        | C::OpenFloatingPane
+        | C::ToggleAllFloatingPanes
+        | C::FloatPane
+        | C::DockPane
+        | C::HideFloatingPane
+        | C::HideFloatingPanes
+        | C::ToggleFloatingTerminal
+        | C::NewFloatingTerminal
+        | C::NextFloatingTerminal
+        | C::MovePane
+        | C::MergePane
         | C::NextWindow
         | C::CloseWindow
         | C::OpenTerminal

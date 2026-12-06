@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod app;
+pub mod block_selection;
 pub mod buffer;
 pub mod cli;
 pub mod clipboard;
@@ -89,6 +90,7 @@ pub mod tutorial;
 pub mod ui;
 #[cfg(any(unix, windows))]
 pub(crate) mod user_paths;
+pub mod verified_keymaps;
 #[cfg(windows)]
 mod windows_executable;
 #[cfg(windows)]

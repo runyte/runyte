@@ -12,10 +12,7 @@ use runyte::{
     key_hints::{
         HintEventResult, KeyHintState, key_hint_description, key_hint_keys, key_hint_layout,
     },
-    keymap::{
-        Binding, BindingAvailability, BindingRole, BindingScope, BindingTarget, Key, Keymap,
-        default_keymap,
-    },
+    keymap::{Binding, BindingRole, BindingTarget, Key, Keymap, default_keymap},
     picker::{ListPicker, PickerItem},
     selection::Selection,
     text::Transaction,
@@ -704,7 +701,7 @@ fn ctrl_w_popup_scrolls_with_arrows_and_advertises_them() {
 }
 
 #[test]
-fn ctrl_w_popup_advertises_terminal_creation_from_the_registry() {
+fn ctrl_w_popup_advertises_floating_terminal_toggle_from_the_registry() {
     let mut hints = KeyHintState::default();
     hints.observe(KeyStroke::ctrl('w'), Mode::Normal, default_keymap());
 
@@ -712,13 +709,13 @@ fn ctrl_w_popup_advertises_terminal_creation_from_the_registry() {
         .rows(default_keymap(), Mode::Normal)
         .into_iter()
         .find(|row| row.sequence == [Key::ctrl('w'), Key::char('t')].into())
-        .expect("Ctrl-w hints include terminal creation");
+        .expect("Ctrl-w hints include floating terminal toggle");
 
     assert_eq!(
         terminal.target,
-        Some(BindingTarget::Editor(EditorCommand::OpenTerminal))
+        Some(BindingTarget::Editor(EditorCommand::ToggleFloatingTerminal))
     );
-    assert_eq!(terminal.description, "Start a terminal in this pane");
+    assert_eq!(terminal.description, "Toggle the last floating terminal");
     assert_eq!(terminal.role, BindingRole::Compatibility);
 }
 
@@ -812,27 +809,14 @@ fn repeated_arrow_scroll_saturates_at_the_rendered_end() {
 #[test]
 fn unavailable_action_is_dimmed_and_labeled() {
     const NORMAL: &[Mode] = &[Mode::Normal];
-    let keymap = std::sync::Arc::new(
-        Keymap::new(vec![Binding {
-            binding_mode: None,
-            program: runyte::keymap::program::Program::single(BindingTarget::Editor(
-                EditorCommand::SelectLine,
-            )),
-            macro_binding: None,
-            configured_actions: false,
-            source_paths: Vec::new(),
-            modes: NORMAL,
-            scope: BindingScope::Global,
-            sequence: [Key::char(' '), Key::char('x')].into(),
-            target: BindingTarget::Editor(EditorCommand::SelectLine),
-            description: "Parser action".into(),
-            availability: BindingAvailability::Planned("requires parser"),
-            role: BindingRole::Primary,
-            alias: None,
-            alias_modes: None,
-        }])
-        .unwrap(),
+    let mut binding = Binding::planned(
+        NORMAL,
+        [Key::char(' '), Key::char('x')],
+        EditorCommand::SelectLine,
+        "requires parser",
     );
+    binding.description = "Parser action".into();
+    let keymap = std::sync::Arc::new(Keymap::new(vec![binding]).unwrap());
     let mut app = App::new(isolated_startup_config(text_config()), None).unwrap();
     app.set_keymap(std::sync::Arc::clone(&keymap));
     let mut hints = KeyHintState::default();

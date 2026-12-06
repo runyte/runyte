@@ -8,7 +8,7 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -277,6 +277,8 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod counted_insert;
+mod cursor_search;
 mod directory_tree;
 mod editing;
 mod external_opening;
@@ -285,6 +287,7 @@ mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 pub(crate) mod context_access;
+mod floating;
 mod git_comparison;
 mod git_fetch;
 mod git_merge_review;
@@ -300,6 +303,7 @@ mod movement;
 mod native_input;
 mod navigation_workflows;
 mod pane_drag;
+mod pane_move;
 mod pane_resize;
 mod repeat_change;
 use navigation_workflows::DestinationScope;
@@ -307,6 +311,7 @@ mod context_privacy;
 mod diff_work;
 mod editor_mode;
 mod indentation_workflows;
+mod number_increment;
 mod picker_workflows;
 pub(crate) mod pipe;
 mod plugin_documents;
@@ -331,6 +336,8 @@ mod syntax_workflows;
 mod terminal_workflows;
 mod tutorial_workflows;
 mod view_position;
+mod visual_block;
+mod visual_marks;
 mod workspace_change;
 mod workspace_startup;
 mod workspace_workflows;
@@ -1183,9 +1190,13 @@ enum Motion {
     WordForward,
     WordBack,
     WordEnd,
+    WordEndBackward,
+    LongWordEndBackward,
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    NextParagraphBoundary,
+    PreviousParagraphBoundary,
     NextParagraph,
     PreviousParagraph,
     FirstNonWhitespace,
@@ -1276,6 +1287,10 @@ pub enum PromptKind {
     Command,
     /// Runyte's three search flavours, which select every match at once.
     Search(SearchMode),
+    /// A directional cursor motion whose accepted pattern resumes its program.
+    CursorSearch {
+        backward: bool,
+    },
     /// Search over an immutable retained terminal snapshot rather than the
     /// buffer hidden behind the pane.
     TerminalSearch(SearchMode),
@@ -1877,7 +1892,6 @@ struct SettingPreview {
     original_config: Config,
     original_theme: Theme,
     original_theme_name: String,
-    original_grammar: ActiveGrammar,
     original_mode: Mode,
     original_binding_mode: Option<String>,
 }
@@ -1989,6 +2003,7 @@ pub enum FsConfirmationOrigin {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BufferAction {
+    Float,
     BringHere,
     CloseHidden,
     Save,
@@ -1999,6 +2014,7 @@ pub enum BufferAction {
 impl BufferAction {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Float => "Float",
             Self::BringHere => "Bring into active pane",
             Self::CloseHidden => "Close hidden buffers",
             Self::Save => "Save",
@@ -2124,6 +2140,7 @@ struct SessionActionMenu {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TerminalAction {
+    Float,
     CloseExited,
     OpenSessionDirectory,
     Show,
@@ -2138,7 +2155,8 @@ impl TerminalAction {
         match self {
             Self::CloseExited => "Close all exited terminals",
             Self::OpenSessionDirectory => "Open this terminal's directory as persistent session",
-            Self::Show => "Show",
+            Self::Float => "Float",
+            Self::Show => "Bring into active pane",
             Self::Rename => "Rename",
             Self::Close => "Close",
             Self::ForceKill => "Force kill",
@@ -2150,6 +2168,7 @@ impl TerminalAction {
         match self {
             Self::CloseExited => "Remove retained output of every exited terminal",
             Self::OpenSessionDirectory => "Attach to the last validated reported directory",
+            Self::Float => "Show this terminal in a floating pane",
             Self::Show => "Show this session in the active pane",
             Self::Rename => "Name this session",
             Self::Close => "End and forget this session",
@@ -2289,6 +2308,8 @@ struct Register {
     text: String,
     linewise: bool,
     directory: Option<DirectoryRegister>,
+    /// Display width of a blockwise register; its lines paste as a rectangle.
+    block: Option<usize>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2991,6 +3012,8 @@ pub struct App {
     focused_terminals: Vec<TerminalId>,
     pub panes: HashMap<usize, Pane>,
     pub layout: Layout,
+    floating: floating::FloatingPanes,
+    placement_preview: Option<pane_move::PlacementPreview>,
     pub active_pane: usize,
     /// Sidebar focus is independent of the ordinary pane layout.
     pub directory_tree: crate::directory_tree::DirectoryTree,
@@ -3023,6 +3046,16 @@ pub struct App {
     /// onto the last inserted character, as Helix does, instead of leaving it
     /// on the character after the insertion.
     append_insert: Option<AppendInsert>,
+    counted_insert: Option<counted_insert::Session>,
+    /// The active pane's Visual-block rectangle, while a block mode owns it.
+    visual_block: Option<visual_block::BlockState>,
+    /// A motion is running against the rectangle's corner alone.
+    block_motion: bool,
+    /// An Insert or Replace session whose end has not set `gi`'s mark yet.
+    insert_mark_pending: bool,
+    /// Replication owed to a block's other rows when Insert ends.
+    block_insert: Option<visual_block::BlockInsert>,
+    counted_insert_replay: Option<counted_insert::ReplayBudget>,
     /// A freshly converted empty Markdown item can lose its alignment in one
     /// further Backspace, including when no earlier sibling identifies it.
     list_alignments: Vec<editing::ListAlignment>,
@@ -3334,9 +3367,12 @@ pub struct App {
     registers: HashMap<char, Register>,
     selected_register: char,
     step_extend: Option<bool>,
+    step_exclusive: bool,
+    last_character_find: Option<search_history::CharacterFind>,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
     last_recorded_macro: Option<char>,
+    last_replayed_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -3365,6 +3401,7 @@ pub struct App {
     /// Holds the editing role and named binding identity to restore when the
     /// gesture ends. Whole-line extent lives independently on the selection.
     line_select: Option<binding_modes::TemporaryMode>,
+    command_mode: Option<binding_modes::OneCommandMode>,
     submode_return: Option<binding_modes::TemporaryMode>,
     carried_prefix_owner: Option<binding_modes::TemporaryMode>,
     selection_action_depth: usize,
@@ -3390,6 +3427,8 @@ pub struct App {
     /// visited, so the buffer cannot say which view belongs to which listing.
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
+    cursor_search_backward: bool,
+    prompt_operand: Option<cursor_search::PromptOperand>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -3936,6 +3975,8 @@ impl App {
             focused_terminals: Vec::new(),
             panes,
             layout: Layout::Pane(0),
+            floating: floating::FloatingPanes::default(),
+            placement_preview: None,
             diffs: Vec::new(),
             pending_diff: None,
             active_pane: 0,
@@ -3949,6 +3990,12 @@ impl App {
             binding_mode: None,
             replace_session: None,
             append_insert: None,
+            counted_insert: None,
+            visual_block: None,
+            block_motion: false,
+            insert_mark_pending: false,
+            block_insert: None,
+            counted_insert_replay: None,
             list_alignments: Vec::new(),
             command: String::new(),
             command_cursor: 0,
@@ -4121,9 +4168,12 @@ impl App {
             registers: HashMap::new(),
             selected_register: '"',
             step_extend: None,
+            step_exclusive: false,
+            last_character_find: None,
             macros: HashMap::new(),
             recording_macro: None,
             last_recorded_macro: None,
+            last_replayed_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,
@@ -4137,6 +4187,7 @@ impl App {
             executing_program: false,
             jump: None,
             line_select: None,
+            command_mode: None,
             submode_return: None,
             carried_prefix_owner: None,
             selection_action_depth: 0,
@@ -4155,6 +4206,8 @@ impl App {
             grammar,
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
+            cursor_search_backward: false,
+            prompt_operand: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,
@@ -4998,7 +5051,9 @@ fn region_spans(buffer: &Buffer, region: &SearchRegion) -> Vec<(Offset, Offset)>
         .iter()
         .map(|range| match region.semantics {
             SelectionSemantics::Runyte => operative_span(buffer, range),
-            SelectionSemantics::HalfOpen => (range.from(), range.to()),
+            SelectionSemantics::HalfOpen | SelectionSemantics::ExclusiveMotion => {
+                (range.from(), range.to())
+            }
         })
         .collect()
 }
@@ -5080,6 +5135,7 @@ fn rect_contains(rect: Rect, column: u16, row: u16) -> bool {
 fn pointer_pane(view: &PreparedView, column: u16, row: u16) -> Option<usize> {
     view.panes
         .iter()
+        .rev()
         .find(|pane| rect_contains(pane.area, column, row))
         .map(|pane| pane.pane_id)
 }
@@ -5418,15 +5474,49 @@ pub(crate) struct ConfiguredKeymaps {
     pub rejected: usize,
 }
 
+// YAML mappings compare without order, but the first of two equivalent key
+// spellings wins during compilation. Preserve order at every nesting level.
+#[derive(Clone)]
+struct OrderedKeymapValue(serde_yaml::Value);
+
+impl PartialEq for OrderedKeymapValue {
+    fn eq(&self, other: &Self) -> bool {
+        fn ordered_eq(left: &serde_yaml::Value, right: &serde_yaml::Value) -> bool {
+            use serde_yaml::Value;
+            match (left, right) {
+                (Value::Mapping(left), Value::Mapping(right)) => {
+                    left.len() == right.len()
+                        && left
+                            .iter()
+                            .zip(right)
+                            .all(|((lk, lv), (rk, rv))| ordered_eq(lk, rk) && ordered_eq(lv, rv))
+                }
+                (Value::Sequence(left), Value::Sequence(right)) => {
+                    left.len() == right.len()
+                        && left.iter().zip(right).all(|(l, r)| ordered_eq(l, r))
+                }
+                (Value::Tagged(left), Value::Tagged(right)) => {
+                    left.tag == right.tag && ordered_eq(&left.value, &right.value)
+                }
+                _ => left == right,
+            }
+        }
+        ordered_eq(&self.0, &other.0)
+    }
+}
+
+// Keep this key in sync with every Config input read by compile_configuration.
+// Mode source locations affect diagnostics; YAML alone is not a sufficient key.
 #[derive(Clone, PartialEq)]
 struct KeymapConfiguration {
     mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
     selecting_motions: bool,
     selecting_motions_authored: bool,
     macro_errors: Vec<String>,
-    keys: Option<serde_yaml::Value>,
-    modes: Option<serde_yaml::Value>,
-    buffer_types: Option<serde_yaml::Value>,
+    macro_conflicts: BTreeMap<String, String>,
+    keys: Option<OrderedKeymapValue>,
+    modes: Option<OrderedKeymapValue>,
+    buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
     fn from(config: &Config) -> Self {
@@ -5441,13 +5531,18 @@ impl From<&Config> for KeymapConfiguration {
             selecting_motions: config.editor.selecting_motions,
             selecting_motions_authored: config.editor.selecting_motions_authored,
             macro_errors: config.macro_errors.clone(),
-            keys: config.keys.clone(),
-            modes: config.modes.clone(),
-            buffer_types: config.buffer_types.clone(),
+            macro_conflicts: config.macro_conflicts.clone(),
+            keys: config.keys.clone().map(OrderedKeymapValue),
+            modes: config.modes.clone().map(OrderedKeymapValue),
+            buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
 }
 impl App {
+    pub(crate) fn key_configuration_errors(&self) -> &[String] {
+        &self.keymap_compilation.1.errors
+    }
+
     fn keymaps_for_reload(&mut self, config: &Config) -> ConfiguredKeymaps {
         let source = KeymapConfiguration::from(config);
         if self.keymap_compilation.0 != source {
@@ -5457,12 +5552,72 @@ impl App {
     }
 }
 
+struct KeymapMemo {
+    entries: Mutex<VecDeque<(KeymapConfiguration, Arc<OnceLock<ConfiguredKeymaps>>)>>,
+}
+
+impl KeymapMemo {
+    const CAPACITY: usize = 8;
+
+    const fn new() -> Self {
+        Self {
+            entries: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    fn get_or_init(
+        &self,
+        key: KeymapConfiguration,
+        compile: impl FnOnce() -> ConfiguredKeymaps,
+    ) -> ConfiguredKeymaps {
+        let cell = {
+            let mut entries = self.entries.lock().expect("keymap memo lock poisoned");
+            let cell = if let Some(position) = entries.iter().position(|(stored, _)| *stored == key)
+            {
+                entries.remove(position).expect("located entry").1
+            } else {
+                if entries.len() == Self::CAPACITY {
+                    entries.pop_front();
+                }
+                Arc::new(OnceLock::new())
+            };
+            entries.push_back((key, Arc::clone(&cell)));
+            cell
+        };
+        // Compilation can recurse through fallbacks or panic. Neither holds
+        // the memo lock; a panic leaves this cell available for another try.
+        cell.get_or_init(compile).clone()
+    }
+}
+
 /// Compiles the `keys` section exactly as startup does.
 ///
 /// Startup and configuration reload share this so a binding accepted at one
 /// cannot be refused at the other, which is what keeps dispatch, help, and
 /// key hints reading the same registry after a reload.
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
+    static MEMO: KeymapMemo = KeymapMemo::new();
+    MEMO.get_or_init(KeymapConfiguration::from(config), || {
+        compile_configured_keymaps_uncached(config)
+    })
+}
+
+fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
+    use crate::keymap::configured::FlowCheck;
+    let marker = match config.verified_keymaps.as_ref() {
+        Some(store) if crate::keymap::configured::may_run_flow(config) => {
+            crate::verified_keymaps::Store::key(config).map(|key| (store, key))
+        }
+        _ => None,
+    };
+    let mut flow = if marker
+        .as_ref()
+        .is_some_and(|(store, key)| store.contains(key))
+    {
+        FlowCheck::Trusted
+    } else {
+        FlowCheck::verifying()
+    };
     let mut errors = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
@@ -5473,8 +5628,10 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);
-        let normal = crate::keymap::configured::compile_configuration(config, &defaults);
-        let fast = crate::keymap::configured::compile_configuration(config, &fast);
+        let normal =
+            crate::keymap::configured::compile_configuration_checked(config, &defaults, &mut flow);
+        let fast =
+            crate::keymap::configured::compile_configuration_checked(config, &fast, &mut flow);
         if normal.errors == fast.errors {
             errors.extend(normal.errors.iter().cloned());
         } else {
@@ -5504,6 +5661,11 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
         );
         [normal.keymap, fast.keymap]
     });
+    if flow.recordable()
+        && let Some((store, key)) = marker
+    {
+        store.record(&key);
+    }
     ConfiguredKeymaps {
         keymaps,
         errors,

@@ -10,13 +10,22 @@ use crate::command::{
     ColonCommand as CC, CommandId, EditorCommand as C, InvocationParameters as P,
     descriptor::ActionEffect,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct CommandReturn {
+    role: Mode,
+    origin: ModeId,
+    entry: ModeId,
+    fresh: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct State {
     kind: usize,
     mode: ModeId,
     temporary: Option<(Mode, ModeId)>,
+    command_return: Option<CommandReturn>,
     tree_return: Option<(usize, ModeId)>,
 }
 
@@ -27,8 +36,8 @@ struct CountState {
     original: Option<bool>,
 }
 impl CountState {
-    fn entry(program: &Program, state: State) -> Vec<(State, Self)> {
-        if program.inherits_count() {
+    fn entry(inherits_count: bool, state: State) -> Vec<(State, Self)> {
+        if inherits_count {
             [false, true]
                 .into_iter()
                 .map(|present| {
@@ -55,7 +64,18 @@ impl CountState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct HookInput {
+    mode: ModeId,
+    owner: BindingScope,
+    configured: bool,
+    retain_static_output: bool,
+    states: Vec<(State, CountState)>,
+}
+
+type HookResult = Result<Vec<(State, CountState)>, String>;
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Failure {
     pub binding: usize,
     pub start: ModeId,
@@ -97,10 +117,11 @@ struct Analysis<'a> {
     work_limit: usize,
     owner: BindingScope,
     configured: bool,
-    history: HashSet<State>,
+    history: BTreeSet<State>,
     changed_history: HashSet<usize>,
     observed: Vec<State>,
     destinations_changed: bool,
+    retain_static_output: bool,
 }
 const MAX_WORK: usize = 2_000_000;
 
@@ -146,6 +167,35 @@ impl Analysis<'_> {
         s.mode = destination;
         Ok(s)
     }
+    fn finish_command(&self, mut state: State) -> State {
+        let Some(mut frame) = state.command_return else {
+            return state;
+        };
+        if frame.fresh {
+            frame.fresh = false;
+            state.command_return = Some(frame);
+            return state;
+        }
+        let kind = self.kinds[state.kind];
+        let root = EditingRole::ALL
+            .into_iter()
+            .any(|role| self.graph().role_mode(kind, role) == Some(state.mode));
+        if self.role(state) == Mode::Select {
+            return state;
+        }
+        if state.mode == frame.entry
+            || root
+            || matches!(self.role(state), Mode::Insert | Mode::Replace)
+        {
+            state.command_return = None;
+            if !matches!(self.role(state), Mode::Insert | Mode::Replace) {
+                state.mode = frame.origin;
+                state.temporary = None;
+            }
+        }
+        state
+    }
+
     fn restore_temporary(&self, mut state: State) -> State {
         let Some((editing, name)) = state.temporary.take() else {
             return state;
@@ -174,22 +224,34 @@ impl Analysis<'_> {
             kind,
             mode,
             temporary: None,
+            command_return: None,
             tree_return: None,
         };
         let mut states = vec![output];
         // Only an origin surviving dispatch can survive reopening the same
         // view. Creating a new destination always ends the gesture.
-        if may_reuse && kind == source.kind && source.temporary.is_some() {
+        if may_reuse
+            && kind == source.kind
+            && (source.temporary.is_some() || source.command_return.is_some())
+        {
             states.push(State {
                 temporary: source.temporary,
+                command_return: source.command_return,
                 ..output
             });
         }
         states
     }
-    fn dynamic_destination(&self, state: State) -> Vec<State> {
-        let mut outputs = self.dynamic(state, false);
-        if state.temporary.is_some() {
+    fn dynamic_destination(&self, state: State, follow: bool) -> Vec<State> {
+        // At a terminal step these plain destinations have already been
+        // seeded and carry no lifetime state. Only the retained source can
+        // introduce further work; a tail still needs every destination.
+        let mut outputs = if follow {
+            self.dynamic(state, false)
+        } else {
+            Vec::new()
+        };
+        if state.temporary.is_some() || state.command_return.is_some() {
             outputs.push(state);
         }
         outputs
@@ -204,6 +266,7 @@ impl Analysis<'_> {
                     kind,
                     mode,
                     temporary: None,
+                    command_return: if same_kind { s.command_return } else { None },
                     tree_return: None,
                 })
             })
@@ -249,6 +312,19 @@ impl Analysis<'_> {
             return match invocation.parameters() {
                 P::OptionalText(Some(name)) => Ok(vec![self.enter(s, name, false)?]),
                 P::TemporaryMode(name) => Ok(vec![self.enter(s, name, true)?]),
+                P::OneCommandMode(name) => {
+                    let mut entered = self.enter(s, name, false)?;
+                    let (role, origin) = s
+                        .command_return
+                        .map_or((self.role(s), s.mode), |frame| (frame.role, frame.origin));
+                    entered.command_return = Some(CommandReturn {
+                        role,
+                        origin,
+                        entry: entered.mode,
+                        fresh: true,
+                    });
+                    Ok(vec![entered])
+                }
                 _ => Err("mode-enter requires an argument".into()),
             };
         }
@@ -379,11 +455,15 @@ impl Analysis<'_> {
             }
         }
         let fixed = match id {
+            CommandId::Editor(C::SelectInsideTag | C::SelectAroundTag) if mode == Mode::Select => {
+                Some("select")
+            }
             CommandId::Editor(C::Search | C::SearchRegex) if matches!(action, Action::Invocation(invocation) if matches!(invocation.parameters(), P::OptionalText(Some(_)))) => {
                 Some("select")
             }
             CommandId::Editor(
-                C::AppendAfter
+                C::InsertCounted
+                | C::AppendAfter
                 | C::InsertLineStart
                 | C::InsertLineEnd
                 | C::OpenLineAbove
@@ -405,21 +485,29 @@ impl Analysis<'_> {
                 self.history
                     .iter()
                     .copied()
-                    .filter(|state| state.kind == s.kind),
+                    .filter(|state| state.kind == s.kind)
+                    .map(|state| State {
+                        command_return: s.command_return,
+                        ..state
+                    }),
             );
             if !follow {
-                states.retain(|state| state.temporary.is_some());
+                states.retain(|state| state.temporary.is_some() || state.command_return.is_some());
             }
             return Ok(states);
         }
         if id == CommandId::Editor(C::ShrinkSyntaxSelection) {
-            return Ok(if follow {
+            return Ok(if follow || s.command_return.is_some() {
                 self.dynamic(s, true)
             } else {
                 Vec::new()
             });
         }
-        if !follow && s.temporary.is_none() {
+        if !follow
+            && s.temporary.is_none()
+            && s.command_return.is_none()
+            && !self.retain_static_output
+        {
             return Ok(Vec::new());
         }
         if id == CommandId::Editor(C::FocusDirectoryTree) {
@@ -439,6 +527,7 @@ impl Analysis<'_> {
                 kind,
                 mode,
                 temporary: None,
+                command_return: None,
                 tree_return: Some((s.kind, s.mode)),
             }]);
         }
@@ -459,10 +548,11 @@ impl Analysis<'_> {
                     kind,
                     mode,
                     temporary: None,
+                    command_return: None,
                     tree_return: None,
                 }]);
             }
-            return Ok(self.dynamic_destination(s));
+            return Ok(self.dynamic_destination(s, follow));
         }
         if matches!(
             id,
@@ -510,6 +600,7 @@ impl Analysis<'_> {
                         kind,
                         mode,
                         temporary: None,
+                        command_return: None,
                         tree_return: None,
                     }
                 })
@@ -560,7 +651,7 @@ impl Analysis<'_> {
                     | CC::GitRefresh
             )
         ) {
-            return Ok(self.dynamic_destination(s));
+            return Ok(self.dynamic_destination(s, follow));
         }
         if matches!(
             id,
@@ -575,10 +666,10 @@ impl Analysis<'_> {
                     | C::MergeReviewRight
             )
         ) {
-            return Ok(self.dynamic_destination(s));
+            return Ok(self.dynamic_destination(s, follow));
         }
         if policy.is_some_and(|p| p.effects.contains(&ActionEffect::Mode)) {
-            return Ok(self.dynamic_destination(s));
+            return Ok(self.dynamic_destination(s, follow));
         }
         Ok(vec![s])
     }
@@ -589,8 +680,12 @@ impl Analysis<'_> {
         if !self.destinations[state.kind].contains(&state.mode) {
             self.destinations[state.kind].push(state.mode);
             self.destinations_changed = true;
-            self.observed.push(state);
+            self.observed.push(State {
+                command_return: None,
+                ..state
+            });
         }
+        state.command_return = None;
         if state.temporary.is_none() {
             return;
         }
@@ -654,6 +749,20 @@ impl Analysis<'_> {
                         _ => program::Prefix::Consume,
                     };
                     for (state, mut count_state) in states {
+                        if matches!(step, Step::ActionWithOptions { options, .. } if options.exclusive.is_some())
+                            && (!program::supports_exclusive(self.scope(state))
+                                || self.role(state) == Mode::List)
+                        {
+                            if self.role(state) == Mode::List
+                                || (self.configured && self.scope(state) == self.owner)
+                            {
+                                return Err(format!(
+                                    "step {path}: exclusive is unavailable in {}",
+                                    self.kinds[state.kind]
+                                ));
+                            }
+                            continue;
+                        }
                         if matches!(step, Step::ActionWithOptions { options, .. } if options.extend.is_some())
                             && (!action
                                 .target()
@@ -662,10 +771,15 @@ impl Analysis<'_> {
                                 .is_some_and(|d| d.supports_extend_in(self.scope(state)))
                                 || self.role(state) == Mode::List)
                         {
-                            return Err(format!(
-                                "step {path}: extend is unavailable in {}",
-                                self.kinds[state.kind]
-                            ));
+                            if self.role(state) == Mode::List
+                                || (self.configured && self.scope(state) == self.owner)
+                            {
+                                return Err(format!(
+                                    "step {path}: extend is unavailable in {}",
+                                    self.kinds[state.kind]
+                                ));
+                            }
+                            continue;
                         }
                         use program::Prefix;
                         let counted = match count {
@@ -811,10 +925,10 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
     admitted
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Reachability {
-    states: HashSet<State>,
-    history: HashSet<State>,
+    states: BTreeSet<State>,
+    history: BTreeSet<State>,
     destinations: Vec<Vec<ModeId>>,
 }
 
@@ -926,6 +1040,11 @@ fn preset_reachability(map: &Keymap, preset: &Keymap) -> Option<Reachability> {
         temporary: state
             .temporary
             .map(|(role, mode)| (role, translate_mode(mode))),
+        command_return: state.command_return.map(|frame| CommandReturn {
+            origin: translate_mode(frame.origin),
+            entry: translate_mode(frame.entry),
+            ..frame
+        }),
         tree_return: state
             .tree_return
             .map(|(kind, mode)| (kind, translate_mode(mode))),
@@ -940,6 +1059,56 @@ fn preset_reachability(map: &Keymap, preset: &Keymap) -> Option<Reachability> {
             .map(|modes| modes.iter().copied().map(translate_mode).collect())
             .collect(),
     })
+}
+
+/// One analysis of a keymap, kept on it so that checking the finished keymap
+/// does not repeat the analysis `bind` already ran on the same bindings.
+pub(super) struct Analysed {
+    bindings: Vec<Binding>,
+    tables: std::sync::Arc<named::Tables>,
+    admission: std::sync::Arc<Keymap>,
+    failures: Vec<Failure>,
+}
+
+impl std::fmt::Debug for Analysed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Analysed")
+            .field("failures", &self.failures.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Analyses `map` and remembers every failure on it, before any caller
+/// filters them, for [`failures_reusing`].
+pub(super) fn failures_remembered(
+    map: &mut Keymap,
+    admission: std::sync::Arc<Keymap>,
+) -> Vec<Failure> {
+    let failures = failures(map, &admission);
+    map.analysed = map.overrides.1.clone().map(|tables| {
+        std::sync::Arc::new(Analysed {
+            bindings: map.bindings.clone(),
+            tables,
+            admission,
+            failures: failures.clone(),
+        })
+    });
+    failures
+}
+
+/// The failures of `map`, reused from the analysis remembered on it when
+/// that analysed the same bindings and mode tables against the same
+/// admission keymap. The analysis reads nothing else, so the result is the
+/// one it would compute again.
+pub(super) fn failures_reusing(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
+    if let (Some(analysed), Some(tables)) = (&map.analysed, &map.overrides.1)
+        && std::sync::Arc::ptr_eq(&analysed.tables, tables)
+        && std::ptr::eq(std::sync::Arc::as_ptr(&analysed.admission), admission)
+        && analysed.bindings == map.bindings
+    {
+        return analysed.failures.clone();
+    }
+    failures(map, admission)
 }
 
 pub(super) fn failures(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
@@ -957,14 +1126,63 @@ fn failures_with_limit(map: &Keymap, admission: &Keymap, work_limit: usize) -> V
     analyze(map, admission, work_limit, None).0
 }
 
+/// These actions depend only on immutable graph/admission and their input
+/// state. Fixed mode-enter is safe too; other mode/pane/history transitions
+/// may read destinations discovered later in the fixed-point iteration.
+fn independent_program(program: &Program) -> bool {
+    program.iter().all(|action| {
+        if matches!(action, Action::Invocation(invocation) if invocation.id() == CommandId::Editor(C::ModeEnter)) {
+            return true;
+        }
+        action.target().id().descriptor().is_some_and(|descriptor| {
+            !descriptor.policy.effects.iter().any(|effect| matches!(effect,
+                ActionEffect::Mode | ActionEffect::View | ActionEffect::Pane |
+                ActionEffect::Background | ActionEffect::Prompt))
+        }) && !matches!(action.target().id(), CommandId::Editor(
+            C::SelectionUndo | C::SelectionRedo | C::ShrinkSyntaxSelection))
+    })
+}
+
+fn preserves_command_return(program: &Program) -> bool {
+    independent_program(program)
+        && program.iter().all(|action| {
+            !matches!(action,
+        Action::Invocation(invocation) if matches!(invocation.parameters(), P::OneCommandMode(_)))
+        })
+}
+
 fn analyze(
     map: &Keymap,
     admission: &Keymap,
     work_limit: usize,
     seed: Option<&Reachability>,
 ) -> (Vec<Failure>, Reachability) {
+    let (failures, reachability, _) = analyze_with_cache(map, admission, work_limit, seed, true);
+    (failures, reachability)
+}
+
+/// The uncached path is also kept available to behavior tests, so caching is
+/// checked against the same transition interpreter rather than a second model.
+fn analyze_with_cache(
+    map: &Keymap,
+    admission: &Keymap,
+    work_limit: usize,
+    seed: Option<&Reachability>,
+    memoize: bool,
+) -> (Vec<Failure>, Reachability, usize) {
+    analyze_with_options(map, admission, work_limit, seed, memoize, true)
+}
+
+fn analyze_with_options(
+    map: &Keymap,
+    admission: &Keymap,
+    work_limit: usize,
+    seed: Option<&Reachability>,
+    memoize: bool,
+    normalize: bool,
+) -> (Vec<Failure>, Reachability, usize) {
     let Some(tables) = &map.overrides.1 else {
-        return (Vec::new(), Reachability::default());
+        return (Vec::new(), Reachability::default(), 0);
     };
     let kinds: Vec<_> = tables.buffer_types.keys().map(String::as_str).collect();
     // Every role is a possible initial state. Named entry expands reachability;
@@ -1000,12 +1218,13 @@ fn analyze(
         work_limit,
         owner: BindingScope::Global,
         configured: false,
-        history: HashSet::new(),
+        history: BTreeSet::new(),
         changed_history: HashSet::new(),
         observed: Vec::new(),
         destinations_changed: false,
+        retain_static_output: false,
     };
-    let mut pending: HashSet<_> = analysis
+    let mut pending: BTreeSet<_> = analysis
         .destinations
         .iter()
         .enumerate()
@@ -1014,6 +1233,7 @@ fn analyze(
                 kind,
                 mode,
                 temporary: None,
+                command_return: None,
                 tree_return: None,
             })
         })
@@ -1025,6 +1245,7 @@ fn analyze(
                     kind,
                     mode,
                     temporary: None,
+                    command_return: None,
                     tree_return: None,
                 });
             }
@@ -1036,38 +1257,24 @@ fn analyze(
         analysis.destinations = seed.destinations.clone();
     }
     let mut seen = HashSet::new();
-    // The same binding/state recurs when history grows. Programs without any
-    // mode effect have no dependency on that growing destination/history set.
+    // The same binding/state recurs when history grows. Fixed mode entry and
+    // ordinary actions have no dependency on growing destination/history sets.
     let independent: Vec<_> = map
         .bindings
         .iter()
-        .map(|b| {
-            b.program.iter().all(|a| {
-                a.target().id().descriptor().is_some_and(|d| {
-                    !d.policy.effects.iter().any(|effect| {
-                        matches!(
-                            effect,
-                            ActionEffect::Mode
-                                | ActionEffect::View
-                                | ActionEffect::Pane
-                                | ActionEffect::Background
-                                | ActionEffect::Prompt
-                        )
-                    })
-                }) && !matches!(
-                    a.target().id(),
-                    CommandId::Editor(
-                        C::SelectionUndo | C::SelectionRedo | C::ShrinkSyntaxSelection
-                    )
-                )
-            })
-        })
+        .map(|b| independent_program(&b.program))
         .collect();
+    let mut count_metadata: HashMap<(ModeId, usize), Result<bool, String>> = HashMap::new();
     let mut memo: HashMap<(State, usize), Result<Vec<State>, String>> = HashMap::new();
+    let mut hooks: HashMap<HookInput, HookResult> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
-    while let Some(state) = pending.iter().next().copied() {
-        pending.remove(&state);
+    // States are taken in a fixed order, and `history` is ordered too. The
+    // first failure found for a binding is the one reported, and the work
+    // spent depends on the order, so a hashed order would let the same
+    // configuration report a different reason, or come out on either side
+    // of the work bound, from one compile to the next.
+    while let Some(state) = pending.pop_first() {
         if !seen.insert(state) {
             continue;
         }
@@ -1081,27 +1288,52 @@ fn analyze(
             }
             analysis.owner = binding.scope;
             analysis.configured = binding.configured_actions;
-            let result = if let Some(cached) = memo.get(&(state, index)) {
+            let hook = tables.graph.after_each(state.mode);
+            // Static programs preserve command-return ownership. Analyze their
+            // raw result once, retaining final states for both ordinary and
+            // one-command inputs, then apply lifetime settlement outside cache.
+            let canonical = normalize
+                && preserves_command_return(&binding.program)
+                && hook.is_none_or(preserves_command_return);
+            analysis.retain_static_output = canonical;
+            let input_state = if canonical {
+                State {
+                    command_return: None,
+                    ..state
+                }
+            } else {
+                state
+            };
+            let result = if let Some(cached) = memo.get(&(input_state, index)) {
                 cached.clone()
             } else {
-                let hook = tables.graph.after_each(state.mode);
                 let result = (|| {
-                    let combined = if let Some(hook) = hook {
-                        Program::from_steps(
-                            binding
-                                .program
-                                .steps()
-                                .iter()
-                                .chain(hook.steps())
-                                .cloned()
-                                .collect(),
-                        )?
-                    } else {
-                        binding.program.clone()
-                    };
+                    // This metadata is identical across buffer types and
+                    // history passes. Retain the combined program's length /
+                    // depth validation, but clone it only once per recipient.
+                    let inherits_count = count_metadata
+                        .entry((state.mode, index))
+                        .or_insert_with(|| {
+                            if let Some(hook) = hook {
+                                Program::from_steps(
+                                    binding
+                                        .program
+                                        .steps()
+                                        .iter()
+                                        .chain(hook.steps())
+                                        .cloned()
+                                        .collect(),
+                                )
+                                .map(|program| program.inherits_count())
+                                .map_err(str::to_owned)
+                            } else {
+                                Ok(binding.program.inherits_count())
+                            }
+                        })
+                        .clone()?;
                     let states = analysis.walk(
                         &binding.program,
-                        CountState::entry(&combined, state),
+                        CountState::entry(inherits_count, input_state),
                         "",
                         true,
                         false,
@@ -1112,14 +1344,36 @@ fn analyze(
                             states.into_iter().partition(|(output, count)| {
                                 output.mode == state.mode && count.body_action
                             });
-                        departed.extend(analysis.walk(
-                            hook,
-                            continuing,
-                            "after-each.",
-                            false,
-                            false,
-                            false,
-                        )?);
+                        // Different motions often feed exactly the same state
+                        // into one operator hook. Reuse that first-pass work,
+                        // including count and admission ownership, separately
+                        // from the complete binding's history-pass cache.
+                        let key = (memoize && independent_program(hook)).then(|| HookInput {
+                            mode: state.mode,
+                            owner: analysis.owner,
+                            configured: analysis.configured,
+                            retain_static_output: analysis.retain_static_output,
+                            states: continuing.clone(),
+                        });
+                        let result = key
+                            .as_ref()
+                            .and_then(|key| hooks.get(key))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                let result = analysis.walk(
+                                    hook,
+                                    continuing,
+                                    "after-each.",
+                                    false,
+                                    false,
+                                    false,
+                                );
+                                if let Some(key) = key {
+                                    hooks.insert(key, result.clone());
+                                }
+                                result
+                            });
+                        departed.extend(result?);
                         Ok(departed)
                     } else {
                         Ok(states)
@@ -1131,11 +1385,23 @@ fn analyze(
                         .map(|(state, _)| state)
                         .collect::<Vec<_>>()
                 });
-                if independent[index] && hook.is_none() {
-                    memo.insert((state, index), result.clone());
+                if memoize && independent[index] && hook.is_none_or(independent_program) {
+                    memo.insert((input_state, index), result.clone());
                 }
                 result
             };
+            let result = result.map(|outputs| {
+                outputs
+                    .into_iter()
+                    .map(|mut output| {
+                        if canonical {
+                            debug_assert!(output.command_return.is_none());
+                            output.command_return = state.command_return;
+                        }
+                        analysis.finish_command(output)
+                    })
+                    .collect::<Vec<_>>()
+            });
             match result {
                 Ok(outputs) => {
                     for &output in &outputs {
@@ -1144,11 +1410,10 @@ fn analyze(
                     // All ordinary role states were seeded; newly observed named
                     // states are queued below. Only temporary gestures carry
                     // additional state from one key program into the next.
-                    pending.extend(
-                        outputs
-                            .into_iter()
-                            .filter(|state| state.temporary.is_some() && !seen.contains(state)),
-                    )
+                    pending.extend(outputs.into_iter().filter(|state| {
+                        (state.temporary.is_some() || state.command_return.is_some())
+                            && !seen.contains(state)
+                    }))
                 }
                 Err(reason) if failed.insert((index, state.kind, state.mode)) => {
                     errors.push(Failure {
@@ -1161,7 +1426,7 @@ fn analyze(
                 Err(_) => {}
             }
             if analysis.work > analysis.work_limit {
-                return (errors, Reachability::default());
+                return (errors, Reachability::default(), analysis.work);
             }
         }
         pending.extend(analysis.observed.drain(..));
@@ -1184,15 +1449,155 @@ fn analyze(
     (
         errors,
         Reachability {
-            states: seen,
+            states: seen.into_iter().collect(),
             history: analysis.history,
             destinations: analysis.destinations,
         },
+        analysis.work,
     )
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{Analysed, Failure};
+    use crate::config::Config;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_rejected_program_reports_the_same_reason_every_time() {
+        for program in [
+            "[{action: mode-enter, arg: normal}, insert-newline]",
+            "[insert-newline, {action: mode-enter, arg: insert}]",
+        ] {
+            let config: Config = serde_yaml::from_str(&format!(
+                "keys:\n  bind:\n    normal:\n      F6: {program}\n"
+            ))
+            .unwrap();
+            let compile = || {
+                super::super::configured::compile_configuration(
+                    &config,
+                    super::super::default_keymap(),
+                )
+                .errors
+            };
+            let first = compile();
+            assert!(!first.is_empty(), "{program}");
+            for _ in 0..5 {
+                assert_eq!(compile(), first, "{program}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_finished_keymap_reuses_the_bind_analysis_only_for_what_it_analysed() {
+        let config: Config = serde_yaml::from_str(include_str!(
+            "../../tests/fixtures/keymap/vim-acceptance.yaml"
+        ))
+        .unwrap();
+        let section = config.keys.clone().unwrap();
+        let preset = super::super::keymap_for(false);
+        let base = super::super::named::configure_graph(
+            &preset,
+            config.modes.as_ref(),
+            config.modes.as_ref(),
+            config.buffer_types.as_ref(),
+            section.get("bind"),
+            None,
+        )
+        .unwrap();
+        let compiled = super::super::configured::compile(&section, &base);
+        let analysed = compiled
+            .keymap
+            .analysed
+            .as_ref()
+            .expect("bind analysed the keymap it built");
+        assert_eq!(
+            super::failures_reusing(&compiled.keymap, &preset),
+            super::failures(&compiled.keymap, &preset)
+        );
+
+        // A remembered result stands for exactly the bindings, tables and
+        // admission keymap it analysed.
+        let marker = Failure {
+            binding: 0,
+            start: analysed.tables.graph.modes().next().unwrap().0,
+            kind: "text".into(),
+            reason: "remembered".into(),
+        };
+        let mut remembered = (*compiled.keymap).clone();
+        remembered.analysed = Some(Arc::new(Analysed {
+            bindings: analysed.bindings.clone(),
+            tables: analysed.tables.clone(),
+            admission: analysed.admission.clone(),
+            failures: vec![marker.clone()],
+        }));
+        assert_eq!(
+            super::failures_reusing(&remembered, &preset),
+            vec![marker.clone()]
+        );
+        let other_admission = super::super::keymap_for(true);
+        assert!(!super::failures_reusing(&remembered, &other_admission).contains(&marker));
+        let mut changed = remembered.clone();
+        changed.bindings[0].retained_default = !changed.bindings[0].retained_default;
+        assert!(!super::failures_reusing(&changed, &preset).contains(&marker));
+        let mut retabled = remembered.clone();
+        retabled.overrides.1 = Some(Arc::new((*analysed.tables).clone()));
+        assert!(!super::failures_reusing(&retabled, &preset).contains(&marker));
+
+        // Nothing is kept once the configuration has been checked.
+        assert!(
+            super::super::configured::compile_configuration(&config, &preset)
+                .keymap
+                .analysed
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn changing_retained_recipients_invalidates_remembered_flow() {
+        let config: Config = serde_yaml::from_str(
+            "keys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+        )
+        .unwrap();
+        let preset = super::super::keymap_for(false);
+        let compiled = super::super::configured::compile(config.keys.as_ref().unwrap(), &preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut map = (*compiled.keymap).clone();
+        // Namespace naming can replace tables after bind validation; capture
+        // the final map so only recipient membership changes below.
+        assert!(super::failures_remembered(&mut map, preset.clone()).is_empty());
+        let analysed = map.analysed.as_ref().unwrap();
+        let marker = Failure {
+            binding: 0,
+            start: analysed.tables.graph.modes().next().unwrap().0,
+            kind: "text".into(),
+            reason: "remembered".into(),
+        };
+        map.analysed = Some(Arc::new(Analysed {
+            bindings: analysed.bindings.clone(),
+            tables: analysed.tables.clone(),
+            admission: analysed.admission.clone(),
+            failures: vec![marker.clone()],
+        }));
+        assert_eq!(super::failures_reusing(&map, &preset), vec![marker.clone()]);
+        let binding = map
+            .bindings
+            .iter_mut()
+            .find(|binding| {
+                binding
+                    .retained_modes
+                    .as_ref()
+                    .is_some_and(|modes| modes.len() > 1)
+            })
+            .expect("stock defaults are grouped across recipients");
+        let recipients = binding.retained_modes.as_ref().unwrap();
+        binding.retained_modes = Some(recipients[1..].into());
+        map.rebuild_lookup_index();
+        let fresh = super::failures(&map, &preset);
+        assert!(!fresh.contains(&marker));
+        assert_eq!(super::failures_reusing(&map, &preset), fresh);
+    }
+
     #[test]
     fn exhausted_work_budget_rejects_instead_of_accepting_partial_analysis() {
         let map = super::super::default_keymap();
@@ -1218,6 +1623,7 @@ mod tests {
             kind: 0,
             mode: modes[0],
             temporary: None,
+            command_return: None,
             tree_return: None,
         };
         let mut analysis = Analysis {
@@ -1229,16 +1635,36 @@ mod tests {
             work_limit: 3,
             owner: BindingScope::Global,
             configured: false,
-            history: HashSet::new(),
+            history: BTreeSet::new(),
             changed_history: HashSet::new(),
             observed: Vec::new(),
             destinations_changed: false,
+            retain_static_output: false,
         };
+        let framed = State {
+            command_return: Some(CommandReturn {
+                role: Mode::Insert,
+                origin: analysis.destinations[0][2],
+                entry: initial.mode,
+                fresh: false,
+            }),
+            ..initial
+        };
+        assert_eq!(analysis.dynamic_destination(framed, false), vec![framed]);
+        let with_tail = analysis.dynamic_destination(framed, true);
+        assert_eq!(with_tail.len(), analysis.destinations[0].len() + 1);
+        assert_eq!(with_tail.last(), Some(&framed));
+        assert!(with_tail[..with_tail.len() - 1].iter().all(|state| {
+            state.command_return.is_none()
+                && state.temporary.is_none()
+                && analysis.destinations[state.kind].contains(&state.mode)
+        }));
+        assert!(analysis.dynamic_destination(initial, false).is_empty());
         let program = Program::new(vec![Action::Editor(C::NextWindow)]).unwrap();
         let error = analysis
             .walk(
                 &program,
-                CountState::entry(&program, initial),
+                CountState::entry(program.inherits_count(), initial),
                 "",
                 true,
                 true,
@@ -1338,6 +1764,178 @@ mod tests {
                 "fast={fast}"
             );
         }
+    }
+
+    #[test]
+    fn cached_operator_flow_matches_uncached_reachability_and_has_headroom() {
+        use super::*;
+        let config: Config = serde_yaml::from_str("keys:\n  preset: vim\n").unwrap();
+        for fast in [false, true] {
+            let preset = super::super::keymap_for(fast);
+            let compiled = configured::compile_configuration(&config, &preset);
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            let (cached_errors, cached_states, cached_work) =
+                analyze_with_cache(&compiled.keymap, &preset, MAX_WORK, None, true);
+            let (plain_errors, plain_states, plain_work) =
+                analyze_with_cache(&compiled.keymap, &preset, usize::MAX, None, false);
+            assert_eq!(cached_errors, plain_errors, "fast={fast}");
+            assert_eq!(cached_states, plain_states, "fast={fast}");
+            eprintln!(
+                "Vim preset flow fast={fast}: cached={cached_work}, uncached={plain_work}, limit={MAX_WORK}"
+            );
+            assert!(cached_work < plain_work);
+            assert!(
+                cached_work < MAX_WORK / 2,
+                "flow must retain substantial headroom: {cached_work}"
+            );
+            let first = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
+            let second = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
+            assert_eq!(first, second);
+            assert!(
+                first
+                    .0
+                    .iter()
+                    .any(|error| error.reason.contains("work bound"))
+            );
+        }
+    }
+
+    #[test]
+    fn command_return_normalization_matches_original_interpreter() {
+        use super::*;
+        let preset = super::super::default_keymap();
+        for body in [
+            "move-right",
+            "pane-focus-up",
+            "[pane-focus-up, insert-newline]",
+            "selection-undo",
+            "{action: mode-enter, arg: select, temporary: true}",
+        ] {
+            for hook in ["", "after-each: [yank, {action: mode-enter, arg: normal}]"] {
+                let source = format!(
+                    "modes: {{pending: {{{hook}}}}}\nkeys: {{bind: {{insert: {{F6: {{action: mode-enter, arg: normal, temporary: command}}}}, normal: {{F7: {{action: mode-enter, arg: pending}}, F8: {body}}}, pending: {{F9: {body}}}}}}}"
+                );
+                let config: Config = serde_yaml::from_str(&source).unwrap();
+                let compiled = configured::compile_configuration_checked(
+                    &config,
+                    preset,
+                    &mut configured::FlowCheck::Trusted,
+                );
+                assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+                let normalized =
+                    analyze_with_options(&compiled.keymap, preset, usize::MAX, None, true, true);
+                let original =
+                    analyze_with_options(&compiled.keymap, preset, usize::MAX, None, false, false);
+                assert_eq!(normalized.0, original.0, "{source}");
+                assert_eq!(normalized.1, original.1, "{source}");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_operator_flow_preserves_combined_program_validation() {
+        use super::*;
+        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [yank, {action: mode-enter, arg: normal}]}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right}}}").unwrap();
+        let preset = super::super::default_keymap();
+        let compiled = configured::compile_configuration(&config, preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        for program in [
+            Program::new(vec![Action::Editor(C::MoveRight); 16]).unwrap(),
+            Program::new(vec![
+                Action::Editor(C::SelectionUndo),
+                Action::Editor(C::InsertNewline),
+            ])
+            .unwrap(),
+        ] {
+            let mut map = (*compiled.keymap).clone();
+            let binding = map
+                .bindings
+                .iter_mut()
+                .find(|binding| binding.sequence.to_string() == "F7" && binding.configured_actions)
+                .unwrap();
+            binding.program = program;
+            let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+            let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+            assert!(!cached.0.is_empty());
+            assert_eq!(cached.0, plain.0);
+            assert_eq!(cached.1, plain.1);
+        }
+    }
+
+    #[test]
+    fn cached_hooks_preserve_counts_ownership_temporary_origins_and_dynamic_paths() {
+        use super::*;
+        let preset = super::super::default_keymap();
+        for hook in [
+            "[{action: move-file-end, count: inherit}, {action: mode-enter, arg: normal}]",
+            "[{action: mode-enter, arg: select, temporary: true}, yank]",
+            "[selection-undo]",
+            "[new-buffer]",
+        ] {
+            let source = "modes: {pending: {after-each: HOOK}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: selection-collapse, F9: move-left, F10: selection-collapse-start}, directory: {F6: {action: mode-enter, arg: pending}}}}".replace("HOOK", hook);
+            let config: Config = serde_yaml::from_str(&source).unwrap();
+            let compiled = configured::compile_configuration(&config, preset);
+            assert!(compiled.errors.is_empty(), "{hook}: {:?}", compiled.errors);
+            for explicit_owner in [false, true] {
+                let mut map = (*compiled.keymap).clone();
+                if explicit_owner {
+                    // The same hook now receives an explicitly owned path as
+                    // well as inherited paths; admission must not be shared.
+                    let binding = map
+                        .bindings
+                        .iter_mut()
+                        .find(|binding| {
+                            binding.configured_actions && binding.sequence.to_string() == "F7"
+                        })
+                        .unwrap();
+                    binding.scope = BindingScope::Media;
+                }
+                let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+                let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+                assert_eq!(cached.0, plain.0, "{hook}, explicit={explicit_owner}");
+                assert_eq!(cached.1, plain.1, "{hook}, explicit={explicit_owner}");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_hooks_keep_explicit_refusals_separate_from_inherited_paths() {
+        use super::*;
+        let preset = super::super::default_keymap();
+        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [reindent]}}\nkeys: {bind: {media: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: move-left, F9: move-up}}}").unwrap();
+        let compiled = configured::compile_configuration(&config, preset);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut map = (*compiled.keymap).clone();
+        let mut explicit = 0;
+        let mut inherited = 0;
+        for (index, binding) in map.bindings.iter_mut().enumerate() {
+            if !binding.configured_actions {
+                continue;
+            }
+            match binding.sequence.to_string().as_str() {
+                "F7" => {
+                    binding.scope = BindingScope::Media;
+                    explicit = index;
+                }
+                "F8" => {
+                    binding.scope = BindingScope::Media;
+                    binding.configured_actions = false;
+                    inherited = index;
+                }
+                _ => {}
+            }
+        }
+        let cached = analyze_with_cache(&map, preset, usize::MAX, None, true);
+        let plain = analyze_with_cache(&map, preset, usize::MAX, None, false);
+        assert_eq!(cached.0, plain.0);
+        assert_eq!(cached.1, plain.1);
+        assert!(
+            cached
+                .0
+                .iter()
+                .any(|failure| failure.binding == explicit && failure.kind == "media")
+        );
+        assert!(!cached.0.iter().any(|failure| failure.binding == inherited));
     }
 
     #[test]

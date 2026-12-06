@@ -146,7 +146,7 @@ impl App {
             .err()
             .map(|error| format!("{requested}: {error:#}"));
         let theme = resolved.ok().map(|theme| (requested, theme));
-        let keys = self.keymaps_for_reload(&effective);
+        effective.verified_keymaps = self.config.verified_keymaps.clone();
 
         let plugins_changed = effective.plugins != self.config.plugins;
         let grammar_changed = effective.editor.grammar != self.grammar.kind();
@@ -168,31 +168,7 @@ impl App {
         self.sync_inactive_theme();
         self.sync_terminal_scrollback();
         self.config_file_read = file_read;
-        // Dispatch, help, and key hints all read `self.keymap`, so replacing
-        // the compiled maps and re-selecting through `sync_keymap` is what
-        // keeps them describing the same bindings after a `keys` change.
-        //
-        // The compiled maps also carry the keys of every plugin running right
-        // now, which a freshly compiled section knows nothing about, so they
-        // are laid back over it. A section that collides with one of them is
-        // refused on its own, exactly as a malformed entry is: the rest of the
-        // file still applies, and dispatch keeps a keymap the live plugins
-        // were validated against, which is what every later rebuild of theirs
-        // assumes.
-        let previous_keymaps = self.configured_keymaps.take();
-        self.configured_keymaps = keys.keymaps;
-        self.sync_keymap();
-        let key_collision = match self.plugin_keymaps(&self.plugins.commands) {
-            Ok(maps) => {
-                self.install_plugin_keymaps(maps);
-                None
-            }
-            Err(error) => {
-                self.configured_keymaps = previous_keymaps;
-                self.sync_keymap();
-                Some(format!("{error:#}"))
-            }
-        };
+        let (rejected_keys, key_collision) = self.install_configured_keys();
         if let Some((name, theme)) = theme {
             self.replace_theme(name, theme);
         }
@@ -226,24 +202,6 @@ impl App {
             self.plugins.configuration_reload = true;
         }
 
-        if !keys.errors.is_empty() {
-            self.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                crate::keymap::configured::format_errors(&keys.errors),
-            ));
-        }
-        if let Some(error) = &key_collision {
-            self.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                format!(
-                    "{error} · the keys section was not applied; the bindings in use are unchanged"
-                ),
-            ));
-        }
         if let Some(error) = &theme_error {
             self.push_notification(NotificationDraft::new(
                 NotificationSeverity::Warning,
@@ -293,8 +251,8 @@ impl App {
         if theme_error.is_some() {
             parts.push(format!("theme unavailable; keeping {}", self.theme_name));
         }
-        if keys.rejected != 0 {
-            parts.push(format!("{} key binding entries rejected", keys.rejected));
+        if rejected_keys != 0 {
+            parts.push(format!("{rejected_keys} key binding entries rejected"));
         }
         if !restart_required.is_empty() {
             parts.push(format!(
@@ -308,5 +266,59 @@ impl App {
         } else {
             self.status(format!("{summary} · {}", parts.join(" · ")));
         }
+    }
+}
+
+impl App {
+    /// Compiles the running configuration's `keys` as startup does and
+    /// installs it, reporting key errors as notifications. Returns how many
+    /// entries were rejected and why the whole section was refused, if it
+    /// collided with a running plugin's keys.
+    ///
+    /// Dispatch, help, and key hints all read `self.keymap`, so replacing
+    /// the compiled maps and re-selecting through `sync_keymap` is what keeps
+    /// them describing the same bindings after a `keys` change.
+    ///
+    /// The compiled maps also carry the keys of every plugin running right
+    /// now, which a freshly compiled section knows nothing about, so they are
+    /// laid back over it. A section that collides with one of them is refused
+    /// on its own, exactly as a malformed entry is: the rest of the file still
+    /// applies, and dispatch keeps a keymap the live plugins were validated
+    /// against, which is what every later rebuild of theirs assumes.
+    pub(super) fn install_configured_keys(&mut self) -> (usize, Option<String>) {
+        let keys = self.keymaps_for_reload(&self.config.clone());
+        let previous_keymaps = self.configured_keymaps.take();
+        self.configured_keymaps = keys.keymaps;
+        self.sync_keymap();
+        let key_collision = match self.plugin_keymaps(&self.plugins.commands) {
+            Ok(maps) => {
+                self.install_plugin_keymaps(maps);
+                None
+            }
+            Err(error) => {
+                self.configured_keymaps = previous_keymaps;
+                self.sync_keymap();
+                Some(format!("{error:#}"))
+            }
+        };
+        if !keys.errors.is_empty() {
+            self.push_notification(NotificationDraft::new(
+                NotificationSeverity::Error,
+                "Configuration",
+                "Key bindings",
+                crate::keymap::configured::format_errors(&keys.errors),
+            ));
+        }
+        if let Some(error) = &key_collision {
+            self.push_notification(NotificationDraft::new(
+                NotificationSeverity::Error,
+                "Configuration",
+                "Key bindings",
+                format!(
+                    "{error} · the keys section was not applied; the bindings in use are unchanged"
+                ),
+            ));
+        }
+        (keys.rejected, key_collision)
     }
 }

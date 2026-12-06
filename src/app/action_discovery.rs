@@ -56,6 +56,18 @@ impl App {
                 authored.inherits.is_some(),
             ),
             (
+                "use-bindings",
+                format!(
+                    "[{}]",
+                    authored
+                        .use_bindings
+                        .as_deref()
+                        .unwrap_or_default()
+                        .join(", ")
+                ),
+                authored.use_bindings.is_some(),
+            ),
+            (
                 "unbound-keys",
                 match mode.unbound_keys() {
                     crate::keymap::mode_graph::UnboundKeys::PassToBuffer => "pass-to-buffer",
@@ -153,6 +165,52 @@ impl App {
         text.push_str(&format!(
             "selection-extent: {}\n  Source: {source}\n",
             graph.selection_extent(id).name()
+        ));
+        let source = graph
+            .leave_on_failure_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "leave-on-failure") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "leave-on-failure")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.leave-on-failure")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "leave-on-failure: {}\n  Source: {source}\n",
+            graph.leave_on_failure(id)
+        ));
+        let source = graph
+            .insert_exit_previous_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "insert-exit-previous") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "insert-exit-previous")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.insert-exit-previous")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "insert-exit-previous: {}\n  Source: {source}\n",
+            graph.insert_exit_previous(id)
         ));
         let hook_source = graph
             .chain(id)
@@ -268,6 +326,12 @@ impl App {
                     return;
                 }
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                    let mut binding = binding.clone();
+                    if let Some((graph, mode)) = capture.map.mode_graph().zip(capture.named_mode) {
+                        binding.binding_mode = binding.owner_in(graph, mode).map(Into::into);
+                        binding.retained_modes = None;
+                    }
+                    let binding = &binding;
                     if let Some(owner) = &binding.binding_mode {
                         text.push_str(&format!("Supplying mode: {owner}\n"));
                     }
@@ -276,12 +340,31 @@ impl App {
                         binding.description,
                         discovery::display::binding_availability(binding.availability)
                     ));
+                    // The keys section with any embedded preset layered in.
+                    let overlaid = crate::keymap::presets::with_overlay(&self.config);
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
                     } else if binding.source_paths.is_empty() {
                         text.push_str("Source: built-in keymap\n");
                     } else {
+                        let in_keys = |keys: Option<&serde_yaml::Value>, path: &[String]| {
+                            keys.and_then(|keys| {
+                                path.iter()
+                                    .try_fold(keys, |value, step| value.get(step.as_str()))
+                            })
+                            .is_some()
+                        };
                         for path in &binding.source_paths {
+                            // A binding only the embedded preset declares.
+                            if !in_keys(self.config.keys.as_ref(), path)
+                                && in_keys(overlaid.keys.as_ref(), path)
+                            {
+                                text.push_str(&format!(
+                                    "Source: Vim-style preset (keys.{})\n",
+                                    path.join(".")
+                                ));
+                                continue;
+                            }
                             match self.config.key_sources.location(path) {
                                 Some(location) => text.push_str(&format!(
                                     "Source: {}{} (keys.{})\n",
@@ -304,7 +387,7 @@ impl App {
                     match discovery::binding_yaml(
                         binding,
                         capture.mode,
-                        self.config.keys.as_ref(),
+                        overlaid.keys.as_ref(),
                         &capture.map,
                     ) {
                         Ok(yaml) => {

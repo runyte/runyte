@@ -180,8 +180,8 @@ dismissals; the frontend owns scroll, selection and cached rasters. Source
 editing state is preserved. The [document-preview reference](native-document-preview.md)
 records ownership, rendering boundaries, lifecycle and dated verification; the
 [preview guide](../../crates/runyte-preview/README.md) covers build steps,
-controls and resource limits. This static preview does not implement the
-[browser-pane proposal](../plans/proposed/PLAN_BROWSER_PANES.md).
+controls and resource limits. This static preview is not an interactive
+browser; browser panes were considered and are not planned.
 
 ## Validation
 

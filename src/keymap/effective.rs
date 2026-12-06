@@ -48,8 +48,10 @@ impl Overrides {
         self.0.iter().any(|(&(entry_mode, owner), entries)| {
             entry_mode == mode
                 && (owner == BindingScope::Global || scope_includes(scope, owner))
-                && entries.keys().any(|changed| {
-                    changed == sequence || (descendants && changed.starts_with(sequence))
+                && entries.iter().any(|(changed, &assigned)| {
+                    changed == sequence
+                        || (assigned && sequence.starts_with(changed))
+                        || (descendants && changed.starts_with(sequence))
                 })
         })
     }

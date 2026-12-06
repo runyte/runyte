@@ -35,36 +35,40 @@ pub(super) fn required_buffer_types() -> Vec<&'static str> {
 
 /// Validate only role resolution here; sequential mode flow belongs to stage 5.
 /// Effective tables ensure overrides and tombstones hide ancestor bindings.
-pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
+/// The modes and roles `binding`'s program enters, as `mode-enter` names them.
+pub(super) fn mode_entry_targets(binding: &Binding) -> Vec<&str> {
+    program_entry_targets(&binding.program)
+}
+
+/// The modes and roles `program` enters, as `mode-enter` names them.
+pub(super) fn program_entry_targets(program: &super::program::Program) -> Vec<&str> {
     use crate::command::{CommandId, EditorCommand, InvocationParameters};
+    program
+        .iter()
+        .filter_map(|action| {
+            let super::actions::Action::Invocation(invocation) = action else {
+                return None;
+            };
+            if invocation.id() != CommandId::Editor(EditorCommand::ModeEnter) {
+                return None;
+            }
+            match invocation.parameters() {
+                InvocationParameters::OptionalText(Some(target))
+                | InvocationParameters::TemporaryMode(target)
+                | InvocationParameters::OneCommandMode(target) => Some(target.as_str()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
     let Some(tables) = &map.overrides.1 else {
         return Vec::new();
     };
     // Programs can be inherited by many modes and buffer types. Inspect their
     // leaves once, then resolve only entry targets in each reachable context.
-    let targets: Vec<Vec<&str>> = map
-        .bindings
-        .iter()
-        .map(|binding| {
-            binding
-                .program
-                .iter()
-                .filter_map(|action| {
-                    let super::actions::Action::Invocation(invocation) = action else {
-                        return None;
-                    };
-                    if invocation.id() != CommandId::Editor(EditorCommand::ModeEnter) {
-                        return None;
-                    }
-                    match invocation.parameters() {
-                        InvocationParameters::OptionalText(Some(target))
-                        | InvocationParameters::TemporaryMode(target) => Some(target.as_str()),
-                        _ => None,
-                    }
-                })
-                .collect()
-        })
-        .collect();
+    let targets: Vec<Vec<&str>> = map.bindings.iter().map(mode_entry_targets).collect();
     let empty_sequence = KeySequence(Vec::new());
     let mut errors = Vec::new();
     for kind in tables.buffer_types.keys() {
@@ -130,10 +134,7 @@ impl Tables {
     /// Empty children share their ancestor's lookup table, but retain their own
     /// identity and input policy. Keep this cache local to one binding revision.
     pub fn all_indices(&self, bindings: &[Binding]) -> Vec<(ModeId, Vec<usize>)> {
-        let owners: HashSet<_> = bindings
-            .iter()
-            .filter_map(|binding| binding.binding_mode.as_deref())
-            .collect();
+        let owners: HashSet<_> = bindings.iter().flat_map(Binding::owners).collect();
         let mut resolved = HashMap::new();
         self.graph
             .modes()
@@ -143,7 +144,12 @@ impl Tables {
                     .chain(mode)
                     .find(|&id| {
                         let entry = self.graph.get(id).expect("same graph");
-                        owners.contains(entry.name())
+                        entry
+                            .authored()
+                            .use_bindings
+                            .as_ref()
+                            .is_some_and(|imports| !imports.is_empty())
+                            || owners.contains(entry.name())
                             || self
                                 .removed
                                 .get(entry.name())
@@ -164,7 +170,7 @@ impl Tables {
         let mut seen = HashSet::new();
         let mut leaves = HashSet::new();
         let mut result = Vec::new();
-        for id in self.graph.chain(mode) {
+        for id in self.graph.binding_chain(mode) {
             let name = self.graph.get(id).expect("same graph").name();
             if let Some(removed) = self.removed.get(name) {
                 seen.extend(removed.iter());
@@ -172,7 +178,11 @@ impl Tables {
             let mut own = bindings
                 .iter()
                 .enumerate()
-                .filter(|(_, binding)| binding.binding_mode.as_deref() == Some(name))
+                .filter(|(_, binding)| {
+                    binding.owned_by(name)
+                        && (!binding.retained_default
+                            || self.graph.chain(mode).any(|ancestor| ancestor == id))
+                })
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
             let mut added = Vec::new();
@@ -202,10 +212,11 @@ impl Tables {
                 Mode::Replace,
                 Mode::List,
             ] {
-                if self
-                    .mode_for(mode, scope)
-                    .is_some_and(|start| self.graph.chain(start).any(|ancestor| ancestor == id))
-                {
+                if self.mode_for(mode, scope).is_some_and(|start| {
+                    self.graph
+                        .binding_chain(start)
+                        .any(|ancestor| ancestor == id)
+                }) {
                     result.push((mode, scope));
                 }
             }
@@ -214,9 +225,13 @@ impl Tables {
     }
 }
 
+/// `authored` is the person's own `modes` section. It differs from `modes`
+/// when an embedded preset layers its modes underneath, and only the
+/// person's properties are reported as configuration.
 pub(super) fn configure_graph(
     base: &super::Keymap,
     modes: Option<&serde_yaml::Value>,
+    authored: Option<&serde_yaml::Value>,
     buffer_types: Option<&serde_yaml::Value>,
     bind: Option<&serde_yaml::Value>,
     sources: Option<&crate::config::KeySources>,
@@ -274,10 +289,30 @@ pub(super) fn configure_graph(
         ModeGraph::compile(&definitions, &names, &[], &starts, &required_buffer_types())?;
     graph.configuration_properties = tables.graph.configuration_properties.clone();
     graph.motion_shorthand_modes = tables.graph.motion_shorthand_modes.clone();
-    if let Some(modes) = modes.and_then(serde_yaml::Value::as_mapping) {
+    // A preset that sets a mode's motions has decided them, as the person
+    // would: the editor.selecting_motions shorthand no longer reaches that
+    // mode, and its diagnostic does not mention it.
+    let declares_motions = |modes: Option<&serde_yaml::Value>, name: &str| {
+        modes
+            .and_then(|modes| modes.get(name))
+            .and_then(|properties| properties.get("motions"))
+            .is_some_and(|motions| !motions.is_null())
+    };
+    graph
+        .motion_shorthand_modes
+        .retain(|name| !declares_motions(modes, name) || declares_motions(authored, name));
+    let layered = !matches!((modes, authored), (Some(modes), Some(authored)) if std::ptr::eq(modes, authored))
+        && modes.is_some();
+    if let Some(modes) = authored.and_then(serde_yaml::Value::as_mapping) {
         for (mode, properties) in modes {
             if let (Some(mode), Some(properties)) = (mode.as_str(), properties.as_mapping()) {
-                for property in properties.keys().filter_map(serde_yaml::Value::as_str) {
+                // Under a layered preset an empty value keeps the preset's,
+                // so it is not the person's.
+                for property in properties
+                    .iter()
+                    .filter(|(_, value)| !layered || !value.is_null())
+                    .filter_map(|(property, _)| property.as_str())
+                {
                     graph
                         .configuration_properties
                         .entry(mode.into())
@@ -321,8 +356,28 @@ pub(super) fn configure_graph(
             ));
         }
     }
+    drop_unreachable_aliases(&mut candidate);
     candidate.rebuild_lookup_index();
     Ok(candidate)
+}
+
+/// An alias is teaching metadata: another spelling worth mentioning. A
+/// configured graph can give a role a mode that never reaches that spelling,
+/// as a preset of its own does, and the advertisement is then dropped rather
+/// than the graph rejected.
+pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
+    let broken = super::validate::broken_aliases(&candidate.bindings, &candidate.overrides);
+    if broken.is_empty() {
+        return;
+    }
+    for binding in &mut candidate.bindings {
+        if let Some(alias) = &binding.alias
+            && broken.contains(&(binding.sequence.clone(), alias.clone()))
+        {
+            binding.alias = None;
+            binding.alias_modes = None;
+        }
+    }
 }
 
 pub(super) fn apply(
@@ -330,6 +385,7 @@ pub(super) fn apply(
     base: super::Keymap,
     errors: &mut Vec<String>,
     defer_policy: bool,
+    flow: &mut super::configured::FlowCheck,
 ) -> super::Keymap {
     let mut remaining = section.cloned();
     loop {
@@ -341,6 +397,7 @@ pub(super) fn apply(
             &mut diagnostics,
             defer_policy,
             &mut applied,
+            flow,
         );
         for diagnostic in diagnostics {
             if !errors.contains(&diagnostic) {
@@ -368,7 +425,7 @@ pub(super) fn apply(
                             {
                                 return binding.binding_mode.as_deref() == Some(owner.as_str());
                             }
-                            tables.graph.chain(id).find_map(|ancestor| {
+                            tables.graph.binding_chain(id).find_map(|ancestor| {
                                 let name = tables.graph.get(ancestor).unwrap().name();
                                 tables
                                     .removed
@@ -406,6 +463,7 @@ fn apply_candidate(
     errors: &mut Vec<String>,
     defer_policy: bool,
     applied: &mut Vec<(String, String, KeySequence)>,
+    flow: &mut super::configured::FlowCheck,
 ) -> Result<super::Keymap, Box<(super::Keymap, Vec<super::validate::Violation>)>> {
     use super::{BindingTarget, actions};
     let Some(section) = section else {
@@ -528,9 +586,11 @@ fn apply_candidate(
                 continue;
             }
             applied.push((name.into(), source.into(), rule.sequence.clone()));
-            candidate
-                .bindings
-                .retain(|b| b.binding_mode.as_deref() != Some(name) || b.sequence != rule.sequence);
+            candidate.bindings.retain(|b| {
+                b.retained_modes.is_some()
+                    || b.binding_mode.as_deref() != Some(name)
+                    || b.sequence != rule.sequence
+            });
             let tables = std::sync::Arc::make_mut(candidate.overrides.1.as_mut().unwrap());
             if rule.program.is_empty() {
                 tables
@@ -577,6 +637,48 @@ fn apply_candidate(
             }
         }
     }
+    // Without the defaults, a specialized buffer type keeps the built-in keys
+    // it inherited in its own table. What `bind` assigns in that table or one
+    // it inherits, such as `modal-keys`, takes their place as it would with
+    // the defaults: the same key, and the keys it begins or ends. A null there
+    // removes only that exact key, as it does with the defaults.
+    if candidate
+        .bindings
+        .iter()
+        .any(|binding| binding.retained_default)
+    {
+        let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().unwrap());
+        split_shared_defaults(&mut candidate, &base, &additions, applied);
+        candidate.bindings.retain_mut(|binding| {
+            if !binding.retained_default {
+                return true;
+            }
+            let keep = |owner: &str| {
+                let Some(id) = tables.graph.id(owner) else {
+                    return true;
+                };
+                !tables.graph.binding_chain(id).any(|ancestor| {
+                    let table = tables.graph.get(ancestor).expect("same graph").name();
+                    additions.iter().any(|assigned| {
+                        assigned.binding_mode.as_deref() == Some(table)
+                            && (assigned.sequence.starts_with(&binding.sequence)
+                                || binding.sequence.starts_with(&assigned.sequence))
+                    }) || applied
+                        .iter()
+                        .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
+                })
+            };
+            if let Some(modes) = &binding.retained_modes {
+                let remaining: std::sync::Arc<[_]> =
+                    modes.iter().filter(|owner| keep(owner)).cloned().collect();
+                let nonempty = !remaining.is_empty();
+                binding.retained_modes = Some(remaining);
+                nonempty
+            } else {
+                binding.binding_mode.as_deref().is_none_or(keep)
+            }
+        });
+    }
     additions
         .sort_by_cached_key(|binding| (binding.binding_mode.clone(), binding.sequence.to_string()));
     candidate.bindings.extend(additions);
@@ -588,19 +690,35 @@ fn apply_candidate(
                 .modes
                 .iter()
                 .copied()
-                .filter_map(|mode| {
-                    let reachable =
-                        candidate
-                            .bindings_for_scope(mode, namespace.scope)
-                            .any(|binding| {
-                                binding.sequence.len() > namespace.sequence.len()
-                                    && binding.sequence.starts_with(&namespace.sequence)
-                            });
-                    reachable.then(|| {
-                        let mut copy = namespace.clone();
-                        copy.modes = super::actions::mode_slice(mode);
-                        copy
-                    })
+                .flat_map(|mode| {
+                    let reachable = |scope| {
+                        candidate.bindings_for_scope(mode, scope).any(|binding| {
+                            binding.sequence.len() > namespace.sequence.len()
+                                && binding.sequence.starts_with(&namespace.sequence)
+                        })
+                    };
+                    let scopes = if reachable(namespace.scope) {
+                        vec![namespace.scope]
+                    } else if namespace.scope == BindingScope::Global {
+                        // A text-mode leaf can replace this menu while another
+                        // buffer type (notably live terminals) still owns it.
+                        BindingScope::ALL
+                            .iter()
+                            .copied()
+                            .filter(|&scope| scope != BindingScope::Global && reachable(scope))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    scopes
+                        .into_iter()
+                        .map(|scope| {
+                            let mut copy = namespace.clone();
+                            copy.modes = super::actions::mode_slice(mode);
+                            copy.scope = scope;
+                            copy
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()
         })
@@ -619,7 +737,8 @@ fn apply_candidate(
     let flow = if applied.is_empty() {
         Vec::new()
     } else {
-        super::flow::failures(&candidate, &super::keymap_for(candidate.fast_pane_keys()))
+        let admission = super::keymap_for(candidate.fast_pane_keys());
+        flow.remembered(&mut candidate, admission)
     }
     .into_iter()
     .filter(|failure| {
@@ -632,6 +751,108 @@ fn apply_candidate(
         return Err(Box::new((candidate, flow)));
     }
     Ok(candidate)
+}
+
+/// Without the defaults, a built-in key that every specialized buffer type
+/// under a shared table keeps can stay in that table, such as `modal-keys`,
+/// instead of being copied into each of them. What `bind` assigns or removes
+/// in a table under it, a buffer type's own among them, would have replaced
+/// that buffer type's copy alone, so the key is copied after all to the
+/// buffer types that keep it, and the copies are pruned as usual. So is every
+/// key in a table that a mode `bind` enters reaches other than through those
+/// buffer types.
+fn split_shared_defaults(
+    candidate: &mut super::Keymap,
+    base: &super::Keymap,
+    additions: &[Binding],
+    applied: &[(String, String, KeySequence)],
+) {
+    let Some(tables) = base.overrides.1.as_ref() else {
+        return;
+    };
+    let graph = &tables.graph;
+    let recipients = super::actions::copy_recipients(tables);
+    let below = |table: Option<&str>, owner: ModeId| {
+        table
+            .and_then(|table| graph.id(table))
+            .is_some_and(|table| table != owner && super::actions::inherits(graph, table, owner))
+    };
+    let touched = |owner: ModeId, sequence: &KeySequence| {
+        additions.iter().any(|assigned| {
+            below(assigned.binding_mode.as_deref(), owner)
+                && (assigned.sequence.starts_with(sequence)
+                    || sequence.starts_with(&assigned.sequence))
+        }) || applied
+            .iter()
+            .any(|(table, _, assigned)| below(Some(table), owner) && assigned == sequence)
+    };
+    // A mode `bind` enters by name that reaches the table other than through
+    // a recipient would see every key kept there, as no copy did.
+    let entered = additions
+        .iter()
+        .flat_map(|binding| program_entry_targets(&binding.program))
+        .filter(|target| EditingRole::named(target).is_none())
+        .filter_map(|target| graph.id(target))
+        .collect::<HashSet<_>>();
+    let reentered = |owner: ModeId| {
+        entered.iter().any(|&mode| {
+            super::actions::inherits(graph, mode, owner)
+                && !graph
+                    .chain(mode)
+                    .take_while(|&id| id != owner)
+                    .any(|id| recipients.contains(&id))
+        })
+    };
+    let shared_owner = |binding: &Binding| {
+        (binding.retained_default && binding.retained_modes.is_none())
+            .then_some(binding.binding_mode.as_deref())
+            .flatten()
+            .and_then(|owner| graph.id(owner))
+            .filter(|owner| !recipients.contains(owner))
+    };
+    let split = candidate
+        .bindings
+        .iter()
+        .filter_map(|binding| {
+            let owner = shared_owner(binding)?;
+            (reentered(owner) || touched(owner, &binding.sequence))
+                .then(|| (owner, binding.sequence.clone()))
+        })
+        .collect::<Vec<_>>();
+    if split.is_empty() {
+        return;
+    }
+    let visible = recipients
+        .iter()
+        .map(|&mode| {
+            let keys = tables
+                .indices(&base.bindings, mode)
+                .into_iter()
+                .map(|index| &base.bindings[index])
+                .filter_map(|binding| Some((shared_owner(binding)?, binding.sequence.clone())))
+                .collect::<HashSet<_>>();
+            (mode, keys)
+        })
+        .collect::<Vec<_>>();
+    let mut copies = Vec::new();
+    candidate.bindings.retain(|binding| {
+        let Some(owner) = shared_owner(binding) else {
+            return true;
+        };
+        let key = (owner, binding.sequence.clone());
+        if !split.contains(&key) {
+            return true;
+        }
+        for (mode, keys) in &visible {
+            if keys.contains(&key) {
+                let mut copy = binding.clone();
+                copy.binding_mode = Some(graph.get(*mode).expect("same graph").name().into());
+                copies.push(copy);
+            }
+        }
+        false
+    });
+    candidate.bindings.extend(copies);
 }
 
 /// Runtime plugin views get ordinary named children, never a scope overlay.
@@ -677,6 +898,9 @@ pub(super) fn plugin_bindings(
                         motions: None,
                         selection_extent: None,
                         after_each: None,
+                        leave_on_failure: None,
+                        insert_exit_previous: None,
+                        use_bindings: None,
                     },
                 );
                 owners.insert(name);
@@ -744,7 +968,10 @@ pub(super) fn plugin_bindings(
                 .graph
                 .id(scoped.binding_mode.as_deref().unwrap())
                 .unwrap();
-            let shadows = tables.graph.chain(scoped_mode).any(|id| id == global_mode)
+            let shadows = tables
+                .graph
+                .binding_chain(scoped_mode)
+                .any(|id| id == global_mode)
                 && (scoped.sequence.starts_with(&global.sequence)
                     || global.sequence.starts_with(&scoped.sequence));
             anyhow::ensure!(
@@ -776,6 +1003,190 @@ mod tests {
         let config = serde_yaml::from_str(source).unwrap();
         configured::compile_configuration(&config, default_keymap())
     }
+    #[test]
+    fn retained_supplier_ignores_imported_only_owners() {
+        let definitions =
+            serde_yaml::from_str("a: {}\nb: {}\nc: {inherits: a, use-bindings: [b]}").unwrap();
+        let graph = ModeGraph::compile(&definitions, &[], &[], &Default::default(), &[]).unwrap();
+        let child = graph.id("c").unwrap();
+        let mut binding = Binding::implemented(
+            &[Mode::Normal],
+            super::super::Key::char('h'),
+            crate::command::EditorCommand::MoveLeft,
+        );
+        binding.retained_default = true;
+        binding.retained_modes = Some(std::sync::Arc::from([
+            std::sync::Arc::from("a"),
+            std::sync::Arc::from("b"),
+        ]));
+        assert_eq!(binding.owner_in(&graph, child), Some("a"));
+        let tables = Tables {
+            graph,
+            definitions,
+            buffer_types: Default::default(),
+            removed: Default::default(),
+            plugin_modes: Default::default(),
+        };
+        assert_eq!(tables.indices(&[binding], child), [0]);
+    }
+
+    #[test]
+    fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
+        let map = compile(
+            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
+        );
+        assert!(map.errors.is_empty(), "{:?}", map.errors);
+        assert!(matches!(
+            map.keymap
+                .lookup(Mode::Normal, &KeySequence::parse("j").unwrap()),
+            Lookup::NoMatch
+        ));
+        assert!(matches!(
+            map.keymap.lookup_in(
+                Mode::Normal,
+                BindingScope::Directory,
+                &KeySequence::parse("j").unwrap()
+            ),
+            Lookup::Exact(_)
+        ));
+    }
+
+    #[test]
+    fn direct_imports_resolve_precedence_removals_and_export_without_properties() {
+        use crate::command::EditorCommand as C;
+        use crate::keymap::BindingTarget;
+        let source = r#"
+modes:
+  extra: {}
+  first: {inherits: extra, use-bindings: [second], motions: extend, after-each: [move-left]}
+  second: {}
+  custom: {inherits: normal, use-bindings: [first, second]}
+  child: {inherits: custom}
+buffer-types:
+  text: {normal: child, select: select, insert: insert, replace: replace}
+keys:
+  bind:
+    extra: {F9: move-down}
+    first: {F6: move-left, F7: move-right, F8: null}
+    second: {F6: move-right, F10: move-up}
+    custom: {F7: move-up}
+    normal: {F8: move-right}
+"#;
+        let compiled = compile(source);
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let exported = super::super::export::yaml(&compiled.keymap).unwrap();
+        let copy = compile(&exported);
+        assert!(copy.errors.is_empty(), "{:?}", copy.errors);
+        for map in [&compiled.keymap, &copy.keymap] {
+            for (key, command) in [("F6", C::MoveLeft), ("F7", C::MoveUp), ("F10", C::MoveUp)] {
+                assert!(
+                    matches!(map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap()),
+                    Lookup::Exact(binding) if binding.target == BindingTarget::Editor(command))
+                );
+            }
+            for key in ["F8", "F9"] {
+                assert!(matches!(
+                    map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap()),
+                    Lookup::NoMatch
+                ));
+            }
+            let graph = map.mode_graph().unwrap();
+            let child = graph.id("child").unwrap();
+            assert!(graph.after_each(child).is_none());
+            assert_eq!(
+                graph.motions(child),
+                super::super::mode_graph::Motions::Select
+            );
+            let tables = map.overrides.1.as_ref().unwrap();
+            for (mode, cached) in tables.all_indices(&map.bindings) {
+                assert_eq!(cached, tables.indices(&map.bindings, mode));
+            }
+        }
+        // Importing first alone must not import its own second-table import.
+        let direct = compile(&source.replace("[first, second]", "[first]"));
+        assert!(direct.errors.is_empty(), "{:?}", direct.errors);
+        assert!(matches!(
+            direct
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("F10").unwrap()),
+            Lookup::NoMatch
+        ));
+    }
+
+    #[test]
+    fn retained_scope_menus_have_one_effective_label() {
+        let map = compile(
+            "modes: {custom: {}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {':': open-command-palette}}}",
+        );
+        assert!(map.errors.is_empty(), "{:?}", map.errors);
+        let prefix = KeySequence::parse("Space b").unwrap();
+        assert_eq!(
+            map.keymap
+                .namespaces_for_scope(Mode::Normal, BindingScope::GitConflictMarkdown)
+                .filter(|namespace| namespace.sequence == prefix)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn insert_leaf_replaces_only_its_inherited_window_menu() {
+        use crate::command::EditorCommand;
+        use crate::keymap::BindingTarget;
+        for window in ["Ctrl-w", "Ctrl-a"] {
+            let source = format!(
+                "modes:\n  typing: {{inherits: insert, unbound-keys: pass-to-buffer}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: typing, replace: replace}}\nkeys:\n  window: {window}\n  bind:\n    typing: {{Ctrl-w: delete-word-backward}}\n"
+            );
+            let compiled = compile(&source);
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            let exported = super::super::export::yaml(&compiled.keymap).unwrap();
+            let copy = compile(&exported);
+            assert!(copy.errors.is_empty(), "{:?}", copy.errors);
+            for map in [&compiled.keymap, &copy.keymap] {
+                assert!(
+                    matches!(map.lookup(Mode::Insert, &KeySequence::parse("Ctrl-w").unwrap()),
+                    Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::DeleteWordBackward))
+                );
+                let prefix = KeySequence::parse(window).unwrap();
+                for (mode, scope) in [
+                    (Mode::Normal, BindingScope::Global),
+                    (Mode::Select, BindingScope::Global),
+                    (Mode::Insert, BindingScope::Terminal),
+                ] {
+                    assert!(matches!(
+                        map.lookup_in(mode, scope, &prefix),
+                        Lookup::Prefix(_)
+                    ));
+                    assert!(
+                        map.namespaces_for_scope(mode, scope)
+                            .any(|namespace| namespace.sequence == prefix)
+                    );
+                }
+            }
+        }
+        // A preset already containing the leaf keeps its physical command
+        // when a user's window setting moves only the menu prefixes.
+        let preset = compile("keys: {bind: {insert: {Ctrl-w: delete-word-backward}}}");
+        assert!(preset.errors.is_empty(), "{:?}", preset.errors);
+        let remap = serde_yaml::from_str("keys: {window: Ctrl-a}").unwrap();
+        let remapped = configured::compile_configuration(&remap, &preset.keymap);
+        assert!(remapped.errors.is_empty(), "{:?}", remapped.errors);
+        assert!(
+            matches!(remapped.keymap.lookup(Mode::Insert, &KeySequence::parse("Ctrl-w").unwrap()),
+            Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::DeleteWordBackward))
+        );
+        assert!(matches!(
+            remapped
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("Ctrl-a").unwrap()),
+            Lookup::Prefix(_)
+        ));
+        let conflict = compile(
+            "keys: {bind: {insert: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
+        );
+        assert!(!conflict.errors.is_empty());
+    }
+
     #[test]
     fn missing_roles_are_checked_after_effective_removals_and_replacements() {
         let builtin = default_keymap();

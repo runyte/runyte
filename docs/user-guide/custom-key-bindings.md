@@ -6,7 +6,7 @@ The `keys` section configures keyboard actions and pane gestures:
 
 | Key | What it does |
 | --- | --- |
-| `keys.preset` | Selects an embedded semantic preset; currently `runyte` (the default). |
+| `keys.preset` | Selects an embedded semantic preset: `runyte` (the default) or `vim`, the [Vim-style preset](vim-preset.md). |
 | `keys.leader` | Replaces `Space` as the leader prefix. |
 | `keys.window` | Replaces `Ctrl-w` as the window prefix. |
 | `keys.rebind` | Moves bindings Runyte already ships to other keys. |
@@ -24,6 +24,21 @@ The `keys` section configures keyboard actions and pane gestures:
   [plugin guide](../plugins.md).
 - `:help key-actions` lists every bindable action inside the editor. The same
   list is in [Bindable action reference](actions-reference.md#bindable-action-reference).
+
+### Remembered verification
+
+Runyte remembers clean keymap flow checks across launches in the private
+`keymaps/verified` file under its per-user cache root. A matching build, target
+platform and merged configuration can skip those checks; keymap construction,
+structural validation and diagnostics still run. Invalid or unavailable cache
+files fall back to verification. The file holds at most 64 markers and cache
+hits do not rewrite it.
+
+Delete `keymaps/verified` to force fresh flow verification. Development builds
+identify the compiler by package version and Git commit; uncommitted compiler
+changes can reuse an existing marker. Packaged sources without Git metadata use
+the package version. See [storage roots](configuration.md#keymap-verification-cache)
+for the cache locations.
 
 ### Quick examples
 
@@ -79,7 +94,9 @@ keys:
 ```
 
 Unknown preset names report a configuration error and keep the Runyte base.
-Preset names never identify files. The same mode-entry and conditional step
+Preset names never identify files. `vim` layers the embedded Vim-style
+`buffer-types`, `modes` and `keys.bind` under your own sections, so your
+modes and keys refine it; see [the Vim-style preset](vim-preset.md). The same mode-entry and conditional step
 syntax is available in embedded presets and configured bindings.
 
 ### Changing the leader and window keys
@@ -158,9 +175,12 @@ that supplies an inspected binding.
 | Property | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
+| `use-bindings` | Up to 64 declared mode names; null or [] imports none | none | Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
-| `selection-extent` | characterwise, linewise; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Independent of motions and per-step extend. |
+| `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
+| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
+| `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -216,7 +236,11 @@ Leaving the mode skips its hook: inherited `a` enters Insert without deleting. I
 binding's count, register, undo group and execution bounds. It does not run
 between steps, recursively for its own steps, or for macro wrappers. Replayed
 bindings run their hooks. Failed, no-op and unbound input skips the hook and
-leaves the submode active. Prompt and background actions end execution.
+leaves the submode active by default. `leave-on-failure: true` instead returns
+to the captured source mode without running the hook or replaying the failed
+key. Pending counts, key prefixes and character operands keep waiting. A
+motion that moves only part of its count succeeds. The property is inherited;
+`false` overrides an inherited opt-in. Prompt and background actions end execution.
 
 ```yaml
 modes:
@@ -314,6 +338,12 @@ Only one parent is supported; cycles, unknown parents and unknown role targets
 are rejected. The effective graph has at most 256 modes, names have at most
 64 ASCII letters, digits, hyphens or underscores, and inheritance has at most
 64 levels.
+
+A role's mode need not inherit `modal-keys`. The leader and the other built-in
+prefixes are then named only where some key still continues them. The text
+buffer type's Normal-role mode must still reach `open-command-palette`, so the
+configuration can always be repaired. A configured graph whose Normal role
+cannot is rejected, and the preset graph stays in effect.
 
 `buffer-types` entries map `normal`, `select`, `insert` and `replace` roles to
 named modes. The `normal` role supplies the starting mode. The scalar shorthand
@@ -893,6 +923,31 @@ a partial map.
 This owner inherits no leader alias. The `resize` command opens the preview;
 previous directional resize command bindings must be updated to it.
 
+`ui.pane-move` owns the separate `:move` preview. It offers
+`move-left/right/up/down`, `back`, `accept`, and `cancel`, with the same default
+motion, undo, apply and cancel keys. Its bindings are independent of resizing.
+Floating panes use the same `ui.pane-resize` owner as docked panes for `:resize`.
+
+`ui.pane-merge` owns the `:merge` preview. It offers
+`extend-left/right/up/down` (h/l/k/j and arrows; the shifted forms work too),
+`back` (u or Backspace, undo), `accept` (Enter), and `cancel` (Esc). It inherits
+no leader alias, and its legend uses the effective bindings. `pane-merge` opens
+the preview.
+
+Floating actions are `pane-floating-toggle-all`, `pane-floating-open`,
+`pane-floating-toggle`, `pane-floating-new`, `pane-float`,
+`pane-dock`, `pane-floating-hide`, `pane-floating-hide-all`,
+`terminal-floating-toggle`, `terminal-floating-new`, and
+`terminal-floating-next`. `pane-floating-open` opens a float showing the active
+buffer, so a program can fill it, such as
+`[pane-floating-open, open-navigator]`. Opening a float can change the mode, so
+a later step must be available in every mode; `open-file-picker`, for one, is
+refused there. The default `Ctrl-w P` runs `pane-floating-new`, which opens a
+scratch float in one action. The existing `terminal-open` action retains
+current-pane creation and can replace the default `Ctrl-w t` toggle.
+`pane-move` opens the movement preview. These actions can be assigned in
+terminal input modes.
+
 Pane drag gestures can be changed independently of keyboard bindings:
 
 ```yaml
@@ -1018,7 +1073,7 @@ retain each command's existing argument semantics. Unknown fields, `null`
 arguments and `{ name: arg }` shorthand are rejected. Replace the old
 `{ command: pipe, argument: sort }` syntax with
 `{ action: pipe, arg: sort }`; the old form is no longer accepted.
-### Per-step count, register and extension
+### Per-step count, register and motion selection
 
 Action mappings accept these optional fields:
 
@@ -1027,6 +1082,7 @@ Action mappings accept these optional fields:
 | `count` | `inherit`, `none`, or an integer from 1 to 999999 | Reuse the binding-entry count, run without a count, or use a fixed count. Requires a count-accepting action. |
 | `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
 | `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
+| `exclusive` | `true`, `false` or `backward` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
 
 Without a field, the first eligible executed step consumes that pending prefix.
 Later eligible steps run without a count or use the unnamed register. Fixed,
@@ -1050,6 +1106,38 @@ Without `extend`, the motion uses its normal selection policy. With the field,
 that policy is overridden for this step, including in a preset without Select.
 The action browser and generated reference list count, register, and extension
 support; describe-key and copy-key-binding retain the authored options.
+
+`exclusive: true` uses the motion endpoints as a half-open range: a
+forward motion excludes its destination and a backward motion excludes its
+starting character. It applies once after the complete count. Word motions
+use their caret destinations, without the usual crossed-word adjustment.
+`exclusive: backward` excludes the higher endpoint only when the action’s
+semantic direction is backward. It is accepted for character-find actions
+and their repeats; reversing a repeat does not change the remembered find
+direction. This is useful for Vim-style operator motions, while Visual
+bindings can keep inclusive endpoints.
+
+A forward exclusive motion ending at column zero of a later row excludes the
+preceding row's line terminator. If its origin is at or before the first
+nonblank character, it instead selects whole rows through the preceding row.
+When every range qualifies, the selection and register become linewise; a
+change preserves the final line terminator. Mixed multi-selection spans keep
+a characterwise register. Pointer and syntax half-open selections do not use
+this rule.
+
+The resulting range remains exclusive for edits and history; the next
+successful ordinary motion restores inclusive endpoints. A failed motion
+cannot trigger a submode hook. A successful adjacent till motion can trigger
+it even without moving the caret: forward till selects the current character,
+while backward till yields an empty exclusive range. Empty exclusive cuts
+preserve the register; empty yanks clear it. `false` or an
+omitted field keeps existing behavior. Use it on operator motions while
+leaving Visual motions inclusive. Media, directory-tree and terminal
+selections do not support this option. Shared bindings remain valid in buffer
+types that admit their options. An unavailable inherited step stops that
+buffer's execution path, including any later steps or hook; an explicitly
+invalid scoped binding reports a configuration error. Help and hints omit
+bindings whose first action is unavailable on the current surface.
 
 UI owners (`list`, `session-manager`, `git-merge-review`,
 `git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,
@@ -1119,6 +1207,33 @@ type ends the gesture; its return mode never follows you into another buffer typ
 A condition at the beginning of the next key program
 restores the previous gesture first; a condition later in a program observes
 the mode reached by preceding steps.
+
+
+Use `{action: insert-counted, arg: before}` to opt into counted insertion.
+Other positions are `after`, `line-start`, `line-end`, `above` and `below`.
+The action owns the following Insert edits until exit; its bounded repetition
+and cancellation rules are described in the [action reference](actions-reference.md).
+Existing `mode-enter`, `append-after` and open-line actions keep their count rules.
+
+An Insert mode can opt into `insert-exit-previous: true` so Escape rests on
+its last inserted character. Fitting the selection for Normal moves each caret
+back by one whole grapheme, without crossing a row boundary. The property is
+inherited and can be disabled with `false`; it applies to `pass-to-buffer`,
+not `overwrite` modes. The Runyte preset retains its existing Insert and Append
+behavior. A `temporary: command` excursion only clamps the caret to the last
+character on its row; it does not perform this Insert-exit retreat.
+
+`{action: mode-enter, arg: normal, temporary: command}` enters a mode for
+one complete command, then restores the originating mode. Counts, register
+prefixes, character operands, operator submodes, prompts and nested macro calls
+belong to that command. Failed, unbound or cancelled input also completes it.
+A Visual command continues until its edit or cancellation; explicitly entering
+Insert or Replace keeps that destination instead of restoring the origin.
+A named submode continues the command until it reaches the resolved entry
+mode or an editing role root. This also applies to names restored by selection
+history. Changing pane, buffer, terminal session or buffer type cancels the return.
+For example, bind this action to Insert `Ctrl-o` for a single Normal command.
+The boolean `temporary: true` retains the selection-gesture behavior above.
 
 Configuration checks every reachable step after inheritance and removals have
 been applied. Each branch contributes its possible resulting modes to the
@@ -1279,7 +1394,14 @@ keys:
   `Tab`, the arrows, `Home`, `End`, and the page keys do nothing until `bind`
   assigns them.
 - **What stays:** specialized buffer, list and terminal defaults are retained;
-  replace them through their named `keys.bind` maps. Separate prompt/UI-owner
+  replace them through their named `keys.bind` maps. A specialized buffer
+  type keeps the shared keys it inherits as well: a directory listing, a Git
+  page or help still moves, opens the command palette and has the leader and
+  window menus. What `bind` assigns in a shared table such as `modal-keys`
+  replaces those keys there too, with the keys it begins, and a `null` removes
+  the exact key, as with the built-in keys on. To change a key for one buffer
+  type only, bind it in that buffer type's mode, such as `keys.bind.directory`.
+  Markdown inherits Normal, so it follows what `bind` assigns there. Separate prompt/UI-owner
   controls stay too. Structural context-menu and count input remain reserved.
   Unclaimed terminal input continues to reach the child.
 - **Two exits stay too, unless `bind` reassigns them.** `Ctrl-\` (`Ctrl-4` on
@@ -1357,12 +1479,22 @@ The supported key-program arguments are:
 | `find-next-char`, `find-previous-char`, `find-till-next-char`, `find-till-previous-char`, `replace-char`, `surround-add`, `surround-delete`, `register-select`, `macro-record`, `macro-replay` | Exactly one Unicode scalar, not a key spelling |
 | `surround-replace` | Exactly two Unicode scalars: the old delimiter, then the new delimiter |
 | `search`, `search-regex` | Nonempty document search pattern; a successful search enters Select |
+| `search-cursor-forward`, `search-cursor-backward` | Regular expression; moves each caret to the next match start and preserves its editing mode |
 | `terminal-search`, `terminal-search-regex` | Nonempty terminal review pattern; preserves the mode and document query |
 | `directory-tree-search` | Nonempty regular expression over visible tree entries |
 | `selections-keep-matching`, `selections-remove-matching` | Nonempty regular expression |
 | `join-selections` | Literal delimiter; an empty string joins directly |
 | `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
 | `search-workspace`, `search-workspace-regex` | Nonempty pattern; remains last-only because the search runs in the background |
+
+`search-cursor-forward` and `search-cursor-backward` treat their prompt as a
+motion operand: accepting it resumes the same program and its `after-each`
+hook. Counts, register prefixes and step options survive the prompt. Escape,
+invalid input, a changed pane, document or selection, and keymap reload discard
+the pending continuation. No-match and stationary motions do not run an
+operator hook. Ordinary prompts keep their existing last-step requirement.
+The cursor-search prompt applies the motion on acceptance; it does not preview
+selection changes while typing.
 
 `insert-text` preserves the document's selected text: it inserts at each range's
 head, then leaves a caret after the insertion. It works in every editing role
@@ -1639,5 +1771,37 @@ actions menu offers YAML copy, and recorded entries also offer save with an
 editable name in the command palette. Contextual help continues to show macro
 bindings in its normal key table.
 
+### Sharing binding tables
+
+`use-bindings` reuses a table without inheriting its mode properties or the
+rest of its ancestry. For example:
+
+```yaml
+modes:
+  motions: {}
+  normal: {use-bindings: [motions]}
+  operator: {use-bindings: [motions], motions: extend}
+keys:
+  bind:
+    motions: {h: move-left, l: move-right}
+```
+
+Lookup checks a mode's own bindings, then its imports in list order, then its
+parent using the same rule. The first occurrence of a table wins. Imports
+include direct entries and exact removals; they do not recursively import
+other tables, mode properties or compiler-retained defaults for unrelated
+buffer types. An empty list adds no imports at that node. Import names must
+exist; reciprocal imports are finite because they do not expand recursively.
+
+### Replacing a menu in one mode
+
+A binding in a child mode replaces inherited bindings with that key prefix.
+For example, `keys.bind.insert: {Ctrl-w: delete-word-backward}` makes Insert
+`Ctrl-w` delete a word, while Normal and Select keep the window menu. The
+separate terminal input mode retains its window menu too. A leaf and longer
+bindings with that prefix in the same table remain a configuration error.
+`keys.window` remaps window menu prefixes; it does not move a bare `Ctrl-w`
+command authored for a mode.
+
 <!-- navigation -->
-[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Bindable action reference](actions-reference.md)
+[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: The Vim-style preset](vim-preset.md)

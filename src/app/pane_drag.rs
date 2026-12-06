@@ -81,6 +81,7 @@ impl App {
     /// Whether a release needs to resolve a pane drop against its visible frame.
     pub fn pointer_pane_drag_active(&self) -> bool {
         matches!(self.pointer_drag, Some(PointerDrag::MovePane { .. }))
+            || self.floating.drag.is_some()
     }
 
     /// Keyboard and semantic commands cancel the move, but cannot hand the
@@ -92,7 +93,7 @@ impl App {
     }
 
     pub(crate) fn consume_cancelled_pane_pointer(&mut self, event: PointerEvent) -> bool {
-        if !self.pane_pointer_owned || self.pointer_drag.is_some() {
+        if !self.pane_pointer_owned || self.pointer_drag.is_some() || self.floating.drag.is_some() {
             return false;
         }
         match event.kind {
@@ -174,6 +175,9 @@ impl App {
         self.pane_pointer_button = Some(button);
         self.reset_program_input();
         self.jump = None;
+        if self.is_floating(pane) {
+            return true;
+        }
         if let Some(maximized) = self.maximized {
             self.action_failed(format!(
                 "{} keeps the current pane maximized",
@@ -250,13 +254,11 @@ impl App {
                 Some(PointerDrag::MovePane { expand: true, .. })
             ) =>
             {
-                "extending pane: drag into a neighbour; release to grow to its far edge".to_owned()
+                "merging panes: drag into a neighbour; release to grow to its far edge".to_owned()
             }
             None => "moving pane: release on a layout side, a pane's side, or a pane's middle"
                 .to_owned(),
-            Some(PaneDrop::Expand { .. }) => {
-                "release to extend pane; covered panes close".to_owned()
-            }
+            Some(PaneDrop::Expand { .. }) => "release to merge; covered panes close".to_owned(),
             Some(PaneDrop::Edge { axis, edge }) => {
                 format!("release to move pane to the {} edge", edge_name(axis, edge))
             }
@@ -269,7 +271,7 @@ impl App {
         self.status(message);
     }
 
-    fn drop_pane(&mut self, pane: usize, drop: Option<PaneDrop>, layout_area: Rect) {
+    pub(super) fn drop_pane(&mut self, pane: usize, drop: Option<PaneDrop>, layout_area: Rect) {
         let Some(drop) = drop else {
             self.status("pane left where it was");
             return;
@@ -302,7 +304,7 @@ impl App {
                 if self.active_pane != pane {
                     self.activate_pane(pane);
                 }
-                self.status("extended pane");
+                self.status("Panes merged");
             }
         }
     }

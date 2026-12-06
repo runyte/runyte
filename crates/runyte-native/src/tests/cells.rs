@@ -170,18 +170,24 @@ fn document_preview_hides_source_cells_but_preserves_overlay_cells() {
 
 fn split(frame: &mut FrameData, at: u16) {
     frame.pane_areas = vec![
-        runyte::layout::Rect {
-            x: 0,
-            y: 0,
-            width: at,
-            height: 2,
-        },
-        runyte::layout::Rect {
-            x: at,
-            y: 0,
-            width: 8 - at,
-            height: 2,
-        },
+        (
+            0,
+            runyte::layout::Rect {
+                x: 0,
+                y: 0,
+                width: at,
+                height: 2,
+            },
+        ),
+        (
+            1,
+            runyte::layout::Rect {
+                x: at,
+                y: 0,
+                width: 8 - at,
+                height: 2,
+            },
+        ),
     ];
 }
 
@@ -230,4 +236,72 @@ fn wide_predecessor_invalidates_segment_even_when_its_source_slice_is_unchanged(
     let row = cache.rows[0].as_ref().unwrap();
     assert_eq!(row.cells.len(), 2);
     assert_eq!(row.segments[1].placement, None);
+}
+
+#[test]
+fn floating_text_and_borders_occlude_native_media_in_pane_order() {
+    let mut frame = frame();
+    let docked = runyte::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 8,
+        height: 2,
+    };
+    let floating = runyte::layout::Rect {
+        x: 2,
+        y: 0,
+        width: 4,
+        height: 2,
+    };
+    frame.pane_areas = vec![(0, docked), (1, floating)];
+    frame.media.push(super::super::MediaPane {
+        pane: 0,
+        path: "image.png".into(),
+        page: 1,
+        body: docked,
+    });
+    let coverage = super::Coverage::row(&frame, 0);
+    assert!(coverage.hides(1));
+    assert!(!coverage.hides(2));
+    assert!(coverage.over_media(2)); // covering text needs an opaque background
+    assert_eq!(super::super::pane_at(&frame.pane_areas, 2.0, 0.0), Some(1));
+    frame.media.push(super::super::MediaPane {
+        pane: 1,
+        path: "float.png".into(),
+        page: 1,
+        body: runyte::layout::Rect {
+            x: 3,
+            y: 1,
+            width: 2,
+            height: 1,
+        },
+    });
+    let coverage = super::Coverage::row(&frame, 1);
+    assert!(!coverage.hides(2));
+    assert!(coverage.hides(3));
+    assert!(!coverage.hides(5));
+    assert_eq!(frame.occluders(0), vec![floating]);
+    assert!(frame.occluders(1).is_empty());
+}
+
+#[test]
+fn identical_fullscreen_rectangles_use_topmost_pane_identity() {
+    let mut frame = frame();
+    let area = runyte::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 8,
+        height: 2,
+    };
+    frame.pane_areas = vec![(0, area), (1, area)];
+    frame.media.push(super::super::MediaPane {
+        pane: 0,
+        path: "docked.png".into(),
+        page: 1,
+        body: area,
+    });
+    assert!(!frame.under_media(3, 1));
+    frame.pane_areas.reverse();
+    assert!(frame.under_media(3, 1));
+    assert_eq!(super::super::pane_at(&frame.pane_areas, 0.0, 0.0), Some(0));
 }

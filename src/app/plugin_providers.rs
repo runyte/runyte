@@ -104,7 +104,7 @@ impl App {
             ":diff-remote requires a live provider document"
         );
         anyhow::ensure!(
-            self.maximized.is_none(),
+            self.maximized.is_none() || self.is_floating(self.active_pane),
             "Leave the maximized view before comparing"
         );
         anyhow::ensure!(

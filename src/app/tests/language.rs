@@ -437,7 +437,7 @@ fn git_project_availability_distinguishes_missing_git_and_non_repository() {
     app.git_state.set_discovery_complete(true);
     assert_eq!(
         app.command_capabilities().git_project.reason(),
-        Some("this project is not in a Git repository")
+        Some(crate::app::input::NOT_A_REPOSITORY_REASON)
     );
 
     app.git.attach(Some(Repository::new(&app.project_root)));

@@ -857,3 +857,24 @@ fn explicit_and_temporary_mode_entry_initialize_native_media_selection() {
         assert_eq!(app.line_select.is_some(), temporary);
     }
 }
+
+#[test]
+fn counted_replacement_refuses_media_before_its_operand_can_edit_text() {
+    let root = TestRuntimeRoot::new("media-counted-edit").unwrap();
+    let path = root.join("pages.pdf");
+    fs::write(&path, b"%PDF fixture").unwrap();
+    let mut app = App::new_in_project(Config::default(), None, &*root).unwrap();
+    app.native_media = true;
+    app.open_file(path).unwrap();
+    let buffer = app.active().buffer;
+    app.buffers[buffer].replace_virtual_text("Page 1\nPage 2");
+    let before = app.active().selection.clone();
+    let execution = crate::command::CommandExecutionContext::resolved(
+        std::num::NonZeroUsize::new(2).unwrap(),
+        Some('X'),
+    );
+    app.execute(CommandInvocation::editor(EditorCommand::ReplaceCharacters, execution).unwrap())
+        .unwrap();
+    assert_eq!(app.active_buffer().to_string(), "Page 1\nPage 2");
+    assert_eq!(app.active().selection, before);
+}

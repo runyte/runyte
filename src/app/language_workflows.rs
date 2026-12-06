@@ -3245,6 +3245,7 @@ impl App {
                 TerminalAction::Create,
                 TerminalAction::CloseExited,
                 TerminalAction::OpenSessionDirectory,
+                TerminalAction::Float,
             ],
             selected: 0,
             close_armed: false,
@@ -3304,6 +3305,10 @@ impl App {
                     TerminalAction::CloseExited => self.close_exited_terminals(),
                     TerminalAction::OpenSessionDirectory => {
                         self.attach_terminal_reported_directory(id)
+                    }
+                    TerminalAction::Float => {
+                        self.list = None;
+                        self.restore_floating_terminal(id);
                     }
                     TerminalAction::Show => {
                         self.list = None;
@@ -3539,6 +3544,7 @@ impl App {
                     text: popup.path,
                     linewise: false,
                     directory: None,
+                    block: None,
                 });
                 if selected == '"' {
                     self.status("copied path to register");
@@ -3634,6 +3640,12 @@ impl App {
 
     fn run_buffer_action(&mut self, buffer: usize, action: BufferAction) -> Result<()> {
         match action {
+            BufferAction::Float => {
+                self.list = None;
+                self.buffer_action_menu = None;
+                self.visit_destination(super::OpenDestination::Buffer(buffer), false);
+                self.float_active_pane();
+            }
             BufferAction::BringHere => {
                 self.list = None;
                 self.buffer_action_menu = None;

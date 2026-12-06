@@ -1,16 +1,27 @@
-# Add quick install and package manager options
+---
+title: "Add quick install and package manager options"
+status: resolved
+reported: 2026-09-26
+resolved: 2026-12-06
+commit: 71f3b21
+---
 
-The curl installation path is implemented in the repository-root `install.sh`.
-The same script installs and updates Runyte on x86-64 and ARM64 Linux/macOS,
-verifies the selected release archive against `SHA256SUMS`, and replaces the
-executable in `$HOME/.local/bin` or an explicit `--install-dir`.
-`--version` selects a fixed release; omitting it selects the latest release.
-The README and user guide document the command, runtime requirements, upgrade
-behavior, and script review. The public command becomes available when the
-script reaches `main`. Offline acceptance lives in
+## Resolution
+
+`71f3b21` ("Add curl installer for Runyte installation and updates") added
+the repository-root `install.sh`. The same script installs and updates Runyte
+on x86-64 and ARM64 Linux/macOS, verifies the selected release archive against
+`SHA256SUMS`, and replaces the executable in `$HOME/.local/bin` or an explicit
+`--install-dir`. `--version` selects a fixed release; omitting it selects the
+latest release. The README and user guide document the command, runtime
+requirements, upgrade behavior, and script review. Offline acceptance lives in
 `tests/installer/test_install.py` and runs on Linux and macOS in CI.
 
-Homebrew and WinGet remain open and are outside the curl implementation scope.
+On 2026-12-06 the maintainer decided that the curl installer, the release
+archives and `cargo install` are sufficient installation channels. The
+Homebrew and WinGet packages requested below were not implemented and are no
+longer planned; they are closed with this report rather than left pending.
+Debian/Ubuntu and Arch packages were never in the initial scope.
 
 ## Original requirements
 

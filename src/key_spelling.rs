@@ -237,9 +237,27 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     }
     Ok(by_mode
         .into_iter()
-        .map(|(mode, spelling)| format!("{spelling} ({})", mode.label()))
+        .map(|(mode, spelling)| {
+            format!("{spelling} ({})", role_label(keymap, mode, original.scope))
+        })
         .collect::<Vec<_>>()
         .join(" / "))
+}
+
+/// What the status line calls the mode a role resolves to, so a configured
+/// `display-name` or a preset's own modes name the role the same way here.
+pub(crate) fn role_label(
+    keymap: &Keymap,
+    mode: crate::command::Mode,
+    scope: BindingScope,
+) -> String {
+    keymap
+        .named_mode_for(mode, scope)
+        .and_then(|id| keymap.mode_graph()?.get(id))
+        .map_or_else(
+            || mode.label().to_owned(),
+            |named| named.display_name().to_owned(),
+        )
 }
 
 fn prefix_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
@@ -428,6 +446,28 @@ mod tests {
         assert_eq!(
             resolve("{binding:Space r}", &compiled.keymap).unwrap().text,
             "F6"
+        );
+    }
+
+    #[test]
+    fn role_labels_name_the_modes_the_status_line_shows() {
+        let label = |source: &str| {
+            let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+            let compiled =
+                crate::keymap::configured::compile_configuration(&config, default_keymap());
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            resolve("{binding:Space ?}", &compiled.keymap).unwrap().text
+        };
+        assert_eq!(
+            label("keys: {bind: {select: {Space ?: null}}}"),
+            "Space ? (NOR) / [unbound: show-help] (SEL)"
+        );
+        assert_eq!(
+            label(
+                "modes: {normal: {display-name: NAV}, select: {display-name: PICK}}\n\
+                 keys: {bind: {select: {Space ?: null}}}"
+            ),
+            "Space ? (NAV) / [unbound: show-help] (PICK)"
         );
     }
 

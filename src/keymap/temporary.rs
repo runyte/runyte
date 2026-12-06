@@ -33,6 +33,10 @@ pub(crate) fn is_atomic_selection_action(command: C) -> bool {
             | C::SelectInsideSingleQuotes
             | C::SelectAroundBackticks
             | C::SelectInsideBackticks
+            | C::SelectInsideTag
+            | C::SelectAroundTag
+            | C::SelectWordForChange
+            | C::SelectLongWordForChange
             | C::SelectInsideWord
             | C::SelectAroundWord
             | C::SelectInsideLongWord
@@ -54,6 +58,30 @@ pub(crate) fn discards_temporary(command: C) -> bool {
                 | C::CollapseSelectionStart
                 | C::CollapseSelectionHead
                 | C::ToggleCase
+                | C::BlockCut
+                | C::BlockChange
+                | C::BlockYank
+                | C::BlockPut
+                | C::BlockReplace
+                | C::BlockInsert
+                | C::BlockAppend
+                | C::BlockLowercase
+                | C::BlockUppercase
+                | C::BlockToggleCase
+                | C::BlockIndent
+                | C::BlockUnindent
+                | C::NumberIncrement
+                | C::NumberDecrement
+                | C::NumberIncrementProgressive
+                | C::NumberDecrementProgressive
+                | C::SelectLastVisual
+                | C::Lowercase
+                | C::Uppercase
+                | C::ToggleCaseCharacters
+                | C::CutCharacters
+                | C::CutCharactersForChange
+                | C::YankLines
+                | C::ReplaceCharacters
                 | C::ReplaceChar
                 | C::FitSelectionForNormalMode
                 | C::SearchSetFromSelection

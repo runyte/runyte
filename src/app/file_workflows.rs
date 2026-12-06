@@ -2352,7 +2352,10 @@ impl App {
     }
 
     pub(super) fn split(&mut self, axis: Axis, path: Option<PathBuf>) -> Result<()> {
-        if let Some(maximized) = self.maximized {
+        if let Some(maximized) = self
+            .maximized
+            .filter(|_| !self.is_floating(self.active_pane))
+        {
             return Err(CommandRefusal::routine(format!(
                 "leave {} before creating a split",
                 maximized.view.label()
@@ -2361,6 +2364,29 @@ impl App {
         }
         let cancelled_program = self.grammar.awaiting_character().is_some();
         let old = self.active_pane;
+        let new = self.duplicate_pane(old);
+        if let Some(float) = self.floating.panes.iter().find(|f| f.pane == old) {
+            let mut bounds = float.bounds;
+            bounds.x = bounds.x.saturating_add(2);
+            bounds.y = bounds.y.saturating_add(1);
+            self.add_floating_placement(new, super::floating::clamp(bounds, self.floating.editor));
+        } else {
+            self.layout.split(old, new, axis);
+        }
+        self.activate_pane(new);
+        if let Some(path) = path {
+            self.open_file(path)?;
+        }
+        self.status(split_status(axis));
+        if cancelled_program {
+            self.report_program_focus_cancellation();
+        }
+        Ok(())
+    }
+
+    /// Adds an unplaced pane showing what `old` shows, as a split makes it.
+    /// The caller decides where it goes and whether it takes focus.
+    pub(super) fn duplicate_pane(&mut self, old: usize) -> usize {
         self.refresh_background_buffer(self.panes[&old].buffer);
         let new = self.next_pane;
         self.next_pane += 1;
@@ -2388,16 +2414,7 @@ impl App {
         pane.covered_terminal = None;
         self.panes.insert(new, pane);
         self.record_pane_opened(new);
-        self.layout.split(old, new, axis);
-        self.activate_pane(new);
-        if let Some(path) = path {
-            self.open_file(path)?;
-        }
-        self.status(split_status(axis));
-        if cancelled_program {
-            self.report_program_focus_cancellation();
-        }
-        Ok(())
+        new
     }
 
     /// The split the `Space w v/s` and `Ctrl-w v/s` commands make.
@@ -2533,7 +2550,7 @@ impl App {
             self.action_failed(":diff-disk requires an ordinary file buffer");
             return;
         }
-        if self.maximized.is_some() {
+        if self.maximized.is_some() && !self.is_floating(self.active_pane) {
             self.action_failed("leave the maximized view before comparing");
             return;
         }
@@ -2657,11 +2674,15 @@ impl App {
         active: usize,
     ) -> Option<(DiffSide, DiffSide)> {
         let active_pane = self.active_pane;
+        let visible = self.visible_pane_ids();
         let marked_pane = match self
             .panes
             .iter()
             .find(|(pane_id, pane)| {
-                **pane_id != active_pane && pane.terminal.is_none() && pane.buffer == marked
+                **pane_id != active_pane
+                    && visible.contains(pane_id)
+                    && pane.terminal.is_none()
+                    && pane.buffer == marked
             })
             .map(|(pane_id, _)| *pane_id)
         {
@@ -2710,7 +2731,21 @@ impl App {
         // has no geometry until the next frame.
         let mut ordered = Vec::new();
         self.layout.panes(&mut ordered);
-        let position = |pane: usize| ordered.iter().position(|id| *id == pane);
+        let position = |pane: usize| {
+            if self.is_floating(active_pane) || self.is_floating(marked_pane) {
+                let area = self.areas.get(&pane).copied().unwrap_or_default();
+                (usize::from(area.x), usize::from(area.y), pane)
+            } else {
+                (
+                    ordered
+                        .iter()
+                        .position(|id| *id == pane)
+                        .unwrap_or(usize::MAX),
+                    0,
+                    pane,
+                )
+            }
+        };
         Some(if position(active.pane) < position(marked.pane) {
             (active, marked)
         } else {
@@ -2758,7 +2793,18 @@ impl App {
         self.status("no comparison is open");
     }
 
+    /// Whether `pane` is all that is left of the docked layout. Floating
+    /// panes, shown or hidden, lie over the layout and never make another
+    /// docked pane necessary, so they do not keep this one from being last.
+    pub(super) fn is_last_docked_pane(&self, pane: usize) -> bool {
+        !self.is_floating(pane) && self.layout == Layout::Pane(pane)
+    }
+
     pub(super) fn close_pane(&mut self) {
+        if self.is_floating(self.active_pane) {
+            self.hide_float(self.active_pane);
+            return;
+        }
         if let Some(maximized) = self.maximized {
             self.status(format!(
                 "leave {} before closing the pane",
@@ -2766,7 +2812,7 @@ impl App {
             ));
             return;
         }
-        if self.panes.len() == 1 {
+        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
             self.status("Cannot close the last pane. To quit runyte type :quit");
             return;
         }
@@ -2848,15 +2894,29 @@ impl App {
         if self.panes.len() == 1 || !self.panes.contains_key(&closing) {
             return false;
         }
-        let mut ordered = Vec::new();
-        self.layout.panes(&mut ordered);
+        if self.layout == Layout::Pane(closing) {
+            return false;
+        }
+        let mut ordered = self.visible_pane_ids();
+        ordered.retain(|id| *id != closing);
+        if ordered.is_empty() {
+            self.layout.panes(&mut ordered);
+            ordered.retain(|id| *id != closing);
+        }
+        if self.maximized.is_some_and(|m| m.pane == closing) {
+            self.maximized = None;
+        }
         let focus_changed = self.active_pane == closing;
         if focus_changed {
-            let index = ordered.iter().position(|id| *id == closing).unwrap_or(0);
-            self.activate_pane(ordered[(index + 1) % ordered.len()]);
+            self.activate_pane(ordered[0]);
         }
-        let layout = self.layout.clone().without(closing).unwrap();
-        self.layout = layout;
+        if self.is_floating(closing) {
+            self.floating.panes.retain(|f| f.pane != closing);
+        } else if let Some(layout) = self.layout.clone().without(closing) {
+            self.layout = layout;
+        } else {
+            return false;
+        }
         self.panes.remove(&closing);
         self.document_previews.remove(&closing);
         self.areas.remove(&closing);
@@ -2878,15 +2938,7 @@ impl App {
     }
 
     fn next_window(&mut self) {
-        if let Some(maximized) = self.maximized {
-            self.status(format!(
-                "{} keeps the current pane maximized",
-                maximized.view.label()
-            ));
-            return;
-        }
-        let mut panes = Vec::new();
-        self.layout.panes(&mut panes);
+        let panes = self.cycling_pane_ids();
         if let Some(index) = panes.iter().position(|pane| *pane == self.active_pane) {
             self.activate_pane(panes[(index + 1) % panes.len()]);
         }
@@ -2932,6 +2984,26 @@ impl App {
             .expect("pane history must name a live pane");
         self.panes.insert(active, previous_content);
         self.panes.insert(previous, active_content);
+
+        // Floating-terminal membership follows its current placement when
+        // complete pane contents are exchanged across the docking boundary.
+        for pane in [active, previous] {
+            if let Some(id) = self.terminal_of_pane(pane) {
+                if self.is_floating(pane) {
+                    if !self.floating.terminals.contains(&id) {
+                        self.floating.terminals.push(id);
+                    }
+                    self.floating.terminal_panes.insert(id, pane);
+                    self.floating.last_terminal = Some(id);
+                } else {
+                    self.floating.terminals.retain(|other| *other != id);
+                    self.floating.terminal_panes.remove(&id);
+                    if self.floating.last_terminal == Some(id) {
+                        self.floating.last_terminal = self.floating.terminals.last().copied();
+                    }
+                }
+            }
+        }
 
         let active_preview = self.document_previews.remove(&active);
         let previous_preview = self.document_previews.remove(&previous);
@@ -3011,6 +3083,13 @@ impl App {
     }
 
     pub(super) fn only_window(&mut self) {
+        if self.is_floating(self.active_pane) {
+            let active = self.active_pane;
+            self.hide_all_floats();
+            self.focus_placement(active);
+            self.toggle_maximized(MaximizedView::Fullscreen);
+            return;
+        }
         if let Some(maximized) = self.maximized {
             self.status(format!(
                 "pane is already maximized by {}",
@@ -3019,6 +3098,7 @@ impl App {
             return;
         }
         let active = self.active_pane;
+        self.floating.panes.clear();
         self.panes.retain(|pane, _| *pane == active);
         self.layout = Layout::Pane(active);
         self.areas.retain(|pane, _| *pane == active);
@@ -3047,6 +3127,9 @@ impl App {
     /// The maximized presentation the named pane is currently drawn with, if
     /// it is the one being maximized.
     pub(crate) fn maximized_view(&self, pane: usize) -> Option<MaximizedView> {
+        if let Some(float) = self.floating.panes.iter().find(|f| f.pane == pane) {
+            return float.maximized;
+        }
         self.maximized
             .filter(|maximized| maximized.pane == pane)
             .map(|maximized| maximized.view)
@@ -3061,6 +3144,19 @@ impl App {
     /// the first. Only the view that is already showing toggles off. Fullscreen
     /// needs a split to maximize; with one pane it leaves the current view alone.
     pub(super) fn toggle_maximized(&mut self, view: MaximizedView) {
+        if let Some(float) = self
+            .floating
+            .panes
+            .iter_mut()
+            .find(|f| f.pane == self.active_pane)
+        {
+            float.maximized = if float.maximized == Some(view) {
+                None
+            } else {
+                Some(view)
+            };
+            return;
+        }
         if self
             .maximized
             .is_some_and(|maximized| maximized.view == view)
@@ -3100,6 +3196,7 @@ impl App {
     }
 
     pub(super) fn activate_pane(&mut self, pane: usize) {
+        self.raise_float(pane);
         self.leave_directory_tree();
         let order = self.advance_pane_history();
         self.pane_activated_at.insert(pane, order);
@@ -3144,6 +3241,38 @@ impl App {
 
     fn pane_neighbor(&self, dx: i32, dy: i32) -> Option<usize> {
         let current = self.areas.get(&self.active_pane).copied()?;
+        if self.floating.panes.iter().any(|f| f.visible) {
+            let center = |r: super::Rect| {
+                (
+                    i32::from(r.x) * 2 + i32::from(r.width),
+                    i32::from(r.y) * 2 + i32::from(r.height),
+                )
+            };
+            let (x, y) = center(current);
+            let visible = self.visible_pane_ids();
+            let candidate = self
+                .areas
+                .iter()
+                .filter(|(id, _)| **id != self.active_pane && visible.contains(id))
+                .filter_map(|(id, rect)| {
+                    let (ox, oy) = center(*rect);
+                    let (cx, cy) = (ox - x, oy - y);
+                    ((dx != 0 && cx * dx > 0) || (dy != 0 && cy * dy > 0))
+                        .then_some((*id, cx.abs() + cy.abs()))
+                })
+                .min_by_key(|(_, distance)| *distance)
+                .map(|(id, _)| id);
+            return candidate.or_else(|| {
+                self.is_floating(self.active_pane)
+                    .then(|| {
+                        visible
+                            .into_iter()
+                            .filter(|id| *id != self.active_pane)
+                            .max_by_key(|id| self.pane_focus_rank(*id))
+                    })
+                    .flatten()
+            });
+        }
         let current_right = current.x.saturating_add(current.width);
         let current_bottom = current.y.saturating_add(current.height);
         self.areas
@@ -3172,7 +3301,10 @@ impl App {
         // holds one pane only from the next `prepare_view` onwards, so a
         // replayed macro that maximizes and then moves would otherwise read
         // the previous frame's rectangles and focus a pane nobody can see.
-        if let Some(maximized) = self.maximized {
+        if let Some(maximized) = self
+            .maximized
+            .filter(|_| !self.floating.panes.iter().any(|f| f.visible))
+        {
             self.status(format!(
                 "{} keeps the current pane maximized",
                 maximized.view.label()
@@ -3281,8 +3413,7 @@ impl App {
         let source_mode = self.mode;
         let source_name = self.binding_mode_name();
         let previous_pane = self.active_pane;
-        let mut panes = Vec::new();
-        self.layout.panes(&mut panes);
+        let panes = self.cycling_pane_ids();
         let replace_focus_moves = replacing
             && self.maximized.is_none()
             && panes
@@ -3307,7 +3438,7 @@ impl App {
     /// mode. Live terminals resume input, reviewed terminals keep their
     /// snapshot, and documents reached directly from Terminal Insert remain
     /// protected by Normal mode.
-    fn finish_pane_focus(&mut self, previous_pane: usize, terminal_input: bool) {
+    pub(super) fn finish_pane_focus(&mut self, previous_pane: usize, terminal_input: bool) {
         if self.active_pane == previous_pane {
             return;
         }

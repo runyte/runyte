@@ -79,6 +79,17 @@ pub(super) struct GitWorkflowState {
     /// non-repository result. Command discovery exposes this text so a failed
     /// Git worker cannot masquerade as ordinary capability absence.
     discovery_error: Option<crate::git::GitError>,
+    /// What started the discovery in flight, which decides how its answer
+    /// is applied.
+    discovery_origin: DiscoveryOrigin,
+    /// The Git monitor reported `.git` changing while a discovery was already
+    /// in flight. That discovery may have looked before the change, so one
+    /// more automatic attempt follows an answer of "not a repository".
+    automatic_discovery_pending: bool,
+    /// Automatic discoveries in a row that found no repository. At
+    /// `MAX_AUTOMATIC_DISCOVERY_MISSES` the monitor stops asking until
+    /// `:git-refresh`, a found repository, or a new Git service resets it.
+    automatic_discovery_misses: u8,
     generation: RepositoryGeneration,
     head_oid: Option<String>,
     progress: HashMap<GitRequestId, GitServiceProgress>,
@@ -148,6 +159,9 @@ impl Default for GitWorkflowState {
             comparisons: Default::default(),
             discovery_complete: false,
             discovery_error: None,
+            discovery_origin: DiscoveryOrigin::Initial,
+            automatic_discovery_pending: false,
+            automatic_discovery_misses: 0,
             generation: RepositoryGeneration::default(),
             head_oid: None,
             progress: HashMap::new(),
@@ -205,6 +219,25 @@ pub(super) struct DeletionPreflight<T> {
     pub(super) interaction_generation: u64,
     pub(super) target: T,
 }
+
+/// What started a repository discovery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum DiscoveryOrigin {
+    /// The one attempt made when a Git service is attached. Applied silently.
+    Initial,
+    /// `:git-refresh`. Its answer is reported in the status line.
+    Explicit,
+    /// The Git monitor saw `.git` appear in a project found outside Git.
+    /// Applied silently: the branch appearing in the status line says enough.
+    Automatic,
+}
+
+/// How many automatic discoveries in a row may find no repository before the
+/// monitor stops asking. `git init` or a clone misses once or twice while
+/// `HEAD` is still being written; a `.git` Git never accepts, with something
+/// writing in it, would otherwise be probed after every quiet period for as
+/// long as the writes go on.
+pub(super) const MAX_AUTOMATIC_DISCOVERY_MISSES: u8 = 5;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RequestedGitViews {
@@ -349,6 +382,9 @@ impl App {
         self.ports.git = None;
         self.git_state.discovery_complete = false;
         self.git_state.discovery_error = None;
+        self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+        self.git_state.automatic_discovery_pending = false;
+        self.git_state.automatic_discovery_misses = 0;
         self.request_git_discovery();
     }
 
@@ -391,6 +427,17 @@ impl App {
                 Some(id)
             }
             Err(error) => {
+                if discovering && self.git_state.discovery_origin == DiscoveryOrigin::Automatic {
+                    // Background activity must not turn a busy queue into a
+                    // latched failure; the next change under `.git` asks again.
+                    self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+                    crate::log_warn!(
+                        "git",
+                        "automatic Git repository discovery could not be queued: {}",
+                        error.redacted()
+                    );
+                    return None;
+                }
                 if discovering {
                     self.git_state.discovery_complete = true;
                     // A full or disconnected queue must not leave discovery
@@ -537,14 +584,48 @@ impl App {
         })
     }
 
+    /// Reads ahead the staged text of every live file buffer inside
+    /// `repository` that `spec` does not already read, as one best-effort
+    /// request beside the refresh. Files opened while the project was outside
+    /// Git never got a base, and one unreadable file must not fail the first
+    /// snapshot of a repository just found.
+    fn read_hidden_files(&mut self, spec: &RefreshSpec, repository: &Repository) {
+        let mut paths = self
+            .buffers
+            .iter()
+            .enumerate()
+            .filter(|(index, buffer)| {
+                !self.closed_buffers.contains(index) && buffer.kind == BufferKind::File
+            })
+            .filter_map(|(_, buffer)| buffer.path.as_ref())
+            .filter(|path| self.workspace_contains_path(path) && repository.contains(path))
+            .filter(|path| !spec.staged_paths.contains(path))
+            .cloned()
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths.dedup();
+        if !paths.is_empty() {
+            let _ = self.request_git(GitOperation::StagedContents {
+                repository: repository.clone(),
+                paths,
+            });
+        }
+    }
+
+    /// Installs one staged read, unless its buffer closed while it ran: the
+    /// asynchronous read may finish after that, and an otherwise unreferenced
+    /// base must not be resurrected.
+    fn apply_staged_read(&mut self, path: PathBuf, content: crate::git::BaseContent) {
+        if self.has_live_file_buffer(&path) {
+            self.git.apply_staged_content(path, content);
+        } else {
+            self.git.forget(&path);
+        }
+    }
+
     fn git_refresh_spec_with_paths(&self, contained: impl Fn(&Path) -> bool) -> RefreshSpec {
         let visible_panes = self
-            .maximized
-            .as_ref()
-            .map_or_else(
-                || self.panes.keys().copied().collect::<Vec<_>>(),
-                |maximized| vec![maximized.pane],
-            )
+            .visible_pane_ids()
             .into_iter()
             .filter(|pane| {
                 self.panes
@@ -643,6 +724,100 @@ impl App {
             .flatten()
     }
 
+    /// What the Git monitor should watch: the attached repository, or, in a
+    /// project found outside Git, the project root for `.git` appearing.
+    ///
+    /// The root is watched only once discovery has answered, so a project
+    /// that is a repository never registers it on the way to its own watch.
+    /// After that it stays the target while a repeat discovery is in flight.
+    /// A target that vanished and came back would be registered afresh, and
+    /// registration reports an existing `.git` at once, so a `.git` that Git
+    /// does not accept as a repository would start discovery again after
+    /// every answer.
+    pub fn git_monitor_target(&self) -> Option<crate::git_monitor::GitMonitorTarget> {
+        if self.automatic_git_refresh_interval_seconds() == 0 || !self.has_git() {
+            return None;
+        }
+        if let Some(repository) = self.git.repository() {
+            return Some(crate::git_monitor::GitMonitorTarget::Repository(
+                repository.clone(),
+            ));
+        }
+        let answered = self.git_state.discovery_complete
+            || self.git_state.discovery_origin != DiscoveryOrigin::Initial;
+        (answered && self.git_state.discovery_error.is_none()).then(|| {
+            crate::git_monitor::GitMonitorTarget::UnattachedRoot(self.project_root.clone())
+        })
+    }
+
+    /// Why commands that need a repository cannot run, or `None` when they
+    /// can. The palette and the workflows' own refusals both read this, so a
+    /// key binding, which reaches a workflow without the palette's check,
+    /// gives the same reason and the same way back.
+    pub(super) fn git_project_unavailable(&self) -> Option<String> {
+        if !self.has_git() {
+            Some("no `git` executable was found".to_owned())
+        } else if let Some(message) = self.git_state.discovery_failure_message() {
+            Some(message)
+        } else if self.git.repository().is_some() {
+            None
+        } else if self.git_state.discovery_complete {
+            Some(super::input::NOT_A_REPOSITORY_REASON.to_owned())
+        } else {
+            Some("Git repository discovery is still in progress".to_owned())
+        }
+    }
+
+    /// The refusal for a command that found no repository attached.
+    pub(super) fn git_project_refusal(&self) -> String {
+        self.git_project_unavailable()
+            .unwrap_or_else(|| super::input::NOT_A_REPOSITORY_REASON.to_owned())
+    }
+
+    /// Looks for a repository again because `.git` changed in a project
+    /// found outside Git. Only a clean absence is re-checked this way: a
+    /// failed discovery still waits for `:git-refresh`. A change seen while a
+    /// discovery is in flight is remembered and asked about once that one
+    /// answers, since it may have looked too early.
+    pub(crate) fn request_automatic_git_discovery(&mut self) -> bool {
+        if self.ports.git_service.is_none()
+            || self.automatic_git_refresh_interval_seconds() == 0
+            || self.git.repository().is_some()
+            || self.git_state.discovery_error.is_some()
+            || self.git_state.automatic_discovery_misses >= MAX_AUTOMATIC_DISCOVERY_MISSES
+        {
+            return false;
+        }
+        if !self.git_state.discovery_complete {
+            // Only a repeat discovery can have looked too early: before the
+            // first answer nothing is watched, and that answer is the one
+            // every later change is measured against.
+            if self.git_state.discovery_origin != DiscoveryOrigin::Initial {
+                self.git_state.automatic_discovery_pending = true;
+            }
+            return false;
+        }
+        // Set before submitting, so a rejected submission is recognised as
+        // background work rather than latched as a failure.
+        self.git_state.discovery_origin = DiscoveryOrigin::Automatic;
+        if self.request_git_discovery() {
+            true
+        } else {
+            self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+            false
+        }
+    }
+
+    /// Makes the one automatic attempt a change during the last discovery
+    /// asked for, if that discovery found nothing.
+    fn retry_pending_automatic_discovery(&mut self) {
+        if std::mem::take(&mut self.git_state.automatic_discovery_pending)
+            && self.git.repository().is_none()
+        {
+            let _ = self.request_automatic_git_discovery();
+        }
+    }
+
     pub(crate) fn mark_git_snapshot_stale(&mut self) {
         self.git_state.snapshot_stale = true;
     }
@@ -655,12 +830,7 @@ impl App {
 
     pub(crate) fn has_visible_git_state(&self) -> bool {
         let visible_panes = self
-            .maximized
-            .as_ref()
-            .map_or_else(
-                || self.panes.keys().copied().collect::<Vec<_>>(),
-                |maximized| vec![maximized.pane],
-            )
+            .visible_pane_ids()
             .into_iter()
             .filter(|pane| {
                 self.panes
@@ -893,40 +1063,57 @@ impl App {
                                 .map(|teardown| Self::unfinished_branch_cascade(&teardown)),
                             _ => None,
                         };
-                        if matches!(&operation, GitOperation::Discover { .. }) {
+                        // A `.git` the monitor saw appear may still be half
+                        // written, and Git refuses it until `HEAD` exists. That
+                        // is not yet a repository rather than a failure: no
+                        // diagnostic is latched, the watch stays, and the
+                        // writes still to come ask again.
+                        let quiet_discovery = matches!(&operation, GitOperation::Discover { .. })
+                            && self.git_state.discovery_origin == DiscoveryOrigin::Automatic;
+                        if quiet_discovery {
                             self.git_state.discovery_complete = true;
+                            self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+                            self.git_state.automatic_discovery_misses =
+                                self.git_state.automatic_discovery_misses.saturating_add(1);
+                            self.retry_pending_automatic_discovery();
+                        } else if matches!(&operation, GitOperation::Discover { .. }) {
+                            self.git_state.discovery_complete = true;
+                            self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+                            self.git_state.automatic_discovery_pending = false;
                             self.git_state.discovery_error = Some(error.clone());
                         }
-                        if let GitOperation::PreparePartial { selection, .. } = &operation
-                            && let (Some((buffer, _)), Some(guard)) =
-                                (selection.buffer, selection.guard.as_ref())
-                            && let Some(index) = buffer.index()
-                        {
-                            self.forget_partial_guard(index, guard.id(), true);
-                        }
-                        let message = if matches!(operation, GitOperation::Discover { .. }) {
-                            self.git_state.discovery_failure_message().unwrap()
-                        } else if operation.refreshes_ambient_snapshot() {
-                            self.git_state.snapshot_stale = true;
-                            format!("{error}; showing the last known Git state")
-                        } else {
-                            error.to_string()
-                        };
-                        #[cfg(unix)]
-                        let message = branch_cascade
-                            .map(|cascade| format!("{cascade}; {message}"))
-                            .unwrap_or(message);
-                        if matches!(operation, GitOperation::Mutate { .. }) {
-                            self.mark_action_feedback_failed(action, &message);
-                        }
-                        self.error_from("Git", "Git operation failed", message);
-                        #[cfg(windows)]
-                        if let GitOperation::Mutate {
-                            mutation: GitMutation::DeleteBranch { plan, .. },
-                            ..
-                        } = &operation
-                        {
-                            self.native_branch_git_completed(Some(id), &plan.branch, false);
+                        if !quiet_discovery {
+                            if let GitOperation::PreparePartial { selection, .. } = &operation
+                                && let (Some((buffer, _)), Some(guard)) =
+                                    (selection.buffer, selection.guard.as_ref())
+                                && let Some(index) = buffer.index()
+                            {
+                                self.forget_partial_guard(index, guard.id(), true);
+                            }
+                            let message = if matches!(operation, GitOperation::Discover { .. }) {
+                                self.git_state.discovery_failure_message().unwrap()
+                            } else if operation.refreshes_ambient_snapshot() {
+                                self.git_state.snapshot_stale = true;
+                                format!("{error}; showing the last known Git state")
+                            } else {
+                                error.to_string()
+                            };
+                            #[cfg(unix)]
+                            let message = branch_cascade
+                                .map(|cascade| format!("{cascade}; {message}"))
+                                .unwrap_or(message);
+                            if matches!(operation, GitOperation::Mutate { .. }) {
+                                self.mark_action_feedback_failed(action, &message);
+                            }
+                            self.error_from("Git", "Git operation failed", message);
+                            #[cfg(windows)]
+                            if let GitOperation::Mutate {
+                                mutation: GitMutation::DeleteBranch { plan, .. },
+                                ..
+                            } = &operation
+                            {
+                                self.native_branch_git_completed(Some(id), &plan.branch, false);
+                            }
                         }
                     }
                 }
@@ -1088,11 +1275,20 @@ impl App {
                 }
             }
             GitResponse::Discovered(repository) => {
-                let retried = self.git_state.discovery_error.is_some();
+                let origin = std::mem::replace(
+                    &mut self.git_state.discovery_origin,
+                    DiscoveryOrigin::Initial,
+                );
                 self.git_state.discovery_complete = true;
                 self.git_state.discovery_error = None;
                 self.git.attach(repository.clone());
-                if retried {
+                if repository.is_some() {
+                    self.git_state.automatic_discovery_misses = 0;
+                } else if origin == DiscoveryOrigin::Automatic {
+                    self.git_state.automatic_discovery_misses =
+                        self.git_state.automatic_discovery_misses.saturating_add(1);
+                }
+                if origin == DiscoveryOrigin::Explicit {
                     self.status(if repository.is_some() {
                         "Git repository discovered; refreshing Git in the background"
                     } else {
@@ -1101,7 +1297,20 @@ impl App {
                 }
                 if let Some(repository) = repository {
                     let spec = self.git_refresh_spec(&repository);
-                    let _ = self.request_git(GitOperation::Refresh { repository, spec });
+                    self.git_state.automatic_discovery_pending = false;
+                    let _ = self.request_git(GitOperation::Refresh {
+                        repository: repository.clone(),
+                        spec: spec.clone(),
+                    });
+                    if origin != DiscoveryOrigin::Initial {
+                        // Files opened while the project was outside Git never
+                        // got a staged base, and switching to one does not ask
+                        // for it. Read them now rather than leaving hidden
+                        // buffers without marks until the next fallback refresh.
+                        self.read_hidden_files(&spec, &repository);
+                    }
+                } else {
+                    self.retry_pending_automatic_discovery();
                 }
             }
             GitResponse::Status(status) => {
@@ -1109,12 +1318,11 @@ impl App {
                 self.refresh_git_status_buffer();
             }
             GitResponse::StagedContent { path, content } => {
-                if self.has_live_file_buffer(&path) {
-                    self.git.apply_staged_content(path, content);
-                } else {
-                    // The asynchronous read may finish after its buffer was
-                    // closed. Do not resurrect an otherwise unreferenced base.
-                    self.git.forget(&path);
+                self.apply_staged_read(path, content);
+            }
+            GitResponse::StagedContents(contents) => {
+                for (path, content) in contents {
+                    self.apply_staged_read(path, content);
                 }
             }
             GitResponse::Diff { scope, path, text } => {
@@ -2072,7 +2280,7 @@ impl App {
             return None;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return None;
         };
         let Some(path) = self.buffers[self.active().buffer].path.clone() else {
@@ -2360,7 +2568,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let buffer = self.active().buffer;
@@ -2538,7 +2746,7 @@ impl App {
             return Some((repository, path, DiffScope::Unstaged));
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return None;
         };
         let Some(entry) = self.changed_entry_at_cursor() else {
@@ -2573,7 +2781,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -2698,7 +2906,7 @@ impl App {
             return;
         }
         if self.git.repository().is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         }
         if let Some(repository) = self.git.repository().cloned() {
@@ -2754,7 +2962,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -2852,7 +3060,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -3041,7 +3249,7 @@ impl App {
             return;
         }
         if self.git.repository().is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         }
         if !self.has_git() {
@@ -4045,7 +4253,7 @@ impl App {
             self.working_directory.join(destination)
         };
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let request = WorktreeCreate {
@@ -4095,7 +4303,7 @@ impl App {
 
     pub(super) fn open_git_log(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let refresh = self.git_refresh_spec(&repository);
@@ -4130,7 +4338,7 @@ impl App {
 
     pub(super) fn open_git_commit_search(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -4185,7 +4393,7 @@ impl App {
 
     pub(super) fn open_git_stashes(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let refresh = self.git_refresh_spec(&repository);
@@ -4318,7 +4526,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if !self.repository_buffers_clean(&repository, "create a stash") {
@@ -4443,7 +4651,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let request = LogRequest {
@@ -4643,7 +4851,7 @@ impl App {
 
     pub(super) fn open_git_commit_oid(&mut self, oid: String) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -4710,7 +4918,7 @@ impl App {
             return;
         };
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if !repository.contains(&path) {
@@ -4859,7 +5067,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         self.request_branch_switch(
@@ -4901,7 +5109,7 @@ impl App {
                     return;
                 }
                 let Some(repository) = self.git.repository().cloned() else {
-                    self.action_failed("this project is not in a Git repository");
+                    self.action_failed(self.git_project_refusal());
                     return;
                 };
                 self.request_branch_switch(
@@ -5143,7 +5351,7 @@ impl App {
             return;
         };
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if !self.has_git() {
@@ -5176,7 +5384,7 @@ impl App {
             return;
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let action = match start_point {
@@ -5214,7 +5422,7 @@ impl App {
             }
         }
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         // A pull rewrites files under open buffers, and the resync below
@@ -5298,7 +5506,7 @@ impl App {
     /// is the same one.
     pub(super) fn rebase_onto_upstream(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -5362,7 +5570,7 @@ impl App {
             }
         };
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -5442,7 +5650,7 @@ impl App {
             return;
         }
         if self.git.repository().is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         }
         if !self.has_git() {
@@ -6023,7 +6231,7 @@ impl App {
     /// changed-file list: a file buffer inside the current working tree.
     fn git_file_context(&self) -> Result<(), String> {
         let Some(repository) = self.git.repository() else {
-            return Err("this project is not in a Git repository".to_owned());
+            return Err(self.git_project_refusal());
         };
         let Some(path) = self.active_buffer().path.as_deref() else {
             return Err("this buffer has no file behind it".to_owned());
@@ -6063,7 +6271,7 @@ impl App {
     /// Opens the file the caret is on in the changed-file list.
     pub(super) fn open_changed_file(&mut self) -> Result<()> {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return Ok(());
         };
         let Some(entry) = self.changed_entry_at_cursor() else {
@@ -6104,7 +6312,7 @@ impl App {
 
     fn stage_changed_files(&mut self, paths: Vec<PathBuf>, stage: bool) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self.ports.git_service.is_some() {
@@ -6228,7 +6436,7 @@ impl App {
     fn git_discard_targets(&mut self) -> Option<(Repository, Vec<PathBuf>)> {
         if self.active_buffer().is_git_status() {
             let Some(repository) = self.git.repository().cloned() else {
-                self.action_failed("this project is not in a Git repository");
+                self.action_failed(self.git_project_refusal());
                 return None;
             };
             let paths = self.selected_changed_files();
@@ -6318,7 +6526,7 @@ impl App {
             return;
         }
         if self.git.repository().is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         }
         if self
@@ -6353,7 +6561,7 @@ impl App {
 
     fn open_commit_message_from_current_status(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         let staged = self.git.status().map_or_else(Vec::new, |status| {
@@ -6426,7 +6634,7 @@ impl App {
     /// piece of text whose write is not to a file.
     pub(super) fn commit_staged(&mut self, buffer_id: usize) {
         let Some(repository) = self.git.repository().cloned() else {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         };
         if self
@@ -6713,22 +6921,39 @@ impl App {
         }
         if self.ports.git_service.is_some() {
             if !self.git_state.discovery_complete
+                && self.git_state.discovery_origin == DiscoveryOrigin::Automatic
+            {
+                // The monitor already asked; adopt its answer as this
+                // request's, so the person who asked hears what was found.
+                self.git_state.discovery_origin = DiscoveryOrigin::Explicit;
+                self.git_state.automatic_discovery_misses = 0;
+                self.status("looking for a Git repository in the background");
+            } else if !self.git_state.discovery_complete
                 && (self.git.repository().is_none() || self.git_state.discovery_error.is_some())
             {
                 self.action_failed("Git repository discovery is still in progress");
-            } else if self.git_state.discovery_error.is_some() {
+            } else if self.git_state.discovery_error.is_some() || self.git.repository().is_none() {
+                // A project found outside Git may have become a repository
+                // since: `git init` in a terminal, or a clone into the root.
+                // Asking again is the only way a long-lived persistent session
+                // learns that, so absence is retried here just like failure.
+                let retrying = self.git_state.discovery_error.is_some();
                 if self.request_git_discovery() {
-                    self.status("retrying Git repository discovery in the background");
+                    self.git_state.discovery_origin = DiscoveryOrigin::Explicit;
+                    self.git_state.automatic_discovery_misses = 0;
+                    self.status(if retrying {
+                        "retrying Git repository discovery in the background"
+                    } else {
+                        "looking for a Git repository in the background"
+                    });
                 }
-            } else if self.git.repository().is_none() {
-                self.action_failed("this project is not in a Git repository");
             } else if self.request_git_refresh() {
                 self.status("refreshing Git in the background");
             }
             return;
         }
         // Synchronous providers are injected by the test facade only.
-        if self.git_state.discovery_error.is_some() {
+        if self.git_state.discovery_error.is_some() || self.git.repository().is_none() {
             self.attach_repository();
             if let Some(message) = self.git_state.discovery_failure_message() {
                 self.error_from("Git", "Git operation failed", message);
@@ -6740,7 +6965,7 @@ impl App {
             return;
         };
         if tracker.repository().is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
             return;
         }
         match tracker.refresh(provider) {

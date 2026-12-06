@@ -13,7 +13,9 @@
 
 mod background;
 mod grammars;
+mod line_indent;
 mod parse_error;
+pub use line_indent::{LineIndents, MAX_REINDENT_ROWS};
 mod yaml_locations;
 pub(crate) use yaml_locations::mapping_locations as yaml_mapping_locations;
 
@@ -621,6 +623,8 @@ pub enum SyntaxError {
         language: LanguageId,
         message: Box<str>,
     },
+    IndentationLimit,
+    InvalidIndentationRows,
     InvalidNewline {
         offset: Offset,
     },
@@ -699,6 +703,10 @@ impl fmt::Display for SyntaxError {
                 "outline query for language {} failed to compile: {message}",
                 language.0
             ),
+            Self::IndentationLimit => f.write_str("reindentation exceeds its work or output bound"),
+            Self::InvalidIndentationRows => {
+                f.write_str("reindentation rows must be sorted, unique and in range")
+            }
             Self::InvalidNewline { offset } => {
                 write!(f, "character offset {offset} does not point at a newline")
             }
@@ -1104,6 +1112,10 @@ impl LazyIndentationCapability {
                     "indent.always",
                     "indent.tab",
                     "indent.opener",
+                    "indent.scope",
+                    "indent.body",
+                    "indent.preserve",
+                    "indent.continuation",
                 ],
             ) {
                 Ok(query) => IndentationCapability::Ready(query),
@@ -4507,6 +4519,10 @@ mod tests {
                         "indent.always",
                         "indent.tab",
                         "indent.opener",
+                        "indent.scope",
+                        "indent.body",
+                        "indent.preserve",
+                        "indent.continuation",
                     ],
                 )
                 .unwrap_or_else(|error| panic!("{} indentation query: {error}", definition.name));

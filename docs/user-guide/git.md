@@ -18,7 +18,7 @@ Otherwise there is simply no gutter and no branch in the status line, and the
 | `Space g f` | Fuzzy-search commits in a hash/title list with author, date, and full-message preview |
 | `Space g B` | Open live-buffer attribution for the whole file |
 | `Space g t` | Open the bounded stash list |
-| `Space g r` | Re-read branch, changed files, and changed lines from Git |
+| `Space g r` | Re-read branch, changed files, and changed lines from Git, or look for the repository again |
 
 Every Git view uses `Tab` for its actions. See
 [Contextual actions](the-screen.md#contextual-actions-tab). The `:git-…` commands are listed
@@ -818,10 +818,31 @@ undo anything.
   last diagnostic during a retry.
 - A new failure replaces the diagnostic. Success clears it and either
   refreshes the repository or reports that the project is not in a Git
-  repository, which offers no retry.
+  repository.
 - Failure notifications stay in the notification history.
 - Persistent sessions keep the discovery state and notifications when you
   detach and reattach. Reattaching does not start another attempt.
+
+**A project outside Git.** Runyte looks for the repository when the workspace
+starts. If the project is not in one, Git commands are unavailable and report
+`this project is not in a Git repository; use :git-refresh to look again`.
+
+- **Noticed automatically.** Runyte watches the project root for `.git`
+  appearing, so after `git init` or a clone into the project the branch shows
+  in the status line on its own. The Git commands then work without restarting
+  the editor or the persistent session.
+- **`:git-refresh` (`Space g r`)** looks again on request and reports what it
+  found. Use it when [automatic refresh](configuration.md#automatic-git-refresh)
+  is off, when the repository was created above the project root, where the
+  watch cannot see it, or whenever the branch has not appeared.
+- Either way, a newly found repository reads the change marks of every open
+  file, including files opened before it existed. A hidden file Git cannot
+  read is skipped rather than holding up the rest.
+- A failed discovery is never retried automatically, only by `:git-refresh`.
+  An automatic look that Git refuses counts as not yet a repository, because
+  `.git` is often still being written; the writes that follow ask again.
+  After five automatic looks in a row find nothing, Runyte stops looking on
+  its own until you run `:git-refresh`, which also shows why Git refused.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Terminals](terminals.md) · [Next: Language support](language-support.md)

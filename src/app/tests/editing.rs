@@ -1526,6 +1526,7 @@ fn linewise_paste_replaces_one_character_blank_and_final_empty_x_lines() {
                 text: "copied\n".to_owned(),
                 linewise: true,
                 directory: None,
+                block: None,
             },
         );
         set_cursor(&mut app, row, 0);
@@ -1548,6 +1549,7 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1567,6 +1569,7 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
     mixed.panes.get_mut(&0).unwrap().selection =
@@ -1589,6 +1592,7 @@ fn a_paste_replaces_single_character_search_matches() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
         },
     );
 
@@ -1619,6 +1623,7 @@ fn linewise_paste_replaces_each_characterwise_range_without_widening() {
             text: "X\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1649,6 +1654,7 @@ fn linewise_paste_over_partial_text_trims_only_the_final_terminator() {
                 text: register.to_owned(),
                 linewise: true,
                 directory: None,
+                block: None,
             },
         );
         app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(7, 14));
@@ -1670,6 +1676,7 @@ fn a_full_text_characterwise_selection_still_keeps_its_line() {
             text: "copied\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
         },
     );
     app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(0, 5));
@@ -1810,6 +1817,7 @@ fn linewise_delete_and_paste_keep_crlf_terminators_atomic() {
             text: "copied\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
         },
     );
 
@@ -3087,6 +3095,7 @@ fn explicit_line_points_preserve_dev_character_register_paste_variants() {
                     text: "R".into(),
                     linewise: false,
                     directory: None,
+                    block: None,
                 },
                 paste,
                 true,
@@ -3115,6 +3124,55 @@ fn explicit_empty_line_change_preserves_dev_separator_consumption() {
             } else {
                 "Xsecond\n"
             }
+        );
+    }
+}
+
+#[test]
+fn insert_exit_previous_is_inherited_overridable_and_grapheme_safe() {
+    for (property, expected) in [("null", 1), ("false", 3), ("true", 1)] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "modes:\n  insert-keys: {{insert-exit-previous: true}}\n  insert: {{insert-exit-previous: {property}}}\n"
+        )).unwrap();
+        let mut app = App::new(config, None).unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        seed(&mut app, "ab\ncd\n");
+        app.replace_active_selection(Selection::new(vec![Range::point(1), Range::point(4)], 0));
+        press(&mut app, 'i');
+        app.handle_input(InputEvent::Text("🇵🇱".to_owned())).unwrap();
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(text(&app), "a🇵🇱b\nc🇵🇱d\n");
+        let heads: Vec<_> = app
+            .active()
+            .selection
+            .ranges()
+            .iter()
+            .map(|range| range.head)
+            .collect();
+        assert_eq!(heads, vec![expected, expected + 5], "{property}");
+    }
+}
+
+#[test]
+fn insert_exit_previous_does_not_cross_rows_or_apply_to_replace() {
+    for (initial, start, entry, expected) in [
+        ("ab\n", 0, 'i', 0),
+        ("ab\n\ncd", 3, 'i', 3),
+        ("abc", 1, 'R', 1),
+    ] {
+        let config: Config = serde_yaml::from_str(
+            "modes: {insert: {insert-exit-previous: true}, replace: {insert-exit-previous: true}}",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        seed(&mut app, initial);
+        app.replace_active_selection(Selection::point(start));
+        press(&mut app, entry);
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(
+            app.active().selection.primary().head,
+            expected,
+            "{initial:?} {entry}"
         );
     }
 }

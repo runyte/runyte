@@ -15,7 +15,9 @@ impl App {
             )
             .into());
         }
-        if let Some(maximized) = self.maximized {
+        if let Some(maximized) = self.maximized
+            && !self.is_floating(self.active_pane)
+        {
             return Err(CommandRefusal::routine(format!(
                 "leave {} before opening the tutorial",
                 maximized.view.label()

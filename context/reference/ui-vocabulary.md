@@ -58,7 +58,11 @@ them, regardless of which extensibility direction is chosen.
   `EditorSnapshot.pane_drop` carries only the optional rectangle; the editor
   owns hit testing and the move. Private bundled-client protocol version 80
   carries this field for both terminal and desktop attachments.
-- **Resize preview** — the keyboard-owned layout draft opened by `:resize`.
+- **Resize preview** — the keyboard-owned layout draft opened by `:resize`,
+  and by `:merge` in a merge-only form: plain directions absorb neighbours,
+  no edge is selected, and the interaction line names the panes that close.
+  Shift-Alt-drag, `:resize`'s Shift+direction and `:merge` share one
+  extension geometry and status vocabulary ("merge").
   Labelled tiles replace pane content; the active tile is tinted and a thick
   edge with a handle identifies the selected boundary. Every surviving tile
   reflects the draft, including secondary effects of extensions. The status
@@ -670,7 +674,8 @@ closed. Terminal output does not reorder it, and the picker does not extend
 special-buffer lifetime. The buffer list (`Space b b`) and the terminal list
 (`Space t t`, which also holds exited terminals retained with
 `editor.auto_close_terminal: false`) are the same list over a
-narrower scope. All three draw `*` for a destination some pane shows, a TYPE
+narrower scope. All three draw `*` for a destination a docked pane shows, or
+`f` for one held only by floating panes (shown or hidden), a TYPE
 cell coloured by kind from the `destination_*` theme keys, a NAME that is
 shortened in the middle when too long, and a pinned STATE run holding `[+]`,
 `[STALE]`, `[RO]`, `exited`, `unread` and `bell`; they carry a key legend and
@@ -986,3 +991,20 @@ The status line's editing-mode label comes from the effective mode's
 `NOR`, `SEL`, `INS` and `REP`. Private bundled protocol version 100 carries this
 resolved label alongside the retained editing-role styling value, so attached
 terminal and desktop frontends use the same label.
+
+## Floating panes
+
+A **docked pane** belongs to the split layout. A **floating pane** has an
+independent rectangle above that layout, retains content and geometry while
+hidden, and always has a full frame regardless of compact style. Floating is
+placement, not a buffer type or terminal-session identity. The Navigator and
+terminal list offer **Float**; explicit **Bring into active pane** moves a
+terminal without creating another PTY view. Native dialogs remain above panes.
+
+Pane snapshots are ordered back-to-front, with docked panes first and visible
+floats afterwards. Pointer ownership is determined by the topmost whole pane
+rectangle, including its frame. Native media and document previews follow the
+same order and do not capture input through covering text panes.
+Private bundled protocol 101 requires floating-aware composition; the public
+plugin contract is unchanged. The host retains placement across frontend
+attachments, but cancelled geometry drafts do not survive attachment changes.

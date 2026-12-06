@@ -8590,16 +8590,29 @@ fn a_commit_search_refuses_outside_a_repository_and_reports_a_capped_page() {
     )
     .unwrap();
 
+    // Outside a repository means Git answered that it found none; without a
+    // Git at all the refusal names that instead.
+    let (service, operations) = GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
+    let discovery = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(matches!(discovery, GitOperation::Discover { .. }));
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(1),
+        operation: discovery,
+        result: Box::new(Ok(GitResponse::Discovered(None))),
+        state: GitServiceState::Completed,
+        coalesced: false,
+    });
     app.execute_command("git-search-commits").unwrap();
     assert!(
-        app.status_error && app.status.contains("not in a Git repository"),
+        app.status_error
+            && app.status.contains("not in a Git repository")
+            && app.status.contains(":git-refresh"),
         "{}",
         app.status
     );
     assert!(app.list.is_none());
 
-    let (service, operations) = GitServiceHandle::recording_for_test();
-    app.attach_git_service(service);
     app.git.attach(Some(repository.clone()));
     app.execute_command("git-search-commits").unwrap();
     let submitted = loop {

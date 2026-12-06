@@ -1671,6 +1671,7 @@ async fn run(
         ))
     });
     config.startup_safety = startup_safety.clone();
+    config.verified_keymaps = crate::verified_keymaps::Store::for_user().map(std::sync::Arc::new);
     // `--init` makes a workspace and stops there. Opening one is a separate
     // launch, so initializing never also decides how to edit in it.
     if let Some(requested) = arguments.init.take() {
@@ -2519,12 +2520,13 @@ async fn run(
             event = receive_optional_service_event(&mut services.git_events) => {
                 if let Some(event) = event {
                     app.apply_event(HostEvent::Git(event));
+                    services.git_monitor.sync(app.git_monitor_target());
                 }
             }
             _ = git_refresh_tick.tick() => {
                 report_logging_failure(app.app_mut());
                 services.file_monitor.sync(app.file_monitor_requests());
-                services.git_monitor.sync(app.git_monitor_repository());
+                services.git_monitor.sync(app.git_monitor_target());
                 let changed = app.refresh_git_if_due(Instant::now());
                 let activity_changed = app.refresh_session_activity();
                 let open_changed = app.app_mut().poll_external_opens(Instant::now());
@@ -3666,13 +3668,14 @@ async fn run_host_server(
             event = receive_optional_service_event(&mut services.git_events) => {
                 if let Some(event) = event {
                     host.apply_event(HostEvent::Git(event));
+                    services.git_monitor.sync(host.git_monitor_target());
                     changed = true;
                 }
             }
             _ = refresh_tick.tick() => {
                 report_logging_failure(host.app_mut());
                 services.file_monitor.sync(host.file_monitor_requests());
-                services.git_monitor.sync(host.git_monitor_repository());
+                services.git_monitor.sync(host.git_monitor_target());
                 changed = host.refresh_git_if_due(Instant::now());
                 changed |= host.app_mut().poll_external_opens(Instant::now());
                 if active.is_some() { changed |= host.refresh_session_activity(); }
@@ -7490,7 +7493,7 @@ fn start_host_services(
     let (mut file_monitor, file_monitor_events) = file_monitor::spawn();
     file_monitor.sync(app.file_monitor_requests());
     let (mut git_monitor, git_monitor_events) = git_monitor::spawn();
-    git_monitor.sync(app.git_monitor_repository());
+    git_monitor.sync(app.git_monitor_target());
     app.attach_word_index(word_index::spawn());
     #[cfg(unix)]
     let workspace_events = if editor {

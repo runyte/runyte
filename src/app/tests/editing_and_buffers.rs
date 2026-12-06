@@ -2289,7 +2289,8 @@ fn buffer_picker_discard_requires_confirmation_and_keeps_the_file_open() {
         [
             BufferAction::BringHere,
             BufferAction::Save,
-            BufferAction::Discard
+            BufferAction::Discard,
+            BufferAction::Float
         ]
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);
@@ -4276,4 +4277,357 @@ fn clipboard_empty_error_and_refusal_preserve_mode_without_image_storage() {
             }
         }
     }
+}
+
+#[test]
+fn counted_edits_restore_ordinary_caret_semantics() {
+    for semantics in [
+        SelectionSemantics::HalfOpen,
+        SelectionSemantics::ExclusiveMotion,
+    ] {
+        for (command, character, expected) in [
+            (EditorCommand::CutCharacters, None, "a\n"),
+            (EditorCommand::ReplaceCharacters, Some('X'), "aXd\n"),
+            (EditorCommand::ToggleCaseCharacters, None, "aBC\n"),
+        ] {
+            let mut app = App::new(Config::default(), None).unwrap();
+            seed(&mut app, "abcd\n");
+            app.active_mut().replace_selection(Selection::point(1));
+            app.active_mut().mark_selection_semantics(semantics);
+            let execution = crate::command::CommandExecutionContext::resolved(
+                std::num::NonZeroUsize::new(2).unwrap(),
+                character,
+            );
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(
+                app.active().selection_semantics(),
+                SelectionSemantics::Runyte
+            );
+            app.execute(
+                CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                app.active_buffer().to_string(),
+                expected,
+                "{command:?} {semantics:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn counted_actions_end_temporary_selection_without_changing_mode() {
+    for command in [
+        EditorCommand::YankLine,
+        EditorCommand::YankLines,
+        EditorCommand::ReplaceChar,
+        EditorCommand::ReplaceCharacters,
+        EditorCommand::CutCharacters,
+        EditorCommand::CutCharactersForChange,
+        EditorCommand::ToggleCaseCharacters,
+    ] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, "abcdef\n");
+        press(&mut app, 'x');
+        assert_eq!(app.mode, Mode::Select);
+        assert!(app.line_select.is_some());
+        let before = app.active().selection.clone();
+        let character = matches!(
+            command,
+            EditorCommand::ReplaceChar | EditorCommand::ReplaceCharacters
+        )
+        .then_some('X');
+        let execution = crate::command::CommandExecutionContext::resolved(
+            std::num::NonZeroUsize::MIN,
+            character,
+        );
+        app.execute(CommandInvocation::editor(command, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.mode, Mode::Select, "{command:?}");
+        assert!(app.line_select.is_none(), "{command:?}");
+        if matches!(command, EditorCommand::YankLine | EditorCommand::YankLines) {
+            assert_eq!(app.active().selection, before, "{command:?}");
+        }
+    }
+}
+
+#[test]
+fn last_replayed_macro_tracks_admitted_registers_and_ignores_recordings() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.replay_last_macro(1).unwrap();
+    assert!(app.status_error);
+    assert!(app.last_replayed_macro.is_none());
+    seed(&mut app, "abcdef");
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.start_macro_recording('b');
+    app.stop_macro_recording();
+    assert_eq!(app.last_recorded_macro, Some('b'));
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_macro('z', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.macros.insert(
+        'c',
+        vec![InputEvent::Text("x".repeat(MAX_MACRO_REPLAY_WORK + 1))],
+    );
+    app.replay_macro('c', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_last_macro(2).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 3);
+    app.macros.insert(
+        DEFAULT_MACRO_REGISTER,
+        vec![InputEvent::Key(KeyStroke::char('h'))],
+    );
+    app.replay_macro(DEFAULT_MACRO_REGISTER, 1).unwrap();
+    finish_macro_replay(&mut app);
+    app.replay_last_macro(1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some(DEFAULT_MACRO_REGISTER));
+    assert_eq!(cursor(&app).col, 1);
+}
+
+#[test]
+fn last_replayed_macro_tracks_nested_calls_without_overwriting_on_recursion() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.macros.insert('a', replay_inputs('b'));
+    app.macros.insert('b', replay_inputs('a'));
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('b'));
+    assert!(app.status.contains("@a -> @b -> @a"));
+}
+
+#[test]
+fn tag_objects_preserve_failed_ranges_direction_and_primary_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>xy</a> plain");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::new(4, 3), Range::point(11)], 1));
+    app.select_tag_object(TextObjectPart::Around, 1);
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::new(8, 0), Range::point(11)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    assert_eq!(text(&app), "<a>xy</a> plain");
+}
+
+#[test]
+fn tag_objects_refuse_total_scan_work_without_partial_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(
+        &mut app,
+        &format!("<a>{}</a>", "x".repeat(3 * text_object::PAIR_REACH)),
+    );
+    let selection = Selection::new(vec![Range::point(70_000), Range::point(80_000)], 0);
+    app.active_mut().replace_selection(selection.clone());
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.active().selection, selection);
+    assert!(app.status.contains("scan budget"));
+}
+
+#[test]
+fn tag_objects_select_read_only_text_and_refuse_hidden_media_text() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("tag-object-test".into()),
+        "[tags]".into(),
+        "<a>xy</a>",
+        ContentAlignment::default(),
+    );
+    assert!(app.active_buffer().is_read_only());
+    app.active_mut().replace_selection(Selection::point(3));
+    app.execute(
+        CommandInvocation::editor(EditorCommand::SelectInsideTag, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(app.active().selection.primary(), Range::new(3, 4));
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectInsideTag.into()
+        ));
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectAroundTag.into()
+        ));
+    }
+}
+
+#[test]
+fn tag_objects_preserve_failed_empty_line_carets_when_another_range_succeeds() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>x</a>\n\n");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(3), Range::point(9)], 1));
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.operative_spans(), vec![(3, 4), (9, 10)]);
+    app.execute(
+        CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(text(&app), "<a></a>\n");
+}
+
+#[test]
+fn absolute_reindent_uses_tab_policy_crlf_and_deduplicated_rows() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\r\n     a(); b();\r\n}\r\n";
+    fs::write(&path, original).unwrap();
+    let mut config = Config::default();
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, Some(path)).unwrap();
+    app.replace_active_selection(Selection::new(vec![Range::point(15), Range::point(20)], 1));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n");
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n", "idempotent");
+    app.undo();
+    assert_eq!(text(&app), original);
+}
+
+#[test]
+fn absolute_reindent_output_refusal_leaves_every_row_unchanged() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\nif ready {\nwork();\n}\n}\n";
+    fs::write(&path, original).unwrap();
+    let mut app = App::new(Config::default(), Some(path)).unwrap();
+    app.config.editor.tab_width = usize::MAX;
+    app.replace_active_selection(Selection::new(vec![Range::new(0, original.len() - 1)], 0));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), original);
+    assert!(app.status.contains("output bound"));
+}
+
+#[test]
+fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
+    for physical in [false, true] {
+        for (initial, caret, value, expected, final_caret) in [
+            ("a", 0, "\u{600}", "\u{600}a", 0),
+            ("a", 1, "\u{301}", "a\u{301}", 2),
+            ("a", 0, "(\n", "(\na", 2),
+        ] {
+            let config: Config =
+                serde_yaml::from_str("keys: {bind: {insert: {Ctrl-r: insert-register}}}").unwrap();
+            let mut app = App::new(config, None).unwrap();
+            seed(&mut app, initial);
+            app.enter_named_binding_mode("insert");
+            app.active_mut().replace_selection(Selection::point(caret));
+            app.registers.insert(
+                'a',
+                Register {
+                    text: value.into(),
+                    linewise: false,
+                    directory: None,
+                    block: None,
+                },
+            );
+            app.selected_register = 'b';
+            if physical {
+                key(&mut app, KeyCode::Char('r'), Modifiers::CONTROL);
+                press(&mut app, 'a');
+            } else {
+                app.execute(
+                    CommandInvocation::editor(
+                        EditorCommand::InsertRegister,
+                        crate::command::CommandExecutionContext::resolved(
+                            std::num::NonZeroUsize::MIN,
+                            Some('a'),
+                        ),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            }
+            assert_eq!(text(&app), expected, "physical={physical}");
+            assert_eq!(app.active().selection.primary(), Range::point(final_caret));
+            assert_eq!(app.registers.get(&'a').unwrap().text, value);
+            assert_eq!(app.mode, Mode::Insert);
+            if !physical {
+                assert_eq!(app.selected_register, 'b');
+            }
+        }
+    }
+}
+
+#[test]
+fn insert_register_refuses_hidden_text_and_read_only_documents() {
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits_command(
+            scope,
+            EditorCommand::InsertRegister
+        ));
+    }
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("register-test".into()),
+        "[register]".into(),
+        "abc",
+        ContentAlignment::default(),
+    );
+    app.registers.insert(
+        'a',
+        Register {
+            text: "X".into(),
+            linewise: false,
+            directory: None,
+            block: None,
+        },
+    );
+    app.mode = Mode::Insert;
+    let outcome = app
+        .execute(
+            CommandInvocation::editor(
+                EditorCommand::InsertRegister,
+                crate::command::CommandExecutionContext::resolved(
+                    std::num::NonZeroUsize::MIN,
+                    Some('a'),
+                ),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        CommandOutcome::Unavailable(_) | CommandOutcome::UserError(_)
+    ));
+    assert_eq!(text(&app), "abc");
+}
+
+#[test]
+fn insert_indentation_preserves_seams_between_tab_stops_on_each_row() {
+    let mut config: Config =
+        serde_yaml::from_str("keys: {bind: {insert: {Ctrl-t: indent, Ctrl-d: unindent}}}").unwrap();
+    config.editor.tab_width = 2;
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, " abc\n abc");
+    app.enter_named_binding_mode("insert");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(0), Range::point(5)], 1));
+    key(&mut app, KeyCode::Char('t'), Modifiers::CONTROL);
+    assert_eq!(text(&app), " \tabc\n \tabc");
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::point(1), Range::point(7)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    press(&mut app, 'Z');
+    assert_eq!(text(&app), " Z\tabc\n Z\tabc");
 }

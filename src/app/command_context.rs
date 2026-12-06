@@ -226,14 +226,14 @@ impl App {
                 }
             }
             Context::ClosablePane => {
-                if self.directory_tree.focused {
+                if self.directory_tree.focused || self.is_floating(self.active_pane) {
                     Ok(())
                 } else if let Some(maximized) = self.maximized {
                     Err(format!(
                         "leave {} before closing the pane",
                         maximized.view.label()
                     ))
-                } else if self.panes.len() == 1 {
+                } else if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
                     refuse("this is the last pane")
                 } else {
                     Ok(())
@@ -250,6 +250,9 @@ impl App {
                 }
             }
             Context::PaneResize => {
+                if self.is_floating(self.active_pane) {
+                    return Ok(());
+                }
                 if self.maximized.is_some() {
                     refuse("Leave fullscreen or Zen before resizing panes")
                 } else if self.panes.len() > 1 || self.directory_tree_geometry.is_some() {

@@ -260,6 +260,9 @@ fn render_program(
                         if let Some(v) = prefix(options.register) {
                             fields.push(format!("register: {v}"));
                         }
+                        if let Some(v) = options.exclusive {
+                            fields.push(format!("exclusive: {v}"));
+                        }
                         if let Some(v) = options.extend {
                             fields.push(format!("extend: {v}"));
                         }
@@ -314,6 +317,7 @@ fn argument_text(value: &super::InvocationParameters) -> String {
             .replace('\r', "\\r")
             .replace('\t', "\\t"),
         P::TemporaryMode(name) => format!("{name}, temporary: true"),
+        P::OneCommandMode(name) => format!("{name}, temporary: command"),
         P::SessionRename { workspace, name } => format!("{} {name}", workspace.display()),
         P::Grammar(value) => value
             .map(|kind| kind.name())
@@ -358,8 +362,8 @@ pub fn binding_yaml(
     modes.insert(
         Value::String(
             binding
-                .binding_mode
-                .as_deref()
+                .owners()
+                .next()
                 .unwrap_or(actions::mode_name(mode))
                 .into(),
         ),

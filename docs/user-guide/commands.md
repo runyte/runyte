@@ -32,9 +32,9 @@ in descriptions. For example, `:t` and `:term` offer `:terminal` first, and
   `… · unavailable: the active view is not a directory buffer`. The editor
   stays as it was, and Runyte never runs a different matching command instead.
 - Management and recovery commands stay listed even when what they manage is
-  not ready: `:service-health`,
-  `:lsp-trust`, `:plugins`, `:git-refresh` after a failed discovery, and the
-  `:help` family. They are not hidden just because their list would be empty.
+  not ready: `:service-health`, `:lsp-trust`, `:plugins`, `:git-refresh` once
+  Git discovery has answered, and the `:help` family. They are not hidden just
+  because their list would be empty.
 - The full list is the [command list](#command-list) below. `:help` documents
   every command, whatever the active buffer type.
 - `::` opens the plugin-only palette. See [Plugins](plugins.md#plugins).
@@ -137,7 +137,16 @@ The working directory starts where Runyte was launched.
 | `:vsplit [path]` | | Create a side-by-side split |
 | `:hsplit [path]` | `split` | Create a stacked split |
 | `:window-close` | `wc` | Close the active pane, but not the last one |
+| `:move` | | Preview moving a docked or floating pane; Enter applies, Escape cancels |
+| `:floating-toggle-all` | | Hide every visible floating pane, or show the ones last hidden together |
+| `:floating` / `:floating-new` | | Toggle the last floating pane / create a floating scratch pane |
+| `:floating-open` | | Open the active buffer in a new floating pane |
+| `:float` / `:dock` | | Convert the active pane placement |
+| `:floating-hide` / `:floating-hide-all` | | Hide one or all floating panes |
+| `:terminal-floating` | | Toggle the last floating terminal, creating one if needed |
+| `:terminal-floating-new` / `:terminal-floating-next` | | Create another floating terminal / cycle floating terminals |
 | `:resize` | | Preview pane resizing and extension; Enter applies, Escape cancels |
+| `:merge` | | Preview merging docked neighbours into the active pane; Enter applies, Escape cancels |
 | `:focus` | | Toggle cursor focus fading in all buffer and terminal panes |
 | `:zen` | | Toggle a centred, maximized editable writing viewport |
 | `:fullscreen` | | Toggle the active pane across the whole editor area, at its ordinary width |
@@ -213,7 +222,7 @@ The working directory starts where Runyte was launched.
 | `:git-stash-untracked <name>` | Stash tracked changes and untracked files together |
 | `:git-stash-apply` | Apply the selected stash without dropping it, after a confirmation |
 | `:git-stash-drop` | Drop the selected stash, after a confirmation |
-| `:git-refresh` | Refresh Git state or retry failed repository discovery |
+| `:git-refresh` | Refresh Git state, or look for the repository again |
 | `:git-cancel` | Stop the active Git operation and reconcile mutations |
 
 #### Language server commands

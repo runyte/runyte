@@ -1224,23 +1224,28 @@ fn configured_reload_stays_responsive() {
     let elapsed = median_of("changed configured reload", 5, || {
         sample += 1;
         // Change an actual binding each time; the guard must cover compilation,
-        // not just the unchanged-source cache hit used by palette-only reloads.
+        // not a memo hit. A unique extra binding keeps every sample distinct.
         fs::write(
             &path,
             format!(
-                "{keys}      F6: {}\n",
+                "{keys}      F6: {}\n      F{}: move-right\n",
                 if sample % 2 == 0 {
                     "move-left"
                 } else {
                     "move-right"
-                }
+                },
+                sample + 10,
             ),
         )
         .unwrap();
+        #[cfg(feature = "startup-timing")]
+        runyte::keymap::configured::take_mode_flow_time_ns();
         let start = Instant::now();
         app.execute(parse_colon_command("config-reload").unwrap())
             .unwrap();
         let elapsed = start.elapsed();
+        #[cfg(feature = "startup-timing")]
+        assert!(runyte::keymap::configured::take_mode_flow_time_ns() > 0);
         let key = runyte::keymap::KeySequence::parse("F6").unwrap();
         let runyte::keymap::Lookup::Exact(binding) =
             app.keymap().lookup(runyte::command::Mode::Normal, &key)

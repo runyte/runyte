@@ -1,0 +1,465 @@
+{
+  "description": "Successful CI workflow runs on pull requests before and after PR #204 (verified keymap cache) merged into dev at 2026-12-04T11:20:04Z. Durations are GitHub-hosted job wall time from the Actions API; test_step_minutes sums the coverage test step (Gates, macOS) or the native test steps (Windows).",
+  "collected": "2026-12-06",
+  "merge_commit": "03a81ec4",
+  "summary": {
+    "before_pr_204": {
+      "runs": 6,
+      "gates_minutes_median": 30.13,
+      "gates_minutes_range": [
+        18.23,
+        34.38
+      ],
+      "gates_test_step_minutes_median": 27.55,
+      "gates_test_step_minutes_range": [
+        16.18,
+        31.67
+      ],
+      "macos_minutes_median": 47.2,
+      "macos_minutes_range": [
+        28.92,
+        50.32
+      ],
+      "macos_test_step_minutes_median": 46.28,
+      "macos_test_step_minutes_range": [
+        28.23,
+        49.2
+      ],
+      "windows_minutes_median": 52.19,
+      "windows_minutes_range": [
+        39.03,
+        61.95
+      ],
+      "windows_test_step_minutes_median": 28.54,
+      "windows_test_step_minutes_range": [
+        25.63,
+        36.87
+      ]
+    },
+    "after_pr_204": {
+      "runs": 9,
+      "gates_minutes_median": 24.83,
+      "gates_minutes_range": [
+        17.0,
+        29.55
+      ],
+      "gates_test_step_minutes_median": 22.17,
+      "gates_test_step_minutes_range": [
+        15.53,
+        27.65
+      ],
+      "macos_minutes_median": 37.58,
+      "macos_minutes_range": [
+        31.03,
+        44.03
+      ],
+      "macos_test_step_minutes_median": 36.22,
+      "macos_test_step_minutes_range": [
+        29.55,
+        42.62
+      ],
+      "windows_minutes_median": 47.82,
+      "windows_minutes_range": [
+        34.48,
+        57.8
+      ],
+      "windows_test_step_minutes_median": 27.58,
+      "windows_test_step_minutes_range": [
+        20.5,
+        34.1
+      ]
+    }
+  },
+  "runs": [
+    {
+      "run_id": 47101451931,
+      "url": "https://github.com/runyte/runyte/actions/runs/47101451931",
+      "head_sha": "f349d1b40f17cbd57842521e987fffd888a963b1",
+      "group": "before_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T12:01:11Z",
+          "minutes": 34.38,
+          "test_step_minutes": 31.67
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T12:01:11Z",
+          "minutes": 56.1,
+          "test_step_minutes": 33.53
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T12:22:23Z",
+          "minutes": 28.92,
+          "test_step_minutes": 28.23
+        }
+      }
+    },
+    {
+      "run_id": 47121760713,
+      "url": "https://github.com/runyte/runyte/actions/runs/47121760713",
+      "head_sha": "fccfeee48e5f5fd8405e421760d632c1e1c73ec6",
+      "group": "before_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T14:00:32Z",
+          "minutes": 33.65,
+          "test_step_minutes": 31.17
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T14:00:33Z",
+          "minutes": 39.03,
+          "test_step_minutes": 25.63
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T14:00:33Z",
+          "minutes": 47.17,
+          "test_step_minutes": 46.58
+        }
+      }
+    },
+    {
+      "run_id": 47122707391,
+      "url": "https://github.com/runyte/runyte/actions/runs/47122707391",
+      "head_sha": "3c3f174d290da55038d1812e039233d80a3a2bc9",
+      "group": "before_pr_204",
+      "jobs": {
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T14:10:34Z",
+          "minutes": 50.32,
+          "test_step_minutes": 49.2
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T14:05:40Z",
+          "minutes": 48.98,
+          "test_step_minutes": 27.95
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T14:05:40Z",
+          "minutes": 30.13,
+          "test_step_minutes": 27.62
+        }
+      }
+    },
+    {
+      "run_id": 47133777110,
+      "url": "https://github.com/runyte/runyte/actions/runs/47133777110",
+      "head_sha": "bc5f19f021bc4d6a68ca18a3d70bf6371c9afc54",
+      "group": "before_pr_204",
+      "jobs": {
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T15:02:58Z",
+          "minutes": 50.97,
+          "test_step_minutes": 29.13
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T15:08:51Z",
+          "minutes": 47.22,
+          "test_step_minutes": 45.98
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T15:02:58Z",
+          "minutes": 30.13,
+          "test_step_minutes": 27.48
+        }
+      }
+    },
+    {
+      "run_id": 47133795734,
+      "url": "https://github.com/runyte/runyte/actions/runs/47133795734",
+      "head_sha": "0d4c983a1d837ee7d6cbf6a1bc8c4a936ef291f4",
+      "group": "before_pr_204",
+      "jobs": {
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T15:34:16Z",
+          "minutes": 47.92,
+          "test_step_minutes": 46.73
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T15:05:10Z",
+          "minutes": 24.02,
+          "test_step_minutes": 21.62
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T15:03:26Z",
+          "minutes": 61.95,
+          "test_step_minutes": 36.87
+        }
+      }
+    },
+    {
+      "run_id": 47138528293,
+      "url": "https://github.com/runyte/runyte/actions/runs/47138528293",
+      "head_sha": "6a5ffb27063514e462ccc7521fc05e9110bbd48e",
+      "group": "before_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-03T15:26:48Z",
+          "minutes": 18.23,
+          "test_step_minutes": 16.18
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-03T15:26:49Z",
+          "minutes": 53.4,
+          "test_step_minutes": 27.68
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-03T16:22:12Z",
+          "minutes": 38.75,
+          "test_step_minutes": 37.42
+        }
+      }
+    },
+    {
+      "run_id": 47326130129,
+      "url": "https://github.com/runyte/runyte/actions/runs/47326130129",
+      "head_sha": "da164eed944e6bcd53570f2347e385a84e6e1f2e",
+      "group": "after_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-04T11:32:42Z",
+          "minutes": 27.27,
+          "test_step_minutes": 25.23
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-04T11:32:41Z",
+          "minutes": 46.53,
+          "test_step_minutes": 23.82
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-04T11:32:43Z",
+          "minutes": 39.32,
+          "test_step_minutes": 38.58
+        }
+      }
+    },
+    {
+      "run_id": 47341841352,
+      "url": "https://github.com/runyte/runyte/actions/runs/47341841352",
+      "head_sha": "1be600ddddd94f8359d6f1f92dbf59818778f195",
+      "group": "after_pr_204",
+      "jobs": {
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-04T13:14:51Z",
+          "minutes": 35.88,
+          "test_step_minutes": 34.53
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-04T13:14:50Z",
+          "minutes": 55.03,
+          "test_step_minutes": 28.05
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-04T13:14:50Z",
+          "minutes": 28.02,
+          "test_step_minutes": 25.03
+        }
+      }
+    },
+    {
+      "run_id": 47352388083,
+      "url": "https://github.com/runyte/runyte/actions/runs/47352388083",
+      "head_sha": "ff90a6d7b471c031560011755bbe8630ad103164",
+      "group": "after_pr_204",
+      "jobs": {
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-04T14:17:49Z",
+          "minutes": 57.8,
+          "test_step_minutes": 28.95
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-04T14:32:50Z",
+          "minutes": 37.58,
+          "test_step_minutes": 36.17
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-04T14:17:49Z",
+          "minutes": 24.83,
+          "test_step_minutes": 22.17
+        }
+      }
+    },
+    {
+      "run_id": 47427291015,
+      "url": "https://github.com/runyte/runyte/actions/runs/47427291015",
+      "head_sha": "caaa4ef763c014c26efb759bc90564a8c7252ae0",
+      "group": "after_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-04T21:19:10Z",
+          "minutes": 21.4,
+          "test_step_minutes": 18.48
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-04T21:20:06Z",
+          "minutes": 31.03,
+          "test_step_minutes": 29.55
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-04T21:19:09Z",
+          "minutes": 42.62,
+          "test_step_minutes": 21.33
+        }
+      }
+    },
+    {
+      "run_id": 47514886651,
+      "url": "https://github.com/runyte/runyte/actions/runs/47514886651",
+      "head_sha": "80df6b9693d0b5bce63fd9a9b97013f82ec09f98",
+      "group": "after_pr_204",
+      "jobs": {
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-05T11:31:29Z",
+          "minutes": 34.48,
+          "test_step_minutes": 20.5
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-05T11:31:30Z",
+          "minutes": 22.6,
+          "test_step_minutes": 21.0
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-05T11:31:31Z",
+          "minutes": 36.93,
+          "test_step_minutes": 36.22
+        }
+      }
+    },
+    {
+      "run_id": 47532899750,
+      "url": "https://github.com/runyte/runyte/actions/runs/47532899750",
+      "head_sha": "903a6cc862a660c50fac16762ee53dc0b06b2f89",
+      "group": "after_pr_204",
+      "jobs": {
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-05T14:52:11Z",
+          "minutes": 51.6,
+          "test_step_minutes": 27.58
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-05T14:52:09Z",
+          "minutes": 25.75,
+          "test_step_minutes": 24.02
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-05T14:52:48Z",
+          "minutes": 40.15,
+          "test_step_minutes": 39.5
+        }
+      }
+    },
+    {
+      "run_id": 47534995293,
+      "url": "https://github.com/runyte/runyte/actions/runs/47534995293",
+      "head_sha": "22ce552ab88a5f3891dd099f9e811cb3ad0901e5",
+      "group": "after_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-05T15:14:07Z",
+          "minutes": 17.0,
+          "test_step_minutes": 15.53
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-05T15:15:15Z",
+          "minutes": 36.68,
+          "test_step_minutes": 35.83
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-05T15:14:07Z",
+          "minutes": 46.33,
+          "test_step_minutes": 28.23
+        }
+      }
+    },
+    {
+      "run_id": 47546599585,
+      "url": "https://github.com/runyte/runyte/actions/runs/47546599585",
+      "head_sha": "be387cd8933cedbc1ca0826521acc48e3a65c940",
+      "group": "after_pr_204",
+      "jobs": {
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-05T17:13:58Z",
+          "minutes": 23.9,
+          "test_step_minutes": 21.48
+        },
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-05T17:13:57Z",
+          "minutes": 47.82,
+          "test_step_minutes": 25.12
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-05T17:19:52Z",
+          "minutes": 44.03,
+          "test_step_minutes": 42.62
+        }
+      }
+    },
+    {
+      "run_id": 47552396870,
+      "url": "https://github.com/runyte/runyte/actions/runs/47552396870",
+      "head_sha": "c256616ffd48c246d0a29d4dc5f8f8bd35e58902",
+      "group": "after_pr_204",
+      "jobs": {
+        "windows": {
+          "name": "Native Windows",
+          "started_at": "2026-12-05T18:13:31Z",
+          "minutes": 53.67,
+          "test_step_minutes": 34.1
+        },
+        "macos": {
+          "name": "Tests (macos-latest)",
+          "started_at": "2026-12-05T18:13:32Z",
+          "minutes": 40.5,
+          "test_step_minutes": 39.72
+        },
+        "gates": {
+          "name": "Gates (ubuntu-latest)",
+          "started_at": "2026-12-05T18:13:31Z",
+          "minutes": 29.55,
+          "test_step_minutes": 27.65
+        }
+      }
+    }
+  ]
+}

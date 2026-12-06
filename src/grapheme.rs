@@ -198,9 +198,9 @@ pub fn str_next(text: &str, index: usize) -> usize {
 /// Whether `next` belongs to the cluster that `cluster` begins. On return
 /// `cluster` holds `next` as well when it does, and is unchanged otherwise.
 pub(crate) fn extends(cluster: &mut String, next: char) -> bool {
-    // Nothing joins an ASCII character to what precedes it except the line
-    // feed of a CRLF pair, so plain text never pays for segmentation.
-    if next.is_ascii() {
+    // ASCII pairs only join for CRLF. A non-ASCII prefix can join an
+    // ASCII character (Unicode Prepend), so it still needs segmentation.
+    if next.is_ascii() && cluster.is_ascii() {
         if next == '\n' && cluster == "\r" {
             cluster.push(next);
             return true;
@@ -307,8 +307,8 @@ const QUICK_CONTEXT_CHUNKS: usize = 4;
 
 /// A known boundary at or before `offset` from which segmenting reaches it.
 ///
-/// A line start always is one, and so is any ASCII character other than the
-/// line feed of a CRLF pair. The scan back stops at the cluster bound; text
+/// A line start always is one. ASCII candidates are checked too, since a
+/// preceding Unicode Prepend can join them. The scan stops at the cluster bound; text
 /// with no such position that close is split at the bound instead.
 fn window_start(text: RopeSlice<'_>, offset: usize) -> usize {
     let limit = offset.saturating_sub(MAX_CLUSTER_CHARS);
@@ -322,7 +322,8 @@ fn window_start(text: RopeSlice<'_>, offset: usize) -> usize {
         if character == '\n' {
             return position + 1;
         }
-        if character.is_ascii() && character != '\r' {
+        if character.is_ascii() && character != '\r' && quick_boundary(text, position) == Some(true)
+        {
             return position;
         }
     }

@@ -566,9 +566,7 @@ impl App {
                 .panes
                 .get(&pane)
                 .is_some_and(|target| target.buffer == live.buffer && target.terminal.is_none())
-            || self
-                .maximized
-                .is_some_and(|maximized| maximized.pane != pane)
+            || !self.visible_pane_ids().contains(&pane)
             || !self
                 .areas
                 .get(&pane)

@@ -997,10 +997,11 @@ impl NativeView {
     pub(super) fn preview_layers(
         &self,
         frame: &FrameData,
+        pane_id: usize,
         mut root: Div,
         images: &mut Vec<Arc<RenderImage>>,
     ) -> Div {
-        for pane in &frame.previews {
+        for pane in frame.previews.iter().filter(|pane| pane.pane == pane_id) {
             let state = &self.previews.states[&pane.pane];
             let area = pane.body;
             let cached = state.cache.as_ref().filter(|cache| {
@@ -1117,9 +1118,15 @@ impl NativeView {
         if frame.attachment != self.bridge.attachment.load(Ordering::Acquire) {
             return None;
         }
+        let owner = super::pane_at(
+            &frame.pane_areas,
+            f32::from(position.x) / self.metrics.width,
+            f32::from(position.y) / self.metrics.height,
+        );
         frame
             .previews
             .iter()
+            .filter(|pane| owner == Some(pane.pane))
             .find(|pane| {
                 self.previews
                     .states

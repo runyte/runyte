@@ -69,6 +69,7 @@ struct Draft {
 }
 
 pub(super) struct ResizePreview {
+    attachment: u64,
     original: Layout,
     editor: Rect,
     tree: Option<Rect>,
@@ -78,6 +79,8 @@ pub(super) struct ResizePreview {
     history: Vec<Draft>,
     feedback: String,
     fade_started: Option<Instant>,
+    /// `:merge`: directions absorb neighbours and no edge is selected.
+    merge: bool,
 }
 
 impl ResizePreview {
@@ -87,6 +90,15 @@ impl ResizePreview {
             width: self.editor.width - self.draft.tree_width,
             ..self.editor
         }
+    }
+    /// Docked panes the draft would close. Floats lie outside the layout and
+    /// never close.
+    fn closing(&self) -> Vec<usize> {
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        self.original.panes(&mut before);
+        self.draft.layout.panes(&mut after);
+        before.retain(|id| !after.contains(id));
+        before
     }
     fn rectangles(&self) -> HashMap<usize, Rect> {
         let mut areas = HashMap::new();
@@ -249,10 +261,41 @@ impl App {
     }
 
     pub(super) fn begin_resize(&mut self) {
+        if self.is_floating(self.active_pane) {
+            self.begin_placement_preview(false);
+            return;
+        }
         if self.maximized.is_some() {
             self.status("Leave fullscreen or Zen before resizing panes");
             return;
         }
+        self.begin_layout_draft(false);
+    }
+
+    /// `:merge` drafts the same extension as `:resize`'s Shift+direction and
+    /// Shift-Alt-drag, with plain directions, and closes covered panes only
+    /// when it is applied.
+    pub(super) fn begin_merge(&mut self) {
+        if self.is_floating(self.active_pane) {
+            self.action_failed("Floating panes overlap; only docked panes merge");
+            return;
+        }
+        if self.directory_tree.focused {
+            self.action_failed("Focus a pane to merge; the directory tree only resizes");
+            return;
+        }
+        if self.maximized.is_some() {
+            self.action_failed("Leave fullscreen or Zen before merging panes");
+            return;
+        }
+        if matches!(self.layout, Layout::Pane(_)) {
+            self.action_failed("Only one pane; nothing to merge");
+            return;
+        }
+        self.begin_layout_draft(true);
+    }
+
+    fn begin_layout_draft(&mut self, merge: bool) {
         let Some(area) = super::enclosing_area(self.areas.values().copied()) else {
             self.status("Pane layout is not ready");
             return;
@@ -262,6 +305,7 @@ impl App {
             .directory_tree_geometry
             .map_or(area, |(_, editor)| editor);
         let mut preview = ResizePreview {
+            attachment: self.plugins.attachment_generation,
             original: self.layout.clone(),
             editor,
             tree,
@@ -275,9 +319,10 @@ impl App {
             history: Vec::new(),
             feedback: String::new(),
             fade_started: Some(Instant::now()),
+            merge,
         };
         preview.settle_edge();
-        if preview.draft.edge.is_none() {
+        if !merge && preview.draft.edge.is_none() {
             self.status("Only one pane; no boundary to resize");
             return;
         }
@@ -290,7 +335,8 @@ impl App {
 
     pub(super) fn validate_resize_preview(&mut self, editor: Option<Rect>) -> bool {
         let valid = self.pane_resize.as_ref().is_some_and(|p| {
-            p.original == self.layout
+            p.attachment == self.plugins.attachment_generation
+                && p.original == self.layout
                 && p.pane == self.active_pane
                 && self.maximized.is_none()
                 && p.tree_focused == self.directory_tree.focused
@@ -300,8 +346,12 @@ impl App {
                 && editor.is_none_or(|area| area == p.editor)
         });
         if self.pane_resize.is_some() && !valid {
-            self.pane_resize = None;
-            self.status("Resize cancelled: pane layout or screen size changed");
+            let merge = self.pane_resize.take().is_some_and(|p| p.merge);
+            self.status(if merge {
+                "Merge cancelled: pane layout or screen size changed"
+            } else {
+                "Resize cancelled: pane layout or screen size changed"
+            });
         }
         valid
     }
@@ -313,7 +363,13 @@ impl App {
         let InputEvent::Key(key) = input else {
             return;
         };
-        let Some(action) = self.keymap.ui().lookup(Owner::PaneResize, key) else {
+        let merge = self.pane_resize.as_ref().is_some_and(|p| p.merge);
+        let owner = if merge {
+            Owner::PaneMerge
+        } else {
+            Owner::PaneResize
+        };
+        let Some(action) = self.keymap.ui().lookup(owner, key) else {
             return;
         };
         let mut preview = self.pane_resize.take().expect("validated preview");
@@ -321,7 +377,11 @@ impl App {
         preview.fade_started = None;
         match action {
             Action::Cancel => {
-                self.status("Resize cancelled");
+                self.status(if merge {
+                    "Merge cancelled"
+                } else {
+                    "Resize cancelled"
+                });
                 return;
             }
             Action::Accept => {
@@ -341,7 +401,11 @@ impl App {
                 if preview.tree.is_some() {
                     self.resize_tree(i32::from(preview.draft.tree_width), preview.editor.width);
                 }
-                self.status("Pane layout applied");
+                self.status(if merge {
+                    "Panes merged"
+                } else {
+                    "Pane layout applied"
+                });
                 return;
             }
             Action::Next | Action::Previous => {
@@ -380,7 +444,13 @@ impl App {
     }
 
     pub(crate) fn resize_snapshot(&self, panes: &[PaneSnapshot]) -> Option<ResizeSnapshot> {
+        if self.placement_preview.is_some() {
+            return self.placement_snapshot(panes);
+        }
         let preview = self.pane_resize.as_ref()?;
+        if preview.merge {
+            return Some(self.merge_snapshot(preview, panes));
+        }
         let areas = preview.rectangles();
         let source = preview.source();
         let selected_edge = preview.draft.edge.map(|edge| match edge {
@@ -400,26 +470,7 @@ impl App {
                 ..source
             },
         });
-        let mut tiles: Vec<_> = panes
-            .iter()
-            .filter_map(|pane| {
-                Some(ResizePaneSnapshot {
-                    area: *areas.get(&pane.pane_id)?,
-                    title: pane.title.name.clone(),
-                    active: !preview.tree_focused && pane.pane_id == preview.pane,
-                })
-            })
-            .collect();
-        if preview.tree.is_some() {
-            tiles.push(ResizePaneSnapshot {
-                area: Rect {
-                    width: preview.draft.tree_width,
-                    ..preview.editor
-                },
-                title: "[dir tree]".into(),
-                active: preview.tree_focused,
-            });
-        }
+        let tiles = preview_tiles(preview, panes, &areas);
         let label = |a| self.keymap.ui().label(Owner::PaneResize, a);
         let factory_motion = [
             Action::MoveLeft,
@@ -448,7 +499,7 @@ impl App {
                 label(Action::ExtendRight)
             )
         };
-        let removed = panes.len().saturating_sub(areas.len());
+        let removed = preview.closing().len();
         let detail = if preview.feedback.is_empty() {
             format!(
                 "{} edge · {} × {} · {} pane views removed",
@@ -479,5 +530,74 @@ impl App {
             ),
             detail,
         })
+    }
+}
+
+fn preview_tiles(
+    preview: &ResizePreview,
+    panes: &[PaneSnapshot],
+    areas: &HashMap<usize, Rect>,
+) -> Vec<ResizePaneSnapshot> {
+    let mut tiles: Vec<_> = panes
+        .iter()
+        .filter_map(|pane| {
+            Some(ResizePaneSnapshot {
+                area: *areas.get(&pane.pane_id)?,
+                title: pane.title.name.clone(),
+                active: !preview.tree_focused && pane.pane_id == preview.pane,
+            })
+        })
+        .collect();
+    if preview.tree.is_some() {
+        tiles.push(ResizePaneSnapshot {
+            area: Rect {
+                width: preview.draft.tree_width,
+                ..preview.editor
+            },
+            title: "[dir tree]".into(),
+            active: preview.tree_focused,
+        });
+    }
+    tiles
+}
+
+impl App {
+    fn merge_snapshot(&self, preview: &ResizePreview, panes: &[PaneSnapshot]) -> ResizeSnapshot {
+        let areas = preview.rectangles();
+        let label = |a| self.keymap.ui().label(Owner::PaneMerge, a);
+        let closing: Vec<_> = preview
+            .closing()
+            .into_iter()
+            .filter_map(|id| panes.iter().find(|pane| pane.pane_id == id))
+            .map(|pane| pane.title.name.as_str())
+            .collect();
+        let detail = if !preview.feedback.is_empty() {
+            preview.feedback.clone()
+        } else if closing.is_empty() {
+            "Choose a direction to merge the neighbouring pane".into()
+        } else {
+            format!("Closes {}", closing.join(", "))
+        };
+        ResizeSnapshot {
+            fade: preview.fade_started.map_or(255, |started| {
+                (started.elapsed().as_millis() * 255 / FADE_DURATION.as_millis()).min(255) as u8
+            }),
+            panes: preview_tiles(preview, panes, &areas),
+            selected_edge: None,
+            controls: format!(
+                "{}/{}/{}/{} merge · {} undo",
+                label(Action::ExtendLeft),
+                label(Action::ExtendDown),
+                label(Action::ExtendUp),
+                label(Action::ExtendRight),
+                label(Action::Back)
+            ),
+            decisions: format!(
+                "{} apply · {} cancel",
+                label(Action::Accept),
+                label(Action::Cancel)
+            ),
+            detail,
+        }
     }
 }

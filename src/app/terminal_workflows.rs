@@ -74,7 +74,7 @@ impl App {
     pub(super) fn pane_cells(&self, pane_id: usize) -> (usize, usize) {
         match self.areas.get(&pane_id) {
             Some(area) => {
-                let (_, _, body) = self.pane_chrome(*area);
+                let (_, _, body) = self.pane_chrome(pane_id, *area);
                 let width = usize::from(body.width).max(1);
                 let width = if self.maximized_view(pane_id) == Some(crate::app::MaximizedView::Zen)
                 {
@@ -265,7 +265,27 @@ impl App {
         if self.terminals.get(id).is_none() || !self.panes.contains_key(&pane_id) {
             return false;
         }
+        let previous_floats: Vec<_> = self
+            .floating
+            .panes
+            .iter()
+            .filter(|f| f.pane != pane_id && self.terminal_of_pane(f.pane) == Some(id))
+            .map(|f| f.pane)
+            .collect();
         self.reveal_terminal_buffers(id, Some(pane_id));
+        for previous in previous_floats {
+            self.remove_pane(previous);
+        }
+        if !self.is_floating(pane_id) {
+            self.floating.terminals.retain(|other| *other != id);
+            self.floating.terminal_panes.remove(&id);
+        } else {
+            if !self.floating.terminals.contains(&id) {
+                self.floating.terminals.push(id);
+            }
+            self.floating.last_terminal = Some(id);
+            self.floating.terminal_panes.insert(id, pane_id);
+        }
         let (columns, rows) = self.pane_cells(pane_id);
         let pane = self.panes.get_mut(&pane_id).unwrap();
         pane.remember_destination(super::OpenDestination::Terminal(id));
@@ -320,6 +340,10 @@ impl App {
 
     /// Shows the pane's buffer again, leaving the child running.
     pub(super) fn leave_terminal(&mut self) {
+        if self.is_floating(self.active_pane) && self.active_terminal().is_some() {
+            self.hide_float(self.active_pane);
+            return;
+        }
         let Some(id) = self.active_terminal() else {
             self.action_failed("this pane is not showing a terminal");
             return;
@@ -451,10 +475,13 @@ impl App {
             .terminals
             .get(id)
             .map_or_else(|| "terminal".to_owned(), TerminalSession::name);
+        self.remove_terminal_float(id);
         self.terminals.close(id);
         self.reveal_terminal_buffers(id, None);
         self.focused_terminals.retain(|other| *other != id);
-        self.set_editing_role(Mode::Normal);
+        if self.active_terminal().is_none() {
+            self.set_editing_role(Mode::Normal);
+        }
         self.status(format!("{name} ended"));
     }
 
@@ -611,7 +638,10 @@ impl App {
             self.refresh_navigator();
             return;
         }
-        let visible = self.panes.values().any(|pane| pane.terminal == Some(id));
+        let visible = self
+            .visible_pane_ids()
+            .into_iter()
+            .any(|pane| self.terminal_of_pane(pane) == Some(id));
         if observed
             && visible
             && let Some(session) = self.terminals.get_mut(id)
@@ -644,8 +674,11 @@ impl App {
             _ => crate::log_debug!("terminal", "terminal child exited"; "session" => id),
         }
         let was_active = self.active_terminal() == Some(id);
+        if self.config.editor.auto_close_terminal {
+            self.remove_terminal_float(id);
+        }
         self.reveal_terminal_buffers(id, None);
-        if was_active {
+        if was_active && self.active_terminal().is_none() {
             if self.mode == Mode::Command {
                 self.close_prompt();
             }
@@ -665,9 +698,9 @@ impl App {
     /// observer is about to receive. Hidden sessions retain their activity.
     pub fn mark_visible_terminals_viewed(&mut self) {
         let visible = self
-            .panes
-            .values()
-            .filter_map(|pane| pane.terminal)
+            .visible_pane_ids()
+            .into_iter()
+            .filter_map(|id| self.panes.get(&id).and_then(|pane| pane.terminal))
             .collect::<HashSet<_>>();
         for id in visible {
             if let Some(session) = self.terminals.get_mut(id) {
@@ -911,6 +944,7 @@ impl App {
                     text,
                     linewise: linewise_extent,
                     directory: None,
+                    block: None,
                 });
                 self.status("terminal review selection yanked");
                 true
@@ -970,6 +1004,7 @@ impl App {
                                 text,
                                 linewise: false,
                                 directory: None,
+                                block: None,
                             },
                             count,
                         ) else {

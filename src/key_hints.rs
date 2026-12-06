@@ -36,6 +36,8 @@ pub struct KeyHintRow {
     /// Modes in which a cross-mode alias is active. `None` means the row's
     /// current mode, so ordinary same-mode aliases stay compact.
     pub alias_modes: Option<&'static [Mode]>,
+    /// What the status line calls each of `alias_modes` in the active keymap.
+    pub alias_mode_labels: Option<String>,
     pub target: Option<BindingTarget>,
     pub description: std::borrow::Cow<'static, str>,
     pub availability: BindingAvailability,
@@ -53,6 +55,7 @@ impl KeyHintRow {
             grouped_keys: None,
             alias: binding.alias.clone(),
             alias_modes: binding.alias_modes,
+            alias_mode_labels: None,
             target: (!binding.configured_actions && binding.is_plain_action())
                 .then_some(binding.target),
             description: binding.discovery_description(),
@@ -71,6 +74,7 @@ impl KeyHintRow {
             grouped_keys: None,
             alias: None,
             alias_modes: None,
+            alias_mode_labels: None,
             target: None,
             description: namespace.description.into(),
             availability: BindingAvailability::Implemented,
@@ -90,6 +94,7 @@ impl KeyHintRow {
             grouped_keys: None,
             alias: None,
             alias_modes: None,
+            alias_mode_labels: None,
             target: None,
             description: fold_label(members).into(),
             availability: BindingAvailability::Implemented,
@@ -136,11 +141,13 @@ pub fn key_hint_keys(row: &KeyHintRow) -> String {
     match row.alias.as_ref() {
         Some(alias) => match row.alias_modes {
             Some(modes) => {
-                let modes = modes
-                    .iter()
-                    .map(|mode| mode.label())
-                    .collect::<Vec<_>>()
-                    .join("/");
+                let modes = row.alias_mode_labels.clone().unwrap_or_else(|| {
+                    modes
+                        .iter()
+                        .map(|mode| mode.label())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                });
                 format!("{}, {modes} {alias}", row.sequence)
             }
             None => format!("{}, {alias}", row.sequence),
@@ -915,6 +922,16 @@ impl KeyHintState {
                 if !valid {
                     row.alias = None;
                     row.alias_modes = None;
+                } else if let Some(modes) = row.alias_modes {
+                    row.alias_mode_labels = Some(
+                        modes
+                            .iter()
+                            .map(|&alias_mode| {
+                                crate::key_spelling::role_label(keymap, alias_mode, scope)
+                            })
+                            .collect::<Vec<_>>()
+                            .join("/"),
+                    );
                 }
             }
         }
@@ -1080,13 +1097,14 @@ mod tests {
                 CommandId::Editor(_) | CommandId::Plugin(_) => None,
             }))
             .collect::<Vec<_>>();
-        assert_eq!(targets.len(), 464, "the command inventory changed");
+        assert_eq!(targets.len(), 531, "the command inventory changed");
         for target in targets {
             let mut row = KeyHintRow {
                 sequence: KeySequence::default(),
                 grouped_keys: None,
                 alias: None,
                 alias_modes: None,
+                alias_mode_labels: None,
                 target: Some(target),
                 description: target.description().into(),
                 availability: BindingAvailability::Implemented,
@@ -1154,6 +1172,37 @@ mod tests {
             .find(|row| row.target == Some(BindingTarget::Colon(ColonCommand::Reload)))
             .expect("the Space namespace lists reload");
         assert_eq!(reload.description, "Reload the active buffer");
+    }
+
+    #[test]
+    fn cross_mode_aliases_name_the_modes_the_status_line_shows() {
+        let completion_keys = |keymap: &Keymap| {
+            let mut hints = KeyHintState::default();
+            hints.observe(event(' '), Mode::Normal, keymap);
+            hints.observe(event('l'), Mode::Normal, keymap);
+            let rows = hints.rows(keymap, Mode::Normal);
+            let row = rows
+                .iter()
+                .find(|row| {
+                    row.target == Some(BindingTarget::Editor(EditorCommand::TriggerCompletion))
+                })
+                .expect("the language namespace lists completion");
+            super::key_hint_keys(row)
+        };
+        assert_eq!(
+            completion_keys(default_keymap()),
+            "Space l c, INS/REP Ctrl-x"
+        );
+        let config: crate::config::Config = serde_yaml::from_str(
+            "modes: {insert: {display-name: TYPE}, replace: {display-name: OVER}}",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            completion_keys(&compiled.keymap),
+            "Space l c, TYPE/OVER Ctrl-x"
+        );
     }
 
     #[test]
@@ -1494,6 +1543,8 @@ mod tests {
             )),
             macro_binding: None,
             configured_actions: false,
+            retained_default: false,
+            retained_modes: None,
             source_paths: Vec::new(),
             modes: NORMAL,
             scope: BindingScope::Global,
