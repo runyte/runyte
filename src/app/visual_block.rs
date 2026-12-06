@@ -24,6 +24,16 @@ const MAX_REPLICATED_BYTES: usize = 1 << 20;
 /// A blockwise paste never writes more than this many bytes.
 const MAX_PASTE_BYTES: usize = 16 << 20;
 
+/// A register's byte length and line breaks once each CRLF terminator reads
+/// as a line feed, counted without copying it, so the paste bound is checked
+/// before any copy is made.
+pub(super) fn normalized_size(text: &str) -> (usize, usize) {
+    (
+        text.len() - text.matches("\r\n").count(),
+        text.matches('\n').count(),
+    )
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct BlockState {
     pane: usize,
@@ -976,13 +986,18 @@ impl App {
         projection: &Projection,
         count: usize,
     ) -> Option<usize> {
-        let normalized = register.text.replace("\r\n", "\n");
-        let body = normalized.strip_suffix('\n').unwrap_or(&normalized);
         let count = count.max(1);
-        if (body.len() + body.matches('\n').count() + 2).saturating_mul(count) > MAX_PASTE_BYTES {
+        let (len, breaks) = normalized_size(&register.text);
+        let terminated = usize::from(register.text.ends_with('\n'));
+        // Each repeat is a line ending and the body, its breaks converted to
+        // line endings of at most two bytes.
+        let repeat = (len - terminated) + (breaks - terminated) + 2;
+        if repeat.saturating_mul(count) > MAX_PASTE_BYTES {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
+        let normalized = register.text.replace("\r\n", "\n");
+        let body = normalized.strip_suffix('\n').unwrap_or(&normalized);
         let last = projection.rows[projection.rows.len() - 1].row;
         let text = self.active_buffer().text();
         let newline = super::editing::preferred_line_ending(self.active_buffer(), last);
@@ -1022,14 +1037,17 @@ impl App {
         let text = self.active_buffer().text();
         let newline = super::editing::preferred_line_ending(self.active_buffer(), top.row);
         // Counted after line endings are converted, which can lengthen it.
-        let normalized = register.text.replace("\r\n", "\n");
-        let breaks = normalized.matches('\n').count();
-        let size = normalized.len() + breaks * (newline.len() - 1);
+        let (len, breaks) = normalized_size(&register.text);
+        let size = len + breaks * (newline.len() - 1);
         if size.saturating_mul(count) > MAX_PASTE_BYTES {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
-        let inserted = normalized.replace('\n', newline).repeat(count);
+        let inserted = register
+            .text
+            .replace("\r\n", "\n")
+            .replace('\n', newline)
+            .repeat(count);
         let mut changes = Self::block_deletions(projection);
         let caret = if top.range.is_empty() {
             let insertion =

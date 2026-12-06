@@ -128,9 +128,15 @@ takes its place.
 
 `lowercase` and `uppercase` convert every operative selection in one
 transaction. `select-word-for-change` and `select-long-word-for-change` select
-from each caret through the counted word end, or, when starting on whitespace,
-up to the next counted word start. They supply the Vim preset’s `cw` and `cW`
-operands; ordinary word-end motions are unchanged.
+from each caret through the counted word end, or, when starting on a space, a
+tab or an empty row, up to the next counted word start. They follow Vim's scan
+for an operator. From a space, a tab or an empty row, empty rows are stops
+and the last counted word ends at its row's end; from a word, empty rows are
+skipped. A count past the last word stops at the end of the last row. When
+the scan ends at the start of a later row and only indentation precedes the
+caret, the selection starts at the caret row's first column instead, as Vim's
+change becomes linewise there. They supply the Vim preset's `cw` and `cW`
+operands; ordinary word motions are unchanged.
 
 `move-word-end-backward` and `move-long-word-end-backward` move
 to the preceding word end, treating empty logical lines as stops. They accept

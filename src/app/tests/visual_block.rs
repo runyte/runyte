@@ -415,3 +415,13 @@ fn scrolling_and_the_ruler_follow_the_drawn_block_caret() {
     });
     assert_eq!(app.snapshot(&prepared).status.cursor.col, 150);
 }
+
+#[test]
+fn paste_bounds_count_crlf_terminators_as_single_breaks() {
+    use crate::app::visual_block::normalized_size;
+    assert_eq!(normalized_size(""), (0, 0));
+    assert_eq!(normalized_size("ab\ncd"), (5, 1));
+    // Each CRLF pair reads as one line feed; a lone CR stays a character.
+    assert_eq!(normalized_size("ab\r\ncd\r\n"), (6, 2));
+    assert_eq!(normalized_size("a\rb\n\r"), (5, 1));
+}

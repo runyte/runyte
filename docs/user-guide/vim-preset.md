@@ -74,8 +74,20 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | Files | `ZZ ZQ` |
 
 `cw` and `cW` change through the word end when started on a word. When
-started on whitespace, they change up to the next word, leaving it intact.
-Counts apply to the word motion in either case.
+started on a space, a tab or an empty row, they change up to the next word,
+leaving it intact. Counts apply to the word motion in either case. The
+details follow Vim:
+
+- From a space, a tab or an empty row, each empty row counts as a word, and
+  the last counted word stops at the end of its row instead of reaching into
+  the next one. From any other character, empty rows are skipped like other
+  whitespace.
+- A count that runs past the last word changes to the end of the last row,
+  keeping the final line break.
+- When the change starts in a row's indentation and would end at the start of
+  a later row, it replaces the rows from the starting row's first column, as
+  `cc` does. This matches Vim with `autoindent` off; with it on, as in
+  Neovim by default, the indentation is kept.
 
 #### Visual-block
 
