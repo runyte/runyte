@@ -153,6 +153,15 @@ covers those rows whole. With several carets the selection is linewise only
 when every caret's is; otherwise whole rows are taken as characters. They
 supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
 
+`move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
+and `l` do, stopping at the row's first and last character; a count that goes
+further stops there too. An exclusive `move-right-on-line` step can end just
+past the last character, so an operator can take it. An exclusive step that
+cannot move is an [empty operand](custom-key-bindings.md#per-step-count-register-and-motion-selection).
+In terminal review they move as `move-left` and `move-right` do, crossing
+rows. They supply the Vim preset's `h`, `l`, Left and Right; the default preset
+keeps `move-left` and `move-right`.
+
 `move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` and
 their `move-long-word-or-empty-row-` forms move to the next or previous word
 start as Vim's `w`, `b`, `W` and `B` do: an empty row counts as a word and is
@@ -385,6 +394,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `fit-selection-for-normal-mode` | normal, select, insert, replace | — | — | — | — | any | Fit selection for Normal mode |
 | `move-left` | normal, select, insert, replace | repeats | — | yes | — | any | Move left |
 | `move-right` | normal, select, insert, replace | repeats | — | yes | — | any | Move right |
+| `move-left-on-line` | normal, select | repeats | — | yes | — | any | Move left within the line |
+| `move-right-on-line` | normal, select | repeats | — | yes | — | any | Move right within the line |
 | `move-up` | normal, select, insert, replace | repeats | — | yes | — | any | Move up |
 | `move-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move down |
 | `move-line-start` | normal, select, insert, replace | — | — | yes | — | any | Move to line start |
@@ -1051,6 +1062,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `open-command-palette` | prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-left` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan horizontally, or extend the media selection in Select mode | atomic operation |
 | `move-right` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan horizontally, or extend the media selection in Select mode | atomic operation |
+| `move-left-on-line` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-right-on-line` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan vertically, change PDF page at fit, or extend the media selection | atomic operation |
 | `move-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan vertically, change PDF page at fit, or extend the media selection | atomic operation |
 | `move-line-start` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |

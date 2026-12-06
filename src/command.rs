@@ -656,6 +656,8 @@ editor_commands! {
 
     MoveLeft => ("move-left", "Move left"),
     MoveRight => ("move-right", "Move right"),
+    MoveLeftOnLine => ("move-left-on-line", "Move left within the line"),
+    MoveRightOnLine => ("move-right-on-line", "Move right within the line"),
     MoveUp => ("move-up", "Move up"),
     MoveDown => ("move-down", "Move down"),
     MoveLineStart => ("move-line-start", "Move to line start"),
@@ -1384,6 +1386,8 @@ impl EditorCommand {
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
+            | Self::MoveLeftOnLine
+            | Self::MoveRightOnLine
             | Self::MoveWordOrEmptyRowForward
             | Self::MoveWordOrEmptyRowBackward
             | Self::MoveLongWordOrEmptyRowForward

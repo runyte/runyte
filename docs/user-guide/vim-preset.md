@@ -73,6 +73,12 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
+`h`, `l`, Left and Right stay within the row in Normal mode, in Visual mode
+and after an operator, and a count that goes further stops at the row's edge.
+`dl` on a row's last character deletes it. When the motion cannot move, the
+operator runs on nothing, as in Vim: `dh` at a row's first column changes
+nothing, and `ch` there, or `cl` on an empty row, enters Insert mode.
+
 `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
 cross rows that hold only spaces or tabs. In Visual mode they reach the same
 place as in Normal mode, and the selection includes the character under the
@@ -147,6 +153,11 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **The cursor is a selection.** In Normal mode the cursor is a one-character
   selection, and the multiple-selection keys of the Runyte preset still work.
   Visual-block is shown as one selection per row.
+- **`l` in Visual mode stops on the row's last character.** Vim's moves one
+  further, onto the line break, so there `v l d` on a row's last character also
+  joins the next row; here it deletes only that character.
+- **Yanking nothing keeps the register.** `yh` at a row's first column, or `yl`
+  on an empty row, leaves the register alone; Vim empties it.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
   `:normal`, `:s` and `:g` are not available.
 - **Search uses Runyte's regular expressions**, the syntax of the Rust

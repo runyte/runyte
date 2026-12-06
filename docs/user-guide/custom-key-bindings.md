@@ -1151,6 +1151,11 @@ buffer's execution path, including any later steps or hook; an explicitly
 invalid scoped binding reports a configuration error. Help and hints omit
 bindings whose first action is unavailable on the current surface.
 
+An exclusive `move-left-on-line` or `move-right-on-line` step that cannot move
+any caret is an empty operand rather than a no-op, so a submode's hook runs on
+it: a cut deletes nothing, a change still enters Insert, and an indent shifts
+the caret's row. Cuts and yanks of it preserve the register.
+
 UI owners (`list`, `session-manager`, `git-merge-review`,
 `git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,
 as a name or `{action: <name>}`. They reject step lists, conditionals, arguments

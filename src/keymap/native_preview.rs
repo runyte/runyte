@@ -87,8 +87,8 @@ fn local(binding: &Binding) -> Option<Action> {
     Some(match command {
         C::MediaMoveDown | C::MoveDown | C::ScrollViewDown => Action::Down,
         C::MediaMoveUp | C::MoveUp | C::ScrollViewUp => Action::Up,
-        C::MoveLeft | C::MediaPanLeft => Action::Left,
-        C::MoveRight | C::MediaPanRight => Action::Right,
+        C::MoveLeft | C::MoveLeftOnLine | C::MediaPanLeft => Action::Left,
+        C::MoveRight | C::MoveRightOnLine | C::MediaPanRight => Action::Right,
         C::PageDown => Action::PageDown,
         C::PageUp => Action::PageUp,
         C::HalfPageDown => Action::HalfPageDown,
@@ -677,6 +677,46 @@ mod tests {
                 .hints(&KeySequence::default())
                 .contains("F8: Scroll down")
         );
+    }
+    /// The Vim preset's h, l, Left and Right are its own row-bound motions over
+    /// text. They still pan a preview, as the keys they replace do.
+    #[test]
+    fn vim_horizontal_motions_pan_the_preview() {
+        let config = serde_yaml::from_str("keys:\n  preset: vim\n").unwrap();
+        for fast in [false, true] {
+            let compiled = super::super::configured::compile_configuration(
+                &config,
+                &super::super::keymap_for(fast),
+            );
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            let map = compiled.keymap;
+            for (mode, scope, named) in [
+                (Mode::Normal, BindingScope::Global, "vim-normal"),
+                (Mode::Select, BindingScope::Global, "visual"),
+                (Mode::Select, BindingScope::Global, "visual-line"),
+                (Mode::Select, BindingScope::Global, "visual-block"),
+                (Mode::Normal, BindingScope::Markdown, "markdown"),
+                (Mode::Select, BindingScope::Markdown, "markdown-select"),
+            ] {
+                let id = map.mode_graph().unwrap().id(named);
+                assert!(id.is_some(), "{named}");
+                let preview = map.native_preview_named(mode, scope, id);
+                for (key, action) in [
+                    ("h", Action::Left),
+                    ("Left", Action::Left),
+                    ("l", Action::Right),
+                    ("Right", Action::Right),
+                    ("j", Action::Down),
+                    ("k", Action::Up),
+                ] {
+                    assert_eq!(
+                        preview.lookup(&sequence(key)),
+                        Lookup::Action(action),
+                        "{key} in {named}, fast={fast}"
+                    );
+                }
+            }
+        }
     }
     #[test]
     fn preview_does_not_truncate_action_chains_or_steal_host_prefixes() {

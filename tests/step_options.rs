@@ -304,6 +304,39 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             vec![0],
             "e\u{301} b\n",
         ),
+        // The motions that stay on their line end past its last character, and
+        // one that cannot move leaves an empty range.
+        (
+            "[{action: move-right-on-line, extend: true, exclusive: true}, cut-selection]",
+            "ab\ncd\n",
+            vec![1],
+            "a\ncd\n",
+        ),
+        (
+            "[{action: move-left-on-line, extend: true, exclusive: true}, cut-selection]",
+            "ab\ncd\n",
+            vec![3],
+            "ab\ncd\n",
+        ),
+        (
+            "[{action: move-left-on-line, extend: true, exclusive: true}, cut-selection]",
+            "ab\ncd\n",
+            vec![3, 4],
+            "ab\nd\n",
+        ),
+        (
+            "[{action: move-right-on-line, extend: true, exclusive: true}, cut-selection]",
+            "\nab\n",
+            vec![0],
+            "\nab\n",
+        ),
+        // A later ordinary motion restores inclusive endpoints.
+        (
+            "[{action: move-left-on-line, extend: true, exclusive: true}, {action: move-right, extend: true}, cut-selection]",
+            "ab\ncde\n",
+            vec![3],
+            "ab\ne\n",
+        ),
         (
             "[{action: move-left, extend: true, exclusive: true}, cut-selection]",
             "abcd\n",

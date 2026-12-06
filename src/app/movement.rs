@@ -1344,6 +1344,17 @@ fn move_offset_unsnapped(
                 offset
             }
         }
+        Motion::LeftOnLine if position.col > 0 => buffer.previous_grapheme(offset),
+        Motion::LeftOnLine => offset,
+        Motion::RightOnLine | Motion::RightPastLine => {
+            let next = buffer.next_grapheme(offset);
+            let end = buffer.row_end_offset(position.row, true);
+            if next < end || (next == end && matches!(motion, Motion::RightPastLine)) {
+                next
+            } else {
+                offset
+            }
+        }
         Motion::Up => on_row(position.row.saturating_sub(1)),
         Motion::Down => on_row(position.row + 1),
         Motion::LineStart => buffer.line_to_offset(position.row),

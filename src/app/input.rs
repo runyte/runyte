@@ -3138,16 +3138,16 @@ impl App {
                         self.active().selection.clone(),
                     )
                 });
+                let command = match invocation.id() {
+                    crate::command::CommandId::Editor(command) => Some(command),
+                    _ => None,
+                };
                 let block_motion = self.block_extent_mode()
                     && invocation
                         .id()
                         .descriptor()
                         .is_some_and(|d| d.supports_extend);
                 let result = if block_motion {
-                    let command = match invocation.id() {
-                        crate::command::CommandId::Editor(command) => Some(command),
-                        _ => None,
-                    };
                     self.run_block_motion(command, |app| app.execute(invocation))
                 } else {
                     self.execute(invocation)
@@ -3172,6 +3172,18 @@ impl App {
                     self.active_mut().replace_selection(selection);
                     self.active_mut()
                         .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
+                }
+                // A motion that stays put can still be an operand, an empty one.
+                if exclusive_moved == Some(false)
+                    && result.is_ok()
+                    && !self.status_error
+                    && !self.sequence_halted
+                    && command.is_some_and(EditorCommand::takes_empty_operand)
+                    && self.active().selection.ranges().iter().all(Range::is_empty)
+                {
+                    self.active_mut()
+                        .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
+                    self.grammar.note_empty_operand();
                 }
                 if result.is_ok()
                     && self.prompt_operand.is_none()
@@ -4881,6 +4893,15 @@ impl App {
             Command::OpenCommandPalette => self.open_prompt(PromptKind::Command),
             Command::MoveLeft => self.motion(Motion::Left),
             Command::MoveRight => self.motion(Motion::Right),
+            Command::MoveLeftOnLine => self.motion(Motion::LeftOnLine),
+            Command::MoveRightOnLine => {
+                let motion = if self.step_exclusive && self.motion_extends() {
+                    Motion::RightPastLine
+                } else {
+                    Motion::RightOnLine
+                };
+                self.motion(motion);
+            }
             Command::MoveUp => self.motion(Motion::Up),
             Command::MoveDown => self.motion(Motion::Down),
             Command::MoveLineStart => self.motion(Motion::LineStart),

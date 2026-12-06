@@ -137,14 +137,15 @@ keys:
       '?': search-cursor-backward
       n: search-cursor-repeat
       N: search-cursor-reverse
-      h: move-left
+      # h and l stay within the row.
+      h: move-left-on-line
       j: move-down
       k: move-up
-      l: move-right
-      Left: move-left
+      l: move-right-on-line
+      Left: move-left-on-line
       Down: move-down
       Up: move-up
-      Right: move-right
+      Right: move-right-on-line
       # The word motions read words as Vim does and reach the same offset
       # whether they move the cursor or extend. w, W, b and B stop on empty
       # rows, which Vim counts as words.
@@ -250,7 +251,7 @@ keys:
 
       # Single-key edits
       x: cut-characters
-      X: [move-left, cut-selection, selection-collapse]
+      X: [{action: move-left-on-line, extend: true, exclusive: true}, cut-selection, selection-collapse]
       s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       S: [select-line, cut-selection-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       D: [{action: move-line-end, extend: true}, cut-selection, selection-collapse]
@@ -387,8 +388,12 @@ keys:
       g g: [{action: move-file-start, extend: true}, {action: select-line, count: none}]
       ";": {action: repeat-find, exclusive: backward}
       ",": {action: repeat-find-reverse, exclusive: backward}
-      l: {action: move-right, exclusive: true}
-      h: {action: move-left, exclusive: true}
+      # An h or l that cannot move is an empty operand: dh at a row's first
+      # column deletes nothing, and ch there enters Insert.
+      h: {action: move-left-on-line, exclusive: true}
+      l: {action: move-right-on-line, exclusive: true}
+      Left: {action: move-left-on-line, exclusive: true}
+      Right: {action: move-right-on-line, exclusive: true}
       b: {action: move-word-or-empty-row-backward, exclusive: true}
       B: {action: move-long-word-or-empty-row-backward, exclusive: true}
       '0': {action: move-line-start, exclusive: true}
@@ -435,6 +440,7 @@ keys:
       '>': null
       '<': null
       g ~: null
+      X: null
       D: null
       C: null
       Y: null

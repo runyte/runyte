@@ -207,7 +207,7 @@ impl HelpTopic {
                 "{ui:context-launcher.open-actions} offers what the explorer can be asked to show: dotfiles, file details, and the order rows are listed in. Each is a setting, so a choice is saved and every open explorer follows it. {binding:.} and {binding:?} toggle the first two directly.",
             ],
             Self::DirectoryTree => &[
-                "The [dir tree] sidebar owns {binding:j}/{binding:k} navigation and {binding:h}/{binding:l} expansion. {binding:Enter} opens a file; with multiple panes, choose its numbered destination. {binding:v} opens in a vertical split and {binding:s} in a horizontal split, choosing which pane to split the same way. Direct keys {binding:1} through {binding:9} open in that pane.",
+                "The [dir tree] sidebar owns {binding:j}/{binding:k} navigation and {literal-key:h}/{literal-key:l} expansion. {binding:Enter} opens a file; with multiple panes, choose its numbered destination. {binding:v} opens in a vertical split and {binding:s} in a horizontal split, choosing which pane to split the same way. Direct keys {binding:1} through {binding:9} open in that pane.",
                 "{binding:n} creates a file or a directory with a trailing /. {binding:r} renames and {binding:m} moves; submitting the name applies the change. {binding:d} asks y/N in the interaction line before trashing. {binding:Tab} toggles the dimmed bottom legend.",
                 "{binding:g w} labels onscreen entries; type a label to select one without opening it. Escape cancels the labels and keeps tree focus.",
                 "{binding:g g} selects the root; {binding:g e} and {binding:G} select the last row. {binding:Ctrl-b}/{binding:Ctrl-f} move a page and {binding:Ctrl-u}/{binding:Ctrl-d} half a page. {binding:H}/{binding:M}/{binding:L} select the top/middle/bottom visible row.",
@@ -1297,6 +1297,25 @@ mod tests {
                 crate::key_spelling::assert_authored_template(template);
             }
         }
+    }
+
+    /// A `binding` marker for h or l follows the text motion, which the Vim
+    /// preset replaces; the tree's own h and l stay.
+    #[test]
+    fn directory_tree_help_names_its_expansion_keys_under_the_vim_preset() {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+            default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let text = render(
+            HelpTopic::DirectoryTree,
+            GrammarKind::Runyte,
+            BindingScope::DirectoryTree,
+            &compiled.keymap,
+            false,
+        );
+        assert!(text.contains("j/k navigation and h/l expansion"), "{text}");
     }
 
     /// The buffer type picks the topic. Nothing else does, and in particular

@@ -44,6 +44,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveLeftOnLine
+        | C::MoveRightOnLine
         | C::MoveWordOrEmptyRowForward
         | C::MoveWordOrEmptyRowBackward
         | C::MoveLongWordOrEmptyRowForward

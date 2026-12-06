@@ -4471,8 +4471,12 @@ impl App {
     /// Writes the selection, or the character under each caret, to the
     /// selected register and leaves the selection and mode as they were, so
     /// a bound sequence can act on what it just copied. Reports whether the
-    /// register was written.
+    /// register was written: a motion that could not move leaves nothing to
+    /// copy, and the register keeps what it held.
     pub(super) fn yank(&mut self, linewise_extent: bool) -> bool {
+        if self.grammar.has_empty_operand() && self.empty_exclusive_selection(linewise_extent) {
+            return false;
+        }
         let register = self.yank_value(linewise_extent);
         self.write_yank(register)
     }

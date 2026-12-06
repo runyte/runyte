@@ -1196,6 +1196,12 @@ enum Motion {
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    /// Vim's `h` and `l`, which stay within the row.
+    LeftOnLine,
+    RightOnLine,
+    /// `RightOnLine` for an exclusive operand, ending just past the row's
+    /// last character.
+    RightPastLine,
     /// Vim's Normal-mode `w`, `b`, `W` and `B`, which stop on empty rows.
     WordOrEmptyRowForward,
     WordOrEmptyRowBack,

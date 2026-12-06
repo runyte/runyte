@@ -301,6 +301,7 @@ struct ProgramExecution {
     replay_reservation: Option<u64>,
     hook_start: Option<usize>,
     body_succeeded: bool,
+    empty_operand: bool,
     hook_ready: bool,
     in_hook: bool,
     preflight_count: Option<usize>,
@@ -537,6 +538,25 @@ impl ActiveGrammar {
         }
     }
 
+    /// A motion that could not move gave the running binding an empty operand.
+    /// The binding succeeded, so its hook runs, and the hook can tell that
+    /// nothing was selected.
+    pub(crate) fn note_empty_operand(&mut self) {
+        self.note_binding_effect();
+        let Self::Runyte(grammar) = self;
+        if let Some(program) = grammar.program.as_mut() {
+            program.empty_operand = true;
+        }
+    }
+
+    pub(crate) fn has_empty_operand(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|program| program.empty_operand)
+    }
+
     pub(crate) fn command_in_progress(&self) -> bool {
         let Self::Runyte(grammar) = self;
         !grammar.pending.is_empty()
@@ -596,6 +616,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd
+            | Command::MoveLeftOnLine
+            | Command::MoveRightOnLine
             | Command::MoveWordOrEmptyRowForward
             | Command::MoveWordOrEmptyRowBackward
             | Command::MoveLongWordOrEmptyRowForward
@@ -803,6 +825,7 @@ impl RunyteGrammar {
             replay_reservation: None,
             hook_start,
             body_succeeded: false,
+            empty_operand: false,
             hook_ready: false,
             in_hook: false,
             preflight_count,
