@@ -20,10 +20,10 @@ modes:
     after-each: [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
   indent-pending:
     inherits: operator-motions
-    after-each: [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    after-each: [{action: indent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
   unindent-pending:
     inherits: operator-motions
-    after-each: [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    after-each: [{action: unindent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
 keys:
   defaults: false
   bind:

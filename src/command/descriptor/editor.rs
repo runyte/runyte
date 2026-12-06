@@ -469,7 +469,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::Indent | C::Unindent => ActionPolicy {
             global_binding_modes: NORMAL_SELECT_INSERT,
             effects: &[Text],
-            count: CountBehavior::Reject,
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,

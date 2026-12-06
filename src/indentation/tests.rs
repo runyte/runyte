@@ -36,7 +36,39 @@ fn a_shift_is_one_unit_of_columns_in_the_configured_style() {
         (1, Tabs, "  x", "\t\t\t", "\t"),
     ] {
         let indentation = Indentation { tab_width, style };
-        assert_eq!(indentation.shifted(line, false), right, "> {line:?}");
-        assert_eq!(indentation.shifted(line, true), left, "< {line:?}");
+        assert_eq!(indentation.shifted(line, false, 1), right, "> {line:?}");
+        assert_eq!(indentation.shifted(line, true, 1), left, "< {line:?}");
     }
+}
+
+#[test]
+fn a_shift_of_several_levels_is_one_rewrite() {
+    use super::{IndentStyle::*, Indentation};
+    for (tab_width, style, line, levels, right, left) in [
+        (2, Spaces, "x", 3, "      ", ""),
+        (2, Tabs, "x", 3, "\t\t\t", ""),
+        (2, Spaces, " \tx", 2, "      ", ""),
+        (4, Tabs, "\t\t   x", 2, "\t\t\t\t   ", "   "),
+        (4, Spaces, "\t\t   x", 2, "                   ", "   "),
+        // A level that reaches past the first column stops there.
+        (4, Spaces, "\t  x", 3, "                  ", ""),
+    ] {
+        let indentation = Indentation { tab_width, style };
+        assert_eq!(
+            indentation.shifted(line, false, levels),
+            right,
+            "{levels}> {line:?}"
+        );
+        assert_eq!(
+            indentation.shifted(line, true, levels),
+            left,
+            "{levels}< {line:?}"
+        );
+    }
+    let widest = Indentation {
+        tab_width: 16,
+        style: Spaces,
+    };
+    assert_eq!(widest.shift_columns(usize::MAX), usize::MAX);
+    assert_eq!(widest.shifted("\t x", true, usize::MAX), "");
 }

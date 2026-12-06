@@ -4157,18 +4157,28 @@ impl App {
         self.normalize_buffer(buffer_id);
     }
 
-    pub(super) fn indent(&mut self, unindent: bool) {
+    /// Shifts the selected rows by `count` levels. In Insert the count is
+    /// ignored: a shift there goes to the next indentation boundary.
+    pub(super) fn indent(&mut self, unindent: bool, count: usize) {
         if self.counted_insert.is_none() {
-            self.indent_unrecorded(unindent);
+            self.indent_unrecorded(unindent, count);
             return;
         }
         self.with_counted_insert_operation(
             super::counted_insert::Operation::Indent(unindent),
-            |app| app.indent_unrecorded(unindent),
+            |app| app.indent_unrecorded(unindent, count),
         );
     }
 
-    fn indent_unrecorded(&mut self, unindent: bool) {
+    fn indent_unrecorded(&mut self, unindent: bool, count: usize) {
+        /// The most columns a count may add to one row, and to all of them.
+        const MAX_ROW_COLUMNS: usize = 1 << 16;
+        const MAX_COLUMNS: usize = 64 << 20;
+        let levels = if self.mode == Mode::Insert {
+            1
+        } else {
+            count.max(1)
+        };
         let buffer_id = self.active().buffer;
         let indentation = self.active_indentation();
         let width = indentation.tab_width.max(1);
@@ -4183,6 +4193,16 @@ impl App {
             .collect();
         rows.sort_unstable();
         rows.dedup();
+        // Checked before building: a large count must not allocate first. One
+        // level is never refused, however many rows it shifts.
+        let added = indentation.shift_columns(levels);
+        if !unindent
+            && levels > 1
+            && (added > MAX_ROW_COLUMNS || added.saturating_mul(rows.len()) > MAX_COLUMNS)
+        {
+            self.action_failed("indent exceeds its output bound");
+            return;
+        }
 
         let mut row_endpoints: std::collections::BTreeMap<usize, Vec<usize>> =
             std::collections::BTreeMap::new();
@@ -4274,7 +4294,7 @@ impl App {
                     .chars()
                     .take_while(|ch| matches!(ch, ' ' | '\t'))
                     .collect();
-                let new = indentation.shifted(&old, unindent);
+                let new = indentation.shifted(&old, unindent, levels);
                 if new == old {
                     return None;
                 }

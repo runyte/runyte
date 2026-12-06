@@ -648,3 +648,105 @@ fn carets_in_rewritten_indentation_follow_its_width() {
     press(&mut app, '<');
     assert_eq!((text(&app).as_str(), cursor(&app).col), ("ab", 1));
 }
+
+fn type_keys(app: &mut App, keys: &str) {
+    for ch in keys.chars() {
+        press(app, ch);
+        while app.macro_replay_pending() {
+            app.advance_macro_replay().unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_count_shifts_the_selected_rows_by_that_many_levels_in_one_edit() {
+    use IndentStyle::{Spaces, Tabs};
+    let source = " \ta\n   b\n\n  \n\t c\n";
+    for (style, keys, expected) in [
+        (
+            Spaces,
+            "3>",
+            "        a\n         b\n\n        \n         c\n",
+        ),
+        (
+            Tabs,
+            "3>",
+            "\t\t\t\ta\n\t\t\t\t b\n\n\t\t\t\t\n\t\t\t\t c\n",
+        ),
+        (Spaces, "2<", "a\nb\n\n\nc\n"),
+        (Spaces, "1>", "    a\n     b\n\n    \n     c\n"),
+        (Tabs, "999999<", "a\nb\n\n\nc\n"),
+    ] {
+        let mut app = indenting(source, style, 2);
+        press(&mut app, '%');
+        type_keys(&mut app, keys);
+        assert_eq!(text(&app), expected, "{style:?} {keys}");
+        press(&mut app, 'u');
+        assert_eq!(text(&app), source, "undo {style:?} {keys}");
+    }
+
+    // A caret alone selects its row, and each caret's row shifts once.
+    let mut app = indenting("ab cd\nef\n", IndentStyle::Spaces, 2);
+    app.replace_active_selection(Selection::new(
+        vec![Range::point(0), Range::point(3), Range::point(6)],
+        0,
+    ));
+    type_keys(&mut app, "2>");
+    assert_eq!(text(&app), "    ab cd\n    ef\n");
+    let heads: Vec<_> = app
+        .active()
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| range.head)
+        .collect();
+    assert_eq!(heads, [4, 7, 14]);
+
+    // `.` reuses the count, or takes its own.
+    let mut app = indenting("a\nb\nc\n", IndentStyle::Spaces, 2);
+    type_keys(&mut app, "3>j.j2.");
+    assert_eq!(text(&app), "      a\n      b\n    c\n");
+    press(&mut app, 'u');
+    assert_eq!(text(&app), "      a\n      b\nc\n");
+}
+
+#[test]
+fn a_large_indent_count_is_refused_before_building_text() {
+    let mut app = indenting("a\nb\n", IndentStyle::Tabs, 4);
+    type_keys(&mut app, "999999>");
+    assert!(app.status.contains("output bound"), "{}", app.status);
+    assert_eq!(text(&app), "a\nb\n");
+    // 65,536 columns on one row are the most a count adds.
+    type_keys(&mut app, "16385>");
+    assert_eq!(text(&app), "a\nb\n");
+    type_keys(&mut app, "16384>");
+    assert_eq!(text(&app), format!("{}a\nb\n", "\t".repeat(16_384)));
+
+    // The rows share a bound as well, which one level is never held to.
+    let source = "a\n".repeat(1_025);
+    let mut app = indenting(&source, IndentStyle::Spaces, 4);
+    press(&mut app, '%');
+    type_keys(&mut app, "16384>");
+    assert!(app.status.contains("output bound"), "{}", app.status);
+    assert_eq!(text(&app), source);
+    press(&mut app, '>');
+    assert_eq!(text(&app), "    a\n".repeat(1_025));
+}
+
+#[test]
+fn insert_mode_shifts_ignore_a_count() {
+    let (mut app, _root, _) = editor(
+        "editor: {tab_width: 2}\nkeys:\n  bind:\n    normal:\n      F5: {action: mode-enter, arg: insert, keep-count: true}\n    insert:\n      F6: indent\n      F7: {action: indent, count: 999999}\n      F8: {action: unindent, count: 3}\n",
+    );
+    assert!(app.key_configuration_errors().is_empty());
+    seed(&mut app, "      a");
+    press(&mut app, '3');
+    key(&mut app, KeyCode::Function(5), Modifiers::NONE);
+    assert_eq!(app.mode, Mode::Insert);
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(text(&app), "        a");
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    assert_eq!(text(&app), "          a", "{}", app.status);
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
+    assert_eq!(text(&app), "        a");
+}

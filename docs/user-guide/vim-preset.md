@@ -139,6 +139,8 @@ take `w` as Vim does under an operator:
 `>` and `<` shift rows as Vim does with `shiftwidth` equal to `tabstop`:
 `editor.tab_width` is both, and `editor.indent` takes the place of `expandtab`.
 Each row's indentation is measured in columns and rewritten whole in that style.
+A count in Visual is the number of levels: `V3>` shifts three. An operator's
+count goes to its motion or object, so `3>>` shifts three rows by one level.
 
 #### Visual-block
 

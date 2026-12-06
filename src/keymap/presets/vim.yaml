@@ -59,14 +59,16 @@ modes:
     inherits: operator-pending
     display-name: =
     after-each: [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
+  # A count is the motion's or object's, so a shift by an operator is one level
+  # even when the operand ignores it: 2>ip. Visual's count is the levels: V2>.
   indent-pending:
     inherits: operator-pending
     display-name: '>'
-    after-each: [indent, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: indent, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
   unindent-pending:
     inherits: operator-pending
     display-name: '<'
-    after-each: [unindent, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: unindent, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
   case-pending:
     inherits: operator-pending
     display-name: g~

@@ -240,8 +240,11 @@ In Normal and Select, `indent` and `unindent` make each selected row's
 indentation exactly one `editor.tab_width` wider or narrower, measured in
 display columns and stopping at zero. They rewrite the row's whole indentation
 in the active style, so mixed tabs and spaces become spaces, or tabs followed by
-any spaces left over. Empty rows stay empty. In Insert, they round the current
-lines up or down to the next indentation-width boundary, including empty lines.
+any spaces left over. Empty rows stay empty. A count is the number of levels, in
+one edit. An indent whose count would add more than 65,536 columns to a row, or
+more than 64 Mi columns across all the selected rows, is refused. In Insert, they
+round the current lines up or down to the next indentation-width boundary,
+including empty lines, and ignore a count.
 
 `mode-enter` also accepts `temporary: command` in a binding step. It restores
 the originating mode after one complete command, including an operator,
@@ -380,8 +383,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
 | `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
-| `indent` | normal, select, insert | — | — | — | — | any | Indent the selected lines |
-| `unindent` | normal, select, insert | — | — | — | — | any | Unindent the selected lines |
+| `indent` | normal, select, insert | address or extent | — | — | — | any | Indent the selected lines |
+| `unindent` | normal, select, insert | address or extent | — | — | — | any | Unindent the selected lines |
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
 | `cut-selection` | normal, select | — | yes | — | — | any | Yank, then delete the selection or character |
 | `cut-selection-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection or character |
@@ -1171,8 +1174,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
 | `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `indent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `unindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `indent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `unindent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-comments` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `cut-selection` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses linewise register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
 | `cut-selection-for-change` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses operative-span register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |

@@ -270,17 +270,24 @@ impl Indentation {
             })
     }
 
-    /// The leading blanks of a row shifted one unit of `tab_width` columns,
-    /// stopping at zero and written in this style whatever was there before.
-    /// Tabs are followed by spaces for the columns no whole tab covers. This is
-    /// Vim's `>` and `<` without `shiftround`.
-    pub(crate) fn shifted(&self, line: &str, unindent: bool) -> String {
+    /// The columns a shift of `levels` moves a row by.
+    pub(crate) fn shift_columns(&self, levels: usize) -> usize {
+        self.tab_width.max(1).saturating_mul(levels)
+    }
+
+    /// The leading blanks of a row shifted by `levels` units of `tab_width`
+    /// columns, stopping at zero and written in this style whatever was there
+    /// before. Tabs are followed by spaces for the columns no whole tab covers.
+    /// This is Vim's `>` and `<` without `shiftround`. The caller bounds an
+    /// indent's `levels`, which decide how much text this builds.
+    pub(crate) fn shifted(&self, line: &str, unindent: bool, levels: usize) -> String {
         let width = self.tab_width.max(1);
         let columns = self.columns(line);
+        let amount = self.shift_columns(levels);
         let target = if unindent {
-            columns.saturating_sub(width)
+            columns.saturating_sub(amount)
         } else {
-            columns + width
+            columns.saturating_add(amount)
         };
         match self.style {
             IndentStyle::Spaces => " ".repeat(target),

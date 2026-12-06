@@ -6497,6 +6497,218 @@ fn shifts_measure_columns_and_rewrite_indentation_as_vim_does() {
     }
 }
 
+/// A count in Visual is the number of levels; an operator's count is its
+/// motion's or object's, and Insert has none (#231). Vim runs with `ts` and `sw`
+/// at 2, plus `et` for spaces or `noet` for tabs.
+#[test]
+fn a_visual_shift_takes_its_count_as_levels() {
+    const SPACES: &str = "spaces";
+    const TABS: &str = "tabs";
+    for (indent, text, start, keys, expected) in [
+        (SPACES, "a\nb\n", 0, "V 3 >", "      a\nb\n"),
+        (SPACES, "a\nb\nc\n", 0, "V j 2 >", "    a\n    b\nc\n"),
+        (SPACES, "a b\n", 0, "v 3 >", "      a b\n"),
+        (SPACES, "      a\n", 6, "V 2 <", "  a\n"),
+        (SPACES, "  a\n", 2, "V 3 <", "a\n"),
+        (SPACES, "a\nb\nc\n", 0, "V 2 > j .", "    a\n    b\nc\n"),
+        (SPACES, "a\nb\nc\n", 0, "V 2 > j 3 .", "    a\n    b\nc\n"),
+        (
+            SPACES,
+            "      a\n    b\n  c\n",
+            6,
+            "V j 2 <",
+            "  a\nb\n  c\n",
+        ),
+        (SPACES, "a b\nc d\n", 2, "v j 2 >", "    a b\n    c d\n"),
+        (SPACES, "a b\n", 0, "v $ 2 >", "    a b\n"),
+        (TABS, "a\nb\n", 0, "V 3 >", "\t\t\ta\nb\n"),
+        (TABS, "\t\t\ta\nb\n", 3, "V 2 <", "\ta\nb\n"),
+        (
+            SPACES,
+            "a\n\t\tb\n   c\n \td\n\n  \n  e\n",
+            0,
+            "V G 2 >",
+            "    a\n        b\n       c\n      d\n\n      \n      e\n",
+        ),
+        (
+            TABS,
+            "a\n\t\tb\n   c\n \td\n\n  \n  e\n",
+            0,
+            "V G 2 >",
+            "\t\ta\n\t\t\t\tb\n\t\t\t c\n\t\t\td\n\n\t\t\t\n\t\t\te\n",
+        ),
+        (
+            SPACES,
+            "a\n\t\tb\n   c\n \td\n\n  \n  e\n",
+            0,
+            "V G 2 <",
+            "a\nb\nc\nd\n\n\ne\n",
+        ),
+        (
+            TABS,
+            "a\n\t\tb\n   c\n \td\n\n  \n  e\n",
+            0,
+            "V G 2 <",
+            "a\nb\nc\nd\n\n\ne\n",
+        ),
+        (SPACES, "a\n\nb\n", 0, "V j j 3 >", "      a\n\n      b\n"),
+        (SPACES, "\n", 0, "V 3 >", "\n"),
+        (SPACES, "  a", 2, "V 1 0 >", "                      a"),
+        (SPACES, "a\r\nb\r\n", 0, "V j 2 >", "    a\r\n    b\r\n"),
+        (SPACES, "a\nb\n", 0, "V 9 9 9 9 <", "a\nb\n"),
+        (SPACES, "a\nb\n", 0, "V 1 >", "  a\nb\n"),
+        (SPACES, "a\nb\n", 0, "V 2 > g v 2 >", "        a\nb\n"),
+        (SPACES, "a\nb\n", 0, "V j 3 > u", "a\nb\n"),
+        (
+            SPACES,
+            "a\nb\n",
+            0,
+            "V j 3 > u Ctrl-r",
+            "      a\n      b\n",
+        ),
+        (
+            SPACES,
+            "a\nb\nc\n",
+            0,
+            "V 2 > j . j .",
+            "    a\n    b\n    c\n",
+        ),
+        (
+            SPACES,
+            "a\nb\nc\n",
+            0,
+            "V 2 > j 3 . j .",
+            "    a\n    b\n    c\n",
+        ),
+        (
+            SPACES,
+            "a\nb\nc\nd\n",
+            0,
+            "V j 2 > 3 G .",
+            "    a\n    b\n    c\n    d\n",
+        ),
+        (
+            SPACES,
+            "        a\n        b\n",
+            8,
+            "V 3 < j .",
+            "  a\n  b\n",
+        ),
+        (SPACES, "a\nb\nc\n", 0, "v 2 > j 3 .", "    a\n    b\nc\n"),
+        (SPACES, "a\nb\nc\nd\n", 0, "3 > >", "  a\n  b\n  c\nd\n"),
+        (SPACES, "a\nb\nc\nd\n", 0, "> 3 >", "  a\n  b\n  c\nd\n"),
+        (SPACES, "a\nb\nc\nd\n", 0, "> 2 j", "  a\n  b\n  c\nd\n"),
+        (SPACES, "a\nb\nc\nd\n", 0, "2 > j", "  a\n  b\n  c\nd\n"),
+        (SPACES, "a\nb\n\nc\n", 0, "2 > i p", "  a\n  b\n\nc\n"),
+        (SPACES, "a\nb\n\nc\n", 0, "> 2 i p", "  a\n  b\n\nc\n"),
+        (
+            SPACES,
+            "    a\n    b\n    c\n    d\n",
+            4,
+            "3 < <",
+            "  a\n  b\n  c\n    d\n",
+        ),
+        (
+            SPACES,
+            "    a\n    b\n\nc\n",
+            4,
+            "2 < i p",
+            "  a\n  b\n\nc\n",
+        ),
+        (SPACES, "a b c\nd\n", 0, "2 > w", "  a b c\nd\n"),
+        (SPACES, "a b c\nd\n", 0, "3 > l", "  a b c\nd\n"),
+        (SPACES, "a b c\nd\n", 0, "3 > i w", "  a b c\nd\n"),
+        (SPACES, "ab cd\nef\n", 4, "2 > 0", "  ab cd\nef\n"),
+        (SPACES, "a b\nc\nd\n", 2, "2 > h", "  a b\nc\nd\n"),
+        (SPACES, "a\nb\nc\nd\n", 0, "> > 3 .", "    a\n  b\n  c\nd\n"),
+        (SPACES, "a\nb\n\nc\n", 0, "> i p 2 .", "    a\n    b\n\nc\n"),
+        (
+            SPACES,
+            "a\nb\nc\nd\n",
+            0,
+            "V 2 > j > > j .",
+            "    a\n  b\n  c\nd\n",
+        ),
+        (SPACES, "a\n", 0, "3 i Ctrl-t x Esc", "      xxxa\n"),
+        (SPACES, "      a\n", 6, "3 i Ctrl-d x Esc", "xxxa\n"),
+        (
+            SPACES,
+            "a\nb\n",
+            0,
+            "i Ctrl-o V 3 > Ctrl-t x Esc",
+            "        xa\nb\n",
+        ),
+        (
+            SPACES,
+            "a\nb\nc\nd\n",
+            0,
+            "i Ctrl-o 3 > > Esc",
+            "  a\n  b\n  c\nd\n",
+        ),
+        (
+            SPACES,
+            "a\nb\n\nc\n",
+            0,
+            "i Ctrl-o 2 > i p Esc",
+            "  a\n  b\n\nc\n",
+        ),
+    ] {
+        let mut config = config();
+        config.editor.indent = serde_yaml::from_str(indent).unwrap();
+        let (_root, mut editor) = editor_with(config, text, start);
+        press(&mut editor, keys);
+        let case = format!("{indent}: {text:?} {keys}");
+        assert_eq!(editor.active_text(), expected, "{case}");
+        assert_eq!(editor.mode_display_name(), N, "{case}");
+    }
+}
+
+#[test]
+fn a_counted_visual_shift_moves_every_cursors_rows_in_one_undo_step() {
+    use runyte::selection::Range;
+    let original = "a b\nc\nd\n  e\n";
+    let (_root, mut editor) = editor(original, 0);
+    // Two cursors share a row, which shifts once.
+    editor.set_active_selection(Selection::new(
+        vec![
+            Range::point(0),
+            Range::point(2),
+            Range::point(6),
+            Range::point(10),
+        ],
+        0,
+    ));
+    press(&mut editor, "V 2 >");
+    assert_eq!(editor.active_text(), "    a b\nc\n    d\n      e\n");
+    press(&mut editor, ".");
+    assert_eq!(
+        editor.active_text(),
+        "        a b\nc\n        d\n          e\n"
+    );
+    press(&mut editor, "V 3 <");
+    assert_eq!(editor.active_text(), "  a b\nc\n  d\n    e\n");
+    press(&mut editor, "u u");
+    assert_eq!(editor.active_text(), "    a b\nc\n    d\n      e\n");
+    press(&mut editor, "u");
+    assert_eq!(editor.active_text(), original);
+}
+
+#[test]
+fn a_huge_visual_shift_count_changes_nothing_and_is_not_repeated() {
+    let (_root, mut editor) = editor("a\nb\n", 0);
+    press(&mut editor, "V > V 9 9 9 9 9 9 >");
+    assert!(
+        editor.status().contains("output bound"),
+        "{}",
+        editor.status()
+    );
+    assert_eq!(editor.active_text(), "  a\nb\n");
+    press(&mut editor, "Esc .");
+    assert_eq!(editor.active_text(), "    a\nb\n");
+    press(&mut editor, "V 9 9 9 9 9 9 <");
+    assert_eq!(editor.active_text(), "a\nb\n");
+}
+
 #[test]
 fn change_word_evaluates_whitespace_separately_for_each_cursor() {
     use runyte::selection::Range;

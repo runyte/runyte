@@ -5076,8 +5076,8 @@ impl App {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
             }
             Command::Reindent => self.reindent(),
-            Command::Indent => self.indent(false),
-            Command::Unindent => self.indent(true),
+            Command::Indent => self.indent(false, count),
+            Command::Unindent => self.indent(true, count),
             Command::ToggleComments => self.toggle_comments(),
             Command::CutSelection => self.cut_selection(false, linewise_extent),
             Command::CutSelectionForChange => self.cut_selection(true, false),
@@ -7040,6 +7040,8 @@ impl App {
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
                 | EditorCommand::YankLines
+                | EditorCommand::Indent
+                | EditorCommand::Unindent
                 | EditorCommand::BlockIndent
                 | EditorCommand::BlockUnindent
                 | EditorCommand::BlockPut

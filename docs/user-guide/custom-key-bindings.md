@@ -241,9 +241,11 @@ priority over this engine cancellation rule.
 An `after-each` program runs once after a successful complete binding that
 started and ended in the mode, including after character operands arrive.
 Leaving the mode skips its hook: inherited `a` enters Insert without deleting. It shares that
-binding's count, register, undo group and execution bounds. It does not run
-between steps, recursively for its own steps, or for macro wrappers. Replayed
-bindings run their hooks. Failed, no-op and unbound input skips the hook and
+binding's count, register, undo group and execution bounds. A count the binding
+did not use reaches the hook's first step that accepts one, such as `indent`;
+[`count: none`](#per-step-count-register-and-motion-selection) on that step keeps
+it out. The hook does not run between steps, recursively for its own steps, or
+for macro wrappers. Replayed bindings run their hooks. Failed, no-op and unbound input skips the hook and
 leaves the submode active by default. `leave-on-failure: true` instead returns
 to the captured source mode without running the hook or replaying the failed
 key. Pending counts, key prefixes and character operands keep waiting. A
