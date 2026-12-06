@@ -860,7 +860,8 @@ repository first, then re-reads it.
   repository's files, or closes when there is none. A commit message you are
   writing stays open.
 - **A failed look** lets go of the repository, as a failed look at startup
-  does, until `:git-refresh` succeeds.
+  does, until `:git-refresh` succeeds. Stopping the look with `:git-cancel`
+  keeps the repository as it was.
 - Automatic refresh never switches repositories. After `rm -rf .git` it
   reports the failed read and keeps showing the last known state, so run
   `:git-refresh` after changing which repository the project is in.

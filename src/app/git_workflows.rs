@@ -90,6 +90,10 @@ pub(super) struct GitWorkflowState {
     /// `MAX_AUTOMATIC_DISCOVERY_MISSES` the monitor stops asking until
     /// `:git-refresh`, a found repository, or a new Git service resets it.
     automatic_discovery_misses: u8,
+    /// `:git-refresh` was asked from a revision comparison. The comparison
+    /// names its repository, so it is re-run only once discovery confirms
+    /// that repository is still the project's.
+    comparison_after_discovery: bool,
     generation: RepositoryGeneration,
     head_oid: Option<String>,
     progress: HashMap<GitRequestId, GitServiceProgress>,
@@ -162,6 +166,7 @@ impl Default for GitWorkflowState {
             discovery_origin: DiscoveryOrigin::Initial,
             automatic_discovery_pending: false,
             automatic_discovery_misses: 0,
+            comparison_after_discovery: false,
             generation: RepositoryGeneration::default(),
             head_oid: None,
             progress: HashMap::new(),
@@ -718,6 +723,15 @@ impl App {
         self.config.git.refresh_interval_seconds
     }
 
+    /// Whether `workdir` is the attached repository's, so a snapshot of it
+    /// is one the editor applied rather than dropped as describing a
+    /// repository `:git-refresh` has since let go of.
+    pub(crate) fn git_attached_to(&self, workdir: &std::path::Path) -> bool {
+        self.git
+            .repository()
+            .is_some_and(|repository| repository.workdir() == workdir)
+    }
+
     pub fn git_monitor_repository(&self) -> Option<Repository> {
         (self.automatic_git_refresh_interval_seconds() != 0)
             .then(|| self.git.repository().cloned())
@@ -786,6 +800,7 @@ impl App {
         self.git_state.pending_filesystem_reconciliation = None;
         self.git_state.filesystem_reconciliation_request = None;
         self.git_state.filesystem_reconciliation_retry_at = None;
+        self.forget_repository_merge();
         let attached = self.git.repository().is_some();
         let views = self
             .buffers
@@ -1041,6 +1056,22 @@ impl App {
                     return;
                 }
                 match *result {
+                    // A read of a repository `:git-refresh` has since let go
+                    // of would reopen views just closed, install another
+                    // index's bases as gutter marks, or offer rows that act
+                    // on the repository attached now. Only its bookkeeping is
+                    // finished. A mutation already happened, so its result
+                    // is still reported.
+                    Ok(_)
+                        if !operation.is_mutation()
+                            && operation.repository().is_some_and(|repository| {
+                                self.git.repository() != Some(repository)
+                            }) =>
+                    {
+                        self.git_state.commit_messages.remove(&id);
+                        self.network_request_failed(id);
+                        self.merge_request_failed(id);
+                    }
                     Ok(response) => {
                         self.apply_git_response(
                             operation,
@@ -1103,15 +1134,33 @@ impl App {
                         // is not yet a repository rather than a failure: no
                         // diagnostic is latched, the watch stays, and the
                         // writes still to come ask again.
-                        let quiet_discovery = matches!(&operation, GitOperation::Discover { .. })
+                        let discovering = matches!(&operation, GitOperation::Discover { .. });
+                        if discovering {
+                            self.git_state.comparison_after_discovery = false;
+                        }
+                        // `:git-cancel` on the look a refresh starts with says
+                        // nothing about the attached repository, which stays,
+                        // with no diagnostic latched, as a cancelled refresh
+                        // always left it.
+                        let cancelled_rediscovery = discovering
+                            && state == GitServiceState::Cancelled
+                            && self.git.repository().is_some();
+                        let quiet_discovery = discovering
                             && self.git_state.discovery_origin == DiscoveryOrigin::Automatic;
-                        if quiet_discovery {
+                        if cancelled_rediscovery {
+                            self.git_state.discovery_complete = true;
+                            self.git_state.discovery_origin = DiscoveryOrigin::Initial;
+                            self.git_state.automatic_discovery_pending = false;
+                            self.status(
+                                "Git repository discovery cancelled; the attached repository is unchanged",
+                            );
+                        } else if quiet_discovery {
                             self.git_state.discovery_complete = true;
                             self.git_state.discovery_origin = DiscoveryOrigin::Initial;
                             self.git_state.automatic_discovery_misses =
                                 self.git_state.automatic_discovery_misses.saturating_add(1);
                             self.retry_pending_automatic_discovery();
-                        } else if matches!(&operation, GitOperation::Discover { .. }) {
+                        } else if discovering {
                             self.git_state.discovery_complete = true;
                             self.git_state.discovery_origin = DiscoveryOrigin::Initial;
                             self.git_state.automatic_discovery_pending = false;
@@ -1126,7 +1175,7 @@ impl App {
                                 self.forget_detached_repository();
                             }
                         }
-                        if !quiet_discovery {
+                        if !quiet_discovery && !cancelled_rediscovery {
                             if let GitOperation::PreparePartial { selection, .. } = &operation
                                 && let (Some((buffer, _)), Some(guard)) =
                                     (selection.buffer, selection.guard.as_ref())
@@ -1327,6 +1376,7 @@ impl App {
                 self.git_state.discovery_error = None;
                 let previous = self.git.repository().cloned();
                 let unchanged = previous == repository;
+                let comparison = std::mem::take(&mut self.git_state.comparison_after_discovery);
                 self.git.attach(repository.clone());
                 if previous.is_some() && !unchanged {
                     self.forget_detached_repository();
@@ -1366,6 +1416,9 @@ impl App {
                         // for it. Read them now rather than leaving hidden
                         // buffers without marks until the next fallback refresh.
                         self.read_hidden_files(&spec, &repository);
+                    }
+                    if comparison && unchanged {
+                        let _ = self.refresh_revision_comparison();
                     }
                 } else {
                     self.retry_pending_automatic_discovery();
@@ -6980,7 +7033,7 @@ impl App {
         if self.active_buffer().is_git_network() {
             self.open_git_network(self.network.scope.clone());
         }
-        if self.refresh_revision_comparison() {
+        if self.ports.git_service.is_none() && self.refresh_revision_comparison() {
             return;
         }
         if self.ports.git_service.is_some() {
@@ -7007,6 +7060,7 @@ impl App {
                 if self.request_git_discovery() {
                     self.git_state.discovery_origin = DiscoveryOrigin::Explicit;
                     self.git_state.automatic_discovery_misses = 0;
+                    self.git_state.comparison_after_discovery = self.shows_revision_comparison();
                     self.status(if retrying {
                         "retrying Git repository discovery in the background"
                     } else if attached {

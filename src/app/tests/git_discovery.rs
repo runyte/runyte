@@ -1259,3 +1259,152 @@ fn git_refresh_follows_the_repository_that_owns_the_project() {
     );
     fs::remove_dir_all(parent).unwrap();
 }
+
+/// `:git-cancel` on the discovery a refresh starts with stops the refresh;
+/// it says nothing about the repository, which stays attached with its
+/// views and no latched diagnostic.
+#[test]
+fn cancelling_a_rediscovery_keeps_the_attached_repository() {
+    let repository = Repository::new(std::env::temp_dir().join("runyte-cancelled"));
+    let (mut app, operations, log) = attached_with_log_view(&repository);
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(2),
+        operation: discovery,
+        result: Box::new(Err(GitError::Unavailable {
+            detail: "cancelled; the read result was discarded".to_owned(),
+        })),
+        state: GitServiceState::Cancelled,
+        coalesced: false,
+    });
+
+    assert_eq!(app.git.repository(), Some(&repository));
+    assert!(app.git_state.discovery_error().is_none());
+    assert!(!app.closed_buffers.contains(&log));
+    assert!(app.command_capabilities().git_project.is_available());
+    assert!(refresh_available(&app));
+    assert_eq!(
+        app.status,
+        "Git repository discovery cancelled; the attached repository is unchanged"
+    );
+}
+
+/// Reads of the parent repository still in flight when a nested one
+/// replaces it are not applied: a staged base would become the new
+/// repository's gutter marks, and a merge it knew about would steer commits
+/// in the repository attached now.
+#[test]
+fn reads_of_a_replaced_repository_are_not_applied() {
+    let parent = Repository::new(std::env::temp_dir());
+    let (mut app, operations, _) = attached_with_log_view(&parent);
+    let file = app.project_root.join("file.rs");
+    app.buffers[0].path = Some(file.clone());
+    app.buffers[0].kind = crate::buffer::BufferKind::File;
+    app.merge_ui.inventory = Some(crate::git::ConflictInventory {
+        operation: crate::git::RepositoryOperation::Merge {
+            parents: vec!["2".repeat(40)],
+        },
+        head_oid: Some("1".repeat(40)),
+        entries: Vec::new(),
+        index_identity: String::new(),
+        current_identity: String::new(),
+        other_identity: String::new(),
+    });
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    let nested = Repository::new(&app.project_root);
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(nested.clone()))),
+    );
+    assert!(app.merge_ui.inventory.is_none());
+
+    answer(
+        &mut app,
+        3,
+        GitOperation::StagedContent {
+            repository: parent,
+            path: file.clone(),
+        },
+        Ok(GitResponse::StagedContent {
+            path: file.clone(),
+            content: crate::git::BaseContent::Text("parent\n".to_owned()),
+        }),
+    );
+    assert!(!app.git.tracks(&file), "the parent's base is not installed");
+    answer(
+        &mut app,
+        4,
+        GitOperation::StagedContent {
+            repository: nested,
+            path: file.clone(),
+        },
+        Ok(GitResponse::StagedContent {
+            path: file.clone(),
+            content: crate::git::BaseContent::Text("nested\n".to_owned()),
+        }),
+    );
+    assert!(app.git.tracks(&file), "the attached repository's base is");
+}
+
+/// A revision comparison names its repository, so `:git-refresh` there
+/// re-runs it only after discovery confirms that repository is still the
+/// project's; a deleted one closes the comparison instead.
+#[test]
+fn a_comparison_is_rerun_only_after_discovery_confirms_its_repository() {
+    use crate::git::{ComparisonTarget, RevisionComparison};
+
+    let repository = Repository::new(std::env::temp_dir().join("runyte-comparison"));
+    let (mut app, operations, _) = attached_with_log_view(&repository);
+    let comparison = RevisionComparison {
+        target: ComparisonTarget::Branch {
+            reference: "refs/heads/feature".into(),
+            label: "feature".into(),
+        },
+        left_label: "main".into(),
+        right_label: "feature".into(),
+        left_oid: "a".repeat(40),
+        right_oid: "b".repeat(40),
+        files: Vec::new(),
+    };
+    app.show_revision_comparison(repository.clone(), comparison.clone());
+    let view = app.active().buffer;
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    assert!(
+        operations.try_recv().is_err(),
+        "nothing runs before discovery"
+    );
+    answer(
+        &mut app,
+        2,
+        discovery,
+        Ok(GitResponse::Discovered(Some(repository.clone()))),
+    );
+    let mut followed = Vec::new();
+    while let Ok(operation) = operations.try_recv() {
+        followed.push(operation);
+    }
+    assert!(
+        followed
+            .iter()
+            .any(|operation| matches!(operation, GitOperation::CompareRevisions { .. })),
+        "{followed:?}"
+    );
+
+    app.execute_command("git-refresh").unwrap();
+    let discovery = next_discovery(&operations);
+    answer(&mut app, 3, discovery, Ok(GitResponse::Discovered(None)));
+    assert!(app.closed_buffers.contains(&view));
+    assert!(
+        operations.try_recv().is_err(),
+        "{:?}",
+        operations.try_recv()
+    );
+}

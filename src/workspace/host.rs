@@ -1768,7 +1768,10 @@ impl WorkspaceHost {
             }
             return;
         };
+        // A snapshot of a repository the editor has since let go of was
+        // dropped there, so it reconciles nothing here either.
         let accepted = completed.generation >= generation_before
+            && self.app.git_attached_to(&completed.repository)
             && (completed.state == GitServiceState::Completed
                 || (completed.mutation && completed.state == GitServiceState::Failed));
         if let Some(pending) = pending {
