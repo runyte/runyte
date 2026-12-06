@@ -21,7 +21,8 @@ The `extend` column describes ordinary text buffers. Bindings under
 only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
-`keep-count` and `keep-register` apply only to `mode-enter`. See
+`keep-count` and `keep-register` apply only to `mode-enter`, and
+`continue-on-failure` to any action. See
 [Per-step count, register and motion selection](custom-key-bindings.md#per-step-count-register-and-motion-selection)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,

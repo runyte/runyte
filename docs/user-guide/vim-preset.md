@@ -191,7 +191,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   `regex` crate, not Vim's magic patterns.
 - **`=` reindents from syntax.** It uses syntax-tree indentation queries for
   Rust, JSON and Python. For other text it keeps each row's indentation rather
-  than copying the previous row's.
+  than copying the previous row's. Where it cannot run, as in plain text, it
+  fails with a message: the cursor goes to the first row, and `.` does not
+  repeat it.
 - **`%` and the pair objects use a bounded text scan** without a syntax tree:
   quoted delimiters count as delimiters and escaped delimiters are skipped.
   The `it`/`at` tag scanner is bounded too; its limits are listed in the

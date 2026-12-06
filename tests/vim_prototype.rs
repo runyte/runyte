@@ -21,8 +21,13 @@
 use std::time::Instant;
 
 use runyte::{
-    config::Config, headless::HeadlessEditor, input::InputEvent, keymap::KeySequence,
-    selection::Selection, test_support::OwnedTempDir, text::Transaction,
+    config::Config,
+    headless::HeadlessEditor,
+    input::InputEvent,
+    keymap::KeySequence,
+    selection::{Range, Selection},
+    test_support::OwnedTempDir,
+    text::Transaction,
 };
 
 const VIM: &str = "keys:\n  preset: vim\n";
@@ -1382,6 +1387,118 @@ const CASES: &[Case] = &[
         6,
         "= =",
         "  one\ntwo\n",
+        N,
+    ),
+    vim(
+        "a failed == leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "= = d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed =j leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "= j d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed =k leaves a caret on the upper row",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "= k d d",
+        "a\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed 3== leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "3 = = d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed =G leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "= G d d",
+        "a\nb\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed =gg leaves a caret on the first row",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "= g g d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed =ip leaves a caret on the paragraph's first row",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "= i p d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed V-LINE = leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "V j = d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed V-LINE = leaves a caret on the upper row",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "V k = d d",
+        "a\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed Visual = leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "v j = d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "a failed Visual-block = leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        0,
+        "Ctrl-v j = d d",
+        "b\nc\nd\ne\n",
+        N,
+    ),
+    vim(
+        "gv after a failed V-LINE =",
+        "a\nb\nc\nd\ne\n",
+        4,
+        "V j = g v d",
+        "a\nb\ne\n",
+        N,
+    ),
+    vim(
+        "a failed == in a macro leaves a caret",
+        "a\nb\nc\nd\ne\n",
+        2,
+        "q a = = d d q j @ a",
+        "a\nc\ne\n",
+        N,
+    ),
+    vim(
+        "Insert one failed ==",
+        "a\nb\nc\nd\ne\n",
+        2,
+        "i Ctrl-o = = Z Esc",
+        "a\nZb\nc\nd\ne\n",
         N,
     ),
     vim(
@@ -8272,6 +8389,91 @@ fn reindent_dot_repeats_the_operator_as_a_separate_undo_unit() {
     assert_eq!(editor.active_text(), "fn f() {\n  a();\nb();\n}\n");
     press(&mut editor, "u");
     assert_eq!(editor.active_text(), original);
+}
+
+/// `.` does not repeat a `=` that failed, and Vim's, which never fails, has no
+/// equivalent: the repeated change is the one before it (#243).
+#[test]
+fn a_failed_reindent_keeps_its_message_and_is_not_repeated() {
+    for keys in ["= =", "= j", "V j =", "v j =", "Ctrl-v j ="] {
+        let (_root, mut editor) = editor("ab\ncd\nef\n", 0);
+        press(&mut editor, &format!("x j {keys}"));
+        assert_eq!(
+            editor.status(),
+            "reindentation needs supported syntax",
+            "{keys}"
+        );
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        assert!(
+            editor
+                .active_selection()
+                .ranges()
+                .iter()
+                .all(Range::is_empty),
+            "{keys}"
+        );
+        press(&mut editor, ".");
+        assert_eq!(editor.active_text(), "b\nd\nef\n", "{keys}");
+    }
+}
+
+/// Each cursor's rows are dropped, not only the primary's.
+#[test]
+fn a_failed_reindent_leaves_every_cursor_a_caret() {
+    let (_root, mut editor) = editor("a\nb\nc\nd\n", 0);
+    editor.set_active_selection(Selection::new(vec![Range::point(0), Range::point(4)], 0));
+    press(&mut editor, "= = d d");
+    assert_eq!(editor.active_text(), "b\nd\n");
+}
+
+/// Vim, with 'nomodifiable', returns to Normal at the start of the operand.
+#[test]
+fn an_operator_refused_in_a_read_only_buffer_leaves_a_caret() {
+    for keys in [
+        "d d",
+        "2 d d",
+        "d j",
+        "d w",
+        "d i p",
+        "> >",
+        "> j",
+        "< k",
+        "g u u",
+        "g U k",
+        "g ~ j",
+        "= =",
+        "= k",
+        "y j",
+        "V j d",
+        "v j x",
+        "V j >",
+        "v j <",
+        "V k u",
+        "v k U",
+        "v w ~",
+        "V j =",
+        "Ctrl-v j =",
+    ] {
+        let (_root, mut editor) = editor("", 0);
+        editor
+            .execute(runyte::command::parse_colon_command("help").unwrap())
+            .unwrap();
+        editor.snapshot(100, 30);
+        let text = editor.active_text();
+        editor.set_active_selection(Selection::point(600));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), text, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        assert!(
+            editor
+                .active_selection()
+                .ranges()
+                .iter()
+                .all(Range::is_empty),
+            "{keys}: {:?}",
+            editor.active_selection()
+        );
+    }
 }
 
 /// Vim runs with `ts` and `sw` set to the width, plus `et` for spaces or `noet`

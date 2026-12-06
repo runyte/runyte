@@ -266,6 +266,9 @@ fn render_program(
                         if let Some(v) = options.extend {
                             fields.push(format!("extend: {v}"));
                         }
+                        if options.continue_on_failure {
+                            fields.push("continue-on-failure: true".into());
+                        }
                         format!(" ({})", fields.join(", "))
                     }
                     _ => String::new(),

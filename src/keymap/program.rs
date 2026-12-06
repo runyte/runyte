@@ -127,6 +127,9 @@ pub struct StepOptions {
     pub register: Prefix<char>,
     pub extend: Option<bool>,
     pub exclusive: Option<Exclusivity>,
+    /// The rest of the program runs even when this step fails. The binding
+    /// still fails, and a hook it has not reached does not run.
+    pub continue_on_failure: bool,
 }
 
 impl StepOptions {

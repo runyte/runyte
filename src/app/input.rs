@@ -2809,6 +2809,8 @@ impl App {
         self.atomic_program_replay |= atomic;
         let result = (|| -> Result<Option<CommandOutcome>> {
             let mut command_outcome = None;
+            // The first failure of a step that lets the program go on.
+            let mut failure = None;
             let mut pending_intents = intents.into_iter();
             let mut next = pending_intents.next();
             while let Some(intent) = next {
@@ -2831,35 +2833,33 @@ impl App {
                 {
                     break;
                 }
-                if self.status_error
+                let failed = self.status_error
                     || self.sequence_halted
-                    || self.should_quit
+                    || matches!(
+                        command_outcome,
+                        Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
+                    );
+                let ended = self.should_quit
                     || self.workspace_switch.is_some()
                     || matches!(
                         command_outcome,
                         Some(
-                            CommandOutcome::UserError(_)
-                                | CommandOutcome::Unavailable(_)
-                                | CommandOutcome::Confirmation(_)
+                            CommandOutcome::Confirmation(_)
                                 | CommandOutcome::Prompt(_)
                                 | CommandOutcome::AsynchronousRequest(_)
                         )
-                    )
-                {
-                    if self.status_error
-                        || self.sequence_halted
-                        || matches!(
-                            command_outcome,
-                            Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
-                        )
-                    {
-                        self.leave_failed_submode();
-                    }
-                    self.reset_program_input();
-                    self.finish_deferred_program_undo();
-                    if let Some(replay) = self.macro_replay.as_mut() {
-                        replay.commands.clear();
-                    }
+                    );
+                if failed && !ended && self.grammar.continue_after_failure() {
+                    let outcome = command_outcome.take();
+                    failure.get_or_insert((
+                        self.status.clone(),
+                        self.status_error,
+                        self.sequence_halted,
+                        outcome,
+                    ));
+                    self.status_error = false;
+                } else if failed || ended {
+                    self.end_program(failed);
                     break;
                 }
                 next = match pending_intents.next() {
@@ -2868,6 +2868,18 @@ impl App {
                         .grammar
                         .next_program_intent(self.current_binding_mode())?,
                 };
+            }
+            // The steps after a failed one have run, unless one of them waits
+            // for more input. Report the failure in place of their results.
+            if let Some((status, status_error, sequence_halted, outcome)) = failure
+                && self.prompt_operand.is_none()
+                && self.grammar.awaiting_character().is_none()
+            {
+                self.status = status;
+                self.status_error = status_error;
+                self.sequence_halted = sequence_halted;
+                command_outcome = outcome;
+                self.end_program(true);
             }
             Ok(command_outcome)
         })();
@@ -2936,6 +2948,18 @@ impl App {
         }
 
         Ok(reprocess.filter(|_| self.accepts_text_input()))
+    }
+
+    /// Drops what is left of a binding's program and the commands it deferred.
+    fn end_program(&mut self, failed: bool) {
+        if failed {
+            self.leave_failed_submode();
+        }
+        self.reset_program_input();
+        self.finish_deferred_program_undo();
+        if let Some(replay) = self.macro_replay.as_mut() {
+            replay.commands.clear();
+        }
     }
 
     pub(crate) fn pristine_search_selection(&self, pane: usize) -> bool {
