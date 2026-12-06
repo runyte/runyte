@@ -31,19 +31,21 @@ its rendering and asset limits.
 
 Active work:
 
-- [Vim-style preset](active/PLAN_VIM_PRESET.md): opt-in editing grammar and
-  embedded Vim-style bindings ([#182](https://github.com/runyte/runyte/issues/182)).
-
 - [Verified keymap cache](active/PLAN_VERIFIED_KEYMAP_CACHE.md): remember clean
   flow verification across processes ([#203](https://github.com/runyte/runyte/issues/203)).
 
-Proposed work:
-
-- [Browser panes](proposed/PLAN_BROWSER_PANES.md): a design stub for interactive
-  web pages in native panes, evaluating CEF off-screen rendering, platform
-  portability and browser lifecycle ownership before implementation.
-
 The retained completed records cover:
+
+- [Vim-style preset](completed/PLAN_VIM_PRESET.md): the embedded
+  `keys.preset: vim` with Visual-block, exclusive motions, counted edits and
+  Insert commands, verified against Vim in an acceptance table
+  ([#182](https://github.com/runyte/runyte/issues/182)). Archived 2026-12-06;
+  reload timing with the preset was not measured.
+
+- [Floating panes](completed/PLAN_FLOATING_PANES.md): docked or floating
+  placement for every buffer type and terminal, hidden floats, floating
+  terminal cycling, and keyboard move and resize
+  ([#193](https://github.com/runyte/runyte/issues/193)). Archived 2026-12-06.
 
 - [Composable key bindings](completed/PLAN_COMPOSABLE_KEY_BINDINGS.md): atomic
   actions with one descriptor each, bindings as programs in one table keyed by

@@ -4,8 +4,8 @@ Current behavior includes the prototype (`04ba89f`), adjacent cache (`9fd18d0`),
 pane-focus correction (`6cf4223`) and persistent dismissal fix (`d4fcd70`),
 merged into `exp` through `de5c743` on 2026-10-09. The dated evidence below
 originated in the investigation from `6c478af` on `exp-html`.
-This is a static document view, separate from the
-[broader browser-pane proposal](../plans/proposed/PLAN_BROWSER_PANES.md).
+This is a static document view, not an interactive browser; browser panes
+were considered and are not planned.
 The [preview guide](../../crates/runyte-preview/README.md) contains exact
 build/run instructions, fixtures, controls, resource policy and supported subset.
 

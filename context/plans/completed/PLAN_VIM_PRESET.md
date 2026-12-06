@@ -2,6 +2,15 @@
 
 Tracking: [#182](https://github.com/runyte/runyte/issues/182).
 Delivery: [PR #207](https://github.com/runyte/runyte/pull/207), targeting `dev`.
+Status: implementation completed 2026-12-05; archived 2026-12-06.
+
+The startup and construction cost of the shipped preset is recorded for Linux
+x86-64 and ARM64 in the
+[performance register](../../reference/startup-performance.md) (2026-12-05).
+Configuration reload timing with the preset, listed below as a required
+measurement, was not recorded; the plan was archived without it. Later
+findings about the preset are tracked as GitHub issues rather than in this
+plan.
 
 ## Contract
 

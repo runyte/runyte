@@ -1,7 +1,11 @@
 # Floating panes
 
 Tracking issue: [#193](https://github.com/runyte/runyte/issues/193).
-Target: `dev`. Status: active.
+Target: `dev`. Status: implementation completed 2026-12-05; archived
+2026-12-06. Delivered by [PR #194](https://github.com/runyte/runyte/pull/194),
+[#196](https://github.com/runyte/runyte/pull/196),
+[#197](https://github.com/runyte/runyte/pull/197) and
+[#205](https://github.com/runyte/runyte/pull/205) into `dev`.
 
 ## Behavior
 
