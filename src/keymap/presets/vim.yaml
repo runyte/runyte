@@ -393,8 +393,10 @@ keys:
       N: {action: search-cursor-reverse, exclusive: true}
       j: [{action: select-line, count: none}, extend-line-below]
       k: [{action: select-line, count: none}, extend-line-above]
-      G: [{action: move-last-line, extend: true}, {action: select-line, count: none}]
-      g g: [{action: move-file-start, extend: true}, {action: select-line, count: none}]
+      # select-line-up only widens the motion's range to whole rows. select-line
+      # would add a row to a range that already covers whole rows.
+      G: [{action: move-last-line, extend: true}, {action: select-line-up, count: none}]
+      g g: [{action: move-file-start, extend: true}, {action: select-line-up, count: none}]
       ";": {action: repeat-find, exclusive: backward}
       ",": {action: repeat-find-reverse, exclusive: backward}
       # An h or l that cannot move is an empty operand: dh at a row's first

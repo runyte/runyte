@@ -1560,6 +1560,198 @@ const CASES: &[Case] = &[
     vim("dk", "one\ntwo\nthree\n", 4, "d k", "three\n", N),
     vim("dG", "one\ntwo\nthree\n", 4, "d G", "one\n", N),
     vim("dgg", "one\ntwo\nthree\n", 4, "d g g", "three\n", N),
+    // #232: G and gg take the rows from the caret's to the target's, also when
+    // the range they cover already begins and ends at the edges of its rows.
+    vim(
+        "d3G to a one-character row",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        0,
+        "d 3 G",
+        "fn b() {\n  y\n}\n",
+        N,
+    ),
+    vim(
+        "dgg from a one-character row",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        13,
+        "d g g",
+        "fn b() {\n  y\n}\n",
+        N,
+    ),
+    vim(
+        "d1G from a row's last character",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        22,
+        "d 1 G",
+        "  y\n}\n",
+        N,
+    ),
+    vim(
+        "dgg from a row's last character",
+        "one\ntwo\nthree\n",
+        6,
+        "d g g",
+        "three\n",
+        N,
+    ),
+    vim("d2G to an empty row", "a\n\nc\n", 0, "d 2 G", "c\n", N),
+    vim("dgg from an empty row", "a\n\nc\n", 2, "d g g", "c\n", N),
+    vim("dgg to an empty row", "\na\nb\n", 1, "d g g", "b\n", N),
+    vim("d2G between empty rows", "\n\na\n", 0, "d 2 G", "a\n", N),
+    vim(
+        "d2G in CRLF text",
+        "ab\r\nc\r\nd\r\n",
+        0,
+        "d 2 G",
+        "d\r\n",
+        N,
+    ),
+    vim(
+        "d2G without a final newline",
+        "ab\nc\nd",
+        0,
+        "d 2 G",
+        "d",
+        N,
+    ),
+    vim(
+        "d2gg to a one-character row",
+        "ab\nc\nd\n",
+        0,
+        "d 2 g g",
+        "d\n",
+        N,
+    ),
+    vim("d2G from inside a row", "ab\nc\nd\n", 1, "d 2 G", "d\n", N),
+    vim("d2G to a longer row", "ab\ncd\nef\n", 0, "d 2 G", "ef\n", N),
+    vim(
+        "c2G to a one-character row",
+        "ab\nc\nd\n",
+        0,
+        "c 2 G X Esc",
+        "X\nd\n",
+        N,
+    ),
+    vim(
+        ">2G to a one-character row",
+        "ab\nc\nd\n",
+        0,
+        "> 2 G",
+        "  ab\n  c\nd\n",
+        N,
+    ),
+    vim(
+        "<2G to a one-character row",
+        "  ab\n  c\n  d\n",
+        0,
+        "< 2 G",
+        "ab\nc\n  d\n",
+        N,
+    ),
+    vim(
+        "gU2G to a one-character row",
+        "ab\nc\nd\n",
+        0,
+        "g U 2 G",
+        "AB\nC\nd\n",
+        N,
+    ),
+    vim(
+        "gu2G to a one-character row",
+        "AB\nC\nD\n",
+        0,
+        "g u 2 G",
+        "ab\nc\nD\n",
+        N,
+    ),
+    vim(
+        "g~2G to a one-character row",
+        "ab\nc\nd\n",
+        0,
+        "g ~ 2 G",
+        "AB\nC\nd\n",
+        N,
+    ),
+    vim(
+        "dG keeps the final newline",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        15,
+        "d G",
+        "fn a() {\n  x\n}\n",
+        N,
+    ),
+    vim(
+        "yG yanks no blank row",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        15,
+        "y G g g P",
+        "fn b() {\n  y\n}\nfn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        N,
+    ),
+    vim(
+        "y3G to a one-character row",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        0,
+        "y 3 G g g P",
+        "fn a() {\n  x\n}\nfn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        N,
+    ),
+    vim(
+        "ygg from a one-character row",
+        "fn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        13,
+        "y g g P",
+        "fn a() {\n  x\n}\nfn a() {\n  x\n}\nfn b() {\n  y\n}\n",
+        N,
+    ),
+    vim(
+        "dot repeats d2G over one-character rows",
+        "a\nb\nc\nd\ne\nf\n",
+        0,
+        "d 2 G .",
+        "e\nf\n",
+        N,
+    ),
+    vim(
+        "dot repeats >gg on one-character rows",
+        "a\nb\nc\nd\n",
+        4,
+        "> g g .",
+        "    a\n  b\n  c\nd\n",
+        N,
+    ),
+    vim(
+        "dgg after leaving V-LINE with Esc",
+        "a\nb\nc\n",
+        2,
+        "V Esc d g g",
+        "c\n",
+        N,
+    ),
+    vim(
+        "dgg after leaving V-LINE with V",
+        "a\nb\nc\nd\n",
+        2,
+        "V V d g g",
+        "c\nd\n",
+        N,
+    ),
+    vim(
+        "dgg after gv and Esc",
+        "a\nb\nc\nd\n",
+        2,
+        "V Esc g v Esc d g g",
+        "c\nd\n",
+        N,
+    ),
+    vim(
+        "dgg after undoing a V-LINE shift",
+        "a\nb\nc\nd\n",
+        2,
+        "V > u d g g",
+        "c\nd\n",
+        N,
+    ),
     vim("dl (one char)", "abcd\n", 1, "d l", "acd\n", N),
     vim("dh (char before)", "abcd\n", 2, "d h", "acd\n", N),
     vim("db (exclusive)", "one two\n", 4, "d b", "two\n", N),
@@ -6911,6 +7103,45 @@ fn line_end_operands_take_the_rest_of_each_cursors_row() {
     ] {
         let (_root, mut editor) = editor("abc\n\nde\n", 0);
         editor.set_active_selection(Selection::new([1, 4, 6].map(Range::point).to_vec(), 0));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+    }
+}
+
+#[test]
+fn last_and_first_row_operands_add_no_row_with_several_cursors() {
+    use runyte::selection::{Range, SelectionExtent};
+    // The cursors are the operand's two ends, on one-character rows.
+    let original = "a\nb\nc\nd\n";
+    for (keys, expected) in [
+        ("d 2 G", "c\nd\n"),
+        ("d g g", "c\nd\n"),
+        ("c 2 G X Esc", "X\nc\nd\n"),
+        ("> 2 G", "  a\n  b\nc\nd\n"),
+        ("g U g g", "A\nB\nc\nd\n"),
+        ("y 2 G g g P", "a\nb\na\nb\nc\nd\n"),
+        ("y G g g P", "a\nb\nc\nd\na\nb\nc\nd\n"),
+    ] {
+        // Neither does an extent Normal mode still holds from a linewise
+        // selection, which the motion replaces.
+        for extent in [SelectionExtent::Characterwise, SelectionExtent::Linewise] {
+            let (_root, mut editor) = editor(original, 0);
+            editor.set_active_selection(
+                Selection::new([0, 2].map(Range::point).to_vec(), 0).with_extent(extent),
+            );
+            press(&mut editor, keys);
+            assert_eq!(editor.active_text(), expected, "{keys}, {extent:?}");
+        }
+    }
+
+    // The cursors are on both sides of the target, so two ranges meet there.
+    for (keys, expected) in [
+        ("d 2 G", "d\n"),
+        ("> 2 G", "  a\n  b\n  c\nd\n"),
+        ("y 2 G g g P", "a\nb\nc\na\nb\nc\nd\n"),
+    ] {
+        let (_root, mut editor) = editor(original, 0);
+        editor.set_active_selection(Selection::new([0, 4].map(Range::point).to_vec(), 0));
         press(&mut editor, keys);
         assert_eq!(editor.active_text(), expected, "{keys}");
     }
