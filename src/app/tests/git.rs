@@ -2827,6 +2827,7 @@ fn a_repository_switch_keeps_focus_outside_the_collapsed_git_diff() {
     assert_eq!(app.panes.len(), 2);
     assert!(app.diffs.is_empty());
     assert_eq!(app.active_pane, outside);
+    close_test_terminals(&mut app);
     fs::remove_dir_all(root).unwrap();
 }
 

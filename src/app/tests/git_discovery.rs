@@ -1224,22 +1224,26 @@ fn git_refresh_follows_the_repository_that_owns_the_project() {
             .expect("these tests need `git` on PATH"),
     ));
     let mut app = App::new_in_isolated_project(&project, ports).unwrap();
+    // Windows spells one directory both with and without the `\\?\`
+    // prefix, so each side is compared in its canonical spelling.
     let workdir = |app: &App| {
         app.git
             .repository()
-            .map(|found| found.workdir().to_path_buf())
+            .map(|found| found.workdir().canonicalize().unwrap())
     };
-    assert_eq!(workdir(&app), Some(parent.clone()));
+    let canonical_parent = parent.canonicalize().unwrap();
+    let canonical_project = project.canonicalize().unwrap();
+    assert_eq!(workdir(&app), Some(canonical_parent.clone()));
 
     real_repository(&project);
     app.execute_command("git-refresh").unwrap();
     assert!(!app.status_error, "{}", app.status);
-    assert_eq!(workdir(&app), Some(project.clone()));
+    assert_eq!(workdir(&app), Some(canonical_project));
 
     fs::remove_dir_all(project.join(".git")).unwrap();
     app.execute_command("git-refresh").unwrap();
     assert!(!app.status_error, "{}", app.status);
-    assert_eq!(workdir(&app), Some(parent.clone()));
+    assert_eq!(workdir(&app), Some(canonical_parent));
     for character in [' ', 'g', 'g'] {
         press(&mut app, character);
     }
