@@ -342,13 +342,18 @@ keys:
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
       '"': register-select
-      Ctrl-a: [number-increment, {action: mode-enter, arg: normal}]
-      Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}]
-      g Ctrl-a: [number-increment-progressive, {action: mode-enter, arg: normal}]
-      g Ctrl-x: [number-decrement-progressive, {action: mode-enter, arg: normal}]
+      Ctrl-a: [number-increment, {action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}, selection-collapse]
+      g Ctrl-a: [number-increment-progressive, {action: mode-enter, arg: normal}, selection-collapse]
+      g Ctrl-x: [number-decrement-progressive, {action: mode-enter, arg: normal}, selection-collapse]
     visual-line:
+      # Leave the mode first: while in it, even a caret selects its whole row.
+      Esc: [selection-keep-primary, {action: mode-enter, arg: normal}, selection-collapse]
       v: {action: mode-enter, arg: select}
-      V: [selection-collapse, {action: mode-enter, arg: normal}]
+      V: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-\: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-4: [{action: mode-enter, arg: normal}, selection-collapse]
+      Y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
       # Vim leaves the cursor in the first row's first column.
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start, move-line-start]
 

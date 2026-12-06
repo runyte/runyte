@@ -7197,6 +7197,349 @@ const CASES: &[Case] = &[
     vim(">L", "ab\ncd\n", 1, "> L", "  ab\n  cd\n", N),
     vim("g~H", "ab\ncd\n", 4, "g ~ H", "AB\nCD\n", N),
     vim("cL", "ab\ncd\nef\n", 4, "c L X Esc", "ab\nX\n", N),
+    // Leaving V-LINE leaves a caret, so the next command acts only there.
+    vim("V Esc, dd", "a\nb\nc\nd\n", 0, "V Esc d d", "b\nc\nd\n", N),
+    vim("V V, dd", "a\nb\nc\nd\n", 0, "V V d d", "b\nc\nd\n", N),
+    vim(
+        "Vj Esc, dd",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc d d",
+        "a\nc\nd\n",
+        N,
+    ),
+    vim("Vj V, dd", "a\nb\nc\nd\n", 0, "V j V d d", "a\nc\nd\n", N),
+    vim(
+        "Vk Esc, dd",
+        "a\nb\nc\nd\n",
+        4,
+        "V k Esc d d",
+        "a\nc\nd\n",
+        N,
+    ),
+    vim(
+        "Vjo Esc, dd",
+        "a\nb\nc\nd\n",
+        0,
+        "V j o Esc d d",
+        "b\nc\nd\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, d3G",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc d 3 G",
+        "a\nd\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, dgg",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc d g g",
+        "c\nd\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, dd, .",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc d d .",
+        "a\nd\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, D",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc D",
+        "ab\n\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, dl",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc d l",
+        "ab\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, x",
+        "ab\ncd\nef\ngh\n",
+        1,
+        "V j Esc x",
+        "ab\nc\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, >>",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc > >",
+        "ab\n  cd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, yy",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc y y P",
+        "ab\ncd\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, J",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc J",
+        "ab\ncd ef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, i",
+        "ab\ncd\nef\ngh\n",
+        1,
+        "V j Esc i Z Esc",
+        "ab\ncZd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, cc",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc c c Z Esc",
+        "ab\nZ\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, p",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "y l V j Esc p",
+        "ab\ncad\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, P of a line",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "y y V j Esc P",
+        "ab\nab\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, v",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc v d",
+        "ab\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, Ctrl-v",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc Ctrl-v d",
+        "ab\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, V",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Esc V d",
+        "ab\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V$ Esc, a",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V $ Esc a Z Esc",
+        "abZ\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Vj Esc, gv",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc g v d",
+        "c\nd\n",
+        N,
+    ),
+    vim("Vj V, gv", "a\nb\nc\nd\n", 0, "V j V g v d", "c\nd\n", N),
+    vim(
+        "Vj Esc, gv Esc, dd",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Esc g v Esc d d",
+        "a\nc\nd\n",
+        N,
+    ),
+    vim(
+        "V from Visual, Esc",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "v l V Esc d l",
+        "a\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V from Visual, V",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "v l V V d l",
+        "a\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V from Visual-block, Esc",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "Ctrl-v j V Esc d l",
+        "ab\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V from Visual-block, V",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "Ctrl-v j V V d l",
+        "ab\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        ". after leaving V-LINE",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "x V j Esc .",
+        "b\nd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V Esc for one command from Insert",
+        "ab\ncd\nef\ngh\n",
+        1,
+        "i Ctrl-o V j Esc Z Esc",
+        "ab\ncZd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V V for one command from Insert",
+        "ab\ncd\nef\ngh\n",
+        1,
+        "i Ctrl-o V j V Z Esc",
+        "ab\ncZd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "V Esc in a macro",
+        "a\nb\nc\nd\n",
+        0,
+        "q q V Esc d d q @ q",
+        "c\nd\n",
+        N,
+    ),
+    vim(
+        "Vj Esc on CRLF rows, dd",
+        "ab\r\ncd\r\nef\r\n",
+        0,
+        "V j Esc d d",
+        "ab\r\nef\r\n",
+        N,
+    ),
+    vim(
+        "Vj Esc on an unterminated last row, dd",
+        "ab\ncd\nef",
+        3,
+        "V j Esc d d",
+        "ab\ncd",
+        N,
+    ),
+    vim(
+        "Vj Esc on empty rows, dd",
+        "\n\na\n",
+        0,
+        "V j Esc d d",
+        "\na\n",
+        N,
+    ),
+    vim(
+        "V Ctrl-a, dd",
+        "1\n2\n3\n4\n",
+        0,
+        "V j Ctrl-a d d",
+        "3\n3\n4\n",
+        N,
+    ),
+    vim(
+        "V Ctrl-x, dl",
+        "1\n2\n3\n4\n",
+        0,
+        "V j Ctrl-x d l",
+        "\n1\n3\n4\n",
+        N,
+    ),
+    vim(
+        "V g Ctrl-a, yy",
+        "1\n2\n3\n4\n",
+        0,
+        "V j g Ctrl-a y y P",
+        "2\n2\n4\n3\n4\n",
+        N,
+    ),
+    vim(
+        "V g Ctrl-x, >>",
+        "1\n2\n3\n4\n",
+        0,
+        "V j g Ctrl-x > >",
+        "  0\n0\n3\n4\n",
+        N,
+    ),
+    vim(
+        "V Ctrl-a without a number, dd",
+        "a\nb\nc\nd\n",
+        0,
+        "V j Ctrl-a d d",
+        "b\nc\nd\n",
+        N,
+    ),
+    vim(
+        "V Ctrl-a, .",
+        "1\n2\n3\n4\n",
+        0,
+        "V j Ctrl-a .",
+        "3\n4\n3\n4\n",
+        N,
+    ),
+    vim(
+        "V Ctrl-a, gv",
+        "1\n2\n3\n4\n",
+        0,
+        "V j Ctrl-a g v d",
+        "3\n4\n",
+        N,
+    ),
+    vim("V Y, dd", "a\nb\nc\nd\n", 0, "V Y d d", "b\nc\nd\n", N),
+    vim("Vk Y, dd", "a\nb\nc\nd\n", 4, "V k Y d d", "a\nc\nd\n", N),
+    vim(
+        "Vj Y, p",
+        "ab\ncd\nef\ngh\n",
+        0,
+        "V j Y P",
+        "ab\ncd\nab\ncd\nef\ngh\n",
+        N,
+    ),
+    vim(
+        "Visual Ctrl-a, dl",
+        "12 3\n",
+        0,
+        "v l Ctrl-a d l",
+        "3 3\n",
+        N,
+    ),
 ];
 
 #[test]
@@ -8275,6 +8618,57 @@ fn visual_replace_leaves_a_caret_at_the_start_of_each_selection() {
         );
         press(&mut editor, "u");
         assert_eq!(editor.active_text(), "abcd\nefgh\n", "{keys}");
+    }
+}
+
+/// Esc keeps only the primary cursor, as it does from Visual; V keeps every
+/// cursor, as v does.
+#[test]
+fn leaving_visual_line_leaves_a_caret_at_each_cursor() {
+    use runyte::selection::Range;
+    let cursors = || Selection::new(vec![Range::point(1), Range::point(6)], 1);
+    for (keys, after) in [
+        ("V Esc", Selection::point(6)),
+        ("V V", cursors()),
+        ("V Ctrl-\\", cursors()),
+        ("V Y", cursors()),
+        ("V Ctrl-a", Selection::point(0)),
+    ] {
+        let (_root, mut editor) = editor("abcd\nefgh\nijkl\n", 0);
+        editor.set_active_selection(cursors());
+        press(&mut editor, keys);
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        assert_eq!(editor.active_selection(), after, "{keys}");
+    }
+    let (_root, mut editor) = editor("abcd\nefgh\nijkl\n", 0);
+    editor.set_active_selection(cursors());
+    press(&mut editor, "V V d d");
+    assert_eq!(editor.active_text(), "ijkl\n");
+}
+
+/// A specialized buffer type returns to its own Normal mode.
+#[test]
+fn leaving_visual_line_in_a_directory_listing_leaves_a_caret() {
+    for (leave, row) in [
+        ("V j Esc", 1),
+        ("V j V", 1),
+        ("V k Esc", 0),
+        ("v j V Esc", 1),
+    ] {
+        let (root, mut editor) = editor("x\n", 0);
+        for file in ["alpha.txt", "beta.txt", "gamma.txt"] {
+            std::fs::write(root.path().join(file), "").unwrap();
+        }
+        press(&mut editor, "Space e g g");
+        let text = editor.active_text();
+        assert!(text.contains("beta.txt"), "{text:?}");
+        press(&mut editor, leave);
+        assert_eq!(editor.mode_display_name(), N, "{leave}");
+        let selection = editor.active_selection();
+        assert!(!selection.is_linewise(), "{leave}");
+        assert!(selection.primary().is_empty(), "{leave}");
+        let before: String = text.chars().take(selection.primary().head).collect();
+        assert_eq!(before.matches('\n').count(), row, "{leave}");
     }
 }
 
