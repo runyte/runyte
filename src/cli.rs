@@ -3120,8 +3120,6 @@ async fn run_host_server(
                                         input_trace.as_mut(),
                                         format_args!("published {published:?} on attach"),
                                     )?;
-                                    #[cfg(debug_assertions)]
-                                    native_test_state::record(host.app(), published.map(|(_, id)| id), active.as_ref().map(|client| client.id));
                                     frame_pending = false;
                                 }
                             }
@@ -3313,8 +3311,6 @@ async fn run_host_server(
                                 if let Some(client) = active.as_mut() {
                                     client.frames.draw(frame);
                                 }
-                                #[cfg(debug_assertions)]
-                                native_test_state::acknowledge(frame.get(), id);
                             }
                             ClientRequest::MediaNavigate { pane, path, delta } if host.app().native_media => {
                                 host.app_mut().navigate_native_media(pane, &decode_path(path)?, delta);
@@ -3869,12 +3865,6 @@ async fn run_host_server(
                 input_trace.as_mut(),
                 format_args!("published {published:?}"),
             )?;
-            #[cfg(debug_assertions)]
-            native_test_state::record(
-                host.app(),
-                published.map(|(_, id)| id),
-                active.as_ref().map(|client| client.id),
-            );
             frame_pending = false;
         }
     }
@@ -4150,6 +4140,17 @@ fn observe_editor_key_hint(
     )
 }
 
+/// Existing explicit paths, including non-UTF-8 paths, retain their identity.
+#[cfg(debug_assertions)]
+fn trace_path(path: std::ffi::OsString, pid: u32) -> PathBuf {
+    match path.to_str() {
+        Some(text) if text.contains("{pid}") => {
+            PathBuf::from(text.replace("{pid}", &pid.to_string()))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
 /// Opens the opt-in development trace used to diagnose native key dispatch.
 ///
 /// `InputEvent` deliberately redacts pasted/composed text in its `Debug`
@@ -4163,7 +4164,7 @@ fn open_input_trace() -> Result<Option<fs::File>> {
     // An inherited trace template keeps host and client file offsets separate.
     // A client may reopen its stream when switching workspaces in the same process.
     let append = path.to_str().is_some_and(|path| path.contains("{pid}"));
-    let path = native_test_state::trace_path(path, std::process::id());
+    let path = trace_path(path, std::process::id());
     let mut options = fs::OpenOptions::new();
     options.create(true).write(true).append(append);
     #[cfg(unix)]
@@ -10377,7 +10378,3 @@ fn assert_one_test_passed(output: &str) {
         "expected exactly one successful fixture test, got: {output}"
     );
 }
-
-#[cfg(debug_assertions)]
-#[path = "tui/native_test_state.rs"]
-mod native_test_state;
