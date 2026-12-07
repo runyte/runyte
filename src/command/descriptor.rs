@@ -383,6 +383,7 @@ impl EditorCommand {
                     | EditorCommand::MoveDown
                     | EditorCommand::MoveLineStart
                     | EditorCommand::MoveLineEnd
+                    | EditorCommand::MoveLineEndDown
                     | EditorCommand::MoveFirstNonWhitespace
                     | EditorCommand::MoveFileStart
                     | EditorCommand::MoveLastLine

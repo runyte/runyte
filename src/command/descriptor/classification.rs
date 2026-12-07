@@ -15,6 +15,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectLinesForOperator
         | C::SelectLinesDownForOperator
         | C::SelectLinesUpForOperator
+        | C::SelectLinesForDelete
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
@@ -35,6 +36,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveDown
         | C::MoveLineStart
         | C::MoveLineEnd
+        | C::MoveLineEndDown
         | C::MoveFirstNonWhitespace
         | C::MoveFileStart
         | C::MoveLastLine
@@ -125,6 +127,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::Reflow
         | C::JoinSelections
         | C::JoinLines
+        | C::JoinLinesDown
         | C::FormatTable
         | C::SearchExtendNext
         | C::SearchExtendPrevious

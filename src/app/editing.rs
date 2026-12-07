@@ -700,6 +700,82 @@ impl App {
         self.motion_with_extension(motion, self.motion_extends());
     }
 
+    /// Moves to the end of the row, or with a count to the end of the row
+    /// that many rows down, this one included. A caret on the last row cannot
+    /// go down: it stays, or is dropped when the motion would extend it. When
+    /// no caret can go down, the motion fails, as in Vim.
+    pub(super) fn move_line_end_down(&mut self, count: usize) {
+        if count <= 1 {
+            self.motion(Motion::LineEnd);
+            return;
+        }
+        self.counted_insert = None;
+        let extend = self.motion_extends();
+        let buffer = self.active_buffer();
+        let last_caret_row = self
+            .last_caret_row(buffer)
+            .max(self.block_motion_last_row().unwrap_or(0));
+        let selection = &self.active().selection;
+        let mut ranges = Vec::with_capacity(selection.ranges().len());
+        let mut primary = 0;
+        let mut moved = false;
+        for (index, range) in selection.ranges().iter().enumerate() {
+            let last = last_caret_row.max(buffer.offset_to_row(range.to()));
+            let row = buffer.offset_to_row(range.head);
+            if row < last {
+                let target = row.saturating_add(count - 1).min(last);
+                let head = buffer.row_end_offset(target, false);
+                ranges.push(if extend {
+                    range.extend_to(head)
+                } else {
+                    Range::point(head)
+                });
+                moved = true;
+            } else if !extend || !range.is_empty() {
+                ranges.push(*range);
+            }
+            if index <= selection.primary_index() {
+                primary = ranges.len().saturating_sub(1);
+            }
+        }
+        if !moved {
+            self.fail_without_row(false);
+            return;
+        }
+        let pane = self.active_mut();
+        pane.preserve_scroll = false;
+        pane.replace_selection(Selection::new(ranges, primary));
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// Vim's rule for a characterwise delete over several rows: when it starts
+    /// in its first row's indentation and leaves only blanks on its last, it
+    /// deletes those rows whole. Any other selection stays as it is.
+    pub(super) fn select_lines_for_delete(&mut self) {
+        let buffer = self.active_buffer();
+        let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+        let rows: Option<Vec<Range>> = self
+            .operative_spans()
+            .into_iter()
+            .map(|(from, to)| {
+                let (first, last) = (buffer.offset_to_row(from), buffer.offset_to_row(to));
+                let start = buffer.line_to_offset(first);
+                let end = buffer.row_end_offset(last, true);
+                (last > first && (start..from).all(blank) && (to..end).all(blank))
+                    .then(|| Range::new(start, buffer.row_end_offset(last, false)))
+            })
+            .collect();
+        let Some(rows) = rows else {
+            return;
+        };
+        let primary = self.active().selection.primary_index();
+        let pane = self.active_mut();
+        pane.replace_selection(
+            Selection::new(rows, primary).with_extent(SelectionExtent::Linewise),
+        );
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
+    }
+
     /// Whether a word or find motion should select what it crosses rather
     /// than move a caret. Only Normal mode changes: Select mode already
     /// extends, and a terminal's review selection has motions of its own.
@@ -3594,9 +3670,12 @@ impl App {
     /// is touched; it is what lets overlapping row runs from several cursors be
     /// merged into one change instead of conflicting.
     ///
+    /// There a count is the number of rows to join, two at least.
+    ///
     /// The empty row after a final line terminator is not a row to pull up:
     /// joining it would take the file's last newline away.
-    pub(super) fn join_lines(&mut self) {
+    pub(super) fn join_lines(&mut self, count: usize) {
+        let below = count.max(2) - 1;
         let buffer = self.active_buffer();
         let half_open = self.active().selection_semantics().is_half_open();
         let last_row = buffer.last_row();
@@ -3627,7 +3706,8 @@ impl App {
                 if first < last {
                     Some((first, last))
                 } else {
-                    (first < last_joinable_row).then_some((first, first + 1))
+                    (first < last_joinable_row)
+                        .then_some((first, first.saturating_add(below).min(last_joinable_row)))
                 }
             })
             .collect();

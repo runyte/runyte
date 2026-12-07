@@ -164,6 +164,15 @@ as it was and stops the rest of the binding, as Vim's `dj` and `2dd` do on the
 last line. They supply the Vim preset's `j`, `k`, Down and Up after an operator,
 its doubled operators and `S`.
 
+`move-line-end-down` is `move-line-end` with a count: it goes to the end of the
+line that many lines down, the caret's own included, and stops at the last line.
+With a count above one it fails when no caret has a line below.
+`select-lines-for-delete` applies the rule of Vim's delete operator described
+above to the selection, and changes nothing unless the rule holds for every
+range. `join-lines-down` is `join-lines` with the count as the number of lines to
+join, two at least, where the selection is within one line. They supply the Vim
+preset's `$`, `D`, `C` and `J`.
+
 `move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
 and `l` do, stopping at the row's first and last character; a count that goes
 further stops there too. An exclusive `move-right-on-line` step can end just
@@ -418,6 +427,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `insert-text` | normal, select, insert, replace | — | — | — | required text | any | Insert literal text at each caret |
 | `join-selections` | normal, select | — | — | — | delimiter | last unless `arg` | Join the selected lines with a typed delimiter |
 | `join-lines` | normal, select | — | — | — | — | any | Join the selected lines, or the line below, with a space |
+| `join-lines-down` | normal, select | address or extent | — | — | — | any | Join the selected lines, or the counted lines, with a space |
 | `format-table` | normal, select | — | — | — | — | any | Align the columns of the selected table |
 | `delete-word-backward` | insert, replace | — | — | — | — | any | Delete the previous word |
 | `delete-word-forward` | insert, replace | — | — | — | — | any | Delete the next word |
@@ -442,6 +452,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move down |
 | `move-line-start` | normal, select, insert, replace | — | — | yes | — | any | Move to line start |
 | `move-line-end` | normal, select, insert, replace | — | — | yes | — | any | Move to line end |
+| `move-line-end-down` | normal, select | address or extent | — | yes | — | any | Move to line end, or with a count to the end of a line below |
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
@@ -532,6 +543,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-lines-for-operator` | normal, select | address or extent | — | — | — | any | Select the counted lines for a doubled operator |
 | `select-lines-down-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines below it for an operator |
 | `select-lines-up-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines above it for an operator |
+| `select-lines-for-delete` | normal, select | — | — | — | — | any | Take whole lines for a delete over several that leaves only blanks on them |
 | `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
 | `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
@@ -1115,6 +1127,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan vertically, change PDF page at fit, or extend the media selection | atomic operation |
 | `move-line-start` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-line-end` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-line-end-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
@@ -1256,6 +1269,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-lines-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-lines-down-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-lines-up-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-for-delete` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1296,6 +1310,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `insert-text` | text, selection | not accepted | false | false | none | none | nonempty literal text (up to 4096 bytes); inserts at each caret |  | atomic operation |
 | `join-selections` | prompt, text | not accepted | false | false | none | none | literal delimiter (may be empty); replaces the prompt |  | atomic operation |
 | `join-lines` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `join-lines-down` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `format-table` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the search prompt and enters Select only when its accepted search succeeds (decision 30). |
 | `search-regex` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the regular-expression search prompt and its selection-mode completion (decision 30). |

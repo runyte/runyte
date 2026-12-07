@@ -107,6 +107,10 @@ replaces the count the change was given, before the operator or before the
 motion, and later repeats keep it: `d2w3..` deletes two, three and three words.
 After a Visual change the count is ignored.
 
+A count on `$`, `D` and `C` goes to the end of the row that many rows down,
+counting the cursor's own: `2D` deletes the rest of this row and the next row. On
+the last row it fails. A count on `J` is the number of rows to join.
+
 `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
 cross rows that hold only spaces or tabs. In Visual mode they reach the same
 place as in Normal mode, and the selection includes the character under the
@@ -183,9 +187,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **The cursor is a selection.** In Normal mode the cursor is a one-character
   selection, and the multiple-selection keys of the Runyte preset still work.
   Visual-block is shown as one selection per row.
-- **`l` in Visual mode stops on the row's last character.** Vim's moves one
-  further, onto the line break, so there `v l d` on a row's last character also
-  joins the next row; here it deletes only that character.
+- **`l` and `$` in Visual mode stop on the row's last character.** Vim's go one
+  further, onto the line break, so there `v $ d`, or `v l d` on a row's last
+  character, also joins the next row; here they leave the line break.
 - **An empty last row needs its own line break.** In text with no final line
   break, such as a new buffer, Enter at the end opens an empty row, and deleting
   the last row's characters leaves one. The cursor can stay there, and Visual mode

@@ -662,6 +662,7 @@ editor_commands! {
     MoveDown => ("move-down", "Move down"),
     MoveLineStart => ("move-line-start", "Move to line start"),
     MoveLineEnd => ("move-line-end", "Move to line end"),
+    MoveLineEndDown => ("move-line-end-down", "Move to line end, or with a count to the end of a line below"),
     MoveFirstNonWhitespace => (
         "move-first-non-whitespace",
         "Move to first non-whitespace character"
@@ -823,6 +824,7 @@ editor_commands! {
     SelectLinesForOperator => ("select-lines-for-operator", "Select the counted lines for a doubled operator"),
     SelectLinesDownForOperator => ("select-lines-down-for-operator", "Select the current line and the counted lines below it for an operator"),
     SelectLinesUpForOperator => ("select-lines-up-for-operator", "Select the current line and the counted lines above it for an operator"),
+    SelectLinesForDelete => ("select-lines-for-delete", "Take whole lines for a delete over several that leaves only blanks on them"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -912,6 +914,7 @@ editor_commands! {
     InsertText => ("insert-text", "Insert literal text at each caret"),
     JoinSelections => ("join-selections", "Join the selected lines with a typed delimiter"),
     JoinLines => ("join-lines", "Join the selected lines, or the line below, with a space"),
+    JoinLinesDown => ("join-lines-down", "Join the selected lines, or the counted lines, with a space"),
     FormatTable => ("format-table", "Align the columns of the selected table"),
 
     Search => ("search", "Search for text, ignoring case"),
@@ -1381,6 +1384,7 @@ impl EditorCommand {
             | Self::MoveDown
             | Self::MoveLineStart
             | Self::MoveLineEnd
+            | Self::MoveLineEndDown
             | Self::MoveFirstNonWhitespace
             | Self::MoveFileStart
             | Self::MoveFileEnd
@@ -1550,6 +1554,7 @@ impl EditorCommand {
             | Self::SelectLinesForOperator
             | Self::SelectLinesDownForOperator
             | Self::SelectLinesUpForOperator
+            | Self::SelectLinesForDelete
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord
@@ -1561,6 +1566,7 @@ impl EditorCommand {
             | Self::InsertText
             | Self::JoinSelections
             | Self::JoinLines
+            | Self::JoinLinesDown
             | Self::FormatTable
             | Self::TrimTrailingWhitespace => CommandCategory::Editing,
             Self::ExpandSyntaxSelection
