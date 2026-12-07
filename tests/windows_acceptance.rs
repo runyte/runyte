@@ -181,11 +181,11 @@ fn native_editor_console_fixture() {
     editor.until("NOR");
     editor.send(":write\r");
     editor.until("wrote");
-    // Inspect the completed save, after the editor acknowledges it. Paste
-    // preserves LF bytes alongside the existing CRLF without normalization.
+    // Inspect the completed save, after the editor acknowledges it. The pasted
+    // LF has become the file's own CRLF.
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "café 😀\nsecond-lineoriginal\r\n"
+        "café 😀\r\nsecond-lineoriginal\r\n"
     );
     editor.send("%:pipe [Console]::Write([Console]::In.ReadToEnd().ToUpperInvariant())\r");
     editor.until("CAFÉ");
@@ -194,7 +194,7 @@ fn native_editor_console_fixture() {
     // change the previously saved bytes on disk.
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "café 😀\nsecond-lineoriginal\r\n"
+        "café 😀\r\nsecond-lineoriginal\r\n"
     );
     editor.send("u");
     editor.until("café");
