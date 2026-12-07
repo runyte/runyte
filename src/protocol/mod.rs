@@ -230,7 +230,8 @@ use crate::workspace::{
 // Version 99 carries the optional inactive-pane focus palette.
 // Version 102 carries directional cursor-search prompt identity.
 // Version 103 reports the interactive attachment in Health.
-pub const VERSION: u32 = 103;
+// Version 104 reports media view state, replacing the window's own back step.
+pub const VERSION: u32 = 104;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -508,10 +509,16 @@ pub enum ClientRequest {
         path: Vec<u8>,
         delta: i32,
     },
-    MediaBack {
+    /// What the window shows in one media pane, as its zoom and selection
+    /// stand once the host's view request `revision` has been applied.
+    MediaView {
         pane: usize,
         path: Vec<u8>,
         page: usize,
+        revision: u64,
+        zoom: f32,
+        actual_zoom: Option<f32>,
+        selected: bool,
     },
     DismissDocumentPreview {
         pane: usize,
@@ -860,9 +867,22 @@ impl ClientRequest {
                 validate_path_bytes(path)?;
                 require(delta.unsigned_abs() <= 10_000, "media delta exceeds limit")
             }
-            Self::MediaBack { path, page, .. } => {
+            Self::MediaView {
+                path,
+                page,
+                zoom,
+                actual_zoom,
+                selected,
+                ..
+            } => {
                 validate_path_bytes(path)?;
-                require((1..=10_000).contains(page), "invalid media page")
+                require((1..=10_000).contains(page), "invalid media page")?;
+                let state = crate::media::ViewState {
+                    zoom: *zoom,
+                    actual_zoom: *actual_zoom,
+                    selected: *selected,
+                };
+                require(state.reportable(), "media zoom is outside the limits")
             }
             Self::DismissDocumentPreview { .. } => Ok(()),
             Self::MediaPages { path, pages } => {
@@ -1196,6 +1216,7 @@ pub enum HostResponse {
         path: Vec<u8>,
         page: usize,
         action: frame::MediaAction,
+        revision: u64,
     },
     Welcome {
         protocol: u32,
@@ -1659,7 +1680,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 103);
+        assert_eq!(VERSION, 104);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

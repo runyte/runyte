@@ -282,8 +282,7 @@ impl NativeView {
         true
     }
     pub(super) fn apply_media_requests(&mut self, cx: &mut Context<Self>) {
-        let requests = super::ready_media_requests(
-            &mut self.bridge.media_requests.lock().unwrap(),
+        let requests = self.bridge.media_requests.lock().unwrap().ready(
             self.frame.as_deref(),
             self.bridge
                 .attachment
@@ -292,122 +291,122 @@ impl NativeView {
         if !requests.is_empty() {
             cx.notify();
         }
+        let mut waiting: Vec<super::media_views::Pending> = Vec::new();
         for request in requests {
-            let Some(pane) = self
-                .frame
-                .as_ref()
-                .and_then(|frame| {
-                    frame
-                        .media
-                        .iter()
-                        .find(|pane| pane.pane == request.pane && pane.path == request.path)
-                })
-                .cloned()
-            else {
+            let frame = self.frame.as_ref().unwrap();
+            let (attachment, frame, pane) = (
+                frame.attachment,
+                frame.id.unwrap(),
+                frame
+                    .media
+                    .iter()
+                    .find(|pane| pane.pane == request.pane && pane.path == request.path)
+                    .cloned(),
+            );
+            let Some(pane) = pane else {
+                // The pane left this media first, but may return to it.
+                if let Some(view) = self.viewports.get_mut(&(request.pane, request.path)) {
+                    view.apply_without_page(request.action);
+                }
                 continue;
             };
-            if matches!(request.action, ViewAction::MoveUp | ViewAction::MoveDown)
-                && pane.page != request.page
-            {
-                continue;
-            }
-            if request.action == ViewAction::Back {
-                if pane.page != request.page {
+            // A view's requests apply in order, so one waiting for its page
+            // holds back those after it.
+            let blocked = waiting.iter().any(|pending| {
+                pending.request.pane == request.pane && pending.request.path == request.path
+            });
+            let page = if blocked {
+                None
+            } else {
+                self.media.get(&pane.path, request.page)
+            };
+            let page = match page {
+                Some(Ok(page)) => page,
+                // A failed page will not become ready by waiting.
+                Some(Err(_)) => {
+                    if let Some(view) = self.viewports.get_mut(&(pane.pane, pane.path)) {
+                        if request.page == pane.page {
+                            view.show_failure(request.page);
+                        } else {
+                            view.apply_without_page(request.action);
+                        }
+                    }
                     continue;
                 }
-                let view = self
-                    .viewports
-                    .entry((pane.pane, pane.path.clone()))
-                    .or_insert_with(|| Viewport::new(pane.page));
-                view.show_page(pane.page);
-                if view.back() {
-                    let mut back = self.bridge.media_back.lock().unwrap();
-                    if back.len() < 256 {
-                        back.push((
-                            self.frame.as_ref().unwrap().attachment,
-                            pane.pane,
-                            pane.path,
-                            pane.page,
-                        ));
-                    }
-                    drop(back);
-                    let (w, h) = *self.bridge.dimensions.lock().unwrap();
-                    self.send(crossterm::event::Event::Resize(w, h));
-                }
-                continue;
-            }
-            let Some(Ok(page)) = self.media.get(&pane.path, request.page) else {
-                let mut requests = self.bridge.media_requests.lock().unwrap();
-                if requests.len() < 256 {
-                    requests.push_back(super::PendingMediaRequest {
-                        attachment: self.frame.as_ref().unwrap().attachment,
-                        frame: self.frame.as_ref().unwrap().id.unwrap(),
+                None => {
+                    waiting.push(super::media_views::Pending {
+                        attachment,
+                        frame,
                         request,
                     });
+                    continue;
                 }
-                continue;
             };
             let area = self.media_area(&pane);
-            let image = [page.width, page.height];
             let view = self
                 .viewports
                 .entry((pane.pane, pane.path.clone()))
                 .or_insert_with(|| Viewport::new(pane.page));
             view.show_page(request.page);
             view.show_source(&page);
-            view.message.clear();
-            match request.action {
-                ViewAction::ZoomIn => view.zoom_at(1.25, [area[0] / 2., area[1] / 2.], image, area),
-                ViewAction::ZoomOut => view.zoom_at(0.8, [area[0] / 2., area[1] / 2.], image, area),
-                ViewAction::Fit => {
-                    view.zoom = 1.;
-                    view.center = [0.5; 2];
-                }
-                ViewAction::ActualSize => {
-                    view.zoom = 1. / Viewport::fit_scale(image, area);
-                    view.clamp(image, area);
-                }
-                ViewAction::Center => view.center = [0.5; 2],
-                ViewAction::PanLeft => view.pan([64., 0.], image, area),
-                ViewAction::PanRight => view.pan([-64., 0.], image, area),
-                ViewAction::PanUp => view.pan([0., 64.], image, area),
-                ViewAction::PanDown => view.pan([0., -64.], image, area),
-                ViewAction::MoveUp | ViewAction::MoveDown => {
-                    let direction = if request.action == ViewAction::MoveDown {
-                        1
-                    } else {
-                        -1
-                    };
-                    let pdf = pane
-                        .path
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
-                    let delta = view.move_vertical(direction, pdf, image, area);
-                    if delta != 0 {
-                        self.focus_media(&pane, delta);
-                    }
-                }
-                ViewAction::Back => unreachable!("back does not require a rendered page"),
-                ViewAction::BeginSelection => view.begin_selection(&page),
-                ViewAction::ExtendLeft => view.extend_selection(&page, -1, 0),
-                ViewAction::ExtendRight => view.extend_selection(&page, 1, 0),
-                ViewAction::ExtendUp => view.extend_selection(&page, 0, -1),
-                ViewAction::ExtendDown => view.extend_selection(&page, 0, 1),
-                ViewAction::SelectAll => {
-                    view.selection = Some(if page.words.is_empty() {
-                        Selection::Region([0., 0.], [1., 1.])
-                    } else {
-                        Selection::Text(0, page.words.len() - 1)
-                    })
-                }
-                ViewAction::CopySelection => copy_selection(
+            if request.action != ViewAction::ClearSelection {
+                view.message.clear();
+            }
+            view.apply(request.action, &page, area);
+            if request.action == ViewAction::CopySelection {
+                copy_selection(
                     view,
                     &page,
                     &mut self.image_clipboard,
                     &self.frame.as_ref().unwrap().pointer_bindings,
                     cx,
-                ),
+                );
             }
+        }
+        self.bridge.media_requests.lock().unwrap().defer(waiting);
+    }
+
+    /// Tells the editor which media views have changed. This runs before any
+    /// input is forwarded, so what the pointer did is known by the time the
+    /// next key is decided.
+    pub(super) fn report_media_views(&mut self) {
+        let attachment = self
+            .bridge
+            .attachment
+            .load(std::sync::atomic::Ordering::Acquire);
+        let Some(frame) = self
+            .frame
+            .as_ref()
+            .filter(|frame| frame.attachment == attachment)
+        else {
+            return;
+        };
+        if frame.media.is_empty() && self.reported_views.is_empty() {
+            return;
+        }
+        let requests = self.bridge.media_requests.lock().unwrap();
+        let views = frame
+            .media
+            .iter()
+            .map(|pane| {
+                let view = self.viewports.get(&(pane.pane, pane.path.clone()));
+                runyte::media::ViewReport {
+                    pane: pane.pane,
+                    path: pane.path.clone(),
+                    page: view.map_or(pane.page, |view| view.page),
+                    revision: requests.applied(pane.pane, &pane.path),
+                    state: view
+                        .map(|view| view.state(self.media_area(pane)))
+                        .unwrap_or_default()
+                        .into_reportable(),
+                }
+            })
+            .collect();
+        drop(requests);
+        let changed = self.reported_views.update(attachment, views);
+        let mut queue = self.bridge.media_views.lock().unwrap();
+        for report in changed {
+            super::media_views::queue_report(&mut queue, attachment, report);
         }
     }
 }

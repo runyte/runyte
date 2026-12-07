@@ -299,6 +299,7 @@ mod input;
 mod language_workflows;
 mod lsp_trust_workflows;
 mod macro_authoring;
+mod media_views;
 mod mouse_autoscroll;
 mod movement;
 mod native_input;
@@ -3179,6 +3180,7 @@ pub struct App {
     pub(crate) document_previews: HashMap<usize, crate::document_preview::DocumentPreview>,
     preview_generation: u64,
     pub media_requests: std::collections::VecDeque<crate::media::ViewRequest>,
+    media_views: media_views::MediaViews,
     /// Programs previously chosen for binary files and their persisted default.
     pub programs: ProgramCache,
     /// The mode the command palette was opened from.
@@ -4172,6 +4174,7 @@ impl App {
             document_previews: HashMap::new(),
             preview_generation: 0,
             media_requests: Default::default(),
+            media_views: Default::default(),
             programs,
             prompt_origin_mode: Mode::Normal,
             prompt_origin_binding_mode: None,

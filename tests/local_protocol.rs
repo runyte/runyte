@@ -5992,35 +5992,37 @@ async fn native_media_capability_and_projection_survive_frontend_handoff() {
         .as_ref()
         .unwrap();
     assert_eq!(media.pages, 4);
+    // Escape undoes what the window reports: a page zoomed by the pointer is
+    // fitted first, and only a fitted one is left.
+    let escape = ClientRequest::Input {
+        event: InputEvent::Key(KeyStroke::plain(KeyCode::Escape)).into(),
+        repeated: false,
+        presented_frame: None,
+    };
     window
-        .send(&ClientRequest::MediaBack {
-            pane: pane_id,
-            path: encode_path(&pdf),
-            page: 2,
-        })
-        .await
-        .unwrap();
-    let frame = resynchronized_frame(&mut window, "rejecting stale media back").await;
-    assert!(
-        !frame
-            .editor
-            .panes
-            .iter()
-            .find(|pane| pane.active)
-            .unwrap()
-            .media
-            .as_ref()
-            .unwrap()
-            .page_buffer
-    );
-    window
-        .send(&ClientRequest::MediaBack {
+        .send(&ClientRequest::MediaView {
             pane: pane_id,
             path: encode_path(&pdf),
             page: 3,
+            revision: 0,
+            zoom: 2.,
+            actual_zoom: Some(0.5),
+            selected: false,
         })
         .await
         .unwrap();
+    window.send(&escape).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut window).await,
+        HostResponse::MediaAction {
+            pane,
+            page: 3,
+            action,
+            revision: 1,
+            ..
+        } if pane == pane_id && format!("{action:?}") == "Fit"
+    ));
+    window.send(&escape).await.unwrap();
     let _ = wait_for_frame(&mut window, "opening PDF page buffer", |frame| {
         frame
             .editor
@@ -6243,6 +6245,22 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
         media.pages = pages;
         assert!(runyte::workspace::HostFrame::try_from(invalid).is_err());
     }
+    let media_view = |path, page, zoom, actual_zoom| ClientRequest::MediaView {
+        pane: 1,
+        path,
+        page,
+        revision: 0,
+        zoom,
+        actual_zoom,
+        selected: true,
+    };
+    let valid = media_view(encode_path(&path), 10_000, 64., Some(0.015_625));
+    assert!(valid.validate().is_ok());
+    let encoded = serde_json::to_vec(&valid).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<ClientRequest>(&encoded).unwrap(),
+        valid
+    );
     for request in [
         ClientRequest::MediaPages {
             path: encode_path(&path),
@@ -6252,16 +6270,14 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
             path: encode_path(&path),
             pages: 10_001,
         },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: Vec::new(),
-            page: 1,
-        },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: encode_path(&path),
-            page: 0,
-        },
+        media_view(Vec::new(), 1, 1., None),
+        media_view(encode_path(&path), 0, 1., None),
+        media_view(encode_path(&path), 10_001, 1., None),
+        media_view(encode_path(&path), 1, 0., None),
+        media_view(encode_path(&path), 1, f32::NAN, None),
+        media_view(encode_path(&path), 1, f32::INFINITY, None),
+        media_view(encode_path(&path), 1, 1., Some(f32::INFINITY)),
+        media_view(encode_path(&path), 1, 1., Some(-1.)),
         ClientRequest::MediaNavigate {
             pane: 1,
             path: encode_path(&path),

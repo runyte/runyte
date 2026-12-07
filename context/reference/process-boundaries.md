@@ -243,6 +243,18 @@ anyone polling how active the session is. `runyte --session-list --json` is the
 public form; its fields are documented in the user guide, and the wire behind
 it stays private.
 
+Private protocol version 104 moves the choice of what a media key does from the
+window to the host. Each `MediaAction` carries an increasing `revision`, and the
+interactive-only `MediaView` reports what one media pane shows: its page, zoom,
+actual-size zoom and whether anything is selected, with the last revision that
+state includes. The host accepts a report only if it includes the latest request
+made for that pane and path; until then it uses its own prediction. A page is
+1–10,000, and zooms are finite and within 0.000001–1,000,000. The state is read
+when a key is dispatched and never drawn, so a report publishes no frame. The
+window sends changed reports before the input that follows them. Every
+attachment starts from fitted, unselected pages. `MediaBack` and the `MoveUp`,
+`MoveDown` and `Back` actions are gone; `ClearSelection` is new.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

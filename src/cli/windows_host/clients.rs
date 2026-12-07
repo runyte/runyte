@@ -885,7 +885,7 @@ impl Clients {
                 }
                 ClientRequest::Input { .. }
                 | ClientRequest::MediaNavigate { .. }
-                | ClientRequest::MediaBack { .. }
+                | ClientRequest::MediaView { .. }
                 | ClientRequest::MediaPages { .. }
                 | ClientRequest::FrameDrawn { .. }
                 | ClientRequest::Pointer { .. }

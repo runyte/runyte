@@ -21,7 +21,6 @@ src/app/file_workflows.rs	focus_from_terminal_insert	1	role adapter: public edit
 src/app/file_workflows.rs	next_window_from_terminal_insert	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/file_workflows.rs	settle_terminal_focus	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/file_workflows.rs	handle_media_command	3	role adapter: public editing-role identity, lookup or destination selection
-src/app/file_workflows.rs	leave_native_media	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merge_review.rs	review_key_hint	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merge_review.rs	handle_merge_review_key	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	receive_merge_plan	1	role adapter: public editing-role identity, lookup or destination selection

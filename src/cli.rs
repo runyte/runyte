@@ -2290,6 +2290,9 @@ async fn run(
                     app.acknowledge_frontend_paint(terminal_events.presented_frame(None));
                     continue;
                 }
+                // A zoom or selection made before this input decides what the
+                // input does.
+                if let Some(window) = window { window.update_media_views(app.app_mut()); }
                 if window.is_some_and(|window| window.take_close_request())
                     && let Err(error) = app.app_mut().execute(crate::command::parse_colon_command("qa")?) {
                     app.report_host_error(error.to_string());
@@ -3027,8 +3030,7 @@ async fn run_host_server(
         if active.is_none() {
             host.cancel_pointer_drag();
             if host.app().native_media {
-                host.app_mut().native_media = false;
-                host.app_mut().media_requests.clear();
+                host.app_mut().set_native_media(false);
                 host.defer_frontend_presentation(false);
             }
         }
@@ -3072,8 +3074,7 @@ async fn run_host_server(
                             // client is launched separately, so the capability
                             // follows the attachment rather than the host.
                             host.set_quit_directory_handoff(directory_handoff);
-                            host.app_mut().native_media = native_media;
-                            host.app_mut().media_requests.clear();
+                            host.app_mut().set_native_media(native_media);
                             host.defer_frontend_presentation(native_media);
                             let client = AttachedClient {
                                 id,
@@ -3316,9 +3317,14 @@ async fn run_host_server(
                                 host.app_mut().navigate_native_media(pane, &decode_path(path)?, delta);
                                 changed = true;
                             }
-                            ClientRequest::MediaBack { pane, path, page } if host.app().native_media => {
-                                host.app_mut().leave_native_media(pane, &decode_path(path)?, page);
-                                changed = true;
+                            ClientRequest::MediaView { pane, path, page, revision, zoom, actual_zoom, selected } if host.app().native_media => {
+                                host.app_mut().note_media_view(crate::media::ViewReport {
+                                    pane,
+                                    path: decode_path(path)?,
+                                    page,
+                                    revision,
+                                    state: crate::media::ViewState { zoom, actual_zoom, selected },
+                                });
                             }
                             ClientRequest::DismissDocumentPreview { pane, generation } if host.app().native_media => {
                                 changed |= host.app_mut().dismiss_document_preview(pane, generation);
@@ -3327,7 +3333,7 @@ async fn run_host_server(
                                 host.app_mut().update_native_media_pages(&decode_path(path)?, pages);
                                 changed = true;
                             }
-                            ClientRequest::MediaNavigate { .. } | ClientRequest::MediaBack { .. } | ClientRequest::MediaPages { .. } | ClientRequest::DismissDocumentPreview { .. } => {}
+                            ClientRequest::MediaNavigate { .. } | ClientRequest::MediaView { .. } | ClientRequest::MediaPages { .. } | ClientRequest::DismissDocumentPreview { .. } => {}
                             ClientRequest::Input { event, repeated, presented_frame } => {
                                 let input: InputEvent = event.clone().into();
                                 if !host.accepts_frontend_input(&input, presented_frame.map(Into::into), frame_pending || host.finder_scan_refills() || host.plugin_presentation_pending()) { continue; }
@@ -3953,6 +3959,7 @@ fn publish_attached_frame(
                 path: encode_path(&request.path),
                 page: request.page,
                 action: request.action.into(),
+                revision: request.revision,
             })
             .is_err()
         {
@@ -5539,8 +5546,8 @@ async fn run_attached(
                         window.expect("window frontend").acknowledge_input_barrier(serial);
                         terminal.draw_host(&current_frame, color_depth)?;
                     }
-                    Some(HostResponse::MediaAction { frame, pane, path, page, action }) if window.is_some() => {
-                        window.expect("window frontend").receive_media_action(frame.into(), crate::media::ViewRequest { pane, path: decode_path(path)?, page, action: action.into() });
+                    Some(HostResponse::MediaAction { frame, pane, path, page, action, revision }) if window.is_some() => {
+                        window.expect("window frontend").receive_media_action(frame.into(), crate::media::ViewRequest { pane, path: decode_path(path)?, page, action: action.into(), revision });
                     }
                     Some(HostResponse::Frame { frame }) => {
                         // A correlated semantic response can overtake an older visual slot.

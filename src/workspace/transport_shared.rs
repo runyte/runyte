@@ -747,7 +747,7 @@ pub(super) fn request_allowed_for_role(request: &ClientRequest, role: ClientRole
             role == ClientRole::Interactive
         }
         ClientRequest::MediaNavigate { .. }
-        | ClientRequest::MediaBack { .. }
+        | ClientRequest::MediaView { .. }
         | ClientRequest::DismissDocumentPreview { .. }
         | ClientRequest::MediaPages { .. }
         | ClientRequest::Input { .. }
@@ -1013,6 +1013,25 @@ mod tests {
         let bytes = serde_json::to_vec(&ClientRequest::CancelPointer).unwrap();
         let decoded: ClientRequest = serde_json::from_slice(&bytes).unwrap();
         assert!(matches!(decoded, ClientRequest::CancelPointer));
+        assert!(decoded.validate().is_ok());
+        assert!(request_allowed_for_role(&decoded, ClientRole::Interactive));
+        assert!(!request_allowed_for_role(&decoded, ClientRole::Control));
+    }
+
+    #[test]
+    fn a_media_view_report_is_an_interactive_client_request() {
+        let request = ClientRequest::MediaView {
+            pane: 2,
+            path: crate::protocol::encode_path(std::path::Path::new("/pages.pdf")),
+            page: 3,
+            revision: u64::MAX,
+            zoom: 1.5625,
+            actual_zoom: None,
+            selected: true,
+        };
+        let bytes = serde_json::to_vec(&request).unwrap();
+        let decoded: ClientRequest = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(decoded, request);
         assert!(decoded.validate().is_ok());
         assert!(request_allowed_for_role(&decoded, ClientRole::Interactive));
         assert!(!request_allowed_for_role(&decoded, ClientRole::Control));

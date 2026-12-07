@@ -3515,37 +3515,22 @@ impl App {
         if self.key_binding_scope() != crate::keymap::BindingScope::Media || !self.native_media {
             return;
         }
-        let Some(path) = self.active_buffer().media_path.clone() else {
-            return;
-        };
-        if self.media_requests.len() < 256 {
-            self.media_requests.push_back(crate::media::ViewRequest {
-                pane: self.active_pane,
-                path,
-                page: self
-                    .active_buffer()
-                    .position_of(self.active().selection.primary().head)
-                    .row
-                    + 1,
-                action: crate::media::ViewAction::BeginSelection,
-            });
-        }
+        self.request_media_view(crate::media::ViewAction::BeginSelection);
     }
 
     pub(super) fn handle_media_command(&mut self, command: crate::command::EditorCommand) -> bool {
-        use crate::{
-            command::EditorCommand as C,
-            media::{ViewAction as A, ViewRequest},
-        };
+        use crate::{command::EditorCommand as C, media::ViewAction as A};
         if self.active_terminal().is_some() {
             return false;
         }
-        let Some(path) = self.active_buffer().media_path.clone() else {
+        let Some(pdf) = self
+            .active_buffer()
+            .media_path
+            .as_deref()
+            .map(crate::media::is_pdf)
+        else {
             return false;
         };
-        let pdf = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
         if self.active().shows_pdf_pages() {
             match command {
                 C::MediaShowPage => {
@@ -3614,40 +3599,62 @@ impl App {
             C::MediaPanRight | C::MoveRight => A::PanRight,
             C::ScrollViewUp => A::PanUp,
             C::ScrollViewDown => A::PanDown,
-            C::MediaMoveUp | C::MoveUp => A::MoveUp,
-            C::MediaMoveDown | C::MoveDown => A::MoveDown,
+            // A page that fits has nowhere to pan, so the motion turns it.
+            C::MediaMoveUp | C::MoveUp if pdf && self.media_view().at_fit() => {
+                self.turn_media_page(-1);
+                return true;
+            }
+            C::MediaMoveDown | C::MoveDown if pdf && self.media_view().at_fit() => {
+                self.turn_media_page(1);
+                return true;
+            }
+            C::MediaMoveUp | C::MoveUp => A::PanUp,
+            C::MediaMoveDown | C::MoveDown => A::PanDown,
             C::AlignViewCenter | C::AlignViewMiddle => A::Center,
             // `Space c y` copies to the system clipboard everywhere; here the
             // selection is the media's own, not the hidden page rows.
             C::MediaCopySelection | C::ClipboardYank => A::CopySelection,
             C::MediaBack => {
                 self.set_editing_role(Mode::Normal);
-                A::Back
+                match self.media_view().back() {
+                    Some(action) => action,
+                    None => {
+                        self.leave_media_page();
+                        return true;
+                    }
+                }
             }
             C::MediaSelectAll => A::SelectAll,
             _ => return false,
         };
-        if !self.native_media {
-            if action == A::Back
-                && let Err(error) = self.open_active_directory_explorer()
-            {
-                self.action_failed(error.to_string());
-            }
-            return true;
-        }
-        if self.media_requests.len() < 256 {
-            self.media_requests.push_back(ViewRequest {
-                pane: self.active_pane,
-                path,
-                page: self
-                    .active_buffer()
-                    .position_of(self.active().selection.primary().head)
-                    .row
-                    + 1,
-                action,
-            });
-        }
+        self.request_media_view(action);
         true
+    }
+
+    /// Moves the displayed page, stopping at the document's ends.
+    fn turn_media_page(&mut self, delta: isize) {
+        let rows = self.active_buffer().text().len_lines();
+        let row = (self.media_page() - 1)
+            .saturating_add_signed(delta)
+            .min(rows.saturating_sub(1));
+        let offset = self.active_buffer().text().line_to_offset(row);
+        self.active_mut()
+            .replace_selection(Selection::point(offset));
+    }
+
+    /// A PDF shown in a window returns to its page rows. Anything else returns
+    /// to the directory holding the file.
+    fn leave_media_page(&mut self) {
+        let pdf = self
+            .active_buffer()
+            .media_path
+            .as_deref()
+            .is_some_and(crate::media::is_pdf);
+        if pdf && self.native_media {
+            self.active_mut().pdf_page_list = Some(self.active().buffer);
+        } else if let Err(error) = self.open_active_directory_explorer() {
+            self.action_failed(error.to_string());
+        }
     }
 }
 
@@ -3668,46 +3675,8 @@ impl App {
             return;
         }
         self.activate_pane_from_pointer(pane);
-        let rows = self.active_buffer().text().len_lines();
-        let position = self
-            .active_buffer()
-            .position_of(self.active().selection.primary().head)
-            .row;
-        let row = position
-            .saturating_add_signed(delta as isize)
-            .min(rows.saturating_sub(1));
         if delta != 0 {
-            let offset = self.active_buffer().text().line_to_offset(row);
-            self.active_mut()
-                .replace_selection(Selection::point(offset));
-        }
-    }
-}
-
-impl App {
-    /// The native frontend calls this only after Escape found no pixel/text selection.
-    /// Validate the captured preview so queued events cannot navigate another document.
-    pub fn leave_native_media(&mut self, pane: usize, path: &Path, page: usize) {
-        if self.has_input_overlay() || self.mode == Mode::Command || self.active_pane != pane {
-            return;
-        }
-        let target = self.active();
-        let buffer = self.active_buffer();
-        if target.shows_pdf_pages()
-            || target.terminal.is_some()
-            || buffer.media_path.as_deref() != Some(path)
-            || buffer.position_of(target.selection.primary().head).row + 1 != page
-        {
-            return;
-        }
-        self.set_editing_role(Mode::Normal);
-        if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-        {
-            self.active_mut().pdf_page_list = Some(self.active().buffer);
-        } else if let Err(error) = self.open_active_directory_explorer() {
-            self.action_failed(error.to_string());
+            self.turn_media_page(delta as isize);
         }
     }
 }

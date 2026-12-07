@@ -308,12 +308,12 @@ try:
         button(number,False)
         if shift:xt.XTestFakeKeyEvent(d,shift_code,0,0)
         x.XFlush(d);time.sleep(.3)
-    def wheel(number, ctrl=False):
+    def wheel(number, ctrl=False, pause=.3):
         code=x.XKeysymToKeycode(d,x.XStringToKeysym(b'Control_L'))
         if ctrl:xt.XTestFakeKeyEvent(d,code,1,0)
         button(number,True);button(number,False)
         if ctrl:xt.XTestFakeKeyEvent(d,code,0,0)
-        x.XFlush(d);time.sleep(.3)
+        x.XFlush(d);time.sleep(pause)
     def reset_clipboard():
         # This fixture owns an isolated X server. Remove the previous selection
         # so even a repeated copy must publish anew before it can be read.
@@ -966,6 +966,11 @@ try:
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte', 'fit Escape cleared the PDF selection'
     key('Escape');key('v');key('l');copy_key('y',shift=False,ctrl=False);time.sleep(.3)
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte','keyboard PDF selection failed'
+    key('Escape');time.sleep(.2)
+    # A key decides from the pointer zoom just before it, with no frame between.
+    mouse(500,350);wheel(4,ctrl=True,pause=0);key('j');time.sleep(.4)
+    _,wheel_panned_color=screenshot('03f-pdf-wheel-pan')
+    assert wheel_panned_color[2] > wheel_panned_color[0] + 100, 'j changed the page of a PDF zoomed by the wheel'
     key('Escape');key('j');time.sleep(.15);second_page,second_color=screenshot('04-pdf-second');assert second_color[0] > second_color[2] + 100, second_color
     key('equal')
     for previous,next_page in [('p','n'),('b','f'),('u','d')]:
@@ -984,6 +989,18 @@ try:
     key('Escape');time.sleep(.3);key('j');key('Return');time.sleep(.4);_,picked_color=screenshot('04d-picked-second');assert picked_color[0] > picked_color[2] + 100, picked_color
     key('Escape');time.sleep(.3);key('Escape');time.sleep(.3);screenshot('04e-pdf-explorer')
     key('Return');time.sleep(.4);_,reopened_color=screenshot('04f-pdf-reopened');assert reopened_color[0] > reopened_color[2] + 100, 'PDF page was not retained'
+    # A zoomed page that stops loading can still be left and turned.
+    def break_zoomed_pdf(motion):
+        key('equal');key('equal');time.sleep(.3)
+        (root/'pages.pdf').write_bytes(b'%PDF-1.4 broken\n');key(motion);time.sleep(1.5)
+    def restore_pdf():
+        (root/'pages.pdf').write_bytes(pdf.read_bytes())
+        key('g');key('Escape');time.sleep(1.5)  # Redraw, so a shown page reloads.
+    break_zoomed_pdf('j');key('Escape');time.sleep(.3);restore_pdf()
+    _,left_color=screenshot('04g-failed-pdf-left');assert left_color[0] < 100, 'Escape did not leave a zoomed PDF that failed'
+    key('Return');time.sleep(1);_,returned_color=screenshot('04h-failed-pdf-returned');assert returned_color[0] > returned_color[2] + 100, returned_color
+    break_zoomed_pdf('k');key('k');time.sleep(.3);restore_pdf()
+    _,turned_color=screenshot('04i-failed-pdf-turned');assert turned_color[2] > turned_color[0] + 100, 'k did not turn a zoomed PDF that failed'
     key('space');time.sleep(.5);screenshot('05-key-hints');key('Escape')
     x.XResizeWindow(d, win, 1000, 700);x.XFlush(d);time.sleep(.5)
     key('w', ctrl=True); key('v'); time.sleep(.5)
