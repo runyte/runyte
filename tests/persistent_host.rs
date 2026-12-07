@@ -354,8 +354,9 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
     // running, which takes longer when a whole suite starts hosts at once on
     // a small macOS runner. The client's own wait in `workspace::lifecycle`
     // allows 200 polls 25 ms apart, each of which may itself wait for Welcome,
-    // so a shorter budget here fails hosts the product accepts.
-    let deadline = Instant::now() + HOST_RESPONSE_TIMEOUT;
+    // so a shorter budget here fails hosts the product accepts. This one only
+    // bounds a hang: a busy CI disk can hold up publication for ten seconds.
+    let deadline = Instant::now() + EDITOR_STATE_TIMEOUT;
     loop {
         if endpoint.metadata().exists() {
             let handshake = tokio::time::timeout(Duration::from_millis(100), async {
@@ -384,7 +385,8 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
         }
         assert!(
             Instant::now() < deadline,
-            "host endpoint was published but did not complete a readiness handshake"
+            "host did not complete a readiness handshake; endpoint published: {}",
+            endpoint.metadata().exists()
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
