@@ -493,6 +493,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `block-switch-corner` | normal, select | — | — | — | — | any | Move to the block's opposite corner |
 | `block-switch-corner-horizontal` | normal, select | — | — | — | — | any | Move to the block's other column edge |
+| `block-extend-line-end` | normal, select | — | — | — | — | any | Extend the block from its left edge to each row's end |
 | `select-last-visual` | normal, select | — | — | — | — | any | Reselect this buffer's last Visual area |
 | `selection-undo` | normal, select | repeats | — | — | — | any | Undo the last selection change |
 | `selection-redo` | normal, select | repeats | — | — | — | any | Redo the last selection change |
@@ -1150,6 +1151,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
 | `block-switch-corner` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `block-switch-corner-horizontal` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-extend-line-end` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `block-cut` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
 | `block-change` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
 | `block-yank` | register, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |

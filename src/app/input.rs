@@ -5149,6 +5149,7 @@ impl App {
             Command::FlipSelection => self.flip_selection(),
             Command::BlockSwitchCorner => self.block_switch_corner(false),
             Command::BlockSwitchCornerHorizontal => self.block_switch_corner(true),
+            Command::BlockExtendLineEnd => self.block_extend_line_end(),
             Command::BlockCut => self.block_cut(false),
             Command::BlockChange => self.block_cut(true),
             Command::BlockYank => self.block_yank(),

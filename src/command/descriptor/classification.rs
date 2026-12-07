@@ -342,10 +342,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
-        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionClassification {
-            semantic: SemanticClass::Atomic,
-            pending_split: None,
-        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal | C::BlockExtendLineEnd => {
+            ActionClassification {
+                semantic: SemanticClass::Atomic,
+                pending_split: None,
+            }
+        }
         C::BlockCut
         | C::BlockYank
         | C::BlockPut

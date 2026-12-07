@@ -199,14 +199,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionPolicy {
-            global_binding_modes: NORMAL_SELECT,
-            effects: &[Selection],
-            count: CountBehavior::Reject,
-            operands: OperandArity::Zero,
-            requires_writable_buffer: false,
-            buffer_mutation: BufferMutation::Unchanged,
-        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal | C::BlockExtendLineEnd => {
+            ActionPolicy {
+                global_binding_modes: NORMAL_SELECT,
+                effects: &[Selection],
+                count: CountBehavior::Reject,
+                operands: OperandArity::Zero,
+                requires_writable_buffer: false,
+                buffer_mutation: BufferMutation::Unchanged,
+            }
+        }
         C::BlockYank => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Register, Selection, Mode],

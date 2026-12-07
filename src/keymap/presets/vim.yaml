@@ -379,10 +379,10 @@ keys:
       O: block-switch-corner-horizontal
       d: block-cut
       x: block-cut
-      D: [move-line-end, block-cut]
+      D: [block-extend-line-end, block-cut]
       c: block-change
       s: block-change
-      C: [move-line-end, block-change]
+      C: [block-extend-line-end, block-change]
       y: block-yank
       p: block-put
       P: block-put

@@ -305,11 +305,42 @@ impl App {
             .map(|state| (state.anchor, state.head, state.rectangle.to_end))
     }
 
-    /// Gives a block restored from its corners its ragged right edge again.
-    pub(super) fn extend_block_to_row_ends(&mut self) {
-        let Some(mut state) = self.valid_block().cloned() else {
+    /// Extends the block from its left edge to each row's end. `$` moves only
+    /// the active corner, so it starts from the other one instead.
+    pub(super) fn block_extend_line_end(&mut self) {
+        let Some(mut state) = self.block_for("extending a block") else {
             return;
         };
+        let previous = state.clone();
+        let Rectangle { anchor, head, .. } = state.rectangle;
+        if head.column < anchor.column {
+            let text = self.active_buffer().text();
+            match block::at_column(text, anchor.row, head.column, self.block_tab_width()) {
+                // The anchor's row may have a wide cluster across this edge,
+                // so the column is the edge's rather than the cluster's.
+                Ok((_, offset)) => state.anchor = offset,
+                Err(limit) => {
+                    self.action_failed(limit_message(limit));
+                    return;
+                }
+            }
+            state.rectangle.anchor.column = head.column;
+            state.rectangle.anchor.width = head.width;
+        }
+        if !self.install_block_to_row_ends(state) {
+            // Keep the old rectangle when the extended one is out of bounds.
+            self.install_block(previous);
+        }
+    }
+
+    /// Gives a block restored from its corners its ragged right edge again.
+    pub(super) fn extend_block_to_row_ends(&mut self) {
+        if let Some(state) = self.valid_block().cloned() {
+            self.install_block_to_row_ends(state);
+        }
+    }
+
+    fn install_block_to_row_ends(&mut self, mut state: BlockState) -> bool {
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
         let end = row_end(text, state.rectangle.head.row);
@@ -319,9 +350,12 @@ impl App {
                 state.rectangle.head = corner;
                 state.rectangle.to_end = true;
                 state.desired = corner.column;
-                self.install_block(state);
+                self.install_block(state)
             }
-            Err(limit) => self.action_failed(limit_message(limit)),
+            Err(limit) => {
+                self.action_failed(limit_message(limit));
+                false
+            }
         }
     }
 

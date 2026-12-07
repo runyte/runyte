@@ -703,6 +703,7 @@ editor_commands! {
     InsertCounted => ("insert-counted", "Insert text with a repetition count"),
     BlockSwitchCorner => ("block-switch-corner", "Move to the block's opposite corner"),
     BlockSwitchCornerHorizontal => ("block-switch-corner-horizontal", "Move to the block's other column edge"),
+    BlockExtendLineEnd => ("block-extend-line-end", "Extend the block from its left edge to each row's end"),
     BlockCut => ("block-cut", "Cut the visual block"),
     BlockChange => ("block-change", "Change the visual block"),
     BlockYank => ("block-yank", "Yank the visual block"),
@@ -1502,6 +1503,7 @@ impl EditorCommand {
             | Self::FlipSelection
             | Self::BlockSwitchCorner
             | Self::BlockSwitchCornerHorizontal
+            | Self::BlockExtendLineEnd
             | Self::SelectLastVisual
             | Self::SplitSelectionAtLineEnds
             | Self::SplitSelectionAtLineStarts

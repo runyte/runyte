@@ -71,6 +71,22 @@ fn block_mode_projects_one_half_open_range_per_row_with_the_head_primary() {
 }
 
 #[test]
+fn extending_to_line_ends_starts_at_the_left_edge_and_keeps_it() {
+    let mut app = editor("abcdef\nabcdef\nabcd\n", 3);
+    keys(&mut app, "Ctrl-v j h");
+    assert_eq!(ranges(&app), [(4, 2), (11, 9)]);
+    app.execute_editor_command(EditorCommand::BlockExtendLineEnd)
+        .unwrap();
+    assert_eq!(app.mode_display_name(), "V-BLOCK");
+    assert_eq!(ranges(&app), [(2, 6), (9, 13)]);
+    // The edge follows each row's end from here, as after `$`.
+    keys(&mut app, "j");
+    assert_eq!(ranges(&app), [(2, 6), (9, 13), (16, 18)]);
+    keys(&mut app, "k k");
+    assert_eq!(ranges(&app), [(2, 6)]);
+}
+
+#[test]
 fn a_foreign_selection_change_starts_a_new_rectangle_from_the_primary_range() {
     let mut app = editor("abcdef\nabcdef\nabcdef\n", 0);
     keys(&mut app, "Ctrl-v j l");
@@ -104,6 +120,7 @@ fn block_edits_fail_outside_a_block_without_changing_text_or_registers() {
         EditorCommand::BlockYank,
         EditorCommand::BlockInsert,
         EditorCommand::BlockSwitchCorner,
+        EditorCommand::BlockExtendLineEnd,
         EditorCommand::BlockIndent,
     ] {
         app.execute_editor_command(command).unwrap();
@@ -116,6 +133,19 @@ fn block_edits_fail_outside_a_block_without_changing_text_or_registers() {
         assert!(!app.registers.contains_key(&'"'));
         assert_eq!(app.mode, Mode::Normal);
     }
+}
+
+#[test]
+fn extending_to_line_ends_past_a_limit_keeps_the_previous_block() {
+    let mut app = editor(&format!("x{}\n", "\t".repeat(8_000)).repeat(20), 0);
+    app.config.editor.tab_width = 8;
+    keys(&mut app, "Ctrl-v G");
+    assert_eq!(app.active().selection.len(), 20, "{}", app.status);
+    let before = app.active().selection.clone();
+    keys(&mut app, "D");
+    assert!(app.status_error, "{}", app.status);
+    assert_eq!(app.active().selection, before);
+    assert!(app.valid_block().is_some());
 }
 
 #[test]
