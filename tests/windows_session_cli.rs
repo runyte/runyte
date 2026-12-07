@@ -574,6 +574,15 @@ fn real_host_list_rename_and_normal_stop_from_nonproject_directory() {
     assert!(listing.status.success(), "{:?}", text(&listing));
     let (stdout, _) = text(&listing);
     assert!(stdout.contains(project) && stdout.contains("running"));
+    let json = cli(&root, &outside, &["--session-list", "--json"]);
+    assert!(json.status.success(), "{:?}", text(&json));
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["version"], 1);
+    assert_eq!(json["sessions"].as_array().unwrap().len(), 1, "{json}");
+    let session = &json["sessions"][0];
+    assert_eq!(session["directory"], project);
+    assert_eq!(session["state"], "running");
+    assert_eq!(session["attachment"], serde_json::Value::Null);
 
     let rename = cli(
         &root,

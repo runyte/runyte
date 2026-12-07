@@ -653,6 +653,28 @@ pub async fn known_workspaces_all_namespaces(state: &Path) -> Result<Vec<Workspa
     refresh_with_name_persistence(&roots, recent_file().as_deref(), state, None, false).await
 }
 
+/// Enumerates the same workspaces for a program that may poll.
+///
+/// Unlike a listing for people, it reads no Git details and leaves the visited
+/// history as it is, so asking costs little and changes nothing.
+pub async fn observed_workspaces(state: &Path, all_namespaces: bool) -> Result<Vec<WorkspaceRow>> {
+    let roots = if all_namespaces {
+        all_registry_roots()?
+    } else {
+        registry_roots()
+    };
+    refresh_options(
+        &roots,
+        recent_file().as_deref(),
+        state,
+        None,
+        false,
+        false,
+        true,
+    )
+    .await
+}
+
 /// Removes every stopped session from the visited history and returns the
 /// number of history entries removed. Running sessions remain discoverable
 /// through their endpoint registry even when they have no recent entry.

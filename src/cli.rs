@@ -5,6 +5,8 @@ mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
 #[cfg(any(unix, windows))]
+mod session_json;
+#[cfg(any(unix, windows))]
 mod skills;
 #[cfg(windows)]
 #[cfg_attr(not(test), allow(dead_code))]
@@ -177,8 +179,9 @@ use crate::workspace::transport::{
 use crate::workspace::{
     WorkspaceRow, WorkspaceService, abbreviated_id_width, clear_stopped_sessions,
     ensure_recent_workspace, known_workspaces, known_workspaces_all_namespaces,
-    known_workspaces_for_navigation, record_recent_workspace, record_workspace_activity,
-    rename_known_workspace, resolve_known_workspace, resolve_known_workspace_from_directory,
+    known_workspaces_for_navigation, observed_workspaces, record_recent_workspace,
+    record_workspace_activity, rename_known_workspace, resolve_known_workspace,
+    resolve_known_workspace_from_directory,
 };
 #[cfg(windows)]
 use crate::workspace::{
@@ -1528,7 +1531,12 @@ async fn run(
             return match arguments.mode {
                 LaunchMode::ListSessions => {
                     let config = Config::load(arguments.config.as_deref())?.0;
-                    list_sessions(&config.workspace.state, arguments.include_hidden).await
+                    let state = &config.workspace.state;
+                    if arguments.json {
+                        let rows = observed_workspaces(state, arguments.include_hidden).await?;
+                        return session_json::write(stdout().lock(), &rows);
+                    }
+                    list_sessions(state, arguments.include_hidden).await
                 }
                 LaunchMode::StopAllSessions => {
                     let (config, config_path) = Config::load(arguments.config.as_deref())?;
@@ -6611,10 +6619,12 @@ async fn run_native_control_cli(
     .await?;
     match arguments.mode {
         LaunchMode::ListSessions => {
-            print!(
-                "{}",
-                format_session_table(controls.history().entries().iter().map(|entry| entry.row()))
-            );
+            let rows = controls.history().entries().iter().map(|entry| entry.row());
+            if arguments.json {
+                session_json::write(stdout().lock(), rows)?;
+            } else {
+                print!("{}", format_session_table(rows));
+            }
         }
         LaunchMode::StopAllSessions => {
             let mut operation = controls.stop_all(arguments.force)?;
@@ -8321,7 +8331,8 @@ PERSISTENT SESSIONS:
     or directory, so a session is reachable from anywhere.
 
         --serve          Keep a persistent session alive in the foreground
-    -l, --session-list   List running and recently visited sessions
+    -l, --session-list   List running and recently visited sessions;
+                         --json prints versioned JSON for programs
     -s, --session-stop [WORKSPACE]
                          Stop the selected or current session
         --session-stop-all

@@ -643,6 +643,7 @@ runyte --session-restart [WORKSPACE]
 runyte --session-rename WORKSPACE NAME
 runyte --session-list                   # or runyte -l
 runyte --session-list --include-hidden
+runyte --session-list --json
 runyte --session-stop-all
 runyte --session-stop-all --include-hidden
 runyte --session-clean
@@ -694,6 +695,26 @@ you see always selects that row.
   settings. `--include-hidden` adds live sessions from other isolated Runyte
   environments. Stopped history stays local. If two environments host the same
   workspace, both appear with the same ID and directory.
+
+**For programs,** `runyte --session-list --json` prints the same sessions in the
+same order as one line of JSON. It reads no Git details and leaves the history
+as it is, so a program may run it repeatedly. `--include-hidden` works as above.
+
+```json
+{"version":1,"sessions":[{"id":"f8ebe5589671474b66b68b4bc67ba659","name":"notes","directory":"/home/me/notes","state":"running","attachment":{"id":3,"window":true,"drawn":true}}]}
+```
+
+| Field | Value |
+| --- | --- |
+| `version` | `1`. Later releases may add fields and `state` values to version 1, so ignore ones you don't know. Anything else that changes gets a new version |
+| `id` | The full session ID |
+| `name` | The session name, or `null` |
+| `directory` | The project directory. Bytes that aren't Unicode become `\ufffd` |
+| `state` | `running`, `stopped`, `incompatible` for a running host that uses a different private session protocol, or `unresponsive` for a running host that gave no usable answer in time |
+| `attachment` | The attached terminal or window, or `null` when nothing is attached. Always `null` unless `state` is `running` |
+| `attachment.id` | An opaque number. Compare it only for equality, and only while the same session host runs: numbering restarts with the host |
+| `attachment.window` | `true` for a desktop window, `false` for a terminal |
+| `attachment.drawn` | For a window, `false` until it has drawn this session, then `true`: the window shows this session and sends its input here while this attachment remains. For a terminal, `null` |
 
 **History and names** live in `workspaces.json` in Runyte's platform cache
 directory: `$XDG_CACHE_HOME/runyte` when set, else `~/.cache/runyte` on Linux

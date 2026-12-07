@@ -2427,6 +2427,149 @@ async fn an_unusable_cache_registry_falls_back_to_the_runtime_registry() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn session_list_json_reports_a_drawn_window_and_hosts_it_cannot_ask() {
+    let sandbox = TestSandbox::new();
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(sandbox.runtime_dir()),
+    )
+    .unwrap();
+    let mut host = ChildGuard(Some(
+        sandbox
+            .bundled_runyte()
+            .arg("--serve")
+            .current_dir(&root)
+            .env("XDG_RUNTIME_DIR", sandbox.runtime_dir())
+            .env("XDG_CACHE_HOME", sandbox.cache_dir())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    if !wait_for_endpoint(&mut host, &endpoint).await {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    }
+    assert_cli_success(&sandbox.run_cli(&root, &["--session-rename", endpoint.id(), "listed"]));
+    let history = || fs::read(sandbox.cache_dir().join("runyte/workspaces.json")).ok();
+    let before = history();
+    let listed = |state: &str, attachment: serde_json::Value| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let document = loop {
+            let output = sandbox.run_cli(&root, &["--session-list", "--json"]);
+            assert_cli_success(&output);
+            assert_eq!(
+                output.stdout.iter().filter(|byte| **byte == b'\n').count(),
+                1
+            );
+            let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            // A running host may miss the listing's short limit on a busy
+            // machine; only a host that stays silent is a failure.
+            if state == "running"
+                && document["sessions"][0]["state"] == "unresponsive"
+                && Instant::now() < deadline
+            {
+                continue;
+            }
+            break document;
+        };
+        assert_eq!(
+            document,
+            serde_json::json!({
+                "version": 1,
+                "sessions": [{
+                    "id": endpoint.id(),
+                    "name": "listed",
+                    "directory": root.canonicalize().unwrap(),
+                    "state": state,
+                    "attachment": attachment,
+                }],
+            })
+        );
+    };
+    listed("running", serde_json::Value::Null);
+
+    let mut window = LocalClient::connect_with_media(&endpoint, geometry(), true, false, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut window).await,
+        HostResponse::Welcome { .. }
+    ));
+    let frame = next_idle_frame(&mut window).await.id;
+    window.send(&ClientRequest::Health).await.unwrap();
+    let HostResponse::Health {
+        attachment: Some(attachment),
+        ..
+    } = semantic_response_after(&mut window, None, "reading the attachment").await
+    else {
+        panic!("expected an attachment")
+    };
+    let attached =
+        |drawn: bool| serde_json::json!({"id": attachment.id, "window": true, "drawn": drawn});
+    listed("running", attached(false));
+
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    // The reply on this connection proves the confirmation was handled.
+    window.send(&ClientRequest::Health).await.unwrap();
+    assert!(matches!(
+        semantic_response_after(&mut window, None, "confirming the drawn frame").await,
+        HostResponse::Health { .. }
+    ));
+    listed("running", attached(true));
+
+    // A paused host accepts connections, through the kernel, and answers none.
+    let signal = |signal| {
+        let pid = host.0.as_ref().unwrap().id() as libc::pid_t;
+        // SAFETY: the fixture owns this unreaped child.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    };
+    signal(libc::SIGSTOP);
+    listed("unresponsive", serde_json::Value::Null);
+    signal(libc::SIGCONT);
+    listed("running", attached(true));
+
+    // The same host, published as if it spoke another protocol.
+    let records = [
+        endpoint.metadata().to_path_buf(),
+        sandbox
+            .runtime_dir()
+            .join(format!("runyte/hosts/{}.json", endpoint.id())),
+        sandbox
+            .cache_dir()
+            .join(format!("runyte/hosts/{}.json", endpoint.id())),
+    ]
+    .into_iter()
+    .filter_map(|path| fs::read(&path).ok().map(|bytes| (path, bytes)))
+    .collect::<Vec<_>>();
+    for (path, bytes) in &records {
+        let mut record: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        record["protocol"] = (runyte::protocol::VERSION - 1).into();
+        fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    }
+    listed("incompatible", serde_json::Value::Null);
+    for (path, bytes) in &records {
+        fs::write(path, bytes).unwrap();
+    }
+    listed("running", attached(true));
+    assert_eq!(
+        history(),
+        before,
+        "listing for a program changed the history"
+    );
+
+    assert_cli_success(&sandbox.run_cli(&root, &["--session-stop", "listed"]));
+    assert!(host.0.take().unwrap().wait().unwrap().success());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Two callers may ask for a host at the same endpoint at once. The loser's
 /// child exits immediately, because the winner already holds the endpoint's
 /// identity lock, so a readiness poll that inspected the child before trying to
