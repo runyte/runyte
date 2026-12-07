@@ -6,6 +6,22 @@
 //! ends the program there.
 use super::*;
 
+/// What a prompt was opened over, and what its step then acts on.
+#[derive(Eq, PartialEq)]
+enum PromptOwner {
+    Text {
+        buffer_revision: u64,
+        selection_revision: u64,
+    },
+    /// The review a terminal prompt was opened from. Over live output there is
+    /// none, and the program's output may go on arriving.
+    Terminal(Option<(u64, Selection)>),
+    Tree {
+        root: PathBuf,
+        selected: PathBuf,
+    },
+}
+
 pub(super) struct PromptContinuation {
     kind: PromptKind,
     pub command: EditorCommand,
@@ -13,8 +29,7 @@ pub(super) struct PromptContinuation {
     pane: usize,
     destination: OpenDestination,
     scope: BindingScope,
-    buffer_revision: u64,
-    selection_revision: u64,
+    owner: PromptOwner,
     binding_generation: u64,
     keymap: Arc<Keymap>,
     mode: Mode,
@@ -68,8 +83,7 @@ impl App {
             pane: self.active_pane,
             destination: self.active().destination(),
             scope: self.key_binding_scope(),
-            buffer_revision: self.active_buffer().revision(),
-            selection_revision: self.active().selection_revision,
+            owner: self.prompt_owner(),
             binding_generation: self.active().binding_generation,
             keymap: Arc::clone(&self.keymap),
             mode,
@@ -86,14 +100,36 @@ impl App {
         self.mode == Mode::Command && self.prompt_kind == continuation.kind
     }
 
+    fn prompt_owner(&self) -> PromptOwner {
+        if self.directory_tree.focused {
+            return PromptOwner::Tree {
+                root: self.directory_tree.root.clone(),
+                selected: self.directory_tree.selected.clone(),
+            };
+        }
+        if let Some(id) = self.active_terminal() {
+            let review = self
+                .terminals
+                .get(id)
+                .and_then(TerminalSession::review_selection_state);
+            return PromptOwner::Terminal(
+                review.map(|(generation, selection)| (generation, selection.clone())),
+            );
+        }
+        PromptOwner::Text {
+            buffer_revision: self.active_buffer().revision(),
+            selection_revision: self.active().selection_revision,
+        }
+    }
+
     fn owns_prompt_continuation(&self, continuation: &PromptContinuation) -> bool {
         self.continued_prompt_open(continuation)
             && !continuation.interrupted
             && continuation.pane == self.active_pane
             && continuation.destination == self.active().destination()
             && continuation.scope == self.key_binding_scope()
-            && continuation.buffer_revision == self.active_buffer().revision()
-            && continuation.selection_revision == self.active().selection_revision
+            && (continuation.owner == PromptOwner::Terminal(None)
+                || continuation.owner == self.prompt_owner())
             && continuation.binding_generation == self.active().binding_generation
             && Arc::ptr_eq(&continuation.keymap, &self.keymap)
     }
@@ -177,6 +213,11 @@ impl App {
         };
         let refusal = match continuation.kind {
             PromptKind::Search(_) if value.is_empty() => Err("search pattern is empty"),
+            PromptKind::TerminalSearch(_) if value.is_empty() => {
+                Err("terminal search pattern is empty")
+            }
+            // Nothing typed at the tree's prompt repeats its last search.
+            PromptKind::DirectoryTreeSearch if value.is_empty() => Ok(()),
             PromptKind::FilterSelections { .. } if value.is_empty() => {
                 Err("filter pattern is empty")
             }
@@ -212,9 +253,21 @@ impl App {
         mut continuation: PromptContinuation,
         value: String,
     ) -> Result<()> {
+        let (command, parameters) =
+            if continuation.kind == PromptKind::DirectoryTreeSearch && value.is_empty() {
+                (
+                    EditorCommand::DirectoryTreeSearchNext,
+                    InvocationParameters::None,
+                )
+            } else {
+                (
+                    continuation.command,
+                    InvocationParameters::OptionalText(Some(value)),
+                )
+            };
         let invocation = CommandInvocation::from_parts(
-            CommandId::Editor(continuation.command),
-            InvocationParameters::OptionalText(Some(value)),
+            CommandId::Editor(command),
+            parameters,
             CommandExecutionContext::default()
                 .with_count(std::num::NonZeroUsize::new(continuation.count.max(1)).unwrap()),
         )?;

@@ -238,6 +238,9 @@ impl ActionDescriptor {
                     | EditorCommand::KeepMatchingSelections
                     | EditorCommand::RemoveMatchingSelections
                     | EditorCommand::JoinSelections
+                    | EditorCommand::TerminalSearch
+                    | EditorCommand::TerminalSearchRegex
+                    | EditorCommand::DirectoryTreeSearch
             )
         )
     }

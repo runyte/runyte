@@ -46,6 +46,9 @@ fn continuation_follows_effects_for_every_builtin_action() {
         C::KeepMatchingSelections,
         C::RemoveMatchingSelections,
         C::JoinSelections,
+        C::TerminalSearch,
+        C::TerminalSearchRegex,
+        C::DirectoryTreeSearch,
     ];
     expected.sort_by_key(|command| C::ALL.iter().position(|other| other == command));
     assert_eq!(resumable, expected);

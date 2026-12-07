@@ -1558,6 +1558,8 @@ action's argument:
 - `search-cursor-forward`, `search-cursor-backward`
 - `selections-keep-matching`, `selections-remove-matching`
 - `join-selections`
+- `terminal-search`, `terminal-search-regex`
+- `directory-tree-search`
 
 ```yaml
 keys:

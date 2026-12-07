@@ -965,7 +965,8 @@ role maps, bindings and configured macros as reloadable YAML.
 
 Configured action lists now derive continuation from descriptor effects.
 Synchronous mode, presentation and pane actions can precede another step; character
-operands resume the remaining steps after input. Prompts, background work and
+operands resume the remaining steps after input, and so do the search prompts and
+the prompts that filter or join selections. Other prompts, background work and
 plugin commands remain last-only. A prompt-replacing argument removes only the
 prompt effect. Mixed-effect actions retain all their constraints, including
 path-taking splits; queued macro replay is background work. Built-in bindings use the same program executor as configured bindings.

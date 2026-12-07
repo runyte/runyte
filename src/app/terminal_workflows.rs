@@ -925,11 +925,11 @@ impl App {
                 true
             }
             Command::TerminalSearch => {
-                self.open_prompt(PromptKind::TerminalSearch(SearchMode::Insensitive));
+                self.open_step_prompt(command, PromptKind::TerminalSearch(SearchMode::Insensitive));
                 true
             }
             Command::TerminalSearchRegex => {
-                self.open_prompt(PromptKind::TerminalSearch(SearchMode::Regex));
+                self.open_step_prompt(command, PromptKind::TerminalSearch(SearchMode::Regex));
                 true
             }
             Command::TerminalSearchNext => {

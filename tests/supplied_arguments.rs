@@ -86,6 +86,22 @@ fn search_filter_and_join_prompts_take_steps_after_them() {
             assert!(compiled.errors.is_empty(), "{steps}: {:?}", compiled.errors);
         }
     }
+    for (view, step, after) in [
+        ("terminal", "terminal-search", "yank"),
+        ("terminal", "terminal-search-regex", "yank"),
+        (
+            "directory-tree",
+            "directory-tree-search",
+            "directory-tree-select-parent",
+        ),
+    ] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "keys: {{bind: {{{view}: {{F6: [{step}, {after}]}}}}}}"
+        ))
+        .unwrap();
+        let compiled = configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{step}: {:?}", compiled.errors);
+    }
 }
 
 #[test]
