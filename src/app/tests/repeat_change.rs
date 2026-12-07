@@ -613,3 +613,105 @@ fn only_editing_commands_count_as_changes() {
         assert!(!names.contains(&other), "{other}: {names:?}");
     }
 }
+
+fn preset_app(preset: &str, text: &str) -> App {
+    let config = format!("editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}}}\n");
+    let mut app = App::new(serde_yaml::from_str(&config).unwrap(), None).unwrap();
+    app.insert_text(text);
+    app.active_mut().replace_selection(Selection::point(0));
+    app.buffers[0].commit_undo_group();
+    app
+}
+
+/// The default preset's keys alone: the change is refused, and its text must
+/// not run as commands.
+#[test]
+fn a_refused_change_is_repeated_without_its_text() {
+    let mut app = preset_app("runyte", "one two three\nfour\n");
+    press(&mut app, "i w w j Esc g g");
+    assert_eq!(text(&app), "wwjone two three\nfour\n");
+    let before = app.active().selection.clone();
+    let kind = app.buffers[0].kind.clone();
+    app.buffers[0].kind = crate::buffer::BufferKind::Help;
+    press(&mut app, ".");
+    assert_eq!(app.active().selection, before);
+    assert_eq!(text(&app), "wwjone two three\nfour\n");
+    assert!(app.repeat_undo.is_none());
+    // The change is still there to repeat.
+    app.buffers[0].kind = kind;
+    press(&mut app, ".");
+    assert_eq!(text(&app), "wwjwwjone two three\nfour\n");
+}
+
+#[test]
+fn a_failed_repeat_ends_only_itself() {
+    let mut app = preset_app("vim", "a\nb\nc\nd\n");
+    press(&mut app, "2 c c d d Esc");
+    assert_eq!(text(&app), "dd\nc\nd\n");
+    // The repeat fails on the last row. The macro's other keys still run, and
+    // its edit is its own undo step.
+    app.macros.insert(
+        'q',
+        KeySequence::parse("G . r R")
+            .unwrap()
+            .as_slice()
+            .iter()
+            .copied()
+            .map(InputEvent::Key)
+            .collect(),
+    );
+    press(&mut app, "@ q");
+    assert_eq!(text(&app), "dd\nc\nR\n");
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(app.repeat_undo.is_none());
+    press(&mut app, "u");
+    assert_eq!(text(&app), "dd\nc\nd\n");
+}
+
+/// These pass near Normal mode before their last key.
+#[test]
+fn a_repeat_runs_to_the_end_of_its_change() {
+    for (preset, keys) in [
+        ("runyte", "i x x Esc"),
+        ("runyte", "c x x Esc"),
+        ("runyte", "v l l c x Esc"),
+        ("runyte", "r z"),
+        ("runyte", "x d"),
+        ("runyte", "o x x Esc"),
+        ("vim", "d 2 w"),
+        ("vim", "2 d 2 w"),
+        ("vim", "c w x x Esc"),
+        ("vim", "2 c c x x Esc"),
+        ("vim", "3 x"),
+        ("vim", "v l l d"),
+        ("vim", "V j c x Esc"),
+        ("vim", "r z"),
+        ("vim", "d f o"),
+        ("vim", "d / t w o Enter"),
+        ("vim", "d 2 Esc l"),
+        ("vim", "3 i x Esc"),
+        ("vim", "R x x Esc"),
+        ("vim", "Ctrl-v j l c x Esc"),
+    ] {
+        for carets in [&[0][..], &[0, 14]] {
+            let start = |app: &mut App| {
+                let carets = carets.iter().copied().map(crate::selection::Range::point);
+                let selection = Selection::new(carets.collect(), 0);
+                app.active_mut().replace_selection(selection);
+            };
+            let text_before = "one two one\none two one\ntwo\none two\none\ntwo\n";
+            let mut repeated = preset_app(preset, text_before);
+            let mut typed = preset_app(preset, text_before);
+            for app in [&mut repeated, &mut typed] {
+                start(app);
+                press(app, keys);
+                start(app);
+            }
+            assert_ne!(text(&typed), text_before, "{preset}: {keys}");
+            press(&mut typed, keys);
+            press(&mut repeated, ".");
+            assert_eq!(text(&repeated), text(&typed), "{preset}: {keys} {carets:?}");
+            assert_eq!(repeated.mode, Mode::Normal, "{preset}: {keys}");
+        }
+    }
+}

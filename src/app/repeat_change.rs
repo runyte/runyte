@@ -131,6 +131,7 @@ impl App {
 
     pub(super) fn finish_change_input(&mut self, success: bool) {
         if self.replaying_change() {
+            self.end_settled_repeat();
             return;
         }
         let typing = self.accepts_text_input() && self.active_terminal().is_none();
@@ -160,15 +161,7 @@ impl App {
             self.change_unit = None;
             return;
         }
-        if self.modal_change_root()
-            && self.grammar.pending_sequence().is_empty()
-            && self.grammar.pending_count().is_none()
-            && self.grammar.awaiting_character().is_none()
-            && self.grammar.program_description().is_none()
-            && self
-                .macro_replay
-                .as_ref()
-                .is_none_or(|replay| replay.commands.is_empty())
+        if self.change_settled()
             && let Some(unit) = self.change_unit.take()
             && (unit.changed || unit.ran_edit)
             && !unit.excluded
@@ -182,6 +175,42 @@ impl App {
                 self.last_change = Some(Arc::clone(&change));
             }
             self.last_change_command = Some(change);
+        }
+    }
+
+    /// Back in Normal mode with nothing pending, where a change ends.
+    fn change_settled(&self) -> bool {
+        self.modal_change_root()
+            && self.grammar.pending_sequence().is_empty()
+            && self.grammar.pending_count().is_none()
+            && self.grammar.awaiting_character().is_none()
+            && self.grammar.program_description().is_none()
+            && self
+                .macro_replay
+                .as_ref()
+                .is_none_or(|replay| replay.commands.is_empty())
+    }
+
+    /// Ends a repeat whose command did not run as it was recorded. A recording
+    /// stops at the first input that settles, so one that settles with inputs
+    /// left has failed, and those would run as Normal commands: the text typed
+    /// after a `cc` that could not run, for example.
+    fn end_settled_repeat(&mut self) {
+        if self.prompt_operand.is_some()
+            || self.has_input_overlay()
+            || self.mode == Mode::Command
+            || !self.change_settled()
+        {
+            return;
+        }
+        if let Some(frame) = self
+            .macro_replay
+            .as_mut()
+            .and_then(|replay| replay.frames.last_mut())
+            && frame.register == MacroReplayIdentity::RepeatChange
+            && frame.next_input > 0
+        {
+            frame.repetitions_remaining = 0;
         }
     }
 

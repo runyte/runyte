@@ -527,7 +527,10 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::SelectWordForOperator
         | C::SelectLongWordForOperator
         | C::SelectWordForDelete
-        | C::SelectLongWordForDelete => ActionPolicy {
+        | C::SelectLongWordForDelete
+        | C::SelectLinesForOperator
+        | C::SelectLinesDownForOperator
+        | C::SelectLinesUpForOperator => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Interpret,

@@ -818,6 +818,9 @@ editor_commands! {
     SelectLongWordForOperator => ("select-long-word-for-operator", "Select to the next WORD start for an operator"),
     SelectWordForDelete => ("select-word-for-delete", "Select to the next word start for a delete"),
     SelectLongWordForDelete => ("select-long-word-for-delete", "Select to the next WORD start for a delete"),
+    SelectLinesForOperator => ("select-lines-for-operator", "Select the counted lines for a doubled operator"),
+    SelectLinesDownForOperator => ("select-lines-down-for-operator", "Select the current line and the counted lines below it for an operator"),
+    SelectLinesUpForOperator => ("select-lines-up-for-operator", "Select the current line and the counted lines above it for an operator"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1540,6 +1543,9 @@ impl EditorCommand {
             | Self::SelectLongWordForOperator
             | Self::SelectWordForDelete
             | Self::SelectLongWordForDelete
+            | Self::SelectLinesForOperator
+            | Self::SelectLinesDownForOperator
+            | Self::SelectLinesUpForOperator
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord

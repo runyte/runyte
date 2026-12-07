@@ -258,7 +258,11 @@ keys:
       x: cut-characters
       X: [{action: move-left-on-line, extend: true, exclusive: true}, cut-selection, selection-collapse]
       s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
-      S: [select-line, cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      S:
+        - select-lines-for-operator
+        - cut-selection-or-lines-for-change
+        - {action: mode-enter, arg: insert}
+        - selection-collapse-start
       # The second step takes the row's last character, or nothing on an
       # empty row.
       D:
@@ -401,8 +405,12 @@ keys:
       '?': {action: search-cursor-backward, exclusive: true}
       n: {action: search-cursor-repeat, exclusive: true}
       N: {action: search-cursor-reverse, exclusive: true}
-      j: [{action: select-line, count: none}, extend-line-below]
-      k: [{action: select-line, count: none}, extend-line-above]
+      # A j or k that cannot leave its row fails, and so does a doubled
+      # operator with a count on the last row.
+      j: select-lines-down-for-operator
+      k: select-lines-up-for-operator
+      Down: select-lines-down-for-operator
+      Up: select-lines-up-for-operator
       # select-line-up only widens the motion's range to whole rows. select-line
       # would add a row to a range that already covers whole rows.
       G: [{action: move-last-line, extend: true}, {action: select-line-up, count: none}]
@@ -433,33 +441,33 @@ keys:
       w: select-word-for-operator
       W: select-long-word-for-operator
     delete-pending:
-      d: select-line
+      d: select-lines-for-operator
       # As above, and a delete from indentation that leaves only blanks
       # after it deletes whole rows.
       w: select-word-for-delete
       W: select-long-word-for-delete
     change-pending:
-      c: select-line
+      c: select-lines-for-operator
       # On a word, include its end; on whitespace, stop before the next word.
       w: select-word-for-change
       W: select-long-word-for-change
     yank-pending:
-      y: select-line
+      y: select-lines-for-operator
     reindent-pending:
-      "=": select-line
+      "=": select-lines-for-operator
     indent-pending:
-      '>': select-line
+      '>': select-lines-for-operator
     unindent-pending:
-      '<': select-line
+      '<': select-lines-for-operator
     lowercase-pending:
-      u: select-line
-      g u: select-line
+      u: select-lines-for-operator
+      g u: select-lines-for-operator
     uppercase-pending:
-      U: select-line
-      g U: select-line
+      U: select-lines-for-operator
+      g U: select-lines-for-operator
     case-pending:
-      '~': select-line
-      g ~: select-line
+      '~': select-lines-for-operator
+      g ~: select-lines-for-operator
 
     # ── The directory tree keeps its own d, v, hjkl, gg and G. It cannot
     #    extend a selection or run an operator, so these Vim keys are removed.

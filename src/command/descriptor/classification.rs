@@ -12,6 +12,9 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectLongWordForOperator
         | C::SelectWordForDelete
         | C::SelectLongWordForDelete
+        | C::SelectLinesForOperator
+        | C::SelectLinesDownForOperator
+        | C::SelectLinesUpForOperator
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste

@@ -93,12 +93,19 @@ returns to Normal mode with the cursor at the start of the selection, as in
 Vim. `gv` selects the area again. A command run from the prompt still gets the
 selection.
 
+After an operator, `j`, `k`, Down and Up take whole rows. With no row to move to,
+the command fails and changes nothing, as in Vim: `dj` on the last row, `dk` on
+the first, or `2dd`, `2S` or `2Y` on the last. A count that can move at all stops
+at the first or last row. With several cursors the command fails only when
+none of them can move; otherwise those that cannot are removed.
+
 `.` repeats the last change command, even one that changed nothing: after an
 `x` on an empty row it repeats the `x`, not the change before it. A command
-that failed, such as an operator whose motion found nothing, is not repeated. A
-count on `.` replaces the count the change was given, before the operator or
-before the motion, and later repeats keep it: `d2w3..` deletes two, three and
-three words. After a Visual change the count is ignored.
+that failed, such as an operator whose motion found nothing, is not repeated,
+and a repeat that fails does not type the change's text. A count on `.`
+replaces the count the change was given, before the operator or before the
+motion, and later repeats keep it: `d2w3..` deletes two, three and three words.
+After a Visual change the count is ignored.
 
 `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
 cross rows that hold only spaces or tabs. In Visual mode they reach the same

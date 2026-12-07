@@ -127,7 +127,9 @@ the current selections. A gesture starts in Normal and runs until the next idle
 Normal state, including Visual/Select selection building, submodes and operands,
 and Insert or Replace sessions through Escape. A count before `.` replaces
 the original leading count; without one, the original count is reused. A new
-register prefix overrides the recorded register. The replay is one undo step.
+register prefix overrides the recorded register. The replay is one undo step, and
+it ends when it reaches an idle Normal state, so the text of a change that could
+not start, in a read-only buffer for example, does not run as commands.
 The last change is shared across panes for the editor session.
 
 Motions and other gestures that do not change text keep the previous change.

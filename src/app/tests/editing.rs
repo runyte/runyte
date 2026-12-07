@@ -3416,3 +3416,27 @@ fn rewriting_characters_keeps_other_panes_and_jumps_in_place() {
     assert_eq!(app.panes[&first].selection.primary(), Range::new(1, 6));
     assert_eq!(app.panes[&second].selection.primary(), Range::new(3, 4));
 }
+
+#[test]
+fn row_spans_grow_to_the_edges_join_and_drop_those_that_cannot() {
+    let rows = |rows: &[usize]| rows.iter().map(|&row| (row, row)).collect::<Vec<_>>();
+    let grow = |carets: &[usize], primary, above, below| {
+        super::super::movement::grow_row_spans(rows(carets), primary, above, below, 4)
+    };
+    assert_eq!(grow(&[1], 0, 0, 0), Some((vec![(1, 1)], 0)));
+    assert_eq!(grow(&[1], 0, 0, 2), Some((vec![(1, 3)], 0)));
+    assert_eq!(grow(&[1], 0, 0, usize::MAX), Some((vec![(1, 4)], 0)));
+    assert_eq!(grow(&[2], 0, usize::MAX, 0), Some((vec![(0, 2)], 0)));
+    assert_eq!(grow(&[4], 0, 0, 1), None);
+    assert_eq!(grow(&[0], 0, 1, 0), None);
+    assert_eq!(grow(&[4], 0, 0, 0), Some((vec![(4, 4)], 0)));
+    // A row past the last one is kept, and cannot grow.
+    assert_eq!(grow(&[5], 0, 0, 0), Some((vec![(5, 5)], 0)));
+    assert_eq!(grow(&[5], 0, 0, 1), None);
+    // Shared rows join; rows that only touch do not.
+    assert_eq!(grow(&[0, 1, 4], 1, 0, 1), Some((vec![(0, 2)], 0)));
+    assert_eq!(grow(&[0, 2], 1, 0, 1), Some((vec![(0, 1), (2, 3)], 1)));
+    // A dropped primary passes to the span before it, or to the first.
+    assert_eq!(grow(&[0, 2, 4], 2, 0, 1), Some((vec![(0, 1), (2, 3)], 1)));
+    assert_eq!(grow(&[0, 2, 4], 0, 1, 0), Some((vec![(1, 2), (3, 4)], 0)));
+}

@@ -1450,6 +1450,39 @@ pub(super) fn last_document_row(buffer: &Buffer) -> usize {
     }
 }
 
+/// Grows each span of rows for an operator that takes whole rows: `above` rows
+/// up, as far as row 0, and `below` rows down, as far as `last_row` or the
+/// span's own last row. A span that should grow and cannot is dropped, and
+/// spans that come to share a row are joined.
+///
+/// The spans are in row order. Returns them with the index of the one that
+/// holds the primary, or `None` when none is left.
+pub(super) fn grow_row_spans(
+    spans: impl IntoIterator<Item = (usize, usize)>,
+    primary: usize,
+    above: usize,
+    below: usize,
+    last_row: usize,
+) -> Option<(Vec<(usize, usize)>, usize)> {
+    let mut grown: Vec<(usize, usize)> = Vec::new();
+    let mut grown_primary = 0;
+    for (index, (first, last)) in spans.into_iter().enumerate() {
+        let top = first.saturating_sub(above);
+        let bottom = last.saturating_add(below).min(last_row.max(last));
+        if above + below > 0 && (top, bottom) == (first, last) {
+            continue;
+        }
+        match grown.last_mut() {
+            Some(previous) if top <= previous.1 => previous.1 = previous.1.max(bottom),
+            _ => grown.push((top, bottom)),
+        }
+        if index <= primary {
+            grown_primary = grown.len() - 1;
+        }
+    }
+    (!grown.is_empty()).then_some((grown, grown_primary))
+}
+
 /// The first non-blank character of a row, or its last when it has none.
 pub(super) fn first_non_blank(buffer: &Buffer, row: usize) -> Offset {
     buffer
