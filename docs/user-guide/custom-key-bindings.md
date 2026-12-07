@@ -199,7 +199,10 @@ raw anchor and caret positions: extending down and then up reverses naturally.
 It is independent of `motions` and per-step `extend`. Children inherit the
 property unless they explicitly choose `characterwise`, which resumes the
 ordinary action-defined extent; it does not discard an existing explicit line
-selection. The Runyte preset
+selection. Entering a mode without the property keeps the anchor and caret and
+drops the whole-row extent, so later steps and keys act on the characters. A
+command run from a prompt opened in a linewise mode still gets the rows. The
+Runyte preset
 keeps the characterwise default and its existing explicit line-selection keys.
 
 `include-empty-row-break: true` makes a selection that ends on an empty row

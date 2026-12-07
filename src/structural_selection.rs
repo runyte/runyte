@@ -158,7 +158,7 @@ impl SelectionSnapshot {
             })
             .collect::<Result<_, SyntaxError>>()?;
         Ok(Self {
-            extent: selection.extent(),
+            extent: selection.explicit_extent(),
             mode_imposed_linewise: selection.mode_imposed_linewise(),
             ranges,
             primary: selection.primary_index(),

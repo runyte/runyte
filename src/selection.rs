@@ -136,7 +136,9 @@ pub enum SelectionExtent {
 pub struct Selection {
     ranges: Vec<Range>,
     primary: usize,
+    /// The extent the selecting action gave it.
     extent: SelectionExtent,
+    /// Whether the mode makes it linewise as well, over any `extent`.
     mode_imposed_linewise: bool,
 }
 
@@ -145,7 +147,7 @@ impl std::fmt::Debug for Selection {
         f.debug_struct("Selection")
             .field("ranges", &self.ranges)
             .field("primary", &self.primary)
-            .field("extent", &self.extent)
+            .field("extent", &self.extent())
             .finish()
     }
 }
@@ -214,6 +216,15 @@ impl Selection {
     }
 
     pub fn extent(&self) -> SelectionExtent {
+        if self.mode_imposed_linewise {
+            SelectionExtent::Linewise
+        } else {
+            self.extent
+        }
+    }
+
+    /// The extent that remains when the mode imposes none.
+    pub(crate) fn explicit_extent(&self) -> SelectionExtent {
         self.extent
     }
 
@@ -231,8 +242,14 @@ impl Selection {
     }
 
     pub(crate) fn with_mode_linewise(mut self) -> Self {
-        self.extent = SelectionExtent::Linewise;
         self.mode_imposed_linewise = true;
+        self
+    }
+
+    /// The same ranges without the mode's extent. An explicit linewise
+    /// selection stays linewise.
+    pub(crate) fn without_mode_linewise(mut self) -> Self {
+        self.mode_imposed_linewise = false;
         self
     }
 
@@ -243,7 +260,7 @@ impl Selection {
     }
 
     pub fn is_linewise(&self) -> bool {
-        self.extent == SelectionExtent::Linewise
+        self.extent() == SelectionExtent::Linewise
     }
 
     pub fn ranges(&self) -> &[Range] {
@@ -490,6 +507,19 @@ mod tests {
             .with_extent(SelectionExtent::Linewise);
         assert!(!explicit.mode_imposed_linewise());
         assert_eq!(format!("{selection:?}"), format!("{explicit:?}"));
+
+        let left = selection.clone().without_mode_linewise();
+        assert!(!left.mode_imposed_linewise());
+        assert_eq!(left.extent(), SelectionExtent::Characterwise);
+        assert_eq!(left.ranges(), selection.ranges());
+        assert_eq!(explicit.clone().without_mode_linewise(), explicit);
+        assert_eq!(
+            explicit
+                .clone()
+                .with_mode_linewise()
+                .without_mode_linewise(),
+            explicit
+        );
     }
 
     #[test]

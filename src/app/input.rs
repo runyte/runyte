@@ -963,9 +963,19 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.begin_one_command_input();
         }
+        self.settle_mode_selection_extent();
         self.begin_change_input(&input);
         self.capturing_change_input = true;
-        let result = self.with_selection_action(|app| app.handle_input_action(input, replaying));
+        let from_prompt = self.mode == Mode::Command;
+        let result = self.with_selection_action(|app| {
+            let result = app.handle_input_action(input, replaying);
+            // A prompt's command may finish later, so its rows stay until the
+            // next input.
+            if !from_prompt {
+                app.settle_mode_selection_extent();
+            }
+            result
+        });
         self.capturing_change_input = false;
         self.settle_one_command_mode();
         self.finish_change_input(result.is_ok());
@@ -3087,6 +3097,8 @@ impl App {
                 return Ok(None);
             }
         }
+        // A step after one that left a linewise mode acts on characters.
+        self.settle_mode_selection_extent();
         match intent {
             EditorIntent::Macro(binding, count) => {
                 self.change_unit = None;
