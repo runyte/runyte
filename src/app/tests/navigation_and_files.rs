@@ -3805,7 +3805,11 @@ fn quoted_path_completion_preserves_apostrophe_and_backslashes() {
 #[test]
 fn directory_paste_primitives_preserve_mode_and_transfer_ownership() {
     for cut in [false, true] {
-        for command in [EditorCommand::DirectoryPaste, EditorCommand::PasteBefore] {
+        for command in [
+            EditorCommand::DirectoryPaste,
+            EditorCommand::PasteBefore,
+            EditorCommand::PasteBeforeOrReplace,
+        ] {
             let parent = temporary("directory-atomic-paste");
             let source = parent.join("source");
             let destination = parent.join("destination");

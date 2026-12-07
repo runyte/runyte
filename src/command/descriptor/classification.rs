@@ -450,7 +450,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
-        C::PasteAfterOrReplace => ActionClassification {
+        C::PasteAfterOrReplace | C::PasteBeforeOrReplace => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Chooses insertion or replacement independently for each selection range.",
             ),

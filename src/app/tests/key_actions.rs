@@ -308,6 +308,45 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
 }
 
 #[test]
+fn capital_p_replaces_a_selection_and_pastes_before_a_caret() {
+    let mut app = configured("bind:\n  normal:\n    F6: paste-before\n");
+    seed(&mut app, "abc def abc");
+    register(&mut app, "XY", false);
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::new(0, 2), Range::new(8, 10)], 0));
+    press(&mut app, 'P');
+    assert_eq!(text(&app), "XY def XY");
+    assert_eq!(app.mode, Mode::Normal);
+    // The register is left alone, so it can replace one range after another.
+    assert_eq!(app.registers[&'"'].text, "XY");
+    press(&mut app, 'u');
+    assert_eq!(text(&app), "abc def abc");
+
+    app.active_mut().replace_selection(Selection::point(4));
+    press(&mut app, 'P');
+    assert_eq!(text(&app), "abc XYdef abc");
+    app.active_mut()
+        .replace_selection(Selection::single(Range::new(0, 2)));
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(
+        text(&app),
+        "XYabc XYdef abc",
+        "`paste-before` never replaces"
+    );
+
+    let mut app = configured("");
+    seed(&mut app, "one\ntwo\nthree\n");
+    register(&mut app, "row\n", true);
+    app.active_mut().replace_selection(Selection::point(4));
+    press(&mut app, 'x');
+    press(&mut app, 'P');
+    assert_eq!(text(&app), "one\nrow\nthree\n");
+    app.active_mut().replace_selection(Selection::point(0));
+    press(&mut app, 'P');
+    assert_eq!(text(&app), "row\none\nrow\nthree\n");
+}
+
+#[test]
 fn set_search_from_selection_sets_the_pattern_and_search_next_continues_from_it() {
     let mut app = configured(
         "bind:\n  normal:\n    F7: search-set-from-selection\n    F8: [search-set-from-selection, search-next]\n    F9: [search-set-from-selection, search-previous, yank]\n",
@@ -1215,15 +1254,8 @@ fn atomic_split_defaults_preserve_pasted_ranges_and_linewise_cut_distinctions() 
         select(&mut app, Range::new(0, 1));
         press(&mut app, direction);
         assert_eq!(app.mode, Mode::Normal);
-        assert_eq!(
-            app.active().selection.primary(),
-            if direction == 'p' {
-                Range::new(0, 1)
-            } else {
-                Range::new(2, 3)
-            }
-        );
-        assert_eq!(text(&app), if direction == 'p' { "XYc" } else { "XYabc" });
+        assert_eq!(app.active().selection.primary(), Range::new(0, 1));
+        assert_eq!(text(&app), "XYc");
     }
     for newline in ["\n", "\r\n"] {
         for (action, expected_mode, linewise) in
@@ -1490,7 +1522,7 @@ fn clipboard_paste_defaults_count_once_and_empty_sources_do_not_change_mode() {
         for c in ['3', ' ', 'c', key_char] {
             press(&mut app, c);
         }
-        assert_eq!(text(&app), if key_char == 'p' { "xxxbc" } else { "xxxabc" });
+        assert_eq!(text(&app), "xxxbc");
         assert_eq!(app.mode, Mode::Normal);
         press(&mut app, 'u');
         assert_eq!(text(&app), "abc");
@@ -1643,8 +1675,8 @@ fn counted_paste_handles_multiple_ranges_before_and_linewise_crlf() {
     for c in ['3', 'P'] {
         press(&mut app, c);
     }
-    assert_eq!(text(&app), "xxxabc");
-    assert_eq!(app.active().selection.primary(), Range::new(3, 4));
+    assert_eq!(text(&app), "xxxc");
+    assert_eq!(app.active().selection.primary(), Range::new(0, 2));
     assert_eq!(app.mode, Mode::Normal);
 }
 

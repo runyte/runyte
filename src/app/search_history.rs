@@ -226,7 +226,7 @@ impl App {
                 self.paste_register(
                     &register,
                     if before {
-                        super::editing::Paste::Before
+                        super::editing::Paste::BeforeOrReplace
                     } else {
                         super::editing::Paste::AfterOrReplace
                     },

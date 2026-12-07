@@ -101,6 +101,7 @@ pub(crate) fn discards_temporary(command: C) -> bool {
                 | C::PasteBefore
                 | C::DirectoryPaste
                 | C::PasteAfterOrReplace
+                | C::PasteBeforeOrReplace
                 | C::ClipboardPaste
                 | C::ClipboardPasteAfter
                 | C::ClipboardPasteBefore

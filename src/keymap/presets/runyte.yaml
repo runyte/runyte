@@ -464,7 +464,7 @@ keys:
       y: [yank, selection-collapse, {action: mode-enter, arg: normal}]
       Y: [yank-line, selection-collapse, {action: mode-enter, arg: normal}]
       p: [paste-after-or-replace, {action: mode-enter, arg: normal}]
-      P: [paste-before, {action: mode-enter, arg: normal}]
+      P: [paste-before-or-replace, {action: mode-enter, arg: normal}]
       '>': indent
       <: unindent
       Ctrl-c: toggle-comments

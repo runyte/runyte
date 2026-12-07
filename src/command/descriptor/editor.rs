@@ -460,7 +460,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::PasteAfterOrReplace | C::PasteBefore => ActionPolicy {
+        C::PasteAfterOrReplace | C::PasteBefore | C::PasteBeforeOrReplace => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text, Selection],
             count: CountBehavior::Interpret,

@@ -64,7 +64,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `Alt-_` | Shrink every selection past the whitespace at its ends, without changing the text |
 | `Space p .` | Toggle dim `·`, `→`, and `¬` markers for spaces, tabs, and line endings |
 | `d` / `c` | Yank, then delete / change selection or cursor character; `d` after transient `x`/`X` cuts whole lines. `delete-selection` and `delete-selection-for-change` do the same without yanking and have no default key |
-| `y` / `p` / `P` | Yank selection or cursor character, leaving a caret / replace the selection, or paste after a bare caret / paste before |
+| `y` / `p` / `P` | Yank selection or cursor character, leaving a caret / replace the selection, or paste after a bare caret / replace the selection, or paste before a bare caret |
 | `Y` | Yank every line the selection touches, as whole lines, leaving a caret |
 | `>` / `<` | Indent / unindent the selected lines by one `editor.tab_width`, or by the count in levels (`3>`), rewriting their indentation in the `editor.indent` style |
 | `J` | Join the selected lines with a space, or pull the line below up to a single-line selection or caret |
@@ -210,30 +210,29 @@ normal`. The primitive actions themselves preserve the selection and mode.
   selection and mode alone. They have no default key and exist for custom
   bindings and action sequences, such as `[yank, indent]`.
 
-**`p` depends on the selection**, as `d` and `c` do:
+**`p` and `P` depend on the selection**, as `d` and `c` do. They differ only at
+a bare caret:
 
-| Selection | `p` does |
+| Selection | `p` and `P` do |
 | --- | --- |
-| A bare caret | Paste after the caret |
+| A bare caret | `p` pastes after the caret, `P` before it |
 | A range holding text | Replace that text |
-| A bare caret, linewise register (from `x y` or `Y`) | Paste whole lines |
+| A bare caret, linewise register (from `x y` or `Y`) | `p` pastes whole lines below, `P` above |
 | A characterwise selection, linewise register | Replace exactly the span, with the register's final line ending removed; inner line breaks stay |
 | An `x`/`X` selection or a custom linewise mode, linewise register | Replace whole lines |
 
 - The register is not used up and the replacement stays selected, so the same
   content can be pasted over one range after another.
 - A multi-selection from a search replaces every match at once.
-- `P` never replaces. It is the way to paste at the start of a selection
-  without giving it up.
 - `Space c p` and `Space c P` follow the same rules from the system clipboard.
-- `p` runs `paste-after-or-replace` and enters Normal after pasting. A count
-  inserts that many copies in one transaction and selects the entire replacement.
-  Its two halves are separate actions for
-  custom bindings, with no default key, and both leave the mode alone:
-  `paste-after` always pastes after the caret or range, and
+- `p` runs `paste-after-or-replace`, `P` runs `paste-before-or-replace`, and both
+  enter Normal after pasting. A count inserts that many copies in one transaction
+  and selects the entire replacement. Their parts are separate actions for
+  custom bindings, with no default key, and leave the mode alone:
+  `paste-after` and `paste-before` always paste beside the caret or range, and
   `replace-with-register` always replaces it, taking a bare caret as the
-  character under it, as `d` does. In a terminal `p` sends the register and
-  enters Insert mode; `terminal-paste` sends it and stays in the current mode.
+  character under it, as `d` does. In a terminal `p` and `P` send the register and
+  enter Insert mode; `terminal-paste` sends it and stays in the current mode.
 
 #### Pasting images
 

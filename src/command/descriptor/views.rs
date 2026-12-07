@@ -115,7 +115,7 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::PasteAfter => {
             views!(Directory: "Stage copies or moves from a directory register into the listing")
         }
-        C::DirectoryPaste | C::PasteBefore => {
+        C::DirectoryPaste | C::PasteBefore | C::PasteBeforeOrReplace => {
             views!(Directory: "Stage copies or moves from a directory register into the listing")
         }
         C::ReplaceWithRegister => {

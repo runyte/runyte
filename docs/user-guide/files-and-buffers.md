@@ -602,7 +602,8 @@ Edit the listing with ordinary modal editing and multiple selections:
 
 The directory `p` binding runs `directory-paste` then enters Normal. The action
 stages copy/move entries after each head row, or uses ordinary per-range paste
-for a text-only register, and preserves mode. `P` retains shared `paste-before`.
+for a text-only register, and preserves mode. `P` keeps the shared
+`paste-before-or-replace`, which stages the entries before each head row.
 Configured `paste-after-or-replace` refuses directory entry payloads; use
 `directory-paste` for those payloads. Clipboard text carries no entry identity.
 

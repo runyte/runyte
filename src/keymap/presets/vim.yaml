@@ -351,6 +351,7 @@ keys:
       J: [join-lines, {action: mode-enter, arg: normal}, selection-collapse]
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
+      P: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
       '"': register-select
       Ctrl-a: [number-increment, {action: mode-enter, arg: normal}, selection-collapse]
       Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}, selection-collapse]

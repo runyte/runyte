@@ -4855,6 +4855,7 @@ impl App {
                     | Command::PasteBefore
                     | Command::DirectoryPaste
                     | Command::PasteAfterOrReplace
+                    | Command::PasteBeforeOrReplace
                     | Command::ClipboardPaste
                     | Command::ClipboardPasteAfter
                     | Command::ClipboardPasteBefore
@@ -5127,6 +5128,11 @@ impl App {
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
             }
+            Command::PasteBeforeOrReplace => self.paste_count(
+                super::editing::Paste::BeforeOrReplace,
+                linewise_extent,
+                count,
+            ),
             Command::Reindent => self.reindent(),
             Command::Indent => self.indent(false, count),
             Command::Unindent => self.indent(true, count),
@@ -7118,6 +7124,7 @@ impl App {
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
                 | EditorCommand::PasteAfterOrReplace
+                | EditorCommand::PasteBeforeOrReplace
                 | EditorCommand::PasteBefore
                 | EditorCommand::PasteAfter
                 | EditorCommand::ClipboardPasteAfter

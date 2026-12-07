@@ -28,7 +28,7 @@ use super::{
 /// Which edit a register paste makes at each range.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Paste {
-    /// Before every range; never replaces. `P`.
+    /// Before every range; never replaces.
     Before,
     /// After every range, a range that holds text included; never replaces.
     After,
@@ -36,6 +36,15 @@ pub(super) enum Paste {
     Replace,
     /// Over a range that holds text, otherwise after the caret. `p`.
     AfterOrReplace,
+    /// Over a range that holds text, otherwise before the caret. `P`.
+    BeforeOrReplace,
+}
+
+impl Paste {
+    /// Whether text that replaces nothing goes before rather than after.
+    fn before(self) -> bool {
+        matches!(self, Self::Before | Self::BeforeOrReplace)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -4718,7 +4727,7 @@ impl App {
             && self.active().selection.len() == 1
             && (self.active().selection.primary().is_empty()
                 || self.motion_policy() != crate::keymap::mode_graph::Motions::Extend)
-            && self.paste_block(&register, paste == Paste::Before, count)
+            && self.paste_block(&register, paste.before(), count)
         {
             return;
         }
@@ -4805,21 +4814,20 @@ impl App {
     /// Pastes the register beside every caret, over every selection, or both,
     /// as `paste` says.
     ///
-    /// `p` on a range that holds text replaces it, because with something
+    /// `p` and `P` on a range that holds text replace it, because with something
     /// selected "paste here" means "put this there instead"; the register is
     /// left alone, so the same content can be pasted over one range after
-    /// another. `P` never replaces, which is how text still reaches the edge
-    /// of a selection without consuming it. [`Paste::After`] and
-    /// [`Paste::Replace`] are the two halves of `p` on their own: each makes
-    /// one kind of edit whatever is selected, and leaves the mode alone so a
-    /// bound sequence can go on from where it left the selection.
+    /// another. They differ at a caret. [`Paste::After`], [`Paste::Before`] and
+    /// [`Paste::Replace`] are their parts on their own: each makes one kind of
+    /// edit whatever is selected, and leaves the mode alone so a bound sequence
+    /// can go on from where it left the selection.
     pub(super) fn paste_register(
         &mut self,
         register: &Register,
         paste: Paste,
         linewise_extent: bool,
     ) {
-        let before = paste == Paste::Before;
+        let before = paste.before();
         if self.active_buffer().is_directory()
             && let Some(directory) = &register.directory
         {
@@ -4859,7 +4867,7 @@ impl App {
                 let replace = match paste {
                     Paste::Before | Paste::After => false,
                     Paste::Replace => true,
-                    Paste::AfterOrReplace => {
+                    Paste::AfterOrReplace | Paste::BeforeOrReplace => {
                         !range.is_empty()
                             || replace_point_ranges
                             || (line_selection && register.linewise)
@@ -5047,7 +5055,7 @@ impl App {
         register: &DirectoryRegister,
         paste: Paste,
     ) -> Result<()> {
-        let before = paste == Paste::Before;
+        let before = paste.before();
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
         let half_open = self.active().selection_semantics().is_half_open();

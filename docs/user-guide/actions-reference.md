@@ -402,6 +402,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `paste-after` | normal, select | address or extent | yes | — | — | any | Paste after the selection or caret |
 | `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
+| `paste-before-or-replace` | normal, select | address or extent | yes | — | — | any | Replace the selection, or paste before the caret |
 | `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
 | `indent` | normal, select, insert | address or extent | — | — | — | any | Indent the selected lines |
 | `unindent` | normal, select, insert | address or extent | — | — | — | any | Unindent the selected lines |
@@ -1199,6 +1200,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `paste-after` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
 | `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
+| `paste-before-or-replace` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | decision: Chooses insertion or replacement independently for each selection range. |
 | `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `indent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `unindent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |

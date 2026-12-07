@@ -355,6 +355,7 @@ impl EditorCommand {
                     | EditorCommand::PasteAfter
                     | EditorCommand::PasteBefore
                     | EditorCommand::PasteAfterOrReplace
+                    | EditorCommand::PasteBeforeOrReplace
                     | EditorCommand::ReplaceWithRegister
                     | EditorCommand::DirectoryPaste
                     | EditorCommand::TerminalPaste

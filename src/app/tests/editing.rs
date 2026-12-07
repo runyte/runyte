@@ -1426,10 +1426,6 @@ fn p_replaces_a_selection_while_capital_p_still_pastes_beside_it() {
         app.registers[&'"'].text, "alpha",
         "replacing does not consume the register"
     );
-
-    // `P` is the way text still reaches a selection without consuming it.
-    press(&mut app, 'P');
-    assert_eq!(text(&app), "alpha alphaalpha");
 }
 
 #[test]
@@ -3137,6 +3133,7 @@ fn explicit_line_points_preserve_dev_character_register_paste_variants() {
             (Paste::Before, before_after.0),
             (Paste::After, before_after.1),
             (Paste::AfterOrReplace, before_after.1),
+            (Paste::BeforeOrReplace, before_after.0),
             (Paste::Replace, replaced),
         ] {
             let mut app = App::new(Config::default(), None).unwrap();
