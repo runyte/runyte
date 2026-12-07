@@ -9644,6 +9644,338 @@ const CASES: &[Case] = &[
         "ab\nab\nab\nef\n",
         N,
     ),
+    // A count on $, D and C reaches the end of the row that many rows down, and
+    // one on J is the number of rows to join (#238).
+    vim(
+        "2$ moves to the end of the next row",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 $ x",
+        "one two\nthree fou\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "a $ count past the last row stops there",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "9 $ x",
+        "one two\nthree four\nfive six\nseven\neigh\n",
+        N,
+    ),
+    vim(
+        "2End",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 End x",
+        "one two\nthree fou\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2$ on the last row fails",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        37,
+        "2 $ x",
+        "one two\nthree four\nfive six\nseven\neigt\n",
+        N,
+    ),
+    vim(
+        "d2$ from the row start takes whole rows",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "d 2 $",
+        "five six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2D from the row start takes whole rows",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 D",
+        "five six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2D of whole rows yanks them linewise",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 D j p",
+        "five six\nseven\none two\nthree four\neight\n",
+        N,
+    ),
+    vim(
+        "d2$ from inside the row",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "d 2 $",
+        "o\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2D from inside the row",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "2 D",
+        "o\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "d2$ from inside the row yanks characters",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "d 2 $ P",
+        "ne two\nthree fouro\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "d2$ in the indentation takes whole rows",
+        "one two\nthree four\n  five six\n\nseven\n",
+        20,
+        "d 2 $",
+        "one two\nthree four\nseven\n",
+        N,
+    ),
+    vim(
+        "d2$ past the indentation",
+        "one two\nthree four\n  five six\n\nseven\n",
+        22,
+        "d 2 $",
+        "one two\nthree four\n  f\nseven\n",
+        N,
+    ),
+    vim(
+        "d2End",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "d 2 End",
+        "five six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2d2$ multiplies the counts",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "2 d 2 $",
+        "o\neight\n",
+        N,
+    ),
+    vim(
+        "d2$ on the last row fails",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        37,
+        "d 2 $",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2D on the last row fails",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        37,
+        "2 D",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "a D count past the last row stops there",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        20,
+        "9 D",
+        "one two\nthree four\nf\n",
+        N,
+    ),
+    vim(
+        "2C",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 C X Esc",
+        "X\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2C in the indentation keeps it",
+        "one two\nthree four\n  five six\n\nseven\n",
+        21,
+        "2 C X Esc",
+        "one two\nthree four\n  X\nseven\n",
+        N,
+    ),
+    vim(
+        "c2$",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "c 2 $ X Esc",
+        "oX\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2C on the last row fails",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        37,
+        "2 C X Esc",
+        "one two\nthree four\nfive six\nseven\neiht\n",
+        N,
+    ),
+    vim(
+        "y2$",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "y 2 $ P",
+        "one two\nthree fourne two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        ">2$",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "> 2 $",
+        "  one two\n  three four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "gU2$",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "g U 2 $",
+        "oNE TWO\nTHREE FOUR\nfive six\nseven\neight\n",
+        N,
+    ),
+    differs(
+        "Vim's Visual $ also takes the line break",
+        "v2$ d from the row start",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "v 2 $ d",
+        "\nfive six\nseven\neight\n",
+        N,
+    ),
+    differs(
+        "Vim's Visual $ also takes the line break",
+        "v$ d",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "v $ d",
+        "o\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "Visual-block 2$",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "Ctrl-v 2 $ d",
+        "\n\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "D with a dot count",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "D 2 .",
+        "five six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2D repeated",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        1,
+        "2 D j .",
+        "o\neight\n",
+        N,
+    ),
+    vim(
+        "2D in one undo step",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 D u",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "3J",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "3 J",
+        "one two three four five six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "1J joins two rows",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "1 J",
+        "one two three four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "2J joins two rows",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "2 J",
+        "one two three four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "a J count past the last row stops there",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        18,
+        "9 J",
+        "one two\nthree four five six seven eight\n",
+        N,
+    ),
+    vim(
+        "3J on the last row fails",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        37,
+        "3 J",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "3J over indentation and an empty row",
+        "one two\nthree four\n  five six\n\nseven\n",
+        8,
+        "3 J",
+        "one two\nthree four five six\nseven\n",
+        N,
+    ),
+    vim(
+        "J with a dot count",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "J 3 .",
+        "one two three four five six seven\neight\n",
+        N,
+    ),
+    vim(
+        "3J repeated",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "3 J .",
+        "one two three four five six seven eight\n",
+        N,
+    ),
+    vim(
+        "3J in one undo step",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "3 J u",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "Visual J ignores a count",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "v 3 J",
+        "one two three four\nfive six\nseven\neight\n",
+        N,
+    ),
+    vim(
+        "Visual-line J ignores a count",
+        "one two\nthree four\nfive six\nseven\neight\n",
+        0,
+        "V j 4 J",
+        "one two three four\nfive six\nseven\neight\n",
+        N,
+    ),
 ];
 
 #[test]
@@ -11035,6 +11367,66 @@ fn last_and_first_row_operands_add_no_row_with_several_cursors() {
         editor.set_active_selection(Selection::new([0, 4].map(Range::point).to_vec(), 0));
         press(&mut editor, keys);
         assert_eq!(editor.active_text(), expected, "{keys}");
+    }
+}
+
+/// A counted `$` takes each cursor down; one with no row below is dropped by an
+/// operator, which fails only when every cursor is there (#238).
+#[test]
+fn counted_line_ends_move_every_cursor_that_has_a_row_below() {
+    use runyte::selection::Range;
+    let text = "ab\ncd\nef\ngh\n";
+    for (carets, keys, expected) in [
+        (vec![1, 7], "d 2 $", "a\ne\n"),
+        (vec![1, 7], "2 D", "a\ne\n"),
+        (vec![0, 10], "2 D", "ef\ngh\n"),
+        (vec![10], "2 D", text),
+        (vec![9, 10], "d 2 $", text),
+        (vec![0, 6], "2 J", "ab cd\nef gh\n"),
+        (vec![0, 3], "3 J", "ab cd ef gh\n"),
+    ] {
+        let (_root, mut editor) = editor(text, 0);
+        editor.set_active_selection(Selection::new(
+            carets.iter().copied().map(Range::point).collect(),
+            0,
+        ));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys} from {carets:?}");
+    }
+    // One cursor's count ends on an empty row, where nothing follows the row
+    // end for the second step to take.
+    for (text, carets, keys, expected) in [
+        ("abc\n\nxyz\nuvw\n", [1, 6], "d 2 $", "a\nx\n"),
+        ("abc\n\nxyz\nuvw\n", [1, 6], "2 D", "a\nx\n"),
+        ("  abc\n\nxyz\nuvw\n", [1, 8], "2 C X Esc", " X\nxX\n"),
+        ("abc\n\nxyz\nuvw\n", [1, 6], "g U 2 $", "aBC\n\nxYZ\nUVW\n"),
+    ] {
+        let (_root, mut editor) = editor(text, 0);
+        editor.set_active_selection(Selection::new(carets.map(Range::point).to_vec(), 0));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys} from {carets:?}");
+    }
+}
+
+/// #238 changes only the Vim preset: in the default preset a count on these
+/// keys still does nothing.
+#[test]
+fn default_preset_line_ends_and_joins_still_ignore_a_count() {
+    for keys in ["$", "End", "g l", "v $", "J", "v J"] {
+        let run = |keys: &str| {
+            let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+            let (_root, mut editor) = editor_with(config, "ab\ncd\nef\ngh\n", 1);
+            press(&mut editor, keys);
+            (
+                editor.active_text().to_string(),
+                editor.active_selection().clone(),
+            )
+        };
+        let counted = match keys.strip_prefix("v ") {
+            Some(key) => format!("v 3 {key}"),
+            None => format!("3 {keys}"),
+        };
+        assert_eq!(run(&counted), run(keys), "{counted}");
     }
 }
 

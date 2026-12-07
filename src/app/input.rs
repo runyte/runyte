@@ -3204,13 +3204,15 @@ impl App {
                             && *buffer == self.active().buffer
                             && selection.ranges() != self.active().selection.ranges()
                     });
-                if exclusive_moved == Some(true)
+                if let Some((_, _, origin)) = &exclusive_origin
+                    && exclusive_moved == Some(true)
                     && result.is_ok()
                     && !self.status_error
                     && !self.sequence_halted
                 {
                     let selection = super::movement::exclusive_motion_selection(
                         self.active_buffer(),
+                        origin,
                         &self.active().selection,
                     );
                     self.active_mut().replace_selection(selection);
@@ -4972,6 +4974,7 @@ impl App {
             Command::MoveDown => self.motion(Motion::Down),
             Command::MoveLineStart => self.motion(Motion::LineStart),
             Command::MoveLineEnd => self.motion(Motion::LineEnd),
+            Command::MoveLineEndDown => self.move_line_end_down(count),
             Command::MoveFirstNonWhitespace => self.motion(Motion::FirstNonWhitespace),
             // The file boundaries are the two motions that can cross an
             // arbitrary distance, so they are the two that record a jump.
@@ -5004,6 +5007,7 @@ impl App {
             Command::SelectLinesForOperator => {
                 self.select_rows_for_operator(0, count.saturating_sub(1));
             }
+            Command::SelectLinesForDelete => self.select_lines_for_delete(),
             Command::SelectLinesDownForOperator => self.select_rows_for_operator(0, count),
             Command::SelectLinesUpForOperator => self.select_rows_for_operator(count, 0),
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
@@ -5316,7 +5320,8 @@ impl App {
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
             Command::JoinSelections => self.open_prompt(PromptKind::JoinDelimiter),
-            Command::JoinLines => self.join_lines(),
+            Command::JoinLines => self.join_lines(1),
+            Command::JoinLinesDown => self.join_lines(count),
             Command::FormatTable => self.format_selected_tables(),
             Command::Search => self.open_prompt(PromptKind::Search(SearchMode::Insensitive)),
             Command::SearchRegex => self.open_prompt(PromptKind::Search(SearchMode::Regex)),
@@ -7107,6 +7112,8 @@ impl App {
                 | EditorCommand::SelectLinesForOperator
                 | EditorCommand::SelectLinesDownForOperator
                 | EditorCommand::SelectLinesUpForOperator
+                | EditorCommand::MoveLineEndDown
+                | EditorCommand::JoinLinesDown
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters

@@ -47,6 +47,7 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         }
         C::MoveLineStart
         | C::MoveLineEnd
+        | C::MoveLineEndDown
         | C::MoveFirstNonWhitespace
         | C::MoveWordForward
         | C::MoveWordBackward

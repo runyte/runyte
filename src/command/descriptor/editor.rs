@@ -93,6 +93,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
+        C::MoveLineEndDown => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::MoveLineStart | C::MoveLineEnd => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Selection],
@@ -540,7 +548,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectAll | C::CollapseSelection => ActionPolicy {
+        C::SelectAll | C::CollapseSelection | C::SelectLinesForDelete => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,
@@ -708,6 +716,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::JoinLinesDown => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
         C::HardWrap | C::Reflow | C::JoinLines | C::FormatTable => ActionPolicy {

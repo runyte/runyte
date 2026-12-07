@@ -341,7 +341,11 @@ class TodoChecks:
         self.open()
         self.invoke('toggle')
         self.assertEqual(self.read()['method'], 'view.publish')
-        self.assertNotEqual(self.child.wait(timeout=10), 0)
+        # The plugin gives up after 8 seconds. Allow more than twice that: if
+        # macOS reports the exit before waitpid() can collect it, Python 3.15
+        # takes the time already waited off the deadline a second time, so a
+        # limit of 10 seconds expired as the plugin exited.
+        self.assertNotEqual(self.child.wait(timeout=30), 0)
         self.assertEqual(self.child.stdout.read(), b'')
 
     def test_oversized_unterminated_frame_fails(self):

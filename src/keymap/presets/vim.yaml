@@ -169,8 +169,8 @@ keys:
       '0': move-line-start
       Home: move-line-start
       ^: move-first-non-whitespace
-      $: move-line-end
-      End: move-line-end
+      $: move-line-end-down
+      End: move-line-end-down
       g g: move-file-start # a count is a line number: 12gg
       G: move-last-line
       ";": repeat-find
@@ -268,21 +268,22 @@ keys:
         - {action: mode-enter, arg: insert}
         - selection-collapse-start
       # The second step takes the row's last character, or nothing on an
-      # empty row.
+      # empty row. With a count, D may take whole rows.
       D:
-        - {action: move-line-end, extend: true}
+        - {action: move-line-end-down, extend: true}
         - {action: move-right-on-line, extend: true, exclusive: true, count: none}
+        - select-lines-for-delete
         - cut-selection
         - selection-collapse
       C:
-        - {action: move-line-end, extend: true}
+        - {action: move-line-end-down, extend: true}
         - {action: move-right-on-line, extend: true, exclusive: true, count: none}
         - cut-selection-for-change
         - {action: mode-enter, arg: insert}
         - selection-collapse-start
       Y: yank-lines
       r: replace-characters
-      J: join-lines
+      J: join-lines-down
       '~': toggle-case-characters
       p: [paste-after, selection-collapse]
       P: [paste-before, selection-collapse]
@@ -438,8 +439,8 @@ keys:
       '0': {action: move-line-start, exclusive: true}
       Home: {action: move-line-start, exclusive: true}
       ^: {action: move-first-non-whitespace, exclusive: true}
-      $: [move-line-end, {action: move-right-on-line, exclusive: true, count: none}]
-      End: [move-line-end, {action: move-right-on-line, exclusive: true, count: none}]
+      $: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
+      End: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
       F: {action: find-previous-char-on-line, exclusive: true}
       T: {action: find-till-previous-char-on-line, exclusive: true}
       # An operator's last w stops at the end of its row, as in Vim.
@@ -447,6 +448,9 @@ keys:
       W: select-long-word-for-operator
     delete-pending:
       d: select-lines-for-operator
+      # A count takes rows below, whole when only blanks would be left on them.
+      $: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}, select-lines-for-delete]
+      End: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}, select-lines-for-delete]
       # As above, and a delete from indentation that leaves only blanks
       # after it deletes whole rows.
       w: select-word-for-delete

@@ -239,6 +239,7 @@ const TERMINAL: &[C] = &[
     C::MoveLeft,
     C::MoveLeftOnLine,
     C::MoveLineEnd,
+    C::MoveLineEndDown,
     C::MoveLineStart,
     C::MoveLongWordBackward,
     C::MoveLongWordEnd,

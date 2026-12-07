@@ -436,7 +436,10 @@ impl App {
                     }
                 }
                 _ => {
-                    let to_end = command == Some(EditorCommand::MoveLineEnd);
+                    let to_end = matches!(
+                        command,
+                        Some(EditorCommand::MoveLineEnd | EditorCommand::MoveLineEndDown)
+                    );
                     next.rectangle.to_end = to_end;
                     let offset = if to_end { row_end(text, row) } else { moved };
                     block::corner(text, offset, tab).map(|corner| (corner, offset, corner.column))

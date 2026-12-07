@@ -1031,10 +1031,23 @@ pub(super) fn trailing_whitespace_changes_iter(
 /// previous row, and the operand becomes linewise when nothing but spaces or
 /// tabs precede its start. The end is the target of a forward motion and the
 /// origin of a backward one. Ordinary half-open selections never pass
-/// through this projection.
-pub(super) fn exclusive_motion_selection(buffer: &Buffer, selection: &Selection) -> Selection {
+/// through this projection, nor do the ranges of `origin`, which the motion
+/// left where they were.
+pub(super) fn exclusive_motion_selection(
+    buffer: &Buffer,
+    origin: &Selection,
+    selection: &Selection,
+) -> Selection {
     let mut all_linewise = true;
     let mut adjusted = selection.transform(|range| {
+        if origin
+            .ranges()
+            .binary_search_by_key(&range.from(), |range| range.from())
+            .is_ok_and(|index| origin.ranges()[index] == range)
+        {
+            all_linewise = false;
+            return range;
+        }
         let (from, to) = (range.from(), range.to());
         let from_row = buffer.offset_to_row(from);
         let to_row = buffer.offset_to_row(to);

@@ -2,8 +2,8 @@
 
 0.5 changes custom key configuration and action names. The built-in Runyte
 preset keeps its editing keys, with new discovery and repeat commands. Runyte
-is still selection-first; the Vim-style and no-Select presets are acceptance
-fixtures, not additional shipped presets or a Vim compatibility promise.
+is still selection-first. 0.5 also ships an optional [Vim-style
+preset](vim-preset.md), which is not a Vim compatibility promise.
 
 Back up your configuration, update the affected sections below, then run
 `:config-reload`. Key-binding errors are non-fatal: rejected rules retain the

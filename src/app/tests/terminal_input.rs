@@ -618,6 +618,7 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::MoveLeft,
         C::MoveLeftOnLine,
         C::MoveLineEnd,
+        C::MoveLineEndDown,
         C::MoveLineStart,
         C::MoveLongWordBackward,
         C::MoveLongWordEnd,
