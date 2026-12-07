@@ -134,7 +134,9 @@ The last change is shared across panes for the editor session.
 
 Motions and other gestures that do not change text keep the previous change.
 Command, search and picker prompts, mouse input, platform clipboard paste, and
-undo/redo do not become repeatable changes. A macro's last inner change does;
+undo/redo do not become repeatable changes. A binding that [waits for a
+prompt](custom-key-bindings.md#action-sequences) does, with the text that was
+typed into it. So does a macro's last inner change;
 repeating a change never replaces its own recording. Replay uses the same work
 and recursion limits as macros. Directory buffers and the directory tree retain
 `.` for hidden files.

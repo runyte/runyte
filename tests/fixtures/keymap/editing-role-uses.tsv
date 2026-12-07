@@ -57,7 +57,7 @@ src/app/pane_resize.rs	begin_layout_draft	1	role adapter: public editing-role id
 src/app/picker_workflows.rs	activate_finder_target	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/presentation.rs	open_help	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/prompt_continuation.rs	discard_prompt_continuation	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
+src/app/prompt_continuation.rs	close_continued_prompt	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
 src/app/search_history.rs	binding_label	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/search_history.rs	commit_search	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/selection_history.rs	capture_selection_origin	1	role adapter: captured role identity with property-driven restoration

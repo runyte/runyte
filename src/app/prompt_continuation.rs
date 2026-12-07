@@ -22,12 +22,33 @@ pub(super) struct PromptContinuation {
     submode: Option<binding_modes::TemporaryMode>,
     pub output: Option<GrammarOutput>,
     pub description: Option<String>,
+    /// A buffer the program had edited was saved or edited by something else.
+    pub interrupted: bool,
     /// The visual block the prompt was opened from, restored with the mode so
     /// a search moves its corner rather than starting a new block.
     pub block: Option<visual_block::BlockState>,
 }
 
 impl App {
+    /// Opens the prompt of a program's step. The program waits for it when it
+    /// has steps left to run, and otherwise ends here.
+    pub(super) fn open_step_prompt(&mut self, command: EditorCommand, kind: PromptKind) {
+        if !self.executing_program || !self.grammar.steps_remain() {
+            self.open_prompt(kind);
+            return;
+        }
+        let block = self.valid_block().cloned();
+        self.open_continued_prompt(kind, command, 1);
+        // Left in place, the block would end as it does for any other prompt,
+        // with its rows replaced by one range.
+        if let Some(continuation) = self.prompt_continuation.as_mut()
+            && block.is_some()
+        {
+            continuation.block = block;
+            self.visual_block = None;
+        }
+    }
+
     /// Opens the prompt `command` reads its argument from, keeping what its
     /// program needs to go on once the prompt is accepted.
     pub(super) fn open_continued_prompt(
@@ -56,6 +77,7 @@ impl App {
             submode,
             output: None,
             description: None,
+            interrupted: false,
             block: None,
         });
     }
@@ -66,6 +88,7 @@ impl App {
 
     fn owns_prompt_continuation(&self, continuation: &PromptContinuation) -> bool {
         self.continued_prompt_open(continuation)
+            && !continuation.interrupted
             && continuation.pane == self.active_pane
             && continuation.destination == self.active().destination()
             && continuation.scope == self.key_binding_scope()
@@ -85,12 +108,29 @@ impl App {
         }
     }
 
+    /// Ends a program whose prompt nobody accepted or cancelled. What was typed
+    /// of it is no change `.` could repeat: the rest would run as commands.
     pub(super) fn discard_prompt_continuation(&mut self) {
+        if self.prompt_continuation.is_some() {
+            self.change_unit = None;
+            self.close_continued_prompt();
+        }
+    }
+
+    fn close_continued_prompt(&mut self) {
         let Some(continuation) = self.prompt_continuation.take() else {
             return;
         };
         if self.owns_prompt_continuation(&continuation) {
-            self.restore_prompt_mode(&continuation);
+            if matches!(continuation.kind, PromptKind::CursorSearch { .. }) {
+                self.restore_prompt_mode(&continuation);
+            } else {
+                // Without its program, this is an ordinary prompt.
+                if continuation.block.is_some() {
+                    self.visual_block = continuation.block;
+                }
+                self.close_prompt();
+            }
             self.leave_failed_submode();
         } else if self.continued_prompt_open(&continuation) {
             // A stale continuation may not restore a named mode from its old view.
@@ -106,7 +146,7 @@ impl App {
     }
 
     pub(super) fn cancel_prompt_continuation(&mut self) {
-        self.discard_prompt_continuation();
+        self.close_continued_prompt();
         self.reset_program_input();
     }
 
@@ -117,12 +157,45 @@ impl App {
         let continuation = self.prompt_continuation.take()?;
         if !self.owns_prompt_continuation(&continuation) {
             self.prompt_continuation = Some(continuation);
-            self.cancel_prompt_continuation();
+            self.reset_program_input();
             self.action_failed(changed);
             return None;
         }
+        // Taken so that closing the prompt does not scroll back to where it
+        // opened. The step keeps the view it previewed if it finds something.
+        self.accepted_search_preview = self.take_search_preview();
         self.restore_prompt_mode(&continuation);
         Some(continuation)
+    }
+
+    /// Accepts the prompt a step opened with [`Self::open_step_prompt`].
+    pub(super) fn accept_step_prompt(&mut self, value: String) -> Result<()> {
+        let Some(continuation) = self.take_accepted_prompt(
+            "binding cancelled: its pane or buffer changed while its prompt was open",
+        ) else {
+            return Ok(());
+        };
+        let refusal = match continuation.kind {
+            PromptKind::Search(_) if value.is_empty() => Err("search pattern is empty"),
+            PromptKind::FilterSelections { .. } if value.is_empty() => {
+                Err("filter pattern is empty")
+            }
+            _ => continuation
+                .command
+                .supplied_argument()
+                .map_or(Ok(()), |argument| argument.validate(&value)),
+        };
+        let result = match refusal {
+            Ok(()) => self.resume_prompt_continuation(continuation, value),
+            Err(reason) => {
+                self.refuse_accepted_prompt(reason);
+                Ok(())
+            }
+        };
+        // Still here when no search ran.
+        let preview = self.accepted_search_preview.take();
+        self.finish_search_preview(preview, false);
+        result
     }
 
     /// Ends a program whose prompt was accepted with text its step refuses.

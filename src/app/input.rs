@@ -963,14 +963,19 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.begin_one_command_input();
         }
+        // Something else closed the prompt a program was waiting for, such as
+        // a file opened from outside. The program may not claim this input.
+        if self.prompt_continuation.is_some() && self.mode != Mode::Command {
+            self.reset_program_input();
+        }
         self.settle_mode_selection_extent();
         self.begin_change_input(&input);
         self.capturing_change_input = true;
-        let from_prompt = self.mode == Mode::Command;
+        let from_prompt = self.mode == Mode::Command && self.prompt_continuation.is_none();
         let result = self.with_selection_action(|app| {
             let result = app.handle_input_action(input, replaying);
             // A prompt's command may finish later, so its rows stay until the
-            // next input.
+            // next input. A program that waited for the prompt has run.
             if !from_prompt {
                 app.settle_mode_selection_extent();
             }
@@ -3157,15 +3162,21 @@ impl App {
                     use crate::command::descriptor::ActionEffect;
                     d.supports_extend
                         || (!d.policy.effects.is_empty()
-                            && d.policy.effects.iter().all(|effect| {
-                                matches!(
-                                    effect,
-                                    ActionEffect::Text
-                                        | ActionEffect::Selection
-                                        | ActionEffect::Mode
-                                        | ActionEffect::Pane
-                                        | ActionEffect::View
-                                )
+                            && d.policy.effects.iter().all(|effect| match effect {
+                                ActionEffect::Text
+                                | ActionEffect::Selection
+                                | ActionEffect::Mode
+                                | ActionEffect::Pane
+                                | ActionEffect::View => true,
+                                // An edit whose prompt has been answered.
+                                ActionEffect::Prompt => {
+                                    d.policy.effects.contains(&ActionEffect::Text)
+                                        && matches!(
+                                            invocation.parameters(),
+                                            InvocationParameters::OptionalText(Some(_))
+                                        )
+                                }
+                                _ => false,
                             }))
                 });
                 let before = (observable_editor_effect && self.grammar.has_pending_hook())
@@ -5308,10 +5319,10 @@ impl App {
             Command::RotateSelectionContentsForward => self.rotate_selection_contents(true),
             Command::RotateSelectionContentsBackward => self.rotate_selection_contents(false),
             Command::KeepMatchingSelections => {
-                self.open_prompt(PromptKind::FilterSelections { keep: true })
+                self.open_step_prompt(command, PromptKind::FilterSelections { keep: true })
             }
             Command::RemoveMatchingSelections => {
-                self.open_prompt(PromptKind::FilterSelections { keep: false })
+                self.open_step_prompt(command, PromptKind::FilterSelections { keep: false })
             }
             Command::AlignSelections => self.align_selections(),
             Command::TrimSelections => self.trim_selections(),
@@ -5319,12 +5330,16 @@ impl App {
             Command::HardWrap => self.hard_wrap_selections(self.config.editor.hard_wrap_width),
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
-            Command::JoinSelections => self.open_prompt(PromptKind::JoinDelimiter),
+            Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
             Command::JoinLines => self.join_lines(1),
             Command::JoinLinesDown => self.join_lines(count),
             Command::FormatTable => self.format_selected_tables(),
-            Command::Search => self.open_prompt(PromptKind::Search(SearchMode::Insensitive)),
-            Command::SearchRegex => self.open_prompt(PromptKind::Search(SearchMode::Regex)),
+            Command::Search => {
+                self.open_step_prompt(command, PromptKind::Search(SearchMode::Insensitive))
+            }
+            Command::SearchRegex => {
+                self.open_step_prompt(command, PromptKind::Search(SearchMode::Regex))
+            }
             Command::SearchCursorForward | Command::SearchCursorBackward => {
                 self.open_cursor_search(command, count);
             }
@@ -5689,6 +5704,9 @@ impl App {
                     "Control characters are not allowed; input was not submitted",
                 ) {
                     return Ok(());
+                }
+                if self.prompt_continuation.is_some() {
+                    return self.accept_step_prompt(value);
                 }
                 if let PromptKind::IndentationPattern(setting) = kind {
                     if let Err(error) = crate::indentation::compile_pattern(&value) {
@@ -6141,7 +6159,7 @@ impl App {
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
         if self.prompt_continuation.is_some() {
-            self.cancel_prompt_continuation();
+            self.reset_program_input();
         }
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;

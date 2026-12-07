@@ -3527,6 +3527,8 @@ pub struct App {
     search: SearchQuery,
     cursor_search_backward: bool,
     prompt_continuation: Option<prompt_continuation::PromptContinuation>,
+    /// The preview of an accepted search prompt, until its search has run.
+    accepted_search_preview: Option<search_preview::SearchPreview>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -4308,6 +4310,7 @@ impl App {
             search: SearchQuery::default(),
             cursor_search_backward: false,
             prompt_continuation: None,
+            accepted_search_preview: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,

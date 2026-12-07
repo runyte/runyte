@@ -225,13 +225,19 @@ impl ActionDescriptor {
         })
     }
 
-    /// These prompts are operands of a motion, so acceptance resumes the same
-    /// bounded program. Ordinary application prompts remain terminal actions.
+    /// Accepting one of these prompts resumes the program that opened it, with
+    /// the typed text as the step's argument. Other prompts end the program.
     pub fn resumable_prompt(self) -> bool {
         matches!(
             self.id,
             CommandId::Editor(
-                EditorCommand::SearchCursorForward | EditorCommand::SearchCursorBackward
+                EditorCommand::SearchCursorForward
+                    | EditorCommand::SearchCursorBackward
+                    | EditorCommand::Search
+                    | EditorCommand::SearchRegex
+                    | EditorCommand::KeepMatchingSelections
+                    | EditorCommand::RemoveMatchingSelections
+                    | EditorCommand::JoinSelections
             )
         )
     }

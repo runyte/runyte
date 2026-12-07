@@ -1696,6 +1696,86 @@ async fn only_an_unexplained_loss_is_retained_for_the_next_attachment() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn detach_reattach_keeps_a_binding_waiting_for_its_prompt() {
+    let sandbox = TestSandbox::new();
+    fs::write(
+        sandbox.cache_dir().join("runyte/config.yaml"),
+        "lsp:\n  enable: false\nkeys:\n  bind:\n    normal:\n      F6: [{action: insert-text, arg: '<'}, search, cut-selection, {action: mode-enter, arg: normal}]\n      F7: [search, yank]\n",
+    )
+    .unwrap();
+    let Some((root, mut child, endpoint)) = serve_note(&sandbox, Some("one two one\n")).await
+    else {
+        return;
+    };
+
+    let (mut first, _welcome) = connect_interactive_when_available(&endpoint, geometry()).await;
+    next_idle_frame(&mut first).await;
+    let _ = send_input(&mut first, KeyStroke::plain(KeyCode::Function(6))).await;
+    let typed = send_input(&mut first, KeyStroke::plain(KeyCode::Char('o'))).await;
+    wait_for_editor_frame(&mut first, typed, "opening the prompt", |frame| {
+        editor_frame_text(frame).contains("<one two one")
+    })
+    .await;
+    assert_eq!(detach(&mut first, "detaching at the prompt").await, None);
+
+    // Another size, and then a client that is lost rather than detached.
+    let mut narrow = geometry();
+    for area in [
+        &mut narrow.screen,
+        &mut narrow.editor,
+        &mut narrow.status,
+        &mut narrow.message,
+    ] {
+        area.width = 50;
+    }
+    let (mut second, _welcome) = connect_interactive_when_available(&endpoint, narrow).await;
+    next_idle_frame(&mut second).await;
+    let typed = send_input(&mut second, KeyStroke::plain(KeyCode::Char('n'))).await;
+    wait_for_editor_frame(&mut second, typed, "typing after a reattach", |frame| {
+        frame.editor.status.interaction_line.ends_with("search: on")
+    })
+    .await;
+    drop(second);
+
+    let (mut third, _welcome) = connect_interactive_when_available(&endpoint, geometry()).await;
+    next_idle_frame(&mut third).await;
+    let _ = send_input(&mut third, KeyStroke::plain(KeyCode::Char('e'))).await;
+    let accepted = send_input(&mut third, KeyStroke::plain(KeyCode::Enter)).await;
+    wait_for_editor_frame(&mut third, accepted, "accepting the prompt", |frame| {
+        editor_frame_text(frame).contains("< two ")
+    })
+    .await;
+    let undone = send_input(&mut third, KeyStroke::plain(KeyCode::Char('u'))).await;
+    wait_for_editor_frame(&mut third, undone, "undoing the binding", |frame| {
+        let text = editor_frame_text(frame);
+        text.contains("one two one") && !text.contains('<')
+    })
+    .await;
+
+    // A binding waiting for its prompt does not hold up the host either.
+    let _ = send_input(&mut third, KeyStroke::plain(KeyCode::Function(7))).await;
+    let typed = send_input(&mut third, KeyStroke::plain(KeyCode::Char('o'))).await;
+    wait_for_editor_frame(&mut third, typed, "waiting as the host stops", |frame| {
+        frame.editor.status.interaction_line.ends_with("search: o")
+    })
+    .await;
+    let mut control = LocalClient::connect(&endpoint, geometry(), false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut control).await,
+        HostResponse::Welcome { .. }
+    ));
+    shutdown(&mut control, ClientRequest::Shutdown).await;
+    let status = tokio::task::spawn_blocking(move || child.0.take().unwrap().wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(status.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// The framed handshake a bundled interactive client sends, for fixtures that
 /// have to misbehave at the socket in a way `LocalClient` will not.
 fn interactive_hello(endpoint: &LocalEndpoint, geometry: FrameGeometry) -> Vec<u8> {

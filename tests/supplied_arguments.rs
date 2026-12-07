@@ -38,9 +38,13 @@ fn shared_mode_guide_examples_compile_together() {
 }
 
 #[test]
-fn prompt_ownership_and_background_work_remain_last_only() {
+fn other_prompts_and_background_work_remain_last_only() {
     for step in [
-        "search",
+        "open-command-palette",
+        "search-workspace",
+        "rename-symbol",
+        "terminal-rename",
+        "file-picker",
         "{action: search-workspace, arg: abc}",
         "{action: macro-replay, arg: a}",
     ] {
@@ -49,7 +53,38 @@ fn prompt_ownership_and_background_work_remain_last_only() {
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
-        assert!(!compiled.errors.is_empty(), "{step}");
+        assert!(
+            compiled
+                .errors
+                .iter()
+                .any(|error| error.contains("must end every program path")),
+            "{step}: {:?}",
+            compiled.errors
+        );
+    }
+}
+
+#[test]
+fn search_filter_and_join_prompts_take_steps_after_them() {
+    for step in [
+        "search",
+        "search-regex",
+        "search-cursor-forward",
+        "selections-keep-matching",
+        "selections-remove-matching",
+        "join-selections",
+    ] {
+        for steps in [
+            format!("[{step}, yank]"),
+            format!("[{step}, {step}, yank]"),
+            format!("[{{if: selection-has-text, then: [{step}], else: []}}, yank]"),
+        ] {
+            let config: Config =
+                serde_yaml::from_str(&format!("keys: {{bind: {{normal: {{F6: {steps}}}}}}}"))
+                    .unwrap();
+            let compiled = configured::compile_configuration(&config, default_keymap());
+            assert!(compiled.errors.is_empty(), "{steps}: {:?}", compiled.errors);
+        }
     }
 }
 

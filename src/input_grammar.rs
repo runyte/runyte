@@ -527,6 +527,22 @@ impl ActiveGrammar {
             .is_some_and(|program| std::mem::take(&mut program.hook_ready))
     }
 
+    /// Whether the running program has steps after the current one, including
+    /// those of the hook that would follow it.
+    pub(crate) fn steps_remain(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar.program.as_ref().is_some_and(|program| {
+            if program.framed {
+                program
+                    .frames
+                    .iter()
+                    .any(|(body, next)| *next < body.steps().len())
+            } else {
+                program.next < program.program.steps().len()
+            }
+        })
+    }
+
     pub(crate) fn has_pending_hook(&self) -> bool {
         let Self::Runyte(grammar) = self;
         grammar

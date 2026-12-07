@@ -262,7 +262,9 @@ decision revises an earlier one, the earlier entry says so.
     `search` and `search-regex` remain last-only decision actions; accepting
     enters Select and their descriptors include Mode. Stage 5 supplied search
     arguments allow synchronous composition. Resuming a program after an
-    interactive prompt is outside 0.5.
+    interactive prompt is outside 0.5. Amended after 0.5 by
+    [#179](https://github.com/runyte/runyte/issues/179): a program resumes
+    after the search prompts and the prompts that filter or join selections.
 31. **Native media splits follow 0.5 (2026-11-27, delegated by the maintainer).**
     `media-back`, `media-move-up` and `media-move-down` remain documented
     decision actions. Their fit, page and native-selection conditions belong
@@ -1478,6 +1480,12 @@ The register-writing delete-pending example uses `cut-selection`, the existing
 atomic delete-and-yank action. `delete-selection` intentionally discards text
 without writing a register (decision 37).
 
+Amendment (after 0.5, [#179](https://github.com/runyte/runyte/issues/179)): a
+prompt that a program can resume after no longer terminates before the hook. The
+hook runs once such a prompt is accepted, under the same-mode rule above, and
+cancelling the prompt skips it. Other prompts and background paths still
+terminate before the hook.
+
 
 ### Decision 64 — repeat-last-change units (2026-11-28)
 
@@ -1495,6 +1503,10 @@ Replay is one undo group, uses the macro work budget and recursion guard, and
 never records itself. A macro wrapper is not a change, but its last inner change
 is recorded. Prompt, picker and search-prompt units, mouse input, platform
 clipboard paste, undo/redo and no-text-change units are excluded.
+
+Amendment (after 0.5, [#179](https://github.com/runyte/runyte/issues/179)): a
+binding that resumed after a prompt is a change unit, and replays the text that
+was typed.
 
 The Runyte preset binds `.` in modal text modes. Directory buffers and the tree
 keep their direct hidden-files binding. This deliberately differs from Helix's

@@ -1751,10 +1751,10 @@ mod tests {
             "join-selections",
             "selections-keep-matching",
         ] {
-            assert!(row(name).contains("| last unless `arg` |"), "{}", row(name));
+            assert!(row(name).contains("| any |"), "{}", row(name));
         }
         assert!(
-            row("terminal-rename").contains("| optional text |"),
+            row("terminal-rename").contains("| optional text | last unless `arg` |"),
             "{}",
             row("terminal-rename")
         );
