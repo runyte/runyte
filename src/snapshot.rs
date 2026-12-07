@@ -725,7 +725,8 @@ pub enum TextRunKind {
         scope: Option<Scope>,
         diagnostic: Option<Severity>,
         directory: bool,
-        /// This run contains display-only markers for buffer whitespace.
+        /// This run contains display-only markers for buffer whitespace, or a
+        /// carriage return that is not part of a line ending.
         whitespace: bool,
         /// Which of a Git list's two line counts this run stands in, so
         /// a frontend can paint it in the palette Git changes already use.
@@ -1827,8 +1828,8 @@ impl App {
                     }
                 }
                 let whitespace = offset.is_some()
-                    && self.config.editor.render_whitespace
-                    && matches!(atom.ch, ' ' | '\t');
+                    && (atom.ch == '\r'
+                        || self.config.editor.render_whitespace && matches!(atom.ch, ' ' | '\t'));
                 let kind = offset.and_then(&label_at).map_or_else(
                     || TextRunKind::Text {
                         role,
@@ -1852,6 +1853,8 @@ impl App {
                     } else {
                         " ".repeat(atom.width)
                     }
+                } else if atom.ch == '\r' {
+                    crate::grapheme::RETURN.chars().take(atom.width).collect()
                 } else if whitespace {
                     "·".to_owned()
                 } else {
@@ -1976,8 +1979,8 @@ impl App {
             let scope = scope_at(row_start + col);
             let diagnostic = flagged_at(row_start + col);
             let count = counts.as_ref().and_then(|columns| columns.kind_at(col));
-            let whitespace =
-                self.config.editor.render_whitespace && matches!(character, ' ' | '\t');
+            let whitespace = character == '\r'
+                || self.config.editor.render_whitespace && matches!(character, ' ' | '\t');
             if (role != current_role
                 || scope != current_scope
                 || diagnostic != current_diagnostic
@@ -2021,7 +2024,11 @@ impl App {
                 if width > remaining {
                     break;
                 }
-                current.push(if whitespace { '·' } else { character });
+                if character == '\r' {
+                    current.push_str(crate::grapheme::RETURN);
+                } else {
+                    current.push(if whitespace { '·' } else { character });
+                }
                 visual_col += width;
             }
             drawn_end = col + 1;

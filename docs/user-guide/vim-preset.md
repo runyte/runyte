@@ -73,20 +73,60 @@ The modes are `NORMAL`, `VISUAL`, `V-LINE`, `V-BLOCK`, `INSERT` and `REPLACE`.
 | View and jumps | `zz zt zb Ctrl-e Ctrl-y Ctrl-o gd gr` |
 | Files | `ZZ ZQ` |
 
-In Normal mode, `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as
-words, and cross rows that hold only spaces or tabs. So do `b` and `B` after
-an operator: `db` from the start of a row onto an empty row deletes that row,
-and `cb` there replaces it. Visual mode keeps Runyte's word walk for `w`,
-`W`, `b` and `B`, which steps over empty rows.
+`h`, `l`, Left and Right stay within the row in Normal mode, in Visual mode
+and after an operator, and a count that goes further stops at the row's edge.
+`dl` on a row's last character deletes it. When the motion cannot move, the
+operator runs on nothing, as in Vim: `dh` at a row's first column changes
+nothing, and `ch` there, or `cl` on an empty row, enters Insert mode. The same
+holds for `0` and `^`, and for `$`, `D` and `C` on an empty row.
+
+A change of whole rows, such as `cc`, `S`, `cj`, `cip` or `Vc`, leaves one
+empty row to type on and yanks the rows as lines. It also removes the first
+row's indentation, as Vim does with `autoindent` off.
+
+A final line break ends the last row, so in Normal mode, in Visual mode and
+after an operator the cursor does not move onto the empty row shown after it:
+`j` stops on the last row, and `dd` there leaves the cursor on the row above.
+
+Cancelling `:`, or another prompt opened from Visual mode such as a rename,
+returns to Normal mode with the cursor at the start of the selection, as in
+Vim. `gv` selects the area again. A command run from the prompt still gets the
+selection.
+
+After an operator, `j`, `k`, Down and Up take whole rows. With no row to move to,
+the command fails and changes nothing, as in Vim: `dj` on the last row, `dk` on
+the first, or `2dd`, `2S` or `2Y` on the last. A count that can move at all stops
+at the first or last row. With several cursors the command fails only when
+none of them can move; otherwise those that cannot are removed.
+
+`.` repeats the last change command, even one that changed nothing: after an
+`x` on an empty row it repeats the `x`, not the change before it. A command
+that failed, such as an operator whose motion found nothing, is not repeated,
+and a repeat that fails does not type the change's text. A count on `.`
+replaces the count the change was given, before the operator or before the
+motion, and later repeats keep it: `d2w3..` deletes two, three and three words.
+After a Visual change the count is ignored.
+
+`w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
+cross rows that hold only spaces or tabs. In Visual mode they reach the same
+place as in Normal mode, and the selection includes the character under the
+cursor: `v w d` on `foo bar` leaves `ar`. A Visual selection that ends on an
+empty row, whichever motion reached it, includes that row's line break when it
+is deleted, changed, yanked or replaced. After an operator, `b` and `B` also
+stop on empty rows: `db` from the start of a row onto an empty row deletes
+that row, and `cb` there replaces it.
 
 `e`, `E`, `ge` and `gE` reach the same place in Normal mode, in Visual mode
 and after an operator, so `de` deletes through the word end even when it lies
-on a later row. The word motions and the operators' `w` read words as Vim
-does: a carriage return inside a row, a vertical tab, a form feed and a
-next-line character (U+0085) are punctuation, and a zero-width space is
-blank, where Runyte's preset reads the first four as whitespace and the last
-as punctuation. Visual-mode `w`, `W`, `b` and `B` and the word objects `iw`,
-`aw`, `iW` and `aW` still read words Runyte's way.
+on a later row. An operator's `e` or `E` with no word end left to reach still
+takes the character under the cursor, so `de` on the last character of the
+text deletes it and `ce` changes it; on an empty last row there is no
+character to take, and the operator is cancelled. The word motions and the
+operators' `w` read words as Vim does: a carriage return inside a row, a
+vertical tab, a form feed and a next-line character (U+0085) are punctuation,
+and a zero-width space is blank, where Runyte's preset reads the first four as
+whitespace and the last as punctuation. The word objects `iw`, `aw`, `iW` and
+`aW` still read words Runyte's way.
 
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,
@@ -116,6 +156,12 @@ take `w` as Vim does under an operator:
   of `foo` on rows `foo` and `bar` deletes both rows. `y2w` there yanks the
   same text as characters, as Vim does.
 
+`>` and `<` shift rows as Vim does with `shiftwidth` equal to `tabstop`:
+`editor.tab_width` is both, and `editor.indent` takes the place of `expandtab`.
+Each row's indentation is measured in columns and rewritten whole in that style.
+A count in Visual is the number of levels: `V3>` shifts three. An operator's
+count goes to its motion or object, so `3>>` shifts three rows by one level.
+
 #### Visual-block
 
 `Ctrl-v` selects a rectangle of display columns. Runyte draws it as one
@@ -137,17 +183,37 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **The cursor is a selection.** In Normal mode the cursor is a one-character
   selection, and the multiple-selection keys of the Runyte preset still work.
   Visual-block is shown as one selection per row.
+- **`l` in Visual mode stops on the row's last character.** Vim's moves one
+  further, onto the line break, so there `v l d` on a row's last character also
+  joins the next row; here it deletes only that character.
+- **An empty last row needs its own line break.** In text with no final line
+  break, such as a new buffer, Enter at the end opens an empty row. The cursor
+  can stay there after `Esc`, but once it has left, `j` and `G` stop on the row
+  above, because the break that Enter typed is now the text's final one. Vim
+  still counts that row.
+- **Down or a click in Insert mode reaches the empty row** shown after a final
+  line break. After `Esc` the cursor is still there, and the row acts as an empty
+  last row does in Vim: typing starts a new last row, and `dd` removes the final
+  line break.
+- **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
+  or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
   `:normal`, `:s` and `:g` are not available.
 - **Search uses Runyte's regular expressions**, the syntax of the Rust
   `regex` crate, not Vim's magic patterns.
 - **`=` reindents from syntax.** It uses syntax-tree indentation queries for
   Rust, JSON and Python. For other text it keeps each row's indentation rather
-  than copying the previous row's.
+  than copying the previous row's. Where it cannot run, as in plain text, it
+  fails with a message: the cursor goes to the first row, and `.` does not
+  repeat it.
 - **`%` and the pair objects use a bounded text scan** without a syntax tree:
   quoted delimiters count as delimiters and escaped delimiters are skipped.
   The `it`/`at` tag scanner is bounded too; its limits are listed in the
   [action reference](actions-reference.md).
+- **Most rows decide a file's line endings.** Vim reads a file as `dos` only
+  when every row ends in CRLF. Runyte does so when
+  [most rows](files-and-buffers.md#line-endings) do, so a single LF row does
+  not show `^M` on all the others.
 - **No named marks.** `'` and `` ` `` are not bound, and `m` keeps Runyte's
   match and surround menu (`m m` jumps to the matching bracket). `gv` and `gi` use
   positions the buffer keeps for them, which follow edits: an insert earlier

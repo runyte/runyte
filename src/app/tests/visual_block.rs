@@ -71,6 +71,22 @@ fn block_mode_projects_one_half_open_range_per_row_with_the_head_primary() {
 }
 
 #[test]
+fn extending_to_line_ends_starts_at_the_left_edge_and_keeps_it() {
+    let mut app = editor("abcdef\nabcdef\nabcd\n", 3);
+    keys(&mut app, "Ctrl-v j h");
+    assert_eq!(ranges(&app), [(4, 2), (11, 9)]);
+    app.execute_editor_command(EditorCommand::BlockExtendLineEnd)
+        .unwrap();
+    assert_eq!(app.mode_display_name(), "V-BLOCK");
+    assert_eq!(ranges(&app), [(2, 6), (9, 13)]);
+    // The edge follows each row's end from here, as after `$`.
+    keys(&mut app, "j");
+    assert_eq!(ranges(&app), [(2, 6), (9, 13), (16, 18)]);
+    keys(&mut app, "k k");
+    assert_eq!(ranges(&app), [(2, 6)]);
+}
+
+#[test]
 fn a_foreign_selection_change_starts_a_new_rectangle_from_the_primary_range() {
     let mut app = editor("abcdef\nabcdef\nabcdef\n", 0);
     keys(&mut app, "Ctrl-v j l");
@@ -104,6 +120,7 @@ fn block_edits_fail_outside_a_block_without_changing_text_or_registers() {
         EditorCommand::BlockYank,
         EditorCommand::BlockInsert,
         EditorCommand::BlockSwitchCorner,
+        EditorCommand::BlockExtendLineEnd,
         EditorCommand::BlockIndent,
     ] {
         app.execute_editor_command(command).unwrap();
@@ -116,6 +133,19 @@ fn block_edits_fail_outside_a_block_without_changing_text_or_registers() {
         assert!(!app.registers.contains_key(&'"'));
         assert_eq!(app.mode, Mode::Normal);
     }
+}
+
+#[test]
+fn extending_to_line_ends_past_a_limit_keeps_the_previous_block() {
+    let mut app = editor(&format!("x{}\n", "\t".repeat(8_000)).repeat(20), 0);
+    app.config.editor.tab_width = 8;
+    keys(&mut app, "Ctrl-v G");
+    assert_eq!(app.active().selection.len(), 20, "{}", app.status);
+    let before = app.active().selection.clone();
+    keys(&mut app, "D");
+    assert!(app.status_error, "{}", app.status);
+    assert_eq!(app.active().selection, before);
+    assert!(app.valid_block().is_some());
 }
 
 #[test]
@@ -419,9 +449,81 @@ fn scrolling_and_the_ruler_follow_the_drawn_block_caret() {
 #[test]
 fn paste_bounds_count_crlf_terminators_as_single_breaks() {
     use crate::app::visual_block::normalized_size;
-    assert_eq!(normalized_size(""), (0, 0));
-    assert_eq!(normalized_size("ab\ncd"), (5, 1));
+    assert_eq!(normalized_size("", false), (0, 0));
+    assert_eq!(normalized_size("ab\ncd", false), (5, 1));
     // Each CRLF pair reads as one line feed; a lone CR stays a character.
-    assert_eq!(normalized_size("ab\r\ncd\r\n"), (6, 2));
-    assert_eq!(normalized_size("a\rb\n\r"), (5, 1));
+    assert_eq!(normalized_size("ab\r\ncd\r\n", false), (6, 2));
+    assert_eq!(normalized_size("ab\r\ncd\r\n", true), (8, 2));
+    assert_eq!(normalized_size("a\rb\n\r", false), (5, 1));
+}
+
+#[test]
+fn putting_lines_from_an_lf_buffer_over_a_block_leaves_a_buffer_without_a_break_lf() {
+    for linewise in [true, false] {
+        let mut app = editor("xy", 0);
+        app.registers.insert(
+            '"',
+            Register {
+                text: "ab\r\ncd\r\n".to_owned(),
+                linewise,
+                literal_returns: true,
+                ..Register::default()
+            },
+        );
+        keys(&mut app, "Ctrl-v p");
+        let buffer = app.active_buffer();
+        assert_eq!(
+            buffer.text().line_ending(),
+            Some(crate::text::LineEnding::Lf),
+            "{:?}",
+            text(&app)
+        );
+        assert!(text(&app).contains("ab\r\ncd\r"), "{:?}", text(&app));
+    }
+}
+
+#[test]
+fn a_block_that_empties_an_unterminated_last_row_stays_on_it_beside_another_pane() {
+    for (other, other_row) in [(1, 0), (3, 1), (4, 1)] {
+        for (source, expected, row) in [
+            ("Ctrl-v h c X Esc", "ab\nX", 1),
+            ("Ctrl-v k h c X Esc", "X\nX", 0),
+            ("Ctrl-v h d", "ab\n", 1),
+            ("Ctrl-v h d p", "ab\ncd", 1),
+            ("Ctrl-v h d u", "ab\ncd", 1),
+            ("Ctrl-v h d u Ctrl-r", "ab\n", 1),
+        ] {
+            let context = format!("{source} beside {other}");
+            let mut app = editor("ab\ncd", 4);
+            let first = app.active_pane;
+            app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
+            let second = app.active_pane;
+            app.replace_active_selection(Selection::point(other));
+            app.activate_pane(first);
+            app.replace_active_selection(Selection::point(4));
+            keys(&mut app, source);
+            assert_eq!(text(&app), expected, "{context}");
+            let buffer = app.active_buffer();
+            for (pane, row) in [(first, row), (second, other_row)] {
+                let caret = app.panes[&pane].head();
+                assert!(caret <= buffer.len_chars(), "{context}");
+                assert_eq!(buffer.offset_to_row(caret), row, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn another_pane_pastes_on_the_row_a_block_emptied() {
+    let mut app = editor("ab\ncd", 4);
+    let first = app.active_pane;
+    app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
+    let second = app.active_pane;
+    app.replace_active_selection(Selection::point(4));
+    app.activate_pane(first);
+    app.replace_active_selection(Selection::point(4));
+    keys(&mut app, "Ctrl-v h d");
+    app.activate_pane(second);
+    keys(&mut app, "p");
+    assert_eq!(text(&app), "ab\ncd");
 }

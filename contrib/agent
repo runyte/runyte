@@ -1,0 +1,426 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+#
+# Coordination for agents working on this repository: one build at a time,
+# a target directory per worktree, and reusable worktree slots. See "Parallel
+# agent work" in AGENTS.md.
+#
+#   contrib/agent init [--force]       measure this machine, write .agents/machine.env
+#   contrib/agent status               settings, build-lock holder, and slots
+#   contrib/agent slot N BRANCH [BASE] claim slot N on a new BRANCH from BASE (dev)
+#   contrib/agent release N            free slot N; delete its branch if merged
+#   contrib/agent cargo ARGS...        run cargo under the build lock
+#
+# Locks use Perl's flock, which macOS and Linux both provide: the kernel
+# releases a lock when its holder dies, so no lock ever needs breaking.
+set -eu
+
+die() {
+    printf 'agent: %s\n' "$*" >&2
+    exit 1
+}
+
+command -v git >/dev/null 2>&1 || die "git is required"
+command -v perl >/dev/null 2>&1 || die "perl is required for the build lock"
+root=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+[ -n "$root" ] || die "run this inside a Runyte checkout or one of its worktrees"
+agents=$root/.agents
+settings=$agents/machine.env
+self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
+
+# Every worktree runs the main checkout's copy, so a branch from an older dev
+# cannot apply older rules. Set RUNYTE_AGENT_SELF=1 to run another copy.
+if [ -z "${RUNYTE_AGENT_SELF:-}" ] && [ -f "$root/contrib/agent" ]; then
+    main_copy=$(cd "$root/contrib" && pwd -P)/agent
+    if [ "$self" != "$main_copy" ]; then
+        RUNYTE_AGENT_SELF=1 exec /bin/sh "$main_copy" "$@"
+    fi
+fi
+export RUNYTE_AGENT_SELF=1
+
+# Prints the Perl program that runs a command while holding an exclusive
+# lock on a file:
+#   perl -e "$(runner)" LOCK WAIT_SECONDS DESCRIPTION COMMAND...
+# The lock's descriptor is close-on-exec, so nothing the command starts can
+# keep the lock. The command runs in its own process group with stdin from
+# /dev/null; INT, TERM and HUP sent to the runner stop the whole group. A
+# watchdog kills the group when the runner dies without finishing. Either way
+# the lock is held until nothing is left in the group; a process that started
+# a session of its own is outside it and may run on.
+runner() {
+    cat <<'PERL'
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use POSIX qw(:sys_wait_h :signal_h setpgid _exit);
+
+sub fail { print STDERR "agent: @_\n"; exit 1 }
+
+my ($lock, $wait, $me, @command) = @ARGV;
+my $owner = "$lock.owner";
+open(my $handle, '>>', $lock) or fail("cannot open $lock: $!");
+
+sub holder {
+    open(my $file, '<', $owner) or return 'an unknown process';
+    local $/;
+    my $text = <$file> // '';
+    $text =~ s/\s+\z//;
+    return $text eq '' ? 'an unknown process' : $text;
+}
+
+if (!flock($handle, LOCK_EX | LOCK_NB)) {
+    print STDERR "agent: waiting for $lock, held by ", holder(), "\n";
+    my $acquired = $wait > 0 && eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm $wait;
+        my $ok = flock($handle, LOCK_EX);
+        alarm 0;
+        $ok;
+    };
+    fail("gave up after waiting $wait s for $lock") unless $acquired;
+}
+if (open(my $file, '>', $owner)) {
+    print $file "$me (pid $$)\n";
+    close $file;
+}
+
+# Signals wait until the handlers below exist, so none can kill the runner
+# while the command runs on.
+my $blocked = POSIX::SigSet->new(SIGINT, SIGTERM, SIGHUP);
+my $previous = POSIX::SigSet->new;
+sigprocmask(SIG_BLOCK, $blocked, $previous);
+pipe(my $alive_read, my $alive_write) or fail("cannot create a pipe: $!");
+
+my $pid = fork() // fail("cannot fork: $!");
+if ($pid == 0) {
+    setpgid(0, 0);
+    $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP QUIT PIPE);
+    sigprocmask(SIG_SETMASK, $previous);
+    open(STDIN, '<', '/dev/null');
+    { no warnings 'exec'; exec { $command[0] } @command; }
+    print STDERR "agent: cannot run $command[0]: $!\n";
+    _exit(127);
+}
+setpgid($pid, $pid);
+
+# Waits until no process is left in the build's group, for at most 30 s.
+sub await_group {
+    my $until = time + 30;
+    select(undef, undef, undef, 0.1) while kill(0, -$pid) && time < $until;
+}
+
+# The watchdog keeps a copy of the lock in a process group of its own, which
+# no signal meant for the caller or the build reaches, and ignores every
+# signal it can. When the runner dies without saying the build finished, it
+# kills the build's group and holds the lock until the group is gone.
+my $watchdog = fork() // do { kill 'KILL', -$pid; fail("cannot fork: $!") };
+if ($watchdog == 0) {
+    setpgid(0, 0);
+    {
+        no warnings;
+        for my $name (keys %SIG) {
+            next if $name =~ /^(?:KILL|STOP|CHLD|CLD|__WARN__|__DIE__)$/;
+            $SIG{$name} = 'IGNORE';
+        }
+    }
+    sigprocmask(SIG_SETMASK, $previous);
+    close $alive_write;
+    open(STDIN, '<', '/dev/null');
+    open(STDOUT, '>', '/dev/null');
+    open(STDERR, '>', '/dev/null');
+    my $word = '';
+    sysread($alive_read, $word, 4);
+    if ($word ne 'done') {
+        kill 'KILL', -$pid;
+        await_group();
+    }
+    _exit(0);
+}
+close $alive_read;
+
+my %number = (HUP => 1, INT => 2, TERM => 15);
+my ($signal, $deadline);
+for my $name (keys %number) {
+    $SIG{$name} = sub {
+        $signal //= $name;
+        kill 'TERM', -$pid;
+        $deadline //= time + 10;
+    };
+}
+sigprocmask(SIG_SETMASK, $previous);
+
+my $status;
+while (1) {
+    my $reaped = waitpid($pid, WNOHANG);
+    if ($reaped == $pid) { $status = $?; last }
+    if ($reaped < 0) { $status = 1 << 8; last }
+    if (defined $deadline && time >= $deadline) {
+        kill 'KILL', -$pid;
+        undef $deadline;
+    }
+    select(undef, undef, undef, 0.2);
+}
+if (defined $signal) {
+    # Nothing left in the build's group may run on unlocked.
+    kill 'KILL', -$pid;
+    await_group();
+} else {
+    local $SIG{PIPE} = 'IGNORE';
+    syswrite($alive_write, 'done');
+}
+close $alive_write;
+waitpid($watchdog, 0);
+unlink $owner;
+exit(128 + $number{$signal}) if defined $signal;
+exit(WIFEXITED($status) ? WEXITSTATUS($status) : 128 + WTERMSIG($status));
+PERL
+}
+
+# Prints the holder of a lock, or nothing when it is free.
+lock_holder() {
+    perl -MFcntl=:flock -e '
+        open(my $h, ">>", $ARGV[0]) or exit 0;
+        exit 0 if flock($h, LOCK_EX | LOCK_NB);
+        open(my $o, "<", "$ARGV[0].owner") or do { print "an unknown process\n"; exit 0 };
+        local $/; my $t = <$o> // ""; print($t eq "" ? "an unknown process\n" : $t);
+    ' "$1"
+}
+
+load_settings() {
+    [ -f "$settings" ] ||
+        die "$settings is missing: run 'contrib/agent init' and agree its values with the person"
+    # shellcheck disable=SC1090
+    . "$settings"
+    for name in RUNYTE_AGENT_JOBS RUNYTE_AGENT_TEST_THREADS RUNYTE_AGENT_SLOTS \
+        RUNYTE_AGENT_LOCK_WAIT; do
+        eval "value=\${$name:-}"
+        case $value in
+        '' | *[!0-9]*) die "$name in $settings must be a whole number" ;;
+        esac
+        [ "$name" = RUNYTE_AGENT_LOCK_WAIT ] || [ "$value" -ge 1 ] ||
+            die "$name in $settings must be at least 1"
+    done
+    [ -n "${RUNYTE_AGENT_DEBUG:-}" ] || die "RUNYTE_AGENT_DEBUG is not set in $settings"
+    [ -n "${RUNYTE_AGENT_LOCK:-}" ] || die "RUNYTE_AGENT_LOCK is not set in $settings"
+}
+
+init() {
+    if [ -f "$settings" ] && [ "${1:-}" != --force ]; then
+        die "$settings exists; edit it, or pass --force to measure again"
+    fi
+    cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
+    if [ -r /proc/meminfo ]; then
+        memory_gb=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo)
+    else
+        memory_gb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 4294967296) / 1073741824))
+    fi
+    disk_gb=$(df -Pk "$root" | awk 'NR == 2 { print int($4 / 1048576) }')
+    tmp_kind=disk
+    if [ -r /proc/mounts ] && awk '$2 == "/tmp" && $3 == "tmpfs" { found = 1 } END { exit !found }' /proc/mounts; then
+        tmp_kind=memory
+    fi
+
+    # Half the cores, and no more than one job per 3 GB of memory: linking the
+    # test binaries is what runs a machine out of memory.
+    jobs=$((cores / 2))
+    [ $((memory_gb / 3)) -lt "$jobs" ] && jobs=$((memory_gb / 3))
+    [ "$jobs" -ge 1 ] || jobs=1
+    slots=2
+    [ "$disk_gb" -ge 100 ] || slots=1
+    runtime=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}
+
+    mkdir -p "$agents"
+    cat >"$settings" <<EOF
+# Agent build settings for this machine, written by 'contrib/agent init' on
+# $(date '+%Y-%m-%d'). Measured: $cores cores, $memory_gb GB of memory, $disk_gb GB of free disk;
+# /tmp is backed by $tmp_kind. In a container these may be the host's figures.
+# Adjust the values to leave room for the person's own work. This file is
+# sourced by contrib/agent as shell.
+
+# Parallel cargo jobs for the one build that runs at a time.
+RUNYTE_AGENT_JOBS=$jobs
+# Test threads for that build's test run.
+RUNYTE_AGENT_TEST_THREADS=$jobs
+# Worktree slots under .agents/worktrees. Each worktree, and the main
+# checkout, has its own target directory under .agents/target, so this
+# bounds disk use.
+RUNYTE_AGENT_SLOTS=$slots
+# Debug information in agent builds. line-tables-only keeps line numbers in
+# backtraces with much smaller binaries; use full to run a debugger.
+RUNYTE_AGENT_DEBUG=line-tables-only
+# The build lock, shared by all of this user's sessions on this machine.
+RUNYTE_AGENT_LOCK=${runtime%/}/runyte-agent-build.lock
+# Seconds to wait for the build lock before giving up.
+RUNYTE_AGENT_LOCK_WAIT=3600
+# Where /tmp lives: when it is memory, scratch files there use memory.
+RUNYTE_AGENT_TMP=$tmp_kind
+EOF
+    printf 'agent: wrote %s:\n\n' "$settings"
+    cat "$settings"
+}
+
+slot_dir() {
+    case ${1:-} in
+    '' | *[!0-9]*) die "a slot is a number from 1 to $RUNYTE_AGENT_SLOTS" ;;
+    esac
+    [ "$1" -ge 1 ] && [ "$1" -le "$RUNYTE_AGENT_SLOTS" ] ||
+        die "slot $1 does not exist; RUNYTE_AGENT_SLOTS is $RUNYTE_AGENT_SLOTS"
+    printf '%s/worktrees/slot-%s' "$agents" "$1"
+}
+
+# True when $1 is the top of one of this repository's worktrees, so git run
+# there cannot fall through to the main checkout.
+is_worktree() {
+    [ -d "$1" ] || return 1
+    top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
+    [ "$top" = "$(cd "$1" && pwd -P)" ]
+}
+
+# True when the worktree $1 is in the middle of a rebase or bisect.
+in_operation() {
+    (cd "$1" && for state in rebase-merge rebase-apply BISECT_LOG; do
+        [ ! -e "$(git rev-parse --git-path "$state")" ] || exit 0
+    done && exit 1)
+}
+
+slot_state() {
+    dir=$1
+    if [ ! -e "$dir" ]; then
+        echo 'not created'
+    elif ! is_worktree "$dir"; then
+        echo "not a worktree: inspect $dir"
+    elif branch=$(git -C "$dir" symbolic-ref -q --short HEAD); then
+        echo "in use on $branch"
+    elif [ -n "$(git -C "$dir" status --porcelain)" ]; then
+        echo 'detached with uncommitted changes: inspect it'
+    elif in_operation "$dir"; then
+        echo 'detached in a rebase or bisect: inspect it'
+    else
+        echo free
+    fi
+}
+
+status() {
+    load_settings
+    printf 'settings: %s\n' "$settings"
+    sed -n 's/^\(RUNYTE_AGENT_[A-Z_]*=.*\)/  \1/p' "$settings"
+    printf 'targets:  %s\n' "$agents/target"
+    for target in "$agents"/target/*; do
+        if [ -d "$target" ]; then
+            du -sk "$target" |
+                awk -v name="${target##*/}" '{ printf "  %s: %.1f GB\n", name, $1 / 1048576 }'
+        fi
+    done
+    holder=$(lock_holder "$RUNYTE_AGENT_LOCK")
+    printf 'build:    %s\n' "${holder:-idle}"
+    printf 'slots:\n'
+    n=1
+    while [ "$n" -le "$RUNYTE_AGENT_SLOTS" ]; do
+        printf '  slot-%s: %s\n' "$n" "$(slot_state "$agents/worktrees/slot-$n")"
+        n=$((n + 1))
+    done
+}
+
+# Claiming and releasing hold a per-slot lock, so two agents cannot take the
+# same slot at once.
+#   with_slot_lock N slot|release ARGS...
+with_slot_lock() {
+    slot=$1
+    operation=$2
+    shift 2
+    mkdir -p "$agents/worktrees"
+    perl -e "$(runner)" "$agents/worktrees/slot-$slot.lock" 60 \
+        "contrib/agent $operation $*" /bin/sh "$self" "__$operation" "$@"
+}
+
+claim() {
+    load_settings
+    [ $# -ge 2 ] || die "usage: contrib/agent slot N BRANCH [BASE]"
+    slot_dir "$1" >/dev/null
+    with_slot_lock "$1" slot "$@"
+}
+
+claim_locked() {
+    dir=$(slot_dir "$1")
+    branch=$2
+    base=${3:-dev}
+    if [ ! -e "$dir" ]; then
+        git -C "$root" worktree add --quiet --detach "$dir" "$base"
+    fi
+    is_worktree "$dir" || die "$dir is not a worktree of this repository; inspect it"
+    if current=$(git -C "$dir" symbolic-ref -q --short HEAD); then
+        die "slot $1 is in use on $current"
+    fi
+    ! in_operation "$dir" || die "slot $1 is in a rebase or bisect; inspect $dir"
+    [ -z "$(git -C "$dir" status --porcelain)" ] ||
+        die "slot $1 has uncommitted changes; inspect $dir"
+    [ -n "$(git -C "$dir" for-each-ref --contains HEAD refs/heads)" ] ||
+        die "slot $1 holds commits no branch contains; inspect $dir"
+    git -C "$dir" switch --quiet -c "$branch" "$base"
+    printf 'agent: slot %s is %s, on %s from %s\n' "$1" "$dir" "$branch" "$base"
+}
+
+release() {
+    load_settings
+    [ $# -eq 1 ] || die "usage: contrib/agent release N"
+    slot_dir "$1" >/dev/null
+    with_slot_lock "$1" release "$@"
+}
+
+release_locked() {
+    dir=$(slot_dir "$1")
+    is_worktree "$dir" || die "slot $1 is not a worktree; inspect $dir"
+    ! in_operation "$dir" || die "slot $1 is in a rebase or bisect; finish it first"
+    branch=$(git -C "$dir" symbolic-ref -q --short HEAD) || die "slot $1 is already free"
+    [ -z "$(git -C "$dir" status --porcelain)" ] ||
+        die "slot $1 has uncommitted changes; commit or discard them first"
+    git -C "$dir" switch --quiet --detach dev
+    # -d refuses a branch the main checkout's branch does not contain.
+    if git -C "$root" branch --quiet -d "$branch" 2>/dev/null; then
+        printf 'agent: released slot %s and deleted %s\n' "$1" "$branch"
+    else
+        printf 'agent: released slot %s; kept %s, which dev does not contain\n' "$1" "$branch"
+    fi
+}
+
+run_cargo() {
+    # Formatting compiles nothing, so it does not wait for the build lock.
+    if [ "${1:-}" = fmt ]; then
+        exec cargo "$@"
+    fi
+    load_settings
+    git_dir=$(git rev-parse --git-dir 2>/dev/null) ||
+        die "run cargo from inside a worktree of this repository"
+    git_dir=$(cd "$git_dir" && pwd -P)
+    common_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
+    # Each worktree builds into its own target directory, named after git's
+    # own name for the worktree, which git keeps unique: cargo identifies this
+    # workspace's crates by their path inside the workspace, so a shared
+    # directory would let one worktree run another's binaries.
+    if [ "$git_dir" = "$common_dir" ]; then
+        name=main
+    else
+        name=wt-$(basename "$git_dir")
+    fi
+    export CARGO_TARGET_DIR="$agents/target/$name"
+    export CARGO_BUILD_JOBS="$RUNYTE_AGENT_JOBS"
+    export RUST_TEST_THREADS="$RUNYTE_AGENT_TEST_THREADS"
+    export CARGO_PROFILE_DEV_DEBUG="$RUNYTE_AGENT_DEBUG"
+    export CARGO_PROFILE_TEST_DEBUG="$RUNYTE_AGENT_DEBUG"
+    mkdir -p "$(dirname "$RUNYTE_AGENT_LOCK")"
+    exec perl -e "$(runner)" "$RUNYTE_AGENT_LOCK" "$RUNYTE_AGENT_LOCK_WAIT" \
+        "$(date '+%Y-%m-%d %H:%M:%S') in $PWD: cargo $*" cargo "$@"
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case $command in
+init) init "$@" ;;
+status) status ;;
+slot) claim "$@" ;;
+release) release "$@" ;;
+cargo) run_cargo "$@" ;;
+__slot) load_settings && claim_locked "$@" ;;
+__release) load_settings && release_locked "$@" ;;
+*) die "usage: contrib/agent init | status | slot N BRANCH [BASE] | release N | cargo ARGS..." ;;
+esac

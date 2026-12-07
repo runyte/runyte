@@ -404,6 +404,25 @@ pub(super) fn word_end_forward(
     rows.caret_end(offset, rows.end_word(offset, 1, false), end)
 }
 
+/// The half-open operand of an operator's `e` or `E` from one range, as
+/// Vim's inclusive motion takes it: through the character the motion reaches.
+///
+/// A caret with no word end left to reach stays where it is, and the operand
+/// still takes the character under it, so `de` on the text's last character
+/// deletes it. A caret on an empty last row has no character to take, and its
+/// operand is empty.
+pub(super) fn word_end_for_operator(buffer: &Buffer, range: Range, long: bool) -> Range {
+    let head = word_end_forward(buffer, range.head, long, WordMotionEnd::Caret);
+    // The scan reads code points; the end rests on a character.
+    let range = range.extend_to(buffer.grapheme_floor(head));
+    let row = buffer.offset_to_row(range.head);
+    if range.is_empty() && range.head == buffer.row_end_offset(row, true) {
+        return range;
+    }
+    let (from, to) = operative_span(buffer, &range);
+    Range::new(from, to)
+}
+
 /// Where Vim's Normal-mode `w` or `W` leaves the caret: on the next word
 /// start, or on the next empty row, which Vim counts as a word. A row holding
 /// only spaces or tabs is not empty and is crossed like other whitespace.
@@ -971,7 +990,7 @@ pub(super) fn without_trailing_line_terminator(
         return to;
     }
     let to = to - 1;
-    if to > from && buffer.char_at(to - 1) == Some('\r') {
+    if to > from && buffer.text().pairs_returns() && buffer.char_at(to - 1) == Some('\r') {
         to - 1
     } else {
         to
@@ -1084,6 +1103,22 @@ pub(super) fn selection_span(
     }
 }
 
+/// The operative span of a range that also takes the line break of an empty
+/// row it ends on, as Vim's Visual mode does. `operative_span` stops before
+/// that break, since the row holds no character. The last row's break stays:
+/// Vim cannot join past it.
+pub(super) fn operative_span_with_empty_row_break(
+    buffer: &Buffer,
+    range: &Range,
+) -> (Offset, Offset) {
+    let row = buffer.offset_to_row(range.to());
+    if !range.is_empty() && buffer.line_len(row) == 0 && row < last_document_row(buffer) {
+        (range.from(), buffer.line_to_offset(row + 1))
+    } else {
+        operative_span(buffer, range)
+    }
+}
+
 pub(super) fn operative_span(buffer: &Buffer, range: &Range) -> (Offset, Offset) {
     let from = range.from();
     let to = range.to();
@@ -1112,6 +1147,7 @@ pub(super) fn move_offset_projected(
     soft_wrap: bool,
     folds: &[ResolvedFold],
     diff: Option<DiffProjection<'_>>,
+    last_row: usize,
 ) -> Offset {
     let (viewport_height, scroll_row, scroll_wrap) = viewport;
     let position = buffer.position_of(offset);
@@ -1133,7 +1169,7 @@ pub(super) fn move_offset_projected(
             {
                 (position.row, current + 1)
             } else {
-                let row = next_visible_row(folds, position.row, buffer.last_row());
+                let row = next_visible_row(folds, position.row, last_row);
                 if row == position.row {
                     return position;
                 }
@@ -1207,7 +1243,7 @@ pub(super) fn move_offset_projected(
             )
             .into_iter()
             .filter_map(|visual| {
-                let row = visual.document_row?;
+                let row = visual.document_row.filter(|row| *row <= last_row)?;
                 if let Some(index) = visual.segment.and_then(|segment| segment.table)
                     && crate::wrap::table_layout(buffer, row, width, tab_width)
                         .is_some_and(|layout| layout.is_separator(index))
@@ -1309,6 +1345,17 @@ fn move_offset_unsnapped(
                 offset
             }
         }
+        Motion::LeftOnLine if position.col > 0 => buffer.previous_grapheme(offset),
+        Motion::LeftOnLine => offset,
+        Motion::RightOnLine | Motion::RightPastLine => {
+            let next = buffer.next_grapheme(offset);
+            let end = buffer.row_end_offset(position.row, true);
+            if next < end || (next == end && matches!(motion, Motion::RightPastLine)) {
+                next
+            } else {
+                offset
+            }
+        }
         Motion::Up => on_row(position.row.saturating_sub(1)),
         Motion::Down => on_row(position.row + 1),
         Motion::LineStart => buffer.line_to_offset(position.row),
@@ -1401,6 +1448,49 @@ pub(super) fn last_document_row(buffer: &Buffer) -> usize {
     } else {
         last
     }
+}
+
+/// Grows each span of rows for an operator that takes whole rows: `above` rows
+/// up, as far as row 0, and `below` rows down, as far as `last_row` or the
+/// span's own last row. A span that should grow and cannot is dropped, and
+/// spans that come to share a row are joined.
+///
+/// The spans are in row order. Returns them with the index of the one that
+/// holds the primary, or `None` when none is left.
+pub(super) fn grow_row_spans(
+    spans: impl IntoIterator<Item = (usize, usize)>,
+    primary: usize,
+    above: usize,
+    below: usize,
+    last_row: usize,
+) -> Option<(Vec<(usize, usize)>, usize)> {
+    let mut grown: Vec<(usize, usize)> = Vec::new();
+    let mut grown_primary = 0;
+    for (index, (first, last)) in spans.into_iter().enumerate() {
+        let top = first.saturating_sub(above);
+        let bottom = last.saturating_add(below).min(last_row.max(last));
+        if above + below > 0 && (top, bottom) == (first, last) {
+            continue;
+        }
+        match grown.last_mut() {
+            Some(previous) if top <= previous.1 => previous.1 = previous.1.max(bottom),
+            _ => grown.push((top, bottom)),
+        }
+        if index <= primary {
+            grown_primary = grown.len() - 1;
+        }
+    }
+    (!grown.is_empty()).then_some((grown, grown_primary))
+}
+
+/// The first non-blank character of a row, or its last when it has none.
+pub(super) fn first_non_blank(buffer: &Buffer, row: usize) -> Offset {
+    buffer
+        .line_string(row)
+        .chars()
+        .position(|ch| !ch.is_whitespace())
+        .map(|column| buffer.grapheme_floor(buffer.line_to_offset(row) + column))
+        .unwrap_or_else(|| buffer.row_end_offset(row, false))
 }
 
 /// Paragraph boundaries are empty lines, not whitespace-only lines. Leave

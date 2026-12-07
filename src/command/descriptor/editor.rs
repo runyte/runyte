@@ -135,6 +135,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveLeftOnLine
+        | C::MoveRightOnLine
         | C::MoveWordOrEmptyRowForward
         | C::MoveWordOrEmptyRowBackward
         | C::MoveLongWordOrEmptyRowForward
@@ -197,14 +199,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionPolicy {
-            global_binding_modes: NORMAL_SELECT,
-            effects: &[Selection],
-            count: CountBehavior::Reject,
-            operands: OperandArity::Zero,
-            requires_writable_buffer: false,
-            buffer_mutation: BufferMutation::Unchanged,
-        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal | C::BlockExtendLineEnd => {
+            ActionPolicy {
+                global_binding_modes: NORMAL_SELECT,
+                effects: &[Selection],
+                count: CountBehavior::Reject,
+                operands: OperandArity::Zero,
+                requires_writable_buffer: false,
+                buffer_mutation: BufferMutation::Unchanged,
+            }
+        }
         C::BlockYank => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Register, Selection, Mode],
@@ -456,7 +460,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::PasteAfterOrReplace | C::PasteBefore => ActionPolicy {
+        C::PasteAfterOrReplace | C::PasteBefore | C::PasteBeforeOrReplace => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text, Selection],
             count: CountBehavior::Interpret,
@@ -467,7 +471,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::Indent | C::Unindent => ActionPolicy {
             global_binding_modes: NORMAL_SELECT_INSERT,
             effects: &[Text],
-            count: CountBehavior::Reject,
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
@@ -496,7 +500,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::CutSelectionForChange => ActionPolicy {
+        C::CutSelectionForChange | C::CutSelectionOrLinesForChange => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Register, Text, Selection],
             count: CountBehavior::Reject,
@@ -525,7 +529,10 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::SelectWordForOperator
         | C::SelectLongWordForOperator
         | C::SelectWordForDelete
-        | C::SelectLongWordForDelete => ActionPolicy {
+        | C::SelectLongWordForDelete
+        | C::SelectLinesForOperator
+        | C::SelectLinesDownForOperator
+        | C::SelectLinesUpForOperator => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Interpret,
@@ -1549,7 +1556,10 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::RepeatLastChange | C::ReplayDefaultMacro | C::ReplayLastMacro => ActionPolicy {
+        C::RepeatLastChange
+        | C::RepeatLastChangeCommand
+        | C::ReplayDefaultMacro
+        | C::ReplayLastMacro => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Macro, Text, Background],
             count: CountBehavior::Repeat,

@@ -144,7 +144,10 @@ impl Encoding {
 
 /// Converts a character offset into a server position.
 pub fn to_lsp_position(text: &Text, offset: Offset, encoding: Encoding) -> lsp_types::Position {
-    let offset = offset.min(text.len_chars());
+    let mut offset = offset.min(text.len_chars());
+    if inside_server_ending(text, offset) {
+        offset -= 1;
+    }
     let row = text.offset_to_row(offset);
     let start = text.line_to_offset(row);
     let character = text
@@ -158,6 +161,25 @@ pub fn to_lsp_position(text: &Text, offset: Offset, encoding: Encoding) -> lsp_t
     }
 }
 
+/// Whether `offset` falls between a carriage return and a line feed.
+///
+/// The protocol makes the pair one line ending in every document, so no server
+/// position names this place. An LF document has it at the end of a row whose
+/// last character is a carriage return.
+pub fn inside_server_ending(text: &Text, offset: Offset) -> bool {
+    offset > 0 && text.char_at(offset) == Some('\n') && text.char_at(offset - 1) == Some('\r')
+}
+
+/// A row as a server reads it, without a carriage return that is part of the
+/// ending there and a character here.
+fn server_line(text: &Text, row: usize) -> String {
+    let mut line = text.line_string(row);
+    if inside_server_ending(text, text.line_to_offset(row) + text.line_len(row)) {
+        line.pop();
+    }
+    line
+}
+
 /// Converts a server position into a character offset, clamping into the
 /// document. Clamping matters because diagnostics and edits are asynchronous:
 /// a position computed against an older revision must land somewhere sane
@@ -165,7 +187,7 @@ pub fn to_lsp_position(text: &Text, offset: Offset, encoding: Encoding) -> lsp_t
 pub fn from_lsp_position(text: &Text, position: lsp_types::Position, encoding: Encoding) -> Offset {
     let row = (position.line as usize).min(text.last_row());
     let start = text.line_to_offset(row);
-    let line = text.line_string(row);
+    let line = server_line(text, row);
     let mut units = 0;
     for (index, character) in line.chars().enumerate() {
         if units >= position.character {
@@ -199,7 +221,7 @@ pub fn checked_lsp_position(
         return None;
     }
     let start = text.line_to_offset(row);
-    let line = text.line_string(row);
+    let line = server_line(text, row);
     let mut units = 0u32;
     for (index, character) in line.chars().enumerate() {
         if units == position.character {
@@ -3276,6 +3298,26 @@ mod tests {
             let position = to_lsp_position(&text, offset, encoding);
             assert_eq!(from_lsp_position(&text, position, encoding), offset);
         }
+    }
+
+    #[test]
+    fn a_return_before_a_break_is_part_of_the_ending_for_servers() {
+        let text = Text::from_str("ab\r\ncd\n");
+        assert_eq!(text.line_len(0), 3);
+        for encoding in [Encoding::Utf8, Encoding::Utf16, Encoding::Utf32] {
+            let end = lsp_types::Position::new(0, 2);
+            assert_eq!(to_lsp_position(&text, 2, encoding), end);
+            assert_eq!(to_lsp_position(&text, 3, encoding), end);
+            // An edit reaching to the end of the line keeps the return.
+            let past = lsp_types::Position::new(0, u32::MAX);
+            assert_eq!(from_lsp_position(&text, past, encoding), 2);
+            assert_eq!(checked_lsp_position(&text, end, encoding), Some(2));
+            let between = lsp_types::Position::new(0, 3);
+            assert_eq!(checked_lsp_position(&text, between, encoding), None);
+        }
+        assert!(inside_server_ending(&text, 3));
+        assert!(!inside_server_ending(&text, 2));
+        assert!(!inside_server_ending(&text, 6));
     }
 
     #[test]

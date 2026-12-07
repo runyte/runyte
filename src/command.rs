@@ -656,6 +656,8 @@ editor_commands! {
 
     MoveLeft => ("move-left", "Move left"),
     MoveRight => ("move-right", "Move right"),
+    MoveLeftOnLine => ("move-left-on-line", "Move left within the line"),
+    MoveRightOnLine => ("move-right-on-line", "Move right within the line"),
     MoveUp => ("move-up", "Move up"),
     MoveDown => ("move-down", "Move down"),
     MoveLineStart => ("move-line-start", "Move to line start"),
@@ -701,6 +703,7 @@ editor_commands! {
     InsertCounted => ("insert-counted", "Insert text with a repetition count"),
     BlockSwitchCorner => ("block-switch-corner", "Move to the block's opposite corner"),
     BlockSwitchCornerHorizontal => ("block-switch-corner-horizontal", "Move to the block's other column edge"),
+    BlockExtendLineEnd => ("block-extend-line-end", "Extend the block from its left edge to each row's end"),
     BlockCut => ("block-cut", "Cut the visual block"),
     BlockChange => ("block-change", "Change the visual block"),
     BlockYank => ("block-yank", "Yank the visual block"),
@@ -748,12 +751,14 @@ editor_commands! {
     PasteAfter => ("paste-after", "Paste after the selection or caret"),
     ReplaceWithRegister => ("replace-with-register", "Replace the selection or character"),
     PasteBefore => ("paste-before", "Paste before the selection"),
+    PasteBeforeOrReplace => ("paste-before-or-replace", "Replace the selection, or paste before the caret"),
     Reindent => ("reindent", "Reindent the selected lines"),
     Indent => ("indent", "Indent the selected lines"),
     Unindent => ("unindent", "Unindent the selected lines"),
     ToggleComments => ("toggle-comments", "Comment or uncomment the selected lines"),
     CutSelection => ("cut-selection", "Yank, then delete the selection or character"),
     CutSelectionForChange => ("cut-selection-for-change", "Yank, then change the selection or character"),
+    CutSelectionOrLinesForChange => ("cut-selection-or-lines-for-change", "Yank, then change the selection, or its whole lines"),
     DeleteSelection => ("delete-selection", "Delete the selection or character without yanking"),
     DeleteSelectionForChange => ("delete-selection-for-change", "Delete without yanking, preserving the insertion seam and mode"),
 
@@ -815,6 +820,9 @@ editor_commands! {
     SelectLongWordForOperator => ("select-long-word-for-operator", "Select to the next WORD start for an operator"),
     SelectWordForDelete => ("select-word-for-delete", "Select to the next word start for a delete"),
     SelectLongWordForDelete => ("select-long-word-for-delete", "Select to the next WORD start for a delete"),
+    SelectLinesForOperator => ("select-lines-for-operator", "Select the counted lines for a doubled operator"),
+    SelectLinesDownForOperator => ("select-lines-down-for-operator", "Select the current line and the counted lines below it for an operator"),
+    SelectLinesUpForOperator => ("select-lines-up-for-operator", "Select the current line and the counted lines above it for an operator"),
     SelectInsideWord => ("select-inside-word", "Select the word under the cursor"),
     SelectAroundWord => (
         "select-around-word",
@@ -1266,6 +1274,7 @@ editor_commands! {
     ReplayMacroOrLast => ("macro-replay-or-last", "Replay a named macro, or the last replayed macro with @"),
     ReplayLastMacro => ("macro-replay-last", "Replay the last replayed macro"),
     RepeatLastChange => ("repeat-last-change", "Repeat the last text change"),
+    RepeatLastChangeCommand => ("repeat-last-change-command", "Repeat the last change command, even one that changed nothing"),
     ReplayDefaultMacro => ("macro-replay-default", "Replay the default macro"),
     ListMacros => ("macro-list", "List the recorded macros"),
     ShellPipe => ("shell-pipe", "Pipe the selection through a shell command"),
@@ -1384,6 +1393,8 @@ impl EditorCommand {
             | Self::MoveLongWordForward
             | Self::MoveLongWordBackward
             | Self::MoveLongWordEnd
+            | Self::MoveLeftOnLine
+            | Self::MoveRightOnLine
             | Self::MoveWordOrEmptyRowForward
             | Self::MoveWordOrEmptyRowBackward
             | Self::MoveLongWordOrEmptyRowForward
@@ -1460,12 +1471,14 @@ impl EditorCommand {
             | Self::PasteAfter
             | Self::ReplaceWithRegister
             | Self::PasteBefore
+            | Self::PasteBeforeOrReplace
             | Self::Reindent
             | Self::Indent
             | Self::Unindent
             | Self::ToggleComments
             | Self::CutSelection
             | Self::CutSelectionForChange
+            | Self::CutSelectionOrLinesForChange
             | Self::DeleteSelection
             | Self::DeleteSelectionForChange
             | Self::DeleteWordBackward
@@ -1492,6 +1505,7 @@ impl EditorCommand {
             | Self::FlipSelection
             | Self::BlockSwitchCorner
             | Self::BlockSwitchCornerHorizontal
+            | Self::BlockExtendLineEnd
             | Self::SelectLastVisual
             | Self::SplitSelectionAtLineEnds
             | Self::SplitSelectionAtLineStarts
@@ -1533,6 +1547,9 @@ impl EditorCommand {
             | Self::SelectLongWordForOperator
             | Self::SelectWordForDelete
             | Self::SelectLongWordForDelete
+            | Self::SelectLinesForOperator
+            | Self::SelectLinesDownForOperator
+            | Self::SelectLinesUpForOperator
             | Self::SelectInsideWord
             | Self::SelectAroundWord
             | Self::SelectInsideLongWord
@@ -1750,6 +1767,7 @@ impl EditorCommand {
             | Self::ReplayMacroOrLast
             | Self::ReplayLastMacro
             | Self::RepeatLastChange
+            | Self::RepeatLastChangeCommand
             | Self::ReplayDefaultMacro
             | Self::ListMacros => CommandCategory::Register,
             Self::OpenChangedFile
@@ -3038,7 +3056,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "git-refresh",
         [],
         "git-refresh",
-        "Refresh Git state, or look for the repository again",
+        "Look for the repository again, then refresh Git state",
         NoArguments
     ),
     spec!(

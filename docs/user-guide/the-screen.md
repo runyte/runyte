@@ -136,8 +136,8 @@ contains control characters, including a trailing newline or tab.
 - Literal backslash sequences such as `\n` are ordinary prompt text.
 - Buffers and terminal sessions still accept multiline paste. Terminal paste
   actions, including macOS `Cmd-v`, keep line breaks. This works even if the
-  terminal sends them as carriage returns. Existing LF and CRLF separators are
-  kept.
+  terminal sends them as carriage returns. In a buffer, the line breaks take
+  the buffer's [line ending](files-and-buffers.md#line-endings).
 
 ### Notifications
 

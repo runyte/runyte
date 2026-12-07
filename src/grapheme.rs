@@ -26,14 +26,19 @@ use unicode_width::UnicodeWidthChar;
 /// longest standard emoji, a kiss with two skin tones, has ten.
 pub const MAX_CLUSTER_CHARS: usize = 32;
 
+/// What a carriage return that is not part of a line ending is drawn as.
+pub const RETURN: &str = "^M";
+
 /// Terminal cells one cluster occupies, as the cell buffer measures it. That
 /// is the `unicode-width` string width plus a cell for each halfwidth katakana
 /// sound mark, which terminals draw beside its kana. A single code point
-/// keeps its own width, so control characters stay zero-width as before.
+/// keeps its own width, so control characters are zero-width, except that a
+/// carriage return takes the two cells of [`RETURN`].
 pub fn width(cluster: &str) -> usize {
     let mut characters = cluster.chars();
     match (characters.next(), characters.next()) {
         (None, _) => 0,
+        (Some('\r'), None) => RETURN.len(),
         (Some(character @ ('\u{FF9E}' | '\u{FF9F}')), None) => {
             usize::from(cluster.cell_width()).max(UnicodeWidthChar::width(character).unwrap_or(0))
         }

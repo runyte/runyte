@@ -122,8 +122,9 @@ src/app/binding_modes.rs	settle_one_command_mode	3	temporary restore: an excursi
 src/app/counted_insert.rs	check_counted_insert	1	role adapter: a counted insertion belongs to the Insert role it started in
 src/app/counted_insert.rs	start_counted_insert	2	role adapter: counted insertion enters the buffer type's Insert role and starts only once it is entered
 src/app/cursor_search.rs	discard_prompt_operand	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
-src/app/editing.rs	indent_unrecorded	2	role adapter: indentation typed in the Insert role keeps each caret's column on its row
+src/app/editing.rs	indent_unrecorded	3	role adapter: indentation typed in the Insert role keeps each caret's column on its row, and ignores a count
 src/app/editing.rs	select_tag_object	2	role adapter: tag objects from a linewise Visual mode move to the buffer type's characterwise Select role
 src/app/visual_marks.rs	record_visual_mark	1	role adapter: the Select role identifies the Visual areas gv restores, excluding operator submodes
 src/app/visual_marks.rs	select_last_visual	2	role adapter: gv falls back to the buffer type's Select role when the remembered mode is unavailable
 src/app/visual_marks.rs	insert_at_last_insert	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/repeat_change.rs	finish_change_input	1	role adapter: the Select role identifies changes made through a Visual selection, excluding operator submodes

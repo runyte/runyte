@@ -40,6 +40,18 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend.",
     },
     Property {
+        name: "include-empty-row-break",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's.",
+    },
+    Property {
+        name: "stop-at-final-line-break",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays.",
+    },
+    Property {
         name: "leave-on-failure",
         values: "true, false; null inherits",
         default: "inherited value, or false",
@@ -50,6 +62,12 @@ pub const PROPERTIES: &[Property] = &[
         values: "true, false; null inherits",
         default: "inherited value, or false",
         meaning: "When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row.",
+    },
+    Property {
+        name: "collapse-on-prompt-cancel",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection.",
     },
     Property {
         name: "after-each",

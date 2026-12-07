@@ -570,7 +570,7 @@ impl App {
         let text = if self.active().selection.ranges().iter().all(Range::is_empty) {
             self.active_buffer().text().to_string()
         } else {
-            self.selection_text()
+            self.selection_text("\n")
         };
         if text.trim().is_empty() {
             self.action_failed("nothing to send");
@@ -832,6 +832,8 @@ impl App {
             }
             Command::MoveLeft
             | Command::MoveRight
+            | Command::MoveLeftOnLine
+            | Command::MoveRightOnLine
             | Command::MoveUp
             | Command::MoveDown
             | Command::MoveLineStart
@@ -862,8 +864,8 @@ impl App {
             | Command::GotoWindowBottom => {
                 use crate::terminal::ReviewMotion;
                 let motion = match command {
-                    Command::MoveLeft => ReviewMotion::Left,
-                    Command::MoveRight => ReviewMotion::Right,
+                    Command::MoveLeft | Command::MoveLeftOnLine => ReviewMotion::Left,
+                    Command::MoveRight | Command::MoveRightOnLine => ReviewMotion::Right,
                     Command::MoveUp => ReviewMotion::Up,
                     Command::MoveDown => ReviewMotion::Down,
                     Command::MoveLineStart => ReviewMotion::LineStart,
@@ -961,6 +963,7 @@ impl App {
                     linewise: linewise_extent,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 });
                 self.status("terminal review selection yanked");
                 true
@@ -1021,6 +1024,7 @@ impl App {
                                 linewise: false,
                                 directory: None,
                                 block: None,
+                                literal_returns: false,
                             },
                             count,
                         ) else {

@@ -222,7 +222,7 @@ The working directory starts where Runyte was launched.
 | `:git-stash-untracked <name>` | Stash tracked changes and untracked files together |
 | `:git-stash-apply` | Apply the selected stash without dropping it, after a confirmation |
 | `:git-stash-drop` | Drop the selected stash, after a confirmation |
-| `:git-refresh` | Refresh Git state, or look for the repository again |
+| `:git-refresh` | Look for the repository again, then refresh Git state |
 | `:git-cancel` | Stop the active Git operation and reconcile mutations |
 
 #### Language server commands

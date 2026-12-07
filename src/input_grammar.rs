@@ -286,6 +286,9 @@ struct ProgramExecution {
     step_register: Option<(char, bool)>,
     step_extend: Option<bool>,
     step_exclusive: Option<crate::keymap::program::Exclusivity>,
+    step_continues_on_failure: bool,
+    /// A step failed and let the program go on.
+    failed: bool,
     frames: Vec<(crate::keymap::program::Program, usize)>,
     pending_branch: Option<(
         crate::keymap::program::Program,
@@ -301,6 +304,7 @@ struct ProgramExecution {
     replay_reservation: Option<u64>,
     hook_start: Option<usize>,
     body_succeeded: bool,
+    empty_operand: bool,
     hook_ready: bool,
     in_hook: bool,
     preflight_count: Option<usize>,
@@ -483,6 +487,7 @@ impl ActiveGrammar {
                     action.target(),
                     BindingTarget::Editor(
                         EditorCommand::RepeatLastChange
+                            | EditorCommand::RepeatLastChangeCommand
                             | EditorCommand::ReplayMacro
                             | EditorCommand::ReplayMacroOrLast
                             | EditorCommand::ReplayLastMacro
@@ -535,6 +540,35 @@ impl ActiveGrammar {
         if let Some(program) = grammar.program.as_mut() {
             program.body_succeeded = true;
         }
+    }
+
+    /// The current step failed. Returns whether its program goes on anyway, in
+    /// which case the binding has failed and a later hook does not run.
+    pub(crate) fn continue_after_failure(&mut self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar.program.as_mut().is_some_and(|program| {
+            program.failed |= program.step_continues_on_failure;
+            program.step_continues_on_failure
+        })
+    }
+
+    /// A motion that could not move gave the running binding an empty operand.
+    /// The binding succeeded, so its hook runs, and the hook can tell that
+    /// nothing was selected.
+    pub(crate) fn note_empty_operand(&mut self) {
+        self.note_binding_effect();
+        let Self::Runyte(grammar) = self;
+        if let Some(program) = grammar.program.as_mut() {
+            program.empty_operand = true;
+        }
+    }
+
+    pub(crate) fn has_empty_operand(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|program| program.empty_operand)
     }
 
     pub(crate) fn command_in_progress(&self) -> bool {
@@ -596,6 +630,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd
+            | Command::MoveLeftOnLine
+            | Command::MoveRightOnLine
             | Command::MoveWordOrEmptyRowForward
             | Command::MoveWordOrEmptyRowBackward
             | Command::MoveLongWordOrEmptyRowForward
@@ -786,6 +822,8 @@ impl RunyteGrammar {
             step_register: None,
             step_extend: None,
             step_exclusive: None,
+            step_continues_on_failure: false,
+            failed: false,
             count: self.count.take(),
             frames: if body.has_conditions() || hook_start.is_some() {
                 vec![(body.clone(), 0)]
@@ -803,6 +841,7 @@ impl RunyteGrammar {
             replay_reservation: None,
             hook_start,
             body_succeeded: false,
+            empty_operand: false,
             hook_ready: false,
             in_hook: false,
             preflight_count,
@@ -846,12 +885,13 @@ impl RunyteGrammar {
             loop {
                 if program.frames.len() == 1 && program.hook_start == Some(program.frames[0].1) {
                     let boundary = program.hook_start.take().unwrap();
-                    if !program.body_succeeded {
+                    let succeeded = program.body_succeeded && !program.failed;
+                    if !succeeded {
                         self.carried_count = None;
                         self.carried_register = None;
                     }
-                    if !program.body_succeeded || !program.hook_mode_active {
-                        let failed = !program.body_succeeded && program.hook_mode_active;
+                    if !succeeded || !program.hook_mode_active {
+                        let failed = !succeeded && program.hook_mode_active;
                         self.program = None;
                         return Ok(
                             failed.then_some(EditorIntent::Notice(GrammarNotice::BindingNoEffect))
@@ -891,6 +931,7 @@ impl RunyteGrammar {
                 otherwise,
             } => {
                 program.pending_branch = Some((*then, *otherwise));
+                program.step_continues_on_failure = false;
                 return Ok(Some(EditorIntent::EvaluateCondition(condition)));
             }
             crate::keymap::program::Step::Action(action) => (action, Default::default()),
@@ -946,6 +987,7 @@ impl RunyteGrammar {
             });
         program.step_extend = options.extend;
         program.step_exclusive = options.exclusive;
+        program.step_continues_on_failure = options.continue_on_failure;
         program.previous_continues = action.can_continue();
         program.next += 1;
         let availability = program.availability;

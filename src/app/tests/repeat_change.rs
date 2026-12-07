@@ -461,3 +461,257 @@ fn select_recording_over_budget_keeps_previous_change() {
     press(&mut app, "Esc");
     assert_eq!(recorded(&app), "x");
 }
+
+/// The fixture's keys with `F8` repeating change commands as the Vim preset's
+/// `.` does.
+fn command_repeat_app() -> App {
+    let mut app = app();
+    let mut config = app.config.clone();
+    let normal = config.keys.as_mut().unwrap()["bind"]["normal"]
+        .as_mapping_mut()
+        .unwrap();
+    for (key, action) in [("F8", "repeat-last-change-command"), ("F9", "join-lines")] {
+        normal.insert(key.into(), action.into());
+    }
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    app
+}
+
+fn recorded_command(app: &App) -> String {
+    app.last_change_command
+        .as_ref()
+        .unwrap()
+        .inputs
+        .iter()
+        .map(|input| match input {
+            InputEvent::Key(key) => key.to_string(),
+            _ => "<text>".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn command_repeat_remembers_commands_that_changed_nothing() {
+    let mut app = command_repeat_app();
+    press(&mut app, "F8");
+    assert!(app.status.contains("no change"), "{}", app.status);
+    press(&mut app, "x r n");
+    assert_eq!(recorded(&app), "x");
+    assert_eq!(recorded_command(&app), "r n");
+    let before = text(&app);
+    press(&mut app, "w F8");
+    assert_ne!(text(&app), before);
+    press(&mut app, "i Esc");
+    assert_eq!(recorded_command(&app), "i Esc");
+    // Neither repeat records itself, and `.` skips what changed nothing.
+    assert_eq!(recorded(&app), "x");
+    let before = text(&app);
+    press(&mut app, "F8");
+    assert_eq!(text(&app), before);
+    press(&mut app, ".");
+    assert_ne!(text(&app), before);
+    assert_eq!(recorded(&app), "x");
+    assert_eq!(recorded_command(&app), "i Esc");
+}
+
+#[test]
+fn command_repeat_ignores_motions_yanks_undo_and_refusals() {
+    let mut app = command_repeat_app();
+    press(&mut app, "x h w y v Esc u U : Esc");
+    assert_eq!(recorded_command(&app), "x");
+    press(&mut app, "d Esc d f ~ Esc");
+    assert_eq!(recorded_command(&app), "x");
+    let end = app.active_buffer().text().len_chars();
+    app.active_mut().replace_selection(Selection::point(end));
+    press(&mut app, "F9");
+    assert!(app.status.contains("no line below"), "{}", app.status);
+    assert_eq!(recorded_command(&app), "x");
+}
+
+#[test]
+fn command_repeat_count_replaces_every_count_and_stays() {
+    let mut app = command_repeat_app();
+    press(&mut app, "2 d 2 w");
+    assert!(text(&app).starts_with("five"), "{}", text(&app));
+    press(&mut app, "1 F8");
+    assert!(text(&app).starts_with("six"), "{}", text(&app));
+    assert_eq!(recorded_command(&app), "d w");
+    assert_eq!(app.last_change_command.as_ref().unwrap().count, Some(1));
+    // The other repeat keeps its own rule: the inner count stays.
+    assert_eq!(recorded(&app), "d 2 w");
+    press(&mut app, "F8");
+    assert!(text(&app).starts_with("seven"), "{}", text(&app));
+    press(&mut app, "u");
+    assert!(text(&app).starts_with("six"), "{}", text(&app));
+}
+
+#[test]
+fn command_repeat_keeps_the_count_before_a_cancelled_sequence() {
+    let mut app = command_repeat_app();
+    press(&mut app, "d 2 Esc w");
+    assert!(text(&app).starts_with("two"), "{}", text(&app));
+    assert_eq!(recorded_command(&app), "d 2 Esc w");
+    press(&mut app, "3 F8");
+    assert!(text(&app).starts_with("three"), "{}", text(&app));
+    assert_eq!(recorded_command(&app), "d 2 Esc w");
+}
+
+#[test]
+fn command_repeat_ignores_a_count_after_a_selection() {
+    let mut app = command_repeat_app();
+    press(&mut app, "v l l x Esc");
+    let first = app.last_change_command.clone().unwrap();
+    assert!(first.selected);
+    let mut counted = command_repeat_app();
+    press(&mut counted, "v l l x Esc 3 F8");
+    press(&mut app, "F8");
+    assert_eq!(text(&counted), text(&app));
+    assert_eq!(counted.last_change_command.as_ref().unwrap().count, None);
+}
+
+#[test]
+fn only_editing_commands_count_as_changes() {
+    let names = EditorCommand::ALL
+        .iter()
+        .copied()
+        .filter(|command| edits_text(*command))
+        .map(|command| command.metadata().name)
+        .collect::<Vec<_>>();
+    for edit in [
+        "cut-selection",
+        "cut-characters",
+        "indent",
+        "reindent",
+        "uppercase",
+        "paste-after",
+        "replace-char",
+        "replace-characters",
+        "join-lines",
+        "number-increment",
+        "block-cut",
+        "insert-counted",
+    ] {
+        assert!(names.contains(&edit), "{edit}: {names:?}");
+    }
+    for other in [
+        "yank",
+        "undo",
+        "redo",
+        "save",
+        "rename-symbol",
+        "code-action",
+        "trigger-completion",
+        "repeat-last-change",
+        "repeat-last-change-command",
+        "macro-replay",
+        "move-left",
+    ] {
+        assert!(!names.contains(&other), "{other}: {names:?}");
+    }
+}
+
+fn preset_app(preset: &str, text: &str) -> App {
+    let config = format!("editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}}}\n");
+    let mut app = App::new(serde_yaml::from_str(&config).unwrap(), None).unwrap();
+    app.insert_text(text);
+    app.active_mut().replace_selection(Selection::point(0));
+    app.buffers[0].commit_undo_group();
+    app
+}
+
+/// The default preset's keys alone: the change is refused, and its text must
+/// not run as commands.
+#[test]
+fn a_refused_change_is_repeated_without_its_text() {
+    let mut app = preset_app("runyte", "one two three\nfour\n");
+    press(&mut app, "i w w j Esc g g");
+    assert_eq!(text(&app), "wwjone two three\nfour\n");
+    let before = app.active().selection.clone();
+    let kind = app.buffers[0].kind.clone();
+    app.buffers[0].kind = crate::buffer::BufferKind::Help;
+    press(&mut app, ".");
+    assert_eq!(app.active().selection, before);
+    assert_eq!(text(&app), "wwjone two three\nfour\n");
+    assert!(app.repeat_undo.is_none());
+    // The change is still there to repeat.
+    app.buffers[0].kind = kind;
+    press(&mut app, ".");
+    assert_eq!(text(&app), "wwjwwjone two three\nfour\n");
+}
+
+#[test]
+fn a_failed_repeat_ends_only_itself() {
+    let mut app = preset_app("vim", "a\nb\nc\nd\n");
+    press(&mut app, "2 c c d d Esc");
+    assert_eq!(text(&app), "dd\nc\nd\n");
+    // The repeat fails on the last row. The macro's other keys still run, and
+    // its edit is its own undo step.
+    app.macros.insert(
+        'q',
+        KeySequence::parse("G . r R")
+            .unwrap()
+            .as_slice()
+            .iter()
+            .copied()
+            .map(InputEvent::Key)
+            .collect(),
+    );
+    press(&mut app, "@ q");
+    assert_eq!(text(&app), "dd\nc\nR\n");
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(app.repeat_undo.is_none());
+    press(&mut app, "u");
+    assert_eq!(text(&app), "dd\nc\nd\n");
+}
+
+/// These pass near Normal mode before their last key.
+#[test]
+fn a_repeat_runs_to_the_end_of_its_change() {
+    for (preset, keys) in [
+        ("runyte", "i x x Esc"),
+        ("runyte", "c x x Esc"),
+        ("runyte", "v l l c x Esc"),
+        ("runyte", "r z"),
+        ("runyte", "x d"),
+        ("runyte", "o x x Esc"),
+        ("vim", "d 2 w"),
+        ("vim", "2 d 2 w"),
+        ("vim", "c w x x Esc"),
+        ("vim", "2 c c x x Esc"),
+        ("vim", "3 x"),
+        ("vim", "v l l d"),
+        ("vim", "V j c x Esc"),
+        ("vim", "r z"),
+        ("vim", "d f o"),
+        ("vim", "d / t w o Enter"),
+        ("vim", "d 2 Esc l"),
+        ("vim", "3 i x Esc"),
+        ("vim", "R x x Esc"),
+        ("vim", "Ctrl-v j l c x Esc"),
+    ] {
+        for carets in [&[0][..], &[0, 14]] {
+            let start = |app: &mut App| {
+                let carets = carets.iter().copied().map(crate::selection::Range::point);
+                let selection = Selection::new(carets.collect(), 0);
+                app.active_mut().replace_selection(selection);
+            };
+            let text_before = "one two one\none two one\ntwo\none two\none\ntwo\n";
+            let mut repeated = preset_app(preset, text_before);
+            let mut typed = preset_app(preset, text_before);
+            for app in [&mut repeated, &mut typed] {
+                start(app);
+                press(app, keys);
+                start(app);
+            }
+            assert_ne!(text(&typed), text_before, "{preset}: {keys}");
+            press(&mut typed, keys);
+            press(&mut repeated, ".");
+            assert_eq!(text(&repeated), text(&typed), "{preset}: {keys} {carets:?}");
+            assert_eq!(repeated.mode, Mode::Normal, "{preset}: {keys}");
+        }
+    }
+}

@@ -179,8 +179,11 @@ that supplies an inspected binding.
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
+| `include-empty-row-break` | true, false; null inherits | inherited value, or false | Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's. |
+| `stop-at-final-line-break` | true, false; null inherits | inherited value, or false | Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
+| `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -196,8 +199,31 @@ raw anchor and caret positions: extending down and then up reverses naturally.
 It is independent of `motions` and per-step `extend`. Children inherit the
 property unless they explicitly choose `characterwise`, which resumes the
 ordinary action-defined extent; it does not discard an existing explicit line
-selection. The Runyte preset
+selection. Entering a mode without the property keeps the anchor and caret and
+drops the whole-row extent, so later steps and keys act on the characters. A
+command run from a prompt opened in a linewise mode still gets the rows. The
+Runyte preset
 keeps the characterwise default and its existing explicit line-selection keys.
+
+`include-empty-row-break: true` makes a selection that ends on an empty row
+take that row's line break when `cut-selection`, `cut-selection-for-change`,
+`cut-selection-or-lines-for-change`, `delete-selection`, `yank` or a replacing
+paste acts on it, as Vim's Visual mode does. It applies to inclusive
+characterwise selections, whichever way they run, and leaves the last row's
+break alone. The Vim preset sets it in Visual; the Runyte preset leaves it off.
+
+`stop-at-final-line-break: true` keeps carets on the text's rows. A text that
+ends in a line break is shown with an empty row after it, where Vim has none;
+in such a mode no motion, whole-row deletion, undo, jump or click moves a caret
+there. A caret already there stays, such as one that typing left. The Vim preset
+sets it in Normal, in Visual and for operators; the Runyte preset leaves it off.
+
+`collapse-on-prompt-cancel: true` ends the selection when a prompt opened in
+the mode, such as the command palette, is cancelled. Such a prompt returns to
+Normal, where the next command would otherwise act on what was selected. A
+command run from the prompt still gets the selection, and a cursor search
+returns to the mode it was opened in either way. The Vim preset sets it in
+Visual; the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized
@@ -233,9 +259,11 @@ priority over this engine cancellation rule.
 An `after-each` program runs once after a successful complete binding that
 started and ended in the mode, including after character operands arrive.
 Leaving the mode skips its hook: inherited `a` enters Insert without deleting. It shares that
-binding's count, register, undo group and execution bounds. It does not run
-between steps, recursively for its own steps, or for macro wrappers. Replayed
-bindings run their hooks. Failed, no-op and unbound input skips the hook and
+binding's count, register, undo group and execution bounds. A count the binding
+did not use reaches the hook's first step that accepts one, such as `indent`;
+[`count: none`](#per-step-count-register-and-motion-selection) on that step keeps
+it out. The hook does not run between steps, recursively for its own steps, or
+for macro wrappers. Replayed bindings run their hooks. Failed, no-op and unbound input skips the hook and
 leaves the submode active by default. `leave-on-failure: true` instead returns
 to the captured source mode without running the hook or replaying the failed
 key. Pending counts, key prefixes and character operands keep waiting. A
@@ -1083,6 +1111,7 @@ Action mappings accept these optional fields:
 | `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
 | `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
 | `exclusive` | `true`, `false` or `backward` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
+| `continue-on-failure` | `true` or `false` | Run the rest of the program even when this step fails. Accepted by any action. |
 
 Without a field, the first eligible executed step consumes that pending prefix.
 Later eligible steps run without a count or use the unnamed register. Fixed,
@@ -1100,6 +1129,21 @@ keys:
         - {action: move-right, count: 2, extend: true}
         - {action: yank, register: a}
         - {action: move-right, count: inherit, extend: false}
+```
+
+A failed step ends its program. With `continue-on-failure: true` the steps after
+it still run, so that they can put the selection or mode back; the binding has
+failed all the same. Its message stays, `.` does not record it, and an
+`after-each` program that has not started does not run. The Vim preset uses it
+so that a `=` that cannot reindent leaves a caret rather than selected rows:
+
+```yaml
+modes:
+  reindent-pending:
+    after-each:
+      - {action: reindent, continue-on-failure: true}
+      - {action: mode-enter, arg: normal}
+      - selection-collapse-start
 ```
 
 Without `extend`, the motion uses its normal selection policy. With the field,
@@ -1142,6 +1186,12 @@ types that admit their options. An unavailable inherited step stops that
 buffer's execution path, including any later steps or hook; an explicitly
 invalid scoped binding reports a configuration error. Help and hints omit
 bindings whose first action is unavailable on the current surface.
+
+An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start` or
+`move-first-non-whitespace` step that cannot move any caret is an empty operand
+rather than a no-op, so a submode's hook runs on it: a cut deletes nothing, a
+change still enters Insert, and an indent shifts the caret's row. Cuts and
+yanks of it preserve the register.
 
 UI owners (`list`, `session-manager`, `git-merge-review`,
 `git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,

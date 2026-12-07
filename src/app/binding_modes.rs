@@ -416,6 +416,9 @@ impl App {
             return;
         }
         self.mode = mode;
+        if mode != Mode::Command {
+            self.prompt_selection = None;
+        }
         if crate::keymap::mode_graph::EditingRole::ALL
             .into_iter()
             .any(|role| role.editing_mode() == mode)
@@ -554,6 +557,82 @@ impl App {
         })
     }
 
+    /// Whether the mode's selections take an empty row's line break.
+    pub(super) fn mode_includes_empty_row_break(&self) -> bool {
+        self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.include_empty_row_break(id))
+        })
+    }
+
+    /// The last row a command may move a caret to. The row shown after a
+    /// final line break is left out when the mode stops there.
+    pub(super) fn last_caret_row(&self, buffer: &crate::buffer::Buffer) -> usize {
+        let stops = self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.stop_at_final_line_break(id))
+        });
+        if stops {
+            super::movement::last_document_row(buffer)
+        } else {
+            buffer.last_row()
+        }
+    }
+
+    /// The panes showing a buffer whose carets an edit must keep off the row
+    /// after a final line break, read before the edit. A pane with a caret
+    /// there already is left alone, and so is a text whose last row holds no
+    /// break: a break that becomes its last one still starts that row.
+    pub(super) fn panes_on_text_rows(&self, buffer_id: usize) -> Vec<usize> {
+        let buffer = &self.buffers[buffer_id];
+        let last = super::movement::last_document_row(buffer);
+        if !buffer.text().is_empty() && last == buffer.last_row() {
+            return Vec::new();
+        }
+        self.panes
+            .iter()
+            .filter(|(_, pane)| {
+                pane.buffer == buffer_id
+                    && pane
+                        .selection
+                        .ranges()
+                        .iter()
+                        .all(|range| !range.is_empty() || buffer.offset_to_row(range.head) <= last)
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Moves those panes' carets to the last row when the edit left them on
+    /// the one after it.
+    pub(super) fn keep_carets_on_text_rows(&mut self, buffer_id: usize, panes: &[usize]) {
+        let buffer = &self.buffers[buffer_id];
+        let last = self.last_caret_row(buffer);
+        for id in panes {
+            let Some(pane) = self.panes.get(id).filter(|pane| pane.buffer == buffer_id) else {
+                continue;
+            };
+            let past = |range: &crate::selection::Range| {
+                range.is_empty() && buffer.offset_to_row(range.head) > last
+            };
+            if !pane.selection.ranges().iter().any(past) {
+                continue;
+            }
+            let selection = pane.selection.transform(|range| {
+                if past(&range) {
+                    crate::selection::Range::point(super::movement::first_non_blank(buffer, last))
+                } else {
+                    range
+                }
+            });
+            if let Some(pane) = self.panes.get_mut(id) {
+                pane.replace_selection(selection);
+            }
+        }
+    }
+
     pub(super) fn apply_mode_selection_extent(&mut self) {
         self.apply_block_extent();
         if self.mode_forces_linewise_extent()
@@ -562,6 +641,26 @@ impl App {
             && !self.active().selection.mode_imposed_linewise()
         {
             let selection = self.active().selection.clone().with_mode_linewise();
+            self.active_mut().replace_selection(selection);
+        }
+    }
+
+    /// Ends the whole-row extent of a linewise mode that has been left, and
+    /// keeps its range, as `apply_block_extent` does for a block. Explicit
+    /// line selections stay.
+    ///
+    /// Leaving is settled between inputs and steps rather than on mode entry:
+    /// a prompt, the palette or an overlay, and the command it runs, still
+    /// read the rows of the mode it was opened from.
+    pub(super) fn settle_mode_selection_extent(&mut self) {
+        if self.active().selection.mode_imposed_linewise()
+            && !matches!(self.mode, Mode::Command | Mode::List)
+            && !self.mode_forces_linewise_extent()
+            && self.active_terminal().is_none()
+            && !self.directory_tree.focused
+            && !self.has_input_overlay()
+        {
+            let selection = self.active().selection.clone().without_mode_linewise();
             self.active_mut().replace_selection(selection);
         }
     }
@@ -772,6 +871,128 @@ mod tests {
             app.active_buffer()
                 .slice(0, app.active_buffer().len_chars()),
             "two\n"
+        );
+    }
+
+    /// Two rows selected from offset 1 to 5 in a linewise mode.
+    fn linewise_app() -> App {
+        let config: Config = serde_yaml::from_str(
+            r#"
+editor: {scratch_markdown: false}
+modes:
+  rows: {inherits: select, selection-extent: linewise}
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: rows}
+    rows:
+      F7: {action: mode-enter, arg: select}
+      F8: [{action: mode-enter, arg: normal}, yank]
+      F9: [yank, {action: mode-enter, arg: normal}]
+"#,
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("one\ntwo\nthree\n");
+        press(&mut app, "F6");
+        app.replace_active_selection(crate::selection::Selection::single(
+            crate::selection::Range::new(1, 5),
+        ));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("rows"));
+        assert!(app.active().selection.mode_imposed_linewise());
+        app
+    }
+
+    fn press(app: &mut App, keys: &str) {
+        for key in KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*key)).unwrap();
+        }
+    }
+
+    #[test]
+    fn leaving_a_linewise_mode_keeps_its_range_and_drops_its_rows() {
+        // Escape cancels the submode, which has no binding of its own for it.
+        for (keys, mode) in [("F7", Mode::Select), ("Esc", Mode::Normal)] {
+            let mut app = linewise_app();
+            press(&mut app, keys);
+            assert_eq!(app.mode, mode, "{keys}");
+            let selection = &app.active().selection;
+            assert!(!selection.is_linewise(), "{keys}");
+            assert_eq!(selection.primary(), crate::selection::Range::new(1, 5));
+            press(&mut app, "d");
+            assert_eq!(
+                app.active_buffer()
+                    .slice(0, app.active_buffer().len_chars()),
+                "oo\nthree\n",
+                "{keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn steps_see_the_rows_until_the_program_leaves_the_linewise_mode() {
+        for (keys, text, linewise) in [("F8", "ne\ntw", false), ("F9", "one\ntwo\n", true)] {
+            let mut app = linewise_app();
+            press(&mut app, keys);
+            assert_eq!(app.mode, Mode::Normal, "{keys}");
+            let register = &app.registers[&'"'];
+            assert_eq!(register.text, text, "{keys}");
+            assert_eq!(register.linewise, linewise, "{keys}");
+        }
+    }
+
+    #[test]
+    fn leaving_a_linewise_mode_keeps_an_explicit_line_selection() {
+        let mut app = linewise_app();
+        app.execute_editor_command(crate::command::EditorCommand::SelectLine)
+            .unwrap();
+        press(&mut app, "F7");
+        assert_eq!(app.mode, Mode::Select);
+        let selection = &app.active().selection;
+        assert!(selection.is_linewise());
+        assert!(!selection.mode_imposed_linewise());
+    }
+
+    #[test]
+    fn a_prompt_and_its_command_still_get_the_rows() {
+        let mut app = linewise_app();
+        press(&mut app, ":");
+        assert_eq!(app.mode, Mode::Command);
+        assert!(app.active().selection.mode_imposed_linewise());
+        press(&mut app, "p i p e Space c a t Enter");
+        let request = app.pipe.request.as_ref().expect("a pipe request");
+        assert_eq!(request.inputs, ["one\ntwo"]);
+        press(&mut app, "F12");
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(!app.active().selection.is_linewise());
+
+        // An overlay leaves the mode alone, and the rows with it.
+        let mut app = linewise_app();
+        press(&mut app, "Space b b");
+        assert!(app.has_input_overlay());
+        assert!(app.active().selection.mode_imposed_linewise());
+        press(&mut app, "Esc");
+        assert!(!app.has_input_overlay());
+        assert_eq!(app.binding_mode_name().as_deref(), Some("rows"));
+        assert!(app.active().selection.mode_imposed_linewise());
+    }
+
+    #[test]
+    fn rows_follow_the_mode_across_panes() {
+        let mut app = linewise_app();
+        let source = app.active_pane;
+        app.split(crate::layout::Axis::Vertical, None).unwrap();
+        for pane in [app.active_pane, source] {
+            app.activate_pane(pane);
+            press(&mut app, "F12");
+            assert_eq!(
+                app.active().selection.mode_imposed_linewise(),
+                app.mode_forces_linewise_extent(),
+            );
+        }
+        assert_eq!(
+            app.active().selection.primary(),
+            crate::selection::Range::new(1, 5)
         );
     }
 

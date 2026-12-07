@@ -80,7 +80,8 @@ use crate::{
         ActionEntry, Capabilities, ChangeSync, Completion, DiagnosticStore, DocumentEdit,
         DocumentSync, Encoding, LspCommand, LspEvent, LspHandle, LspRange, RequestKind, Response,
         ServerId, SignatureContext, SignatureLine, TextDocumentContentChangeEvent,
-        checked_lsp_range, from_lsp_position, from_lsp_range, to_lsp_position,
+        checked_lsp_range, from_lsp_position, from_lsp_range, inside_server_ending,
+        to_lsp_position,
     },
     notification::{
         NotificationCenter, NotificationCounts, NotificationDraft, NotificationSeverity,
@@ -108,7 +109,7 @@ use crate::{
         DefaultColors, SentTextUndo, TerminalId, TerminalLineId, TerminalOutput, TerminalRequest,
         TerminalSession, TerminalSessions,
     },
-    text::{Assoc, Change, Offset, Text, Transaction},
+    text::{Assoc, Change, LineEnding, Offset, Text, Transaction},
     text_object::{self, Part as TextObjectPart},
     tutorial::{MotionHints, TutorialState},
     word_index::WordIndexHandle,
@@ -325,6 +326,7 @@ mod plugin_views;
 pub(crate) mod plugin_workflows;
 mod presentation;
 mod program_history;
+mod prompt_cancel;
 mod prompt_editing;
 mod search_history;
 mod search_preview;
@@ -1195,6 +1197,12 @@ enum Motion {
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    /// Vim's `h` and `l`, which stay within the row.
+    LeftOnLine,
+    RightOnLine,
+    /// `RightOnLine` for an exclusive operand, ending just past the row's
+    /// last character.
+    RightPastLine,
     /// Vim's Normal-mode `w`, `b`, `W` and `B`, which stop on empty rows.
     WordOrEmptyRowForward,
     WordOrEmptyRowBack,
@@ -2318,6 +2326,55 @@ struct Register {
     directory: Option<DirectoryRegister>,
     /// Display width of a blockwise register; its lines paste as a rectangle.
     block: Option<usize>,
+    /// Whether a carriage return before a line feed is a character of the
+    /// text, as in the LF buffer it was copied from, rather than half of a
+    /// line break.
+    literal_returns: bool,
+}
+
+impl Register {
+    /// What `literal_returns` is for text copied out of `buffer`.
+    ///
+    /// The text does not matter: a return at its end may come to stand before
+    /// a line feed when the register is repeated or appended to.
+    fn literal_returns_in(buffer: &Buffer) -> bool {
+        !buffer.text().pairs_returns()
+    }
+
+    /// Rewrites the line breaks as line feeds alone, which leaves every
+    /// carriage return a character.
+    fn make_returns_literal(&mut self) {
+        self.text = LineEnding::Lf.convert(&self.text, self.literal_returns);
+        self.literal_returns = true;
+    }
+
+    /// The ending this register's line breaks get in `buffer`, or `None` when
+    /// neither has any.
+    ///
+    /// A buffer without a line break takes the ending of the buffer the text
+    /// came from, or the one most of its lines have if it came from elsewhere.
+    fn line_ending_in(&self, buffer: &Buffer) -> Option<LineEnding> {
+        buffer.text().line_ending().or_else(|| {
+            let ending = LineEnding::of(&self.text)?;
+            Some(if self.literal_returns {
+                LineEnding::Lf
+            } else {
+                ending
+            })
+        })
+    }
+
+    /// This register with its line breaks written as `buffer` writes them.
+    fn for_buffer(&self, buffer: &Buffer) -> Self {
+        let Some(ending) = self.line_ending_in(buffer) else {
+            return self.clone();
+        };
+        Self {
+            text: ending.convert(&self.text, self.literal_returns),
+            literal_returns: ending == LineEnding::Lf,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3101,6 +3158,8 @@ pub struct App {
     /// has to be told; nothing else can recover it.
     prompt_origin_mode: Mode,
     prompt_origin_binding_mode: Option<String>,
+    /// What cancelling the prompt collapses. Held only while one is open.
+    prompt_selection: Option<prompt_cancel::PromptSelection>,
     prompt_revision: u64,
     pub picker: Option<FilePicker>,
     /// The project finder's merged name/content coordinator. Directory-scoped
@@ -3390,7 +3449,8 @@ pub struct App {
     macro_staging: Vec<InputEvent>,
     macro_replay: Option<MacroReplay>,
     macro_replay_generation: u64,
-    last_change: Option<repeat_change::Change>,
+    last_change: Option<Arc<repeat_change::Change>>,
+    last_change_command: Option<Arc<repeat_change::Change>>,
     change_unit: Option<repeat_change::ChangeUnit>,
     capturing_change_input: bool,
     change_register_prefix: Option<char>,
@@ -4083,6 +4143,7 @@ impl App {
             programs,
             prompt_origin_mode: Mode::Normal,
             prompt_origin_binding_mode: None,
+            prompt_selection: None,
             prompt_revision: 0,
             project_root,
             state_root,
@@ -4186,6 +4247,7 @@ impl App {
             macro_replay: None,
             macro_replay_generation: 0,
             last_change: None,
+            last_change_command: None,
             change_unit: None,
             capturing_change_input: false,
             change_register_prefix: None,

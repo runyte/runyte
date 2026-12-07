@@ -29,7 +29,14 @@ pub(super) fn temporary(name: &str) -> PathBuf {
 /// An app whose active buffer looks like a saved Rust file, with a handle
 /// whose queue the test owns.
 pub(super) fn rust_app(text: &str) -> (App, PathBuf, tokio::sync::mpsc::Receiver<LspCommand>) {
-    let mut app = App::new(Config::default(), None).unwrap();
+    configured_rust_app(Config::default(), text)
+}
+
+pub(super) fn configured_rust_app(
+    config: Config,
+    text: &str,
+) -> (App, PathBuf, tokio::sync::mpsc::Receiver<LspCommand>) {
+    let mut app = App::new(config, None).unwrap();
     let path = temporary("a.rs");
     // `temporary` writes beside the system temp directory, so that is the
     // project as far as server-driven edits are concerned.

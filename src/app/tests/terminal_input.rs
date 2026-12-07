@@ -464,6 +464,7 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     for key in ["p", "P"] {
@@ -615,6 +616,7 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::MoveFileStart,
         C::MoveFirstNonWhitespace,
         C::MoveLeft,
+        C::MoveLeftOnLine,
         C::MoveLineEnd,
         C::MoveLineStart,
         C::MoveLongWordBackward,
@@ -624,6 +626,7 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::MoveLongWordOrEmptyRowBackward,
         C::MoveLongWordOrEmptyRowForward,
         C::MoveRight,
+        C::MoveRightOnLine,
         C::MoveUp,
         C::MoveWordBackward,
         C::MoveWordEnd,

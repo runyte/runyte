@@ -12,26 +12,29 @@
 //! installed over the same buffer revision. Anything else that changes the
 //! selection starts a new rectangle from the primary range.
 
+use super::editing::{last_cluster, split_change};
 use super::{App, Mode, Register};
 use crate::block_selection::{self as block, Limit, Projection, Rectangle};
 use crate::command::EditorCommand;
 use crate::jumplist::SelectionSemantics;
 use crate::selection::{Range, Selection};
-use crate::text::{Change, Text, Transaction};
+use crate::text::{Change, LineEnding, Text, Transaction};
 
 /// Replicated insertions are bounded before any text is built.
 const MAX_REPLICATED_BYTES: usize = 1 << 20;
 /// A blockwise paste never writes more than this many bytes.
 const MAX_PASTE_BYTES: usize = 16 << 20;
 
-/// A register's byte length and line breaks once each CRLF terminator reads
+/// A register's byte length and line breaks once each of its CRLF breaks reads
 /// as a line feed, counted without copying it, so the paste bound is checked
 /// before any copy is made.
-pub(super) fn normalized_size(text: &str) -> (usize, usize) {
-    (
-        text.len() - text.matches("\r\n").count(),
-        text.matches('\n').count(),
-    )
+pub(super) fn normalized_size(text: &str, literal_returns: bool) -> (usize, usize) {
+    let pairs = if literal_returns {
+        0
+    } else {
+        text.matches("\r\n").count()
+    };
+    (text.len() - pairs, text.matches('\n').count())
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +107,19 @@ fn vertical(command: EditorCommand) -> bool {
     )
 }
 
+/// The changes replacing a block row's characters with `rewritten`. The last
+/// character is a change of its own, so a corner on it stays at the block's
+/// edge and `gv` selects the same block. A row rewritten to one character, or
+/// with a glyph cut by the edge, is one change.
+fn rewritten_row(text: &Text, row: &block::Row, rewritten: String) -> Vec<Change> {
+    let (from, to) = (row.range.from(), row.range.to());
+    let cut = (text.previous_grapheme(to), last_cluster(&rewritten));
+    if cut.0 <= from || cut.1 == 0 || row.before > 0 || row.after > 0 {
+        return vec![Change::new(from, to, rewritten)];
+    }
+    split_change(from, to, &rewritten, &[cut])
+}
+
 fn row_end(text: &Text, row: usize) -> usize {
     text.line_to_offset(row) + text.line_len(row)
 }
@@ -135,6 +151,12 @@ impl App {
                 && state.revision == self.active_buffer().revision()
                 && state.installed == self.active().selection
         })
+    }
+
+    /// The top-left corner of the active pane's visual block.
+    pub(super) fn block_corner(&self) -> Option<usize> {
+        let first = self.valid_block()?.installed.ranges().first()?;
+        Some(first.from())
     }
 
     /// Whether this pane is showing a visual block, whose half-open rows
@@ -283,11 +305,42 @@ impl App {
             .map(|state| (state.anchor, state.head, state.rectangle.to_end))
     }
 
-    /// Gives a block restored from its corners its ragged right edge again.
-    pub(super) fn extend_block_to_row_ends(&mut self) {
-        let Some(mut state) = self.valid_block().cloned() else {
+    /// Extends the block from its left edge to each row's end. `$` moves only
+    /// the active corner, so it starts from the other one instead.
+    pub(super) fn block_extend_line_end(&mut self) {
+        let Some(mut state) = self.block_for("extending a block") else {
             return;
         };
+        let previous = state.clone();
+        let Rectangle { anchor, head, .. } = state.rectangle;
+        if head.column < anchor.column {
+            let text = self.active_buffer().text();
+            match block::at_column(text, anchor.row, head.column, self.block_tab_width()) {
+                // The anchor's row may have a wide cluster across this edge,
+                // so the column is the edge's rather than the cluster's.
+                Ok((_, offset)) => state.anchor = offset,
+                Err(limit) => {
+                    self.action_failed(limit_message(limit));
+                    return;
+                }
+            }
+            state.rectangle.anchor.column = head.column;
+            state.rectangle.anchor.width = head.width;
+        }
+        if !self.install_block_to_row_ends(state) {
+            // Keep the old rectangle when the extended one is out of bounds.
+            self.install_block(previous);
+        }
+    }
+
+    /// Gives a block restored from its corners its ragged right edge again.
+    pub(super) fn extend_block_to_row_ends(&mut self) {
+        if let Some(state) = self.valid_block().cloned() {
+            self.install_block_to_row_ends(state);
+        }
+    }
+
+    fn install_block_to_row_ends(&mut self, mut state: BlockState) -> bool {
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
         let end = row_end(text, state.rectangle.head.row);
@@ -297,9 +350,12 @@ impl App {
                 state.rectangle.head = corner;
                 state.rectangle.to_end = true;
                 state.desired = corner.column;
-                self.install_block(state);
+                self.install_block(state)
             }
-            Err(limit) => self.action_failed(limit_message(limit)),
+            Err(limit) => {
+                self.action_failed(limit_message(limit));
+                false
+            }
         }
     }
 
@@ -472,6 +528,9 @@ impl App {
             })
             .collect();
         Register {
+            // The rows were joined here, so every return is one of their
+            // characters whatever the buffer ends its own rows with.
+            literal_returns: true,
             text: lines.join("\n"),
             linewise: false,
             directory: None,
@@ -556,15 +615,16 @@ impl App {
             self.action_failed("block replacement needs a visible character");
             return;
         }
+        let buffer = self.active_buffer().text();
         let changes = projection
             .rows
             .iter()
             .filter(|row| !row.range.is_empty())
-            .map(|row| {
+            .flat_map(|row| {
                 let mut text = " ".repeat(row.before);
                 text.extend(std::iter::repeat_n(replacement, row.selected_width / width));
                 text.push_str(&" ".repeat(row.selected_width % width + row.after));
-                Change::new(row.range.from(), row.range.to(), text)
+                rewritten_row(buffer, row, text)
             })
             .collect::<Vec<_>>();
         self.visual_block = None;
@@ -601,9 +661,9 @@ impl App {
                         }
                     })
                     .collect();
-                (converted != original)
-                    .then(|| Change::new(row.range.from(), row.range.to(), converted))
+                (converted != original).then(|| rewritten_row(text, row, converted))
             })
+            .flatten()
             .collect::<Vec<_>>();
         self.visual_block = None;
         if !changes.is_empty() {
@@ -903,10 +963,21 @@ impl App {
             self.action_failed(reason);
             return true;
         }
+        self.decide_line_ending(register);
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
         let caret = self.active().selection.primary().head.min(text.len_chars());
-        let corner = match block::corner(text, caret, tab) {
+        let row = text.offset_to_row(caret);
+        let corner = if row > block::last_row(text) {
+            // No block selects an empty last row, but a caret there pastes there.
+            Ok(block::Corner {
+                row,
+                ..Default::default()
+            })
+        } else {
+            block::corner(text, caret, tab)
+        };
+        let corner = match corner {
             Ok(corner) => corner,
             Err(limit) => {
                 self.action_failed(limit_message(limit));
@@ -946,6 +1017,7 @@ impl App {
             self.action_failed("the register has no text to put over a block");
             return;
         }
+        self.decide_line_ending(&register);
         let deleted = self.block_register(&projection);
         let top = projection.rows[0].row;
         let left = projection.left;
@@ -987,7 +1059,7 @@ impl App {
         count: usize,
     ) -> Option<usize> {
         let count = count.max(1);
-        let (len, breaks) = normalized_size(&register.text);
+        let (len, breaks) = normalized_size(&register.text, register.literal_returns);
         let terminated = usize::from(register.text.ends_with('\n'));
         // Each repeat is a line ending and the body, its breaks converted to
         // line endings of at most two bytes.
@@ -996,11 +1068,11 @@ impl App {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
-        let normalized = register.text.replace("\r\n", "\n");
+        let normalized = LineEnding::Lf.convert(&register.text, register.literal_returns);
         let body = normalized.strip_suffix('\n').unwrap_or(&normalized);
         let last = projection.rows[projection.rows.len() - 1].row;
         let text = self.active_buffer().text();
-        let newline = super::editing::preferred_line_ending(self.active_buffer(), last);
+        let newline = text.line_break();
         let end = row_end(text, last);
         let mut changes = Self::block_deletions(projection);
         let mut lines = String::new();
@@ -1035,18 +1107,18 @@ impl App {
         let count = count.max(1);
         let top = &projection.rows[0];
         let text = self.active_buffer().text();
-        let newline = super::editing::preferred_line_ending(self.active_buffer(), top.row);
+        let newline = text.line_break();
         // Counted after line endings are converted, which can lengthen it.
-        let (len, breaks) = normalized_size(&register.text);
+        let (len, breaks) = normalized_size(&register.text, register.literal_returns);
         let size = len + breaks * (newline.len() - 1);
         if size.saturating_mul(count) > MAX_PASTE_BYTES {
             self.action_failed("block paste exceeds its bound");
             return None;
         }
-        let inserted = register
-            .text
-            .replace("\r\n", "\n")
-            .replace('\n', newline)
+        let inserted = text
+            .line_ending()
+            .unwrap_or(LineEnding::Lf)
+            .convert(&register.text, register.literal_returns)
             .repeat(count);
         let mut changes = Self::block_deletions(projection);
         let caret = if top.range.is_empty() {
@@ -1125,8 +1197,8 @@ impl App {
         }
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
-        let last = block::last_row(text);
-        let newline = super::editing::preferred_line_ending(self.active_buffer(), last);
+        let last = block::last_row(text).max(top);
+        let newline = text.line_break();
         let mut changes = Vec::new();
         let mut appended = String::new();
         for index in 0..rows {

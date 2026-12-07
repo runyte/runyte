@@ -304,6 +304,20 @@ impl EditorCommand {
         }
     }
 
+    /// Whether an exclusive step of this motion that cannot move is an empty
+    /// operand rather than a no-op, so an operator still runs on it: Vim's
+    /// `ch` at a row's first column enters Insert mode. Vim cancels the
+    /// operator for the motions not listed, such as `b`.
+    pub(crate) const fn takes_empty_operand(self) -> bool {
+        matches!(
+            self,
+            Self::MoveLeftOnLine
+                | Self::MoveRightOnLine
+                | Self::MoveLineStart
+                | Self::MoveFirstNonWhitespace
+        )
+    }
+
     pub const fn action_policy(self) -> ActionPolicy {
         editor::editor_policy(self)
     }
@@ -325,6 +339,7 @@ impl EditorCommand {
             uses_register: matches!(
                 self,
                 EditorCommand::RepeatLastChange
+                    | EditorCommand::RepeatLastChangeCommand
                     | EditorCommand::Yank
                     | EditorCommand::YankLine
                     | EditorCommand::YankLines
@@ -332,6 +347,7 @@ impl EditorCommand {
                     | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
+                    | EditorCommand::CutSelectionOrLinesForChange
                     | EditorCommand::BlockCut
                     | EditorCommand::BlockChange
                     | EditorCommand::BlockYank
@@ -339,6 +355,7 @@ impl EditorCommand {
                     | EditorCommand::PasteAfter
                     | EditorCommand::PasteBefore
                     | EditorCommand::PasteAfterOrReplace
+                    | EditorCommand::PasteBeforeOrReplace
                     | EditorCommand::ReplaceWithRegister
                     | EditorCommand::DirectoryPaste
                     | EditorCommand::TerminalPaste
@@ -378,6 +395,8 @@ impl EditorCommand {
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::MoveLeftOnLine
+                    | EditorCommand::MoveRightOnLine
                     | EditorCommand::MoveWordOrEmptyRowForward
                     | EditorCommand::MoveWordOrEmptyRowBackward
                     | EditorCommand::MoveLongWordOrEmptyRowForward

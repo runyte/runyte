@@ -57,7 +57,7 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
                 C::PasteAfterOrReplace
                 | C::DirectoryPaste
                 | C::ClipboardPaste
-                | C::PasteBefore
+                | C::PasteBeforeOrReplace
                 | C::ClipboardPasteAfter
                 | C::ClipboardPasteBefore
                 | C::TerminalPaste
@@ -415,6 +415,7 @@ fn paste_yank_and_repeat_search_primitives_do_not_change_mode() {
         C::PasteAfter,
         C::PasteBefore,
         C::PasteAfterOrReplace,
+        C::PasteBeforeOrReplace,
         C::ClipboardPasteAfter,
         C::ClipboardPasteBefore,
         C::SearchNext,

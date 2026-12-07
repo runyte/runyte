@@ -322,10 +322,7 @@ impl App {
                     return true;
                 }
                 let indent = indent.to_string();
-                format!(
-                    "{}{indent}{body}",
-                    super::editing::preferred_line_ending(buffer, row)
-                )
+                format!("{}{indent}{body}", buffer.text().line_break())
             } else {
                 body
             };
@@ -437,7 +434,7 @@ impl App {
                     Operation::Backspace => self.edit_backspace(),
                     Operation::DeleteWord => self.delete_word_backward(),
                     Operation::DeleteForward => self.edit_delete(),
-                    Operation::Indent(unindent) => self.indent(*unindent),
+                    Operation::Indent(unindent) => self.indent(*unindent, 1),
                     Operation::Tab(style) => self.insert_indentation(*style),
                 }
                 if self.status_error

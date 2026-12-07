@@ -84,8 +84,10 @@ impl App {
             self.prompt_origin_mode = Mode::Normal;
             self.prompt_origin_binding_mode = None;
             self.grammar.reset();
+            let selection = self.prompt_selection.take();
             self.finish_prompt();
             self.set_editing_role(Mode::Normal);
+            self.collapse_prompt_selection(selection);
         }
         self.cancel_selection_prompt();
     }

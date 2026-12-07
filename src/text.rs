@@ -14,6 +14,10 @@
 //!
 //! Ropey is configured for LF-only line breaks so that line indexing matches
 //! the `split('\n')` semantics the durable formats and tests already assume.
+//!
+//! A row therefore always ends at a line feed. Whether a carriage return
+//! directly before it belongs to the ending or is the row's last character is
+//! the document's [`LineEnding`], which is fixed when the text is loaded.
 
 use std::{
     fmt,
@@ -36,6 +40,72 @@ pub struct Position {
 impl Position {
     pub fn new(row: usize, col: usize) -> Self {
         Self { row, col }
+    }
+}
+
+/// How a document ends its rows.
+///
+/// A line feed is always a row break. This decides only what a carriage return
+/// directly before one is: part of the ending in a [`LineEnding::Crlf`]
+/// document, and an ordinary character in a [`LineEnding::Lf`] one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LineEnding {
+    Lf,
+    Crlf,
+}
+
+impl LineEnding {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lf => "\n",
+            Self::Crlf => "\r\n",
+        }
+    }
+
+    /// The ending most of `value`'s rows have, LF when it is a tie, or `None`
+    /// when it holds no line break.
+    pub fn of(value: &str) -> Option<Self> {
+        let breaks = value.bytes().filter(|byte| *byte == b'\n').count();
+        Self::majority(breaks, [value])
+    }
+
+    /// Decides from a break count the caller already has, which leaves only
+    /// the carriage returns to look for. Text without any is one search for a
+    /// byte, and CRLF text is settled halfway through.
+    fn majority<'a>(breaks: usize, pieces: impl IntoIterator<Item = &'a str>) -> Option<Self> {
+        if breaks == 0 {
+            return None;
+        }
+        let mut pairs = 0;
+        for piece in pieces {
+            for (index, _) in piece.match_indices('\r') {
+                if piece.as_bytes().get(index + 1) == Some(&b'\n') {
+                    pairs += 1;
+                    if pairs > breaks / 2 {
+                        return Some(Self::Crlf);
+                    }
+                }
+            }
+        }
+        Some(Self::Lf)
+    }
+
+    /// `text` with its line breaks written the way this ending writes them.
+    ///
+    /// `literal_returns` says the text came from a document where a carriage
+    /// return before a line feed is a character, so only the line feed is a
+    /// break. Otherwise the pair is one. A carriage return anywhere else is
+    /// never a break and is kept.
+    pub fn convert(self, text: &str, literal_returns: bool) -> String {
+        let text = if literal_returns {
+            text.to_owned()
+        } else {
+            text.replace("\r\n", "\n")
+        };
+        match self {
+            Self::Lf => text,
+            Self::Crlf => text.replace('\n', "\r\n"),
+        }
     }
 }
 
@@ -90,17 +160,25 @@ pub struct Transaction {
     // Cumulative character delta after each normalized change, so each mapped
     // endpoint can locate its change without walking the transaction prefix.
     cumulative_deltas: Vec<isize>,
+    /// What the text's line ending becomes, for a transaction that replaces
+    /// the text from its source and for the inverse of one. An ordinary edit
+    /// leaves the ending alone and has `None`.
+    line_ending: Option<Option<LineEnding>>,
 }
 
 /// The inverse of an applied [`Transaction`].
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Revert {
     changes: Vec<Change>,
+    line_ending: Option<Option<LineEnding>>,
 }
 
 impl Revert {
     pub fn into_transaction(self) -> Transaction {
-        Transaction::from_ordered(self.changes)
+        Transaction {
+            line_ending: self.line_ending,
+            ..Transaction::from_ordered(self.changes)
+        }
     }
 }
 
@@ -148,7 +226,15 @@ impl Transaction {
             changes,
             inserted_chars,
             cumulative_deltas,
+            line_ending: None,
         }
+    }
+
+    /// Makes this also change how the text it is applied to ends its rows,
+    /// which undoing it takes back.
+    pub(crate) fn with_line_ending(mut self, ending: Option<LineEnding>) -> Self {
+        self.line_ending = Some(ending);
+        self
     }
 
     pub fn change(from: Offset, to: Offset, text: impl Into<String>) -> Self {
@@ -208,7 +294,10 @@ impl Transaction {
             }
         }
 
-        Revert { changes: inverse }
+        Revert {
+            changes: inverse,
+            line_ending: None,
+        }
     }
 
     /// Maps an offset in the pre-transaction document to the post-transaction
@@ -253,6 +342,9 @@ fn next_revision() -> u64 {
 pub struct Text {
     rope: Rope,
     revision: u64,
+    /// Fixed once known, so that no edit can turn a character into part of a
+    /// line ending or back. `None` until the text has a line break.
+    line_ending: Option<LineEnding>,
 }
 
 impl Default for Text {
@@ -266,6 +358,7 @@ impl Text {
         Self {
             rope: Rope::new(),
             revision: next_revision(),
+            line_ending: None,
         }
     }
 
@@ -274,10 +367,40 @@ impl Text {
     /// `Err` type would only add noise at every call site.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(value: &str) -> Self {
+        let rope = Rope::from_str(value);
+        let line_ending = LineEnding::majority(rope.len_lines() - 1, [value]);
         Self {
-            rope: Rope::from_str(value),
+            rope,
             revision: next_revision(),
+            line_ending,
         }
+    }
+
+    /// Reads the rows as ending in `ending` instead: for a generated page whose
+    /// mixture of endings is not its own, and for pasted text whose source knows
+    /// more than its characters tell.
+    pub(crate) fn set_line_ending(&mut self, ending: Option<LineEnding>) {
+        self.line_ending = ending;
+    }
+
+    /// How this document ends its rows, or `None` while it has no line break.
+    ///
+    /// Most of the rows decide when the text is loaded, and a text loaded
+    /// without a line break takes the ending of the first edit to insert one.
+    /// Either way it then stays the same until the text is replaced.
+    pub fn line_ending(&self) -> Option<LineEnding> {
+        self.line_ending
+    }
+
+    /// The text a new line break is made of.
+    pub fn line_break(&self) -> &'static str {
+        self.line_ending.unwrap_or(LineEnding::Lf).as_str()
+    }
+
+    /// Whether a carriage return directly before a line feed is part of the
+    /// line ending rather than a character.
+    pub fn pairs_returns(&self) -> bool {
+        self.line_ending == Some(LineEnding::Crlf)
     }
 
     /// An opaque stamp that changes whenever this text does.
@@ -338,7 +461,7 @@ impl Text {
         let mut len = line.len_chars();
         if len > 0 && line.char(len - 1) == '\n' {
             len -= 1;
-            if len > 0 && line.char(len - 1) == '\r' {
+            if self.pairs_returns() && len > 0 && line.char(len - 1) == '\r' {
                 len -= 1;
             }
         }
@@ -420,23 +543,61 @@ impl Text {
 
     /// The start of the user-perceived character containing `offset`.
     pub fn grapheme_floor(&self, offset: Offset) -> Offset {
-        crate::grapheme::floor(self.rope.slice(..), offset)
+        let start = crate::grapheme::floor(self.rope.slice(..), offset);
+        if start < offset && self.splits_pair(start) {
+            offset
+        } else {
+            start
+        }
     }
 
     /// The offset just past the user-perceived character at `offset`.
     pub fn next_grapheme(&self, offset: Offset) -> Offset {
-        crate::grapheme::next(self.rope.slice(..), offset)
+        let end = crate::grapheme::next(self.rope.slice(..), offset);
+        if end == offset + 2 && self.splits_pair(offset) {
+            offset + 1
+        } else {
+            end
+        }
     }
 
     /// The start of the user-perceived character before the one containing
     /// `offset`.
     pub fn previous_grapheme(&self, offset: Offset) -> Offset {
-        crate::grapheme::previous(self.rope.slice(..), offset)
+        let start = self.grapheme_floor(offset);
+        if start == 0 {
+            return 0;
+        }
+        self.grapheme_floor(start - 1)
+    }
+
+    /// Whether `offset` begins a CR LF cluster that is two characters here: a
+    /// carriage return the row ends with and the line feed ending the row.
+    /// No other cluster holds either of them.
+    fn splits_pair(&self, offset: Offset) -> bool {
+        !self.pairs_returns()
+            && self.char_at(offset) == Some('\r')
+            && self.char_at(offset + 1) == Some('\n')
     }
 
     pub fn apply(&mut self, transaction: &Transaction) -> Revert {
         self.revision = next_revision();
-        transaction.apply(&mut self.rope)
+        let replaced = transaction
+            .line_ending
+            .map(|ending| std::mem::replace(&mut self.line_ending, ending));
+        if replaced.is_none() && self.line_ending.is_none() {
+            // The inserted text alone decides. Pressing Enter after a carriage
+            // return must not make that return part of the new ending.
+            let inserted = || transaction.changes().iter().map(|change| &*change.text);
+            let breaks = inserted()
+                .map(|text| text.bytes().filter(|byte| *byte == b'\n').count())
+                .sum();
+            self.line_ending = LineEnding::majority(breaks, inserted());
+        }
+        Revert {
+            line_ending: replaced,
+            ..transaction.apply(&mut self.rope)
+        }
     }
 
     pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
@@ -554,6 +715,108 @@ mod tests {
         let text = Text::from_str("abc\nde");
         assert_eq!(text.line_len(0), 3);
         assert_eq!(text.line_len(1), 2);
+    }
+
+    #[test]
+    fn most_rows_decide_the_line_ending_and_a_tie_is_lf() {
+        use LineEnding::{Crlf, Lf};
+        for (text, expected) in [
+            ("", None),
+            ("abc\r", None),
+            ("\n", Some(Lf)),
+            ("\r\n", Some(Crlf)),
+            ("a\r\nb", Some(Crlf)),
+            ("a\r\nb\n", Some(Lf)),
+            ("a\nb\r\n", Some(Lf)),
+            ("a\r\nb\r\nc\n", Some(Crlf)),
+            ("a\nb\r\nc\r\n", Some(Crlf)),
+            ("a\r\nb\nc\n", Some(Lf)),
+            ("a\rb\rc\r\r\n", Some(Crlf)),
+            ("a\rb\rc\r\nd\n", Some(Lf)),
+        ] {
+            assert_eq!(Text::from_str(text).line_ending(), expected, "{text:?}");
+            assert_eq!(LineEnding::of(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_ending_survives_every_edit() {
+        let mut crlf = Text::from_str("a\r\nb\r\n");
+        crlf.apply(&Transaction::change(0, 6, "x\ny\nz\n"));
+        assert_eq!(crlf.line_ending(), Some(LineEnding::Crlf));
+        crlf.apply(&Transaction::delete(0, crlf.len_chars()));
+        assert_eq!(crlf.line_ending(), Some(LineEnding::Crlf));
+        assert_eq!(crlf.line_break(), "\r\n");
+
+        let mut lf = Text::from_str("a\r\nb\n");
+        let revert = lf.apply(&Transaction::delete(3, 5)).into_transaction();
+        assert_eq!(lf.to_string(), "a\r\n");
+        assert_eq!(lf.line_len(0), 2);
+        lf.apply(&revert);
+        assert_eq!(lf.line_ending(), Some(LineEnding::Lf));
+    }
+
+    #[test]
+    fn the_first_inserted_break_decides_a_text_without_one() {
+        for (before, at, inserted, expected) in [
+            ("", 0, "a\r\nb", LineEnding::Crlf),
+            ("", 0, "a\r\nb\n", LineEnding::Lf),
+            // Only what is inserted counts, so the return stays a character.
+            ("a\r", 2, "\n", LineEnding::Lf),
+        ] {
+            let mut text = Text::from_str(before);
+            text.apply(&Transaction::insert(0, "\r"));
+            assert_eq!(text.line_ending(), None);
+            text.apply(&Transaction::delete(0, 1));
+            text.apply(&Transaction::insert(at, inserted));
+            assert_eq!(text.line_ending(), Some(expected), "{inserted:?}");
+        }
+    }
+
+    #[test]
+    fn a_return_before_a_break_is_a_character_in_lf_text_only() {
+        let lf = Text::from_str("ab\r\ncd\n");
+        assert_eq!(lf.line_len(0), 3);
+        assert_eq!(lf.line_string(0), "ab\r");
+        assert_eq!(lf.clamp_offset(3, false), 2);
+        assert_eq!(lf.clamp_offset(3, true), 3);
+        assert_eq!(
+            [1, 2, 3, 4].map(|offset| lf.grapheme_floor(offset)),
+            [1, 2, 3, 4]
+        );
+        assert_eq!(
+            [1, 2, 3, 4].map(|offset| lf.next_grapheme(offset)),
+            [2, 3, 4, 5]
+        );
+        assert_eq!(
+            [1, 2, 3, 4].map(|offset| lf.previous_grapheme(offset)),
+            [0, 1, 2, 3]
+        );
+
+        let crlf = Text::from_str("ab\r\ncd\r\n");
+        assert_eq!(crlf.line_string(0), "ab");
+        assert_eq!(crlf.clamp_offset(3, false), 1);
+        assert_eq!(crlf.clamp_offset(3, true), 2);
+        assert_eq!(crlf.grapheme_floor(3), 2);
+        assert_eq!(crlf.next_grapheme(2), 4);
+        assert_eq!(crlf.previous_grapheme(4), 2);
+
+        // Only the return next to the break belongs to it.
+        let doubled = Text::from_str("ab\r\r\n");
+        assert_eq!(doubled.line_string(0), "ab\r");
+    }
+
+    #[test]
+    fn line_breaks_convert_both_ways_and_other_returns_stay() {
+        let mixed = "a\r\nb\nc\rd\r\r\n\r";
+        assert_eq!(LineEnding::Lf.convert(mixed, false), "a\nb\nc\rd\r\n\r");
+        assert_eq!(
+            LineEnding::Crlf.convert(mixed, false),
+            "a\r\nb\r\nc\rd\r\r\n\r"
+        );
+        // Copied out of an LF document, each return is a character.
+        assert_eq!(LineEnding::Lf.convert(mixed, true), mixed);
+        assert_eq!(LineEnding::Crlf.convert("a\r\nb", true), "a\r\r\nb");
     }
 
     #[test]

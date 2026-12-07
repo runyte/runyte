@@ -897,9 +897,12 @@ pub(super) fn plugin_bindings(
                         display_name: Some(parent.display_name().into()),
                         motions: None,
                         selection_extent: None,
+                        include_empty_row_break: None,
+                        stop_at_final_line_break: None,
                         after_each: None,
                         leave_on_failure: None,
                         insert_exit_previous: None,
+                        collapse_on_prompt_cancel: None,
                         use_bindings: None,
                     },
                 );

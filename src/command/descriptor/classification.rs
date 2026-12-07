@@ -12,6 +12,9 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectLongWordForOperator
         | C::SelectWordForDelete
         | C::SelectLongWordForDelete
+        | C::SelectLinesForOperator
+        | C::SelectLinesDownForOperator
+        | C::SelectLinesUpForOperator
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
@@ -44,6 +47,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveLeftOnLine
+        | C::MoveRightOnLine
         | C::MoveWordOrEmptyRowForward
         | C::MoveWordOrEmptyRowBackward
         | C::MoveLongWordOrEmptyRowForward
@@ -283,6 +288,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::ReplayMacroOrLast
         | C::ReplayLastMacro
         | C::RepeatLastChange
+        | C::RepeatLastChangeCommand
         | C::ReplayDefaultMacro
         | C::ListMacros
         | C::ShellPipe
@@ -336,10 +342,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
-        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal => ActionClassification {
-            semantic: SemanticClass::Atomic,
-            pending_split: None,
-        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal | C::BlockExtendLineEnd => {
+            ActionClassification {
+                semantic: SemanticClass::Atomic,
+                pending_split: None,
+            }
+        }
         C::BlockCut
         | C::BlockYank
         | C::BlockPut
@@ -442,7 +450,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
-        C::PasteAfterOrReplace => ActionClassification {
+        C::PasteAfterOrReplace | C::PasteBeforeOrReplace => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Chooses insertion or replacement independently for each selection range.",
             ),
@@ -451,6 +459,12 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         C::CutSelection => ActionClassification {
             semantic: SemanticClass::Decision(
                 "Chooses linewise register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership.",
+            ),
+            pending_split: None,
+        },
+        C::CutSelectionOrLinesForChange => ActionClassification {
+            semantic: SemanticClass::Decision(
+                "Chooses whole lines or operative-span register content, or a directory move payload, and coordinates deletion; independent yank/delete steps cannot retain that ownership.",
             ),
             pending_split: None,
         },

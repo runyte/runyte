@@ -2,6 +2,9 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 fn buffer() -> Buffer {
+    buffer_with("α\r\n猫\n")
+}
+fn buffer_with(text: &str) -> Buffer {
     Buffer::provider_document(
         ProviderDocument {
             identity: ProviderIdentity {
@@ -17,7 +20,7 @@ fn buffer() -> Buffer {
             baseline_epoch: 0,
             uncertain: None,
         },
-        "α\r\n猫\n".into(),
+        text.into(),
     )
 }
 fn prepared(buffer: &Buffer, text: &str) -> PreparedProviderReload {
@@ -216,4 +219,51 @@ fn reload_limits_and_cancellation_refuse_before_any_live_mutation() {
     assert_eq!(buffer.history_len(), history);
     buffer.apply(&Transaction::insert(0, "x".repeat(8 * 1024 * 1024)));
     assert!(buffer.provider_reload_source().is_err());
+}
+
+#[test]
+fn a_reloaded_document_takes_the_remote_texts_line_ending() {
+    let mut buffer = buffer();
+    assert_eq!(buffer.text().line_ending(), Some(LineEnding::Lf));
+    let candidate = prepared(&buffer, "a\r\nb\r\nc\n");
+    buffer
+        .accept_provider_reload(candidate, ProviderReloadChoice::ReloadRemote)
+        .unwrap();
+    assert_eq!(buffer.text().line_ending(), Some(LineEnding::Crlf));
+    assert_eq!(buffer.line_string(0), "a");
+}
+
+#[test]
+fn undoing_a_reload_restores_the_line_ending_it_replaced() {
+    use LineEnding::{Crlf, Lf};
+    for (local, remote, before, after) in [
+        ("a\nb\n", "c\r\nd\r\n", Some(Lf), Some(Crlf)),
+        ("a\r\nb\r\n", "c\nd\n", Some(Crlf), Some(Lf)),
+        ("a", "c\r\nd\r\n", None, Some(Crlf)),
+        ("a\r\n", "c", Some(Crlf), None),
+    ] {
+        let mut buffer = buffer_with(local);
+        buffer.apply(&Transaction::insert(0, "x"));
+        let candidate = prepared(&buffer, remote);
+        buffer
+            .accept_provider_reload(candidate, ProviderReloadChoice::ReloadRemote)
+            .unwrap();
+        buffer.apply(&Transaction::insert(0, "y"));
+        for _ in 0..2 {
+            assert_eq!(buffer.text().line_ending(), after, "{local:?}");
+            assert!(buffer.undo());
+            assert_eq!(buffer.text().line_ending(), after, "edit after {remote:?}");
+            assert!(buffer.undo());
+            assert_eq!(buffer.to_string(), format!("x{local}"));
+            assert_eq!(buffer.text().line_ending(), before, "{local:?}");
+            assert!(buffer.undo());
+            assert_eq!(
+                buffer.text().line_ending(),
+                before,
+                "edit before {remote:?}"
+            );
+            while buffer.redo() {}
+            assert_eq!(buffer.to_string(), format!("y{remote}"));
+        }
+    }
 }

@@ -186,6 +186,7 @@ fn counted_singleton_paste_is_one_checkpoint_when_typed_or_replayed() {
                 linewise: false,
                 directory: None,
                 block: None,
+                literal_returns: false,
             },
         );
         let inputs = vec![
@@ -325,6 +326,7 @@ fn deferred_edits_cancel_as_one_checkpoint_without_absorbing_the_next_edit() {
             linewise: false,
             directory: None,
             block: None,
+            literal_returns: false,
         },
     );
     let inputs = "1000"

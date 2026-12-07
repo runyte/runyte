@@ -569,3 +569,184 @@ fn failed_override_removal_retains_the_row_and_explains_the_retry_action() {
     assert!(!text(&app).contains("language: yaml"));
     assert_eq!(app.config.indentation.languages["yaml"].tab_width, None);
 }
+
+fn indenting(source: &str, style: IndentStyle, tab_width: usize) -> App {
+    let mut config = Config::default();
+    config.editor.indent = style;
+    config.editor.tab_width = tab_width;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, source);
+    app
+}
+
+#[test]
+fn indent_and_unindent_measure_columns_and_write_the_configured_style() {
+    use IndentStyle::{Spaces, Tabs};
+    let source = " \ta\n   b\n\n  \n\t c\n";
+    for (style, tab_width, keys, expected) in [
+        (Spaces, 2, ">", "    a\n     b\n\n    \n     c\n"),
+        (Spaces, 2, "<", "a\n b\n\n\n c\n"),
+        (Tabs, 2, ">", "\t\ta\n\t\t b\n\n\t\t\n\t\t c\n"),
+        (Tabs, 2, "<", "a\n b\n\n\n c\n"),
+        (
+            Spaces,
+            4,
+            ">",
+            "        a\n       b\n\n      \n         c\n",
+        ),
+        (Spaces, 4, "<", "a\nb\n\n\n c\n"),
+        (Tabs, 4, ">", "\t\ta\n\t   b\n\n\t  \n\t\t c\n"),
+        (Tabs, 4, "<", "a\nb\n\n\n c\n"),
+        // The selection still covers every row for the second press.
+        (Tabs, 4, "><", "\ta\n   b\n\n  \n\t c\n"),
+    ] {
+        let mut app = indenting(source, style, tab_width);
+        press(&mut app, '%');
+        for key in keys.chars() {
+            press(&mut app, key);
+        }
+        assert_eq!(text(&app), expected, "{style:?} {tab_width} {keys}");
+        for _ in keys.chars() {
+            press(&mut app, 'u');
+        }
+        assert_eq!(text(&app), source, "undo {style:?} {tab_width} {keys}");
+    }
+}
+
+#[test]
+fn shifting_uses_the_buffers_indentation_override() {
+    let (mut app, root, _) =
+        editor("editor: {tab_width: 4}\nindentation: {files: {Makefile: {indent: tabs}}}\n");
+    app.buffers[0].path = Some(root.path().join("Makefile"));
+    seed(&mut app, "    run");
+    press(&mut app, '>');
+    assert_eq!(text(&app), "\t\trun");
+}
+
+#[test]
+fn carets_in_rewritten_indentation_follow_its_width() {
+    // Carets in cells 1, 2 and 5 move two cells right and stay separate.
+    let mut app = indenting("  \t ab", IndentStyle::Spaces, 2);
+    app.replace_active_selection(Selection::new(
+        vec![Range::point(1), Range::point(2), Range::point(4)],
+        0,
+    ));
+    press(&mut app, '>');
+    assert_eq!(text(&app), "       ab");
+    let heads: Vec<_> = app
+        .active()
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| range.head)
+        .collect();
+    assert_eq!(heads, [3, 4, 7]);
+
+    // A caret on the text stays on it.
+    let mut app = indenting(" \tab", IndentStyle::Tabs, 2);
+    set_cursor(&mut app, 0, 3);
+    press(&mut app, '<');
+    assert_eq!((text(&app).as_str(), cursor(&app).col), ("ab", 1));
+}
+
+fn type_keys(app: &mut App, keys: &str) {
+    for ch in keys.chars() {
+        press(app, ch);
+        while app.macro_replay_pending() {
+            app.advance_macro_replay().unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_count_shifts_the_selected_rows_by_that_many_levels_in_one_edit() {
+    use IndentStyle::{Spaces, Tabs};
+    let source = " \ta\n   b\n\n  \n\t c\n";
+    for (style, keys, expected) in [
+        (
+            Spaces,
+            "3>",
+            "        a\n         b\n\n        \n         c\n",
+        ),
+        (
+            Tabs,
+            "3>",
+            "\t\t\t\ta\n\t\t\t\t b\n\n\t\t\t\t\n\t\t\t\t c\n",
+        ),
+        (Spaces, "2<", "a\nb\n\n\nc\n"),
+        (Spaces, "1>", "    a\n     b\n\n    \n     c\n"),
+        (Tabs, "999999<", "a\nb\n\n\nc\n"),
+    ] {
+        let mut app = indenting(source, style, 2);
+        press(&mut app, '%');
+        type_keys(&mut app, keys);
+        assert_eq!(text(&app), expected, "{style:?} {keys}");
+        press(&mut app, 'u');
+        assert_eq!(text(&app), source, "undo {style:?} {keys}");
+    }
+
+    // A caret alone selects its row, and each caret's row shifts once.
+    let mut app = indenting("ab cd\nef\n", IndentStyle::Spaces, 2);
+    app.replace_active_selection(Selection::new(
+        vec![Range::point(0), Range::point(3), Range::point(6)],
+        0,
+    ));
+    type_keys(&mut app, "2>");
+    assert_eq!(text(&app), "    ab cd\n    ef\n");
+    let heads: Vec<_> = app
+        .active()
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| range.head)
+        .collect();
+    assert_eq!(heads, [4, 7, 14]);
+
+    // `.` reuses the count, or takes its own.
+    let mut app = indenting("a\nb\nc\n", IndentStyle::Spaces, 2);
+    type_keys(&mut app, "3>j.j2.");
+    assert_eq!(text(&app), "      a\n      b\n    c\n");
+    press(&mut app, 'u');
+    assert_eq!(text(&app), "      a\n      b\nc\n");
+}
+
+#[test]
+fn a_large_indent_count_is_refused_before_building_text() {
+    let mut app = indenting("a\nb\n", IndentStyle::Tabs, 4);
+    type_keys(&mut app, "999999>");
+    assert!(app.status.contains("output bound"), "{}", app.status);
+    assert_eq!(text(&app), "a\nb\n");
+    // 65,536 columns on one row are the most a count adds.
+    type_keys(&mut app, "16385>");
+    assert_eq!(text(&app), "a\nb\n");
+    type_keys(&mut app, "16384>");
+    assert_eq!(text(&app), format!("{}a\nb\n", "\t".repeat(16_384)));
+
+    // The rows share a bound as well, which one level is never held to.
+    let source = "a\n".repeat(1_025);
+    let mut app = indenting(&source, IndentStyle::Spaces, 4);
+    press(&mut app, '%');
+    type_keys(&mut app, "16384>");
+    assert!(app.status.contains("output bound"), "{}", app.status);
+    assert_eq!(text(&app), source);
+    press(&mut app, '>');
+    assert_eq!(text(&app), "    a\n".repeat(1_025));
+}
+
+#[test]
+fn insert_mode_shifts_ignore_a_count() {
+    let (mut app, _root, _) = editor(
+        "editor: {tab_width: 2}\nkeys:\n  bind:\n    normal:\n      F5: {action: mode-enter, arg: insert, keep-count: true}\n    insert:\n      F6: indent\n      F7: {action: indent, count: 999999}\n      F8: {action: unindent, count: 3}\n",
+    );
+    assert!(app.key_configuration_errors().is_empty());
+    seed(&mut app, "      a");
+    press(&mut app, '3');
+    key(&mut app, KeyCode::Function(5), Modifiers::NONE);
+    assert_eq!(app.mode, Mode::Insert);
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(text(&app), "        a");
+    key(&mut app, KeyCode::Function(7), Modifiers::NONE);
+    assert_eq!(text(&app), "          a", "{}", app.status);
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
+    assert_eq!(text(&app), "        a");
+}

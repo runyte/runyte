@@ -87,9 +87,15 @@ pub struct Properties {
     #[serde(default)]
     pub selection_extent: Option<SelectionExtent>,
     #[serde(default)]
+    pub include_empty_row_break: Option<bool>,
+    #[serde(default)]
+    pub stop_at_final_line_break: Option<bool>,
+    #[serde(default)]
     pub leave_on_failure: Option<bool>,
     #[serde(default)]
     pub insert_exit_previous: Option<bool>,
+    #[serde(default)]
+    pub collapse_on_prompt_cancel: Option<bool>,
     #[serde(
         default,
         deserialize_with = "super::step::present",
@@ -236,6 +242,19 @@ impl ModeGraph {
             .unwrap_or(false)
     }
 
+    pub fn collapse_on_prompt_cancel_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.collapse_on_prompt_cancel.is_some())
+        })
+    }
+
+    pub fn collapse_on_prompt_cancel(&self, id: ModeId) -> bool {
+        self.collapse_on_prompt_cancel_source(id)
+            .and_then(|id| self.get(id)?.authored.collapse_on_prompt_cancel)
+            .unwrap_or(false)
+    }
+
     pub fn after_each(&self, id: ModeId) -> Option<&super::program::Program> {
         self.chain(id)
             .find_map(|id| {
@@ -274,6 +293,32 @@ impl ModeGraph {
             .unwrap_or_default()
     }
 
+    pub fn include_empty_row_break_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.include_empty_row_break.is_some())
+        })
+    }
+
+    pub fn include_empty_row_break(&self, id: ModeId) -> bool {
+        self.include_empty_row_break_source(id)
+            .and_then(|id| self.get(id)?.authored.include_empty_row_break)
+            .unwrap_or(false)
+    }
+
+    pub fn stop_at_final_line_break_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.stop_at_final_line_break.is_some())
+        })
+    }
+
+    pub fn stop_at_final_line_break(&self, id: ModeId) -> bool {
+        self.stop_at_final_line_break_source(id)
+            .and_then(|id| self.get(id)?.authored.stop_at_final_line_break)
+            .unwrap_or(false)
+    }
+
     /// Identity generations differ between compilations; execution structure does not.
     pub(crate) fn same_structure(&self, other: &Self) -> bool {
         self.modes.len() == other.modes.len()
@@ -284,9 +329,12 @@ impl ModeGraph {
                     && a.authored.use_bindings == b.authored.use_bindings
                     && a.authored.motions == b.authored.motions
                     && a.authored.selection_extent == b.authored.selection_extent
+                    && a.authored.include_empty_row_break == b.authored.include_empty_row_break
+                    && a.authored.stop_at_final_line_break == b.authored.stop_at_final_line_break
                     && a.authored.after_each == b.authored.after_each
                     && a.authored.leave_on_failure == b.authored.leave_on_failure
                     && a.authored.insert_exit_previous == b.authored.insert_exit_previous
+                    && a.authored.collapse_on_prompt_cancel == b.authored.collapse_on_prompt_cancel
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })
             && self.roles.len() == other.roles.len()

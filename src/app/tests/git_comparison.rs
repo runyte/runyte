@@ -51,11 +51,14 @@ impl Fixture {
         );
     }
     fn app(&self) -> App {
+        self.configured_app(Config::default())
+    }
+    fn configured_app(&self, config: Config) -> App {
         let mut ports = HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
             String::new(),
         )))));
         ports.replace_git(Box::new(git()));
-        App::new_in_isolated_project(&self.0, ports).unwrap()
+        App::new_configured_in_isolated_project(&self.0, ports, false, config).unwrap()
     }
 }
 impl Drop for Fixture {
@@ -427,6 +430,37 @@ fn committed_comparison_async_results_preserve_foreground_ownership() {
     app.execute_command("diff-off").unwrap();
     assert_eq!(app.active().buffer, list);
     assert_eq!(app.active_buffer().offset_to_row(app.active().head()), 5);
+}
+
+/// The result is refused when the selection changes after the request, so the
+/// Vim preset's Visual must not collapse one that `:git-compare` was run over.
+#[test]
+fn committed_comparison_run_from_visual_still_opens() {
+    let fixture = Fixture::new();
+    let mut app = fixture.configured_app(serde_yaml::from_str("keys: {preset: vim}").unwrap());
+    app.open_git_branches();
+    row(&mut app, "feature");
+    let (service, operations) = GitServiceHandle::recording_for_test();
+    app.ports.git_service = Some(service);
+    press(&mut app, 'v');
+    assert_eq!(app.mode, Mode::Select, "{}", app.status);
+    for character in ":git-compare".chars() {
+        press(&mut app, character);
+    }
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    let operation = operations.recv_timeout(Duration::from_secs(2)).unwrap();
+    let GitOperation::CompareRevisions { repository, target } = &operation else {
+        panic!("{operation:?}")
+    };
+    let comparison = git().compare_revisions(repository, target).unwrap();
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(1),
+        operation,
+        result: Box::new(Ok(GitResponse::RevisionComparison(comparison))),
+        state: GitServiceState::Completed,
+        coalesced: false,
+    });
+    assert_eq!(app.key_binding_scope(), BindingScope::GitComparison);
 }
 
 #[test]

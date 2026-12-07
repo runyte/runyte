@@ -41,6 +41,9 @@ pub(crate) fn is_atomic_selection_action(command: C) -> bool {
             | C::SelectLongWordForOperator
             | C::SelectWordForDelete
             | C::SelectLongWordForDelete
+            | C::SelectLinesForOperator
+            | C::SelectLinesDownForOperator
+            | C::SelectLinesUpForOperator
             | C::SelectInsideWord
             | C::SelectAroundWord
             | C::SelectInsideLongWord
@@ -98,6 +101,7 @@ pub(crate) fn discards_temporary(command: C) -> bool {
                 | C::PasteBefore
                 | C::DirectoryPaste
                 | C::PasteAfterOrReplace
+                | C::PasteBeforeOrReplace
                 | C::ClipboardPaste
                 | C::ClipboardPasteAfter
                 | C::ClipboardPasteBefore

@@ -190,9 +190,12 @@ pub fn corner(text: &Text, offset: usize, tab_width: usize) -> Result<Corner, Li
     let tab_width = checked_tab_width(tab_width)?;
     let row = text.offset_to_row(offset).min(last_row(text));
     let start = text.line_to_offset(row);
+    let len = text.line_len(row);
+    // Without the terminator: in an LF document a return ending the row is a
+    // character of its own, which the line feed after it must not join.
     let end = grapheme::floor(
-        text.line(row),
-        offset.saturating_sub(start).min(text.line_len(row)),
+        text.line(row).slice(..len),
+        offset.saturating_sub(start).min(len),
     );
     if end > MAX_SCAN_CHARS {
         return Err(Limit::Scan);
@@ -305,7 +308,8 @@ fn locate(
     if desired >= MAX_COLUMN {
         return Err(Limit::Columns);
     }
-    let row = row.min(last_row(text));
+    // Not `last_row`: an edit may have emptied a row the block had selected.
+    let row = row.min(text.last_row());
     let start = text.line_to_offset(row);
     let len = text.line_len(row);
     let mut column = 0;
@@ -448,8 +452,26 @@ mod tests {
             ["bcd", "", "", "bcdef"]
         );
         assert_eq!(last_row(&text), 3);
+        // A return ending an LF row is a character with a column of its own.
+        let lf = Text::from("ab\r\ncd\n");
+        assert_eq!(corner(&lf, 2, 4).unwrap().column, 2);
+        assert_eq!(corner(&lf, 3, 4).unwrap().column, 4);
         assert_eq!(last_row(&Text::from("")), 0);
         assert_eq!(last_row(&Text::from("\n\n")), 1);
+    }
+
+    #[test]
+    fn an_emptied_last_row_is_located_though_no_block_selects_it() {
+        for (source, start) in [("ab\n", 3), ("ab\r\n", 4), ("\n", 1)] {
+            let text = Text::from(source);
+            assert_eq!(last_row(&text), 0);
+            let (corner, offset) = at_column(&text, 1, 0, 4).unwrap();
+            assert_eq!((corner.row, corner.column, offset), (1, 0, start));
+            let place = insertion(&text, 1, 2, 4).unwrap();
+            assert_eq!((place.from, place.to, place.before), (start, start, 2));
+            let rows = rect((0, 0), (1, 0), false).project(&text, 4).unwrap().rows;
+            assert_eq!(rows.len(), 1);
+        }
     }
 
     #[test]

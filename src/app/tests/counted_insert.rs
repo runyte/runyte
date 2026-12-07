@@ -108,6 +108,7 @@ fn counted_register_payloads_are_frozen_and_prepend_literals_are_not_lost() {
                 linewise: false,
                 directory: None,
                 block: None,
+                literal_returns: false,
             },
         );
         keys(&mut app, "3 i Ctrl-r a");

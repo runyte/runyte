@@ -28,7 +28,14 @@ fn prepare(
 }
 
 pub(super) fn fixture(model: view::Model) -> (App, usize, Arc<view::Projection>) {
-    let mut app = App::new(Config::default(), None).unwrap();
+    configured_fixture(Config::default(), model)
+}
+
+pub(super) fn configured_fixture(
+    config: Config,
+    model: view::Model,
+) -> (App, usize, Arc<view::Projection>) {
+    let mut app = App::new(config, None).unwrap();
     let (model, text, spans) = prepare(model, PluginProjectionSource::empty());
     let buffer = app.create_prepared_plugin_view(0, "v:1", &model, text, spans);
     app.switch_buffer(buffer);

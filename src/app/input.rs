@@ -259,6 +259,9 @@ impl App {
         // project was found outside Git.
         let git_refresh = if self.has_git() && self.git_state.discovery_complete() {
             CommandAvailability::Available
+        } else if self.has_git() && self.git.repository().is_some() {
+            // Every refresh starts with discovery, and one runs already.
+            CommandAvailability::Unavailable("Git repository discovery is still in progress".into())
         } else {
             git_project.clone()
         };
@@ -960,9 +963,19 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.begin_one_command_input();
         }
+        self.settle_mode_selection_extent();
         self.begin_change_input(&input);
         self.capturing_change_input = true;
-        let result = self.with_selection_action(|app| app.handle_input_action(input, replaying));
+        let from_prompt = self.mode == Mode::Command;
+        let result = self.with_selection_action(|app| {
+            let result = app.handle_input_action(input, replaying);
+            // A prompt's command may finish later, so its rows stay until the
+            // next input.
+            if !from_prompt {
+                app.settle_mode_selection_extent();
+            }
+            result
+        });
         self.capturing_change_input = false;
         self.settle_one_command_mode();
         self.finish_change_input(result.is_ok());
@@ -2144,8 +2157,16 @@ impl App {
         // Filler belongs to no line, so clicking it is like clicking the blank
         // area past the end of a buffer: it selects nothing rather than
         // silently snapping to a neighbour the person did not aim at.
-        let document_row = projected.document_row?;
+        let shown_row = projected.document_row?;
         let buffer = self.buffers.get(pane.buffer_id)?;
+        // An Insert caret may be put on the row after a final line break.
+        let document_row = if insert {
+            shown_row
+        } else {
+            let caret_row = buffer.offset_to_row(live_pane.head());
+            shown_row.min(self.last_caret_row(buffer).max(caret_row))
+        };
+        let segment = projected.segment.filter(|_| document_row == shown_row);
         let line = buffer.line_string(document_row);
         // Content alignment moves the text, not the buffer, so a pointer is
         // translated back through the same indent before it names a column.
@@ -2155,7 +2176,7 @@ impl App {
             (pane.gutter_width + pane.content_indent + pane.row_prefix_width) as u16,
         );
         let screen_cell = usize::from(column.saturating_sub(text_x));
-        if let Some(index) = projected.segment.and_then(|segment| segment.table) {
+        if let Some(index) = segment.and_then(|segment| segment.table) {
             let layout = crate::wrap::table_layout(
                 buffer,
                 document_row,
@@ -2173,11 +2194,10 @@ impl App {
                     buffer.clamp_offset(buffer.line_to_offset(document_row) + column, insert)
                 });
         }
-        let start = projected
-            .segment
+        let start = segment
             .map(|segment| segment.start)
             .unwrap_or(pane.scroll_col);
-        let column_for_cell = if projected.segment.is_some() {
+        let column_for_cell = if segment.is_some() {
             crate::wrap::column_for_cell_from
         } else {
             crate::wrap::column_for_scrolled_cell
@@ -2188,7 +2208,7 @@ impl App {
             screen_cell,
             self.indentation_for(pane.buffer_id).tab_width,
         );
-        if let Some(segment) = projected.segment {
+        if let Some(segment) = segment {
             character = character.min(segment.end);
         }
         character = character.min(self.buffers[pane.buffer_id].line_len(document_row));
@@ -2799,6 +2819,8 @@ impl App {
         self.atomic_program_replay |= atomic;
         let result = (|| -> Result<Option<CommandOutcome>> {
             let mut command_outcome = None;
+            // The first failure of a step that lets the program go on.
+            let mut failure = None;
             let mut pending_intents = intents.into_iter();
             let mut next = pending_intents.next();
             while let Some(intent) = next {
@@ -2821,35 +2843,33 @@ impl App {
                 {
                     break;
                 }
-                if self.status_error
+                let failed = self.status_error
                     || self.sequence_halted
-                    || self.should_quit
+                    || matches!(
+                        command_outcome,
+                        Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
+                    );
+                let ended = self.should_quit
                     || self.workspace_switch.is_some()
                     || matches!(
                         command_outcome,
                         Some(
-                            CommandOutcome::UserError(_)
-                                | CommandOutcome::Unavailable(_)
-                                | CommandOutcome::Confirmation(_)
+                            CommandOutcome::Confirmation(_)
                                 | CommandOutcome::Prompt(_)
                                 | CommandOutcome::AsynchronousRequest(_)
                         )
-                    )
-                {
-                    if self.status_error
-                        || self.sequence_halted
-                        || matches!(
-                            command_outcome,
-                            Some(CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_))
-                        )
-                    {
-                        self.leave_failed_submode();
-                    }
-                    self.reset_program_input();
-                    self.finish_deferred_program_undo();
-                    if let Some(replay) = self.macro_replay.as_mut() {
-                        replay.commands.clear();
-                    }
+                    );
+                if failed && !ended && self.grammar.continue_after_failure() {
+                    let outcome = command_outcome.take();
+                    failure.get_or_insert((
+                        self.status.clone(),
+                        self.status_error,
+                        self.sequence_halted,
+                        outcome,
+                    ));
+                    self.status_error = false;
+                } else if failed || ended {
+                    self.end_program(failed);
                     break;
                 }
                 next = match pending_intents.next() {
@@ -2858,6 +2878,18 @@ impl App {
                         .grammar
                         .next_program_intent(self.current_binding_mode())?,
                 };
+            }
+            // The steps after a failed one have run, unless one of them waits
+            // for more input. Report the failure in place of their results.
+            if let Some((status, status_error, sequence_halted, outcome)) = failure
+                && self.prompt_operand.is_none()
+                && self.grammar.awaiting_character().is_none()
+            {
+                self.status = status;
+                self.status_error = status_error;
+                self.sequence_halted = sequence_halted;
+                command_outcome = outcome;
+                self.end_program(true);
             }
             Ok(command_outcome)
         })();
@@ -2926,6 +2958,18 @@ impl App {
         }
 
         Ok(reprocess.filter(|_| self.accepts_text_input()))
+    }
+
+    /// Drops what is left of a binding's program and the commands it deferred.
+    fn end_program(&mut self, failed: bool) {
+        if failed {
+            self.leave_failed_submode();
+        }
+        self.reset_program_input();
+        self.finish_deferred_program_undo();
+        if let Some(replay) = self.macro_replay.as_mut() {
+            replay.commands.clear();
+        }
     }
 
     pub(crate) fn pristine_search_selection(&self, pane: usize) -> bool {
@@ -3053,6 +3097,8 @@ impl App {
                 return Ok(None);
             }
         }
+        // A step after one that left a linewise mode acts on characters.
+        self.settle_mode_selection_extent();
         match intent {
             EditorIntent::Macro(binding, count) => {
                 self.change_unit = None;
@@ -3071,6 +3117,7 @@ impl App {
                         invocation.id(),
                         crate::command::CommandId::Editor(
                             EditorCommand::RepeatLastChange
+                                | EditorCommand::RepeatLastChangeCommand
                                 | EditorCommand::ReplayMacro
                                 | EditorCommand::ReplayMacroOrLast
                                 | EditorCommand::ReplayLastMacro
@@ -3135,16 +3182,16 @@ impl App {
                         self.active().selection.clone(),
                     )
                 });
+                let command = match invocation.id() {
+                    crate::command::CommandId::Editor(command) => Some(command),
+                    _ => None,
+                };
                 let block_motion = self.block_extent_mode()
                     && invocation
                         .id()
                         .descriptor()
                         .is_some_and(|d| d.supports_extend);
                 let result = if block_motion {
-                    let command = match invocation.id() {
-                        crate::command::CommandId::Editor(command) => Some(command),
-                        _ => None,
-                    };
                     self.run_block_motion(command, |app| app.execute(invocation))
                 } else {
                     self.execute(invocation)
@@ -3170,6 +3217,18 @@ impl App {
                     self.active_mut()
                         .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
                 }
+                // A motion that stays put can still be an operand, an empty one.
+                if exclusive_moved == Some(false)
+                    && result.is_ok()
+                    && !self.status_error
+                    && !self.sequence_halted
+                    && command.is_some_and(EditorCommand::takes_empty_operand)
+                    && self.active().selection.ranges().iter().all(Range::is_empty)
+                {
+                    self.active_mut()
+                        .mark_selection_semantics(SelectionSemantics::ExclusiveMotion);
+                    self.grammar.note_empty_operand();
+                }
                 if result.is_ok()
                     && self.prompt_operand.is_none()
                     && !self.status_error
@@ -3179,6 +3238,17 @@ impl App {
                     })
                 {
                     self.grammar.note_binding_effect();
+                }
+                if let Some(command) = command
+                    && !self.status_error
+                    && result.as_ref().is_ok_and(|outcome| {
+                        !matches!(
+                            outcome,
+                            CommandOutcome::UserError(_) | CommandOutcome::Unavailable(_)
+                        )
+                    })
+                {
+                    self.note_change_command_ran(command);
                 }
                 self.step_extend = previous_extend;
                 self.step_exclusive = previous_exclusive;
@@ -3205,6 +3275,13 @@ impl App {
                     self.action_failed(reason);
                     return Ok(None);
                 }
+                // Typed characters never hold a line break; pasted text does.
+                let pasted = super::Register {
+                    text,
+                    ..Default::default()
+                };
+                self.decide_line_ending(&pasted);
+                let text = pasted.for_buffer(self.active_buffer()).text;
                 if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::Overwrite {
                     self.replace_mode_text(&text);
                 } else if let Some(character) =
@@ -3256,11 +3333,17 @@ impl App {
                     GrammarNotice::PendingSequence(sequence) => {
                         self.status(format!("{sequence} …"))
                     }
-                    GrammarNotice::Count(count) => self.status(format!("{count} …")),
+                    GrammarNotice::Count(count) => {
+                        self.note_change_count_key();
+                        self.status(format!("{count} …"));
+                    }
                     GrammarNotice::CountOverflow => {
                         self.action_failed("count product exceeds 999999")
                     }
-                    GrammarNotice::SequenceCancelled => self.status("key sequence cancelled"),
+                    GrammarNotice::SequenceCancelled => {
+                        self.note_change_sequence_cancelled();
+                        self.status("key sequence cancelled");
+                    }
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
                         self.leave_failed_submode();
@@ -4168,12 +4251,14 @@ impl App {
                     // open nothing on screen could say why Enter did
                     // nothing. Close it as an attempted command does and
                     // echo the refusal in the interaction line instead.
-                    // Nothing runs, so no editor state changes.
+                    // Nothing runs, so this ends as a cancelled prompt does.
                     self.command.clear();
                     self.command_cursor = 0;
                     self.command_selection = 0;
                     self.command_selection_anchor = None;
+                    let selection = self.prompt_selection.take();
                     self.set_editing_role(Mode::Normal);
+                    self.collapse_prompt_selection(selection);
                     self.mark_unavailable(reason.clone());
                     self.report_completed_action(
                         &format!(":{name}"),
@@ -4763,12 +4848,14 @@ impl App {
                 command,
                 Command::CutSelection
                     | Command::CutSelectionForChange
+                    | Command::CutSelectionOrLinesForChange
                     | Command::ReplaceWithRegister
                     | Command::DeleteSelection
                     | Command::PasteAfter
                     | Command::PasteBefore
                     | Command::DirectoryPaste
                     | Command::PasteAfterOrReplace
+                    | Command::PasteBeforeOrReplace
                     | Command::ClipboardPaste
                     | Command::ClipboardPasteAfter
                     | Command::ClipboardPasteBefore
@@ -4807,6 +4894,7 @@ impl App {
                 command,
                 Command::CutSelection
                     | Command::CutSelectionForChange
+                    | Command::CutSelectionOrLinesForChange
                     | Command::ReplaceWithRegister
                     | Command::DeleteSelection
                     | Command::DeleteSelectionForChange
@@ -4871,6 +4959,15 @@ impl App {
             Command::OpenCommandPalette => self.open_prompt(PromptKind::Command),
             Command::MoveLeft => self.motion(Motion::Left),
             Command::MoveRight => self.motion(Motion::Right),
+            Command::MoveLeftOnLine => self.motion(Motion::LeftOnLine),
+            Command::MoveRightOnLine => {
+                let motion = if self.step_exclusive && self.motion_extends() {
+                    Motion::RightPastLine
+                } else {
+                    Motion::RightOnLine
+                };
+                self.motion(motion);
+            }
             Command::MoveUp => self.motion(Motion::Up),
             Command::MoveDown => self.motion(Motion::Down),
             Command::MoveLineStart => self.motion(Motion::LineStart),
@@ -4904,6 +5001,11 @@ impl App {
                     Command::SelectWordForDelete | Command::SelectLongWordForDelete
                 ),
             ),
+            Command::SelectLinesForOperator => {
+                self.select_rows_for_operator(0, count.saturating_sub(1));
+            }
+            Command::SelectLinesDownForOperator => self.select_rows_for_operator(0, count),
+            Command::SelectLinesUpForOperator => self.select_rows_for_operator(count, 0),
             Command::MoveWordForward => self.word_motion(Motion::WordForward, command),
             Command::MoveWordBackward => self.word_motion(Motion::WordBack, command),
             Command::MoveWordEnd => self.word_motion(Motion::WordEnd, command),
@@ -4953,6 +5055,9 @@ impl App {
             Command::RecordDefaultMacro => self.record_default_macro(),
             Command::RepeatLastChange => {
                 self.repeat_last_change(None)?;
+            }
+            Command::RepeatLastChangeCommand => {
+                self.repeat_last_change_command(None)?;
             }
             Command::ReplayDefaultMacro => {
                 self.replay_macro(DEFAULT_MACRO_REGISTER, 1)?;
@@ -5023,12 +5128,18 @@ impl App {
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
             }
+            Command::PasteBeforeOrReplace => self.paste_count(
+                super::editing::Paste::BeforeOrReplace,
+                linewise_extent,
+                count,
+            ),
             Command::Reindent => self.reindent(),
-            Command::Indent => self.indent(false),
-            Command::Unindent => self.indent(true),
+            Command::Indent => self.indent(false, count),
+            Command::Unindent => self.indent(true, count),
             Command::ToggleComments => self.toggle_comments(),
             Command::CutSelection => self.cut_selection(false, linewise_extent),
             Command::CutSelectionForChange => self.cut_selection(true, false),
+            Command::CutSelectionOrLinesForChange => self.cut_selection(true, linewise_extent),
             Command::DeleteSelection => self.delete_selection_or_char(false, linewise_extent),
             Command::DeleteSelectionForChange => self.delete_selection_or_char(true, false),
             Command::SelectLine => self.extend_line(true),
@@ -5044,6 +5155,7 @@ impl App {
             Command::FlipSelection => self.flip_selection(),
             Command::BlockSwitchCorner => self.block_switch_corner(false),
             Command::BlockSwitchCornerHorizontal => self.block_switch_corner(true),
+            Command::BlockExtendLineEnd => self.block_extend_line_end(),
             Command::BlockCut => self.block_cut(false),
             Command::BlockChange => self.block_cut(true),
             Command::BlockYank => self.block_yank(),
@@ -6032,6 +6144,7 @@ impl App {
         if self.mode != Mode::Command {
             self.prompt_origin_mode = self.mode;
             self.prompt_origin_binding_mode = self.binding_mode_name();
+            self.prompt_selection = self.capture_prompt_selection();
         }
         self.set_editing_role(Mode::Command);
         self.prompt_kind = kind;
@@ -6057,7 +6170,14 @@ impl App {
             return;
         }
         self.cancel_selection_prompt();
+        let selection = self.prompt_selection.take();
+        if selection.is_some() {
+            // Outside text, V-LINE has the Normal role, and the prompt would
+            // return to it by name.
+            self.prompt_origin_binding_mode = None;
+        }
         self.finish_prompt();
+        self.collapse_prompt_selection(selection);
     }
 
     pub(super) fn finish_prompt(&mut self) {
@@ -6951,6 +7071,9 @@ impl App {
         if command == EditorCommand::RepeatLastChange {
             return self.repeat_last_change(execution.count());
         }
+        if command == EditorCommand::RepeatLastChangeCommand {
+            return self.repeat_last_change_command(execution.count());
+        }
         if matches!(
             command,
             EditorCommand::ReplayDefaultMacro | EditorCommand::ReplayLastMacro
@@ -6981,10 +7104,15 @@ impl App {
                 | EditorCommand::SelectLongWordForOperator
                 | EditorCommand::SelectWordForDelete
                 | EditorCommand::SelectLongWordForDelete
+                | EditorCommand::SelectLinesForOperator
+                | EditorCommand::SelectLinesDownForOperator
+                | EditorCommand::SelectLinesUpForOperator
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
                 | EditorCommand::ToggleCaseCharacters
                 | EditorCommand::YankLines
+                | EditorCommand::Indent
+                | EditorCommand::Unindent
                 | EditorCommand::BlockIndent
                 | EditorCommand::BlockUnindent
                 | EditorCommand::BlockPut
@@ -6996,6 +7124,7 @@ impl App {
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
                 | EditorCommand::PasteAfterOrReplace
+                | EditorCommand::PasteBeforeOrReplace
                 | EditorCommand::PasteBefore
                 | EditorCommand::PasteAfter
                 | EditorCommand::ClipboardPasteAfter
@@ -7988,6 +8117,7 @@ mod extent_parity_tests {
                     linewise: false,
                     directory: None,
                     block: None,
+                    literal_returns: false,
                 },
                 super::super::editing::Paste::Replace,
                 line,
