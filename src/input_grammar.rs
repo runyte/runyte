@@ -582,6 +582,16 @@ impl ActiveGrammar {
             || grammar.awaiting_reprocess.is_some()
     }
 
+    /// The count the next binding receives: the one typed so far multiplied
+    /// by one carried from the binding before it.
+    pub(crate) fn next_count(&self) -> Option<usize> {
+        let Self::Runyte(grammar) = self;
+        match (grammar.carried_count, grammar.count) {
+            (Some(carried), Some(count)) => Some(carried.saturating_mul(count)),
+            (carried, count) => carried.or(count),
+        }
+    }
+
     pub(crate) fn clear_carried_prefixes(&mut self) {
         let Self::Runyte(grammar) = self;
         grammar.carried_count = None;
@@ -939,8 +949,11 @@ impl RunyteGrammar {
                 (action, options)
             }
         };
-        if options.keep_count {
-            self.carried_count = program.count.take();
+        // An earlier step of this program may already have kept the count.
+        if options.keep_count
+            && let Some(count) = program.count.take()
+        {
+            self.carried_count = Some(count);
         }
         if options.keep_register {
             self.carried_register = Some((

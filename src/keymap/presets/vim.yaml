@@ -290,7 +290,7 @@ keys:
       u: undo
       Ctrl-r: redo
       '.': repeat-last-change-command
-      '"': register-select
+      '"': {action: register-select, keep-count: true}
       # Numbers: decimal, 0x hexadecimal and 0b binary, as nrformats=bin,hex.
       Ctrl-a: number-increment
       Ctrl-x: number-decrement
@@ -353,7 +353,7 @@ keys:
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
       P: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
-      '"': register-select
+      '"': {action: register-select, keep-count: true}
       Ctrl-a: [number-increment, {action: mode-enter, arg: normal}, selection-collapse]
       Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}, selection-collapse]
       g Ctrl-a: [number-increment-progressive, {action: mode-enter, arg: normal}, selection-collapse]

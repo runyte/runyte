@@ -99,7 +99,7 @@ impl App {
             self.change_unit = Some(ChangeUnit {
                 change: Change {
                     inputs: Vec::new(),
-                    count: self.grammar.pending_count(),
+                    count: self.grammar.next_count(),
                     register: self.selected_register,
                     submode_count_keys: Vec::new(),
                     selected: false,

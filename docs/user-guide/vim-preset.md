@@ -107,6 +107,9 @@ replaces the count the change was given, before the operator or before the
 motion, and later repeats keep it: `d2w3..` deletes two, three and three words.
 After a Visual change the count is ignored.
 
+A count can come before a register or after it, and one in both places
+multiplies: `2"add` and `"a2dd` delete two rows, and `2"a2dd` deletes four.
+
 A count on `$`, `D` and `C` goes to the end of the row that many rows down,
 counting the cursor's own: `2D` deletes the rest of this row and the next row. On
 the last row it fails. A count on `J` is the number of rows to join.
@@ -202,6 +205,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   line break.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
+- **A count and a register on `.` replace the change's own.** `3"b.` repeats
+  the change with a count of three, into `b`. Vim applies the count twice, as
+  nine, and keeps a register that the change was given.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
   `:normal`, `:s` and `:g` are not available.
 - **Search uses Runyte's regular expressions**, the syntax of the Rust

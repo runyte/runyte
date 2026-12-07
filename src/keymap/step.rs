@@ -207,10 +207,18 @@ impl StepRecord {
                 })
                 .transpose()?,
         };
-        if (self.keep_count.is_some() || self.keep_register.is_some())
-            && self.action.as_deref() != Some("mode-enter")
+        if self.keep_count.is_some()
+            && !matches!(
+                self.action.as_deref(),
+                Some("mode-enter" | "register-select")
+            )
         {
-            return Err(E::custom("keep-count and keep-register require mode-enter"));
+            return Err(E::custom(
+                "keep-count requires mode-enter or register-select",
+            ));
+        }
+        if self.keep_register.is_some() && self.action.as_deref() != Some("mode-enter") {
+            return Err(E::custom("keep-register requires mode-enter"));
         }
         if self.temporary.is_some() && self.action.as_deref() != Some("mode-enter") {
             return Err(E::custom("temporary requires mode-enter"));
@@ -712,6 +720,7 @@ mod tests {
         for source in [
             "[{action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]",
             "[{action: mode-enter, arg: normal, keep-count: false}]",
+            "[{action: register-select, keep-count: true}]",
             "[{action: mode-enter, arg: select, temporary: true}, {if: {mode: select}, then: [yank], else: []}]",
             "[{action: mode-enter, arg: review, temporary: command}, move-right]",
             "[{action: mode-enter, arg: review, temporary: false}, {if: {mode: review}, then: [move-right], else: [move-left]}]",
@@ -769,6 +778,7 @@ mod tests {
             "{action: mode-enter, arg: normal, temporary: forever}",
             "{action: yank, keep-count: false}",
             "{action: yank, keep-register: false}",
+            "{action: register-select, keep-register: true}",
             "{action: mode-enter, arg: normal, keep-register: null}",
             "{action: mode-enter, arg: normal, keep-register: 1}",
             "{action: mode-enter, arg: normal, keep-count: null}",

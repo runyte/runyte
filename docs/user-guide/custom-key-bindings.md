@@ -292,13 +292,15 @@ and `"add` deletes a line into register `a`. `d` then Escape changes nothing.
 `i: null` removes, in this submode only, the `i` inherited from Normal: a key
 that runs an action cannot also begin a longer sequence such as `i w` (see
 [How bindings are resolved](#how-bindings-are-resolved)).
-The boolean `keep-count` and `keep-register` options belong only on `mode-enter`.
-They reserve still-pending prefixes for the very next binding, including its
-hook; later steps in the current binding cannot consume them. The next binding
-consumes the carried prefixes even when unused. A carried count multiplies a
-newly typed count; a product above 999999 fails before any action. Escape,
-failed or unbound input, focus or buffer changes, and reload clear the carry.
-Without these options, prefixes expire at the binding boundary.
+The boolean `keep-count` and `keep-register` options belong on `mode-enter`;
+`keep-count` also works on `register-select`, so that with
+`'"': {action: register-select, keep-count: true}` in Normal, `3"add` deletes
+three lines into `a`. They reserve still-pending prefixes for the very next
+binding, including its hook; later steps in the current binding cannot consume
+them. The next binding consumes the carried prefixes even when unused. A carried
+count multiplies a newly typed count; a product above 999999 fails before any
+action. Escape, failed or unbound input, focus or buffer changes, and reload
+clear the carry. Without these options, prefixes expire at the binding boundary.
 
 ### Named modes and buffer types
 
