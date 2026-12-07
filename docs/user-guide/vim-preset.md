@@ -187,10 +187,11 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   further, onto the line break, so there `v l d` on a row's last character also
   joins the next row; here it deletes only that character.
 - **An empty last row needs its own line break.** In text with no final line
-  break, such as a new buffer, Enter at the end opens an empty row. The cursor
-  can stay there after `Esc`, but once it has left, `j` and `G` stop on the row
-  above, because the break that Enter typed is now the text's final one. Vim
-  still counts that row.
+  break, such as a new buffer, Enter at the end opens an empty row, and deleting
+  the last row's characters leaves one. The cursor can stay there, and Visual mode
+  started there selects that row, but once the cursor or selection has left it, `j`
+  and `G` stop on the row above, because the break before the empty row is now
+  the text's final one. Vim still counts that row.
 - **Down or a click in Insert mode reaches the empty row** shown after a final
   line break. After `Esc` the cursor is still there, and the row acts as an empty
   last row does in Vim: typing starts a new last row, and `dd` removes the final

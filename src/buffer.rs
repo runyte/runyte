@@ -327,6 +327,11 @@ pub struct VisualMark {
     pub head: usize,
     /// A Visual-block area whose right edge follows each row's end.
     pub to_end: bool,
+    /// The area reaches the empty row after a final line break, and no edit
+    /// has been made since.
+    pub past_end: bool,
+    /// The last edit deleted the area's rows, and no rows follow them.
+    pub deleted: bool,
 }
 
 /// Positions that follow edits to their buffer, mapped through every applied
@@ -345,6 +350,8 @@ impl EditorMarks {
         if let Some(visual) = self.visual.as_mut() {
             visual.anchor = transaction.map_offset(visual.anchor, Assoc::After);
             visual.head = transaction.map_offset(visual.head, Assoc::After);
+            visual.past_end = false;
+            visual.deleted = false;
         }
         if let Some(insert) = self.insert.as_mut() {
             *insert = transaction.map_offset(*insert, Assoc::After);
@@ -3301,6 +3308,14 @@ impl Buffer {
 
     pub fn set_visual_mark(&mut self, mark: VisualMark) {
         self.marks.visual = Some(mark);
+    }
+
+    /// Notes that the last edit deleted the rows of the Visual area and none
+    /// follow them. Any later edit, such as an undo, forgets this.
+    pub fn visual_mark_deleted(&mut self) {
+        if let Some(visual) = self.marks.visual.as_mut() {
+            visual.deleted = true;
+        }
     }
 
     pub fn insert_mark(&self) -> Option<usize> {

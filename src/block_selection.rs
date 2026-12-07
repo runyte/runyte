@@ -117,8 +117,9 @@ impl Rectangle {
 
     pub fn project(self, text: &Text, tab_width: usize) -> Result<Projection, Limit> {
         let tab_width = checked_tab_width(tab_width)?;
-        let first = self.anchor.row.min(self.head.row).min(last_row(text));
-        let last = self.anchor.row.max(self.head.row).min(last_row(text));
+        // Not `last_row`: a block may start on a last row that an edit emptied.
+        let first = self.anchor.row.min(self.head.row).min(text.last_row());
+        let last = self.anchor.row.max(self.head.row).min(text.last_row());
         if last - first >= MAX_ROWS {
             return Err(Limit::Rows);
         }
@@ -175,7 +176,8 @@ pub fn caret(text: &Text, range: Range) -> usize {
     }
 }
 
-/// A final newline does not create an additional selectable block row.
+/// The last row a block extends to: a final newline does not create another.
+/// A block can only start on the empty row after it, when the caret is there.
 pub fn last_row(text: &Text) -> usize {
     let last = text.last_row();
     if last > 0 && text.line_len(last) == 0 {
@@ -188,7 +190,7 @@ pub fn last_row(text: &Text) -> usize {
 /// Resolve an ordinary character caret to its display-column start.
 pub fn corner(text: &Text, offset: usize, tab_width: usize) -> Result<Corner, Limit> {
     let tab_width = checked_tab_width(tab_width)?;
-    let row = text.offset_to_row(offset).min(last_row(text));
+    let row = text.offset_to_row(offset);
     let start = text.line_to_offset(row);
     let len = text.line_len(row);
     // Without the terminator: in an LF document a return ending the row is a
@@ -461,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn an_emptied_last_row_is_located_though_no_block_selects_it() {
+    fn a_block_reaches_an_emptied_last_row_only_from_a_corner_on_it() {
         for (source, start) in [("ab\n", 3), ("ab\r\n", 4), ("\n", 1)] {
             let text = Text::from(source);
             assert_eq!(last_row(&text), 0);
@@ -469,7 +471,11 @@ mod tests {
             assert_eq!((corner.row, corner.column, offset), (1, 0, start));
             let place = insertion(&text, 1, 2, 4).unwrap();
             assert_eq!((place.from, place.to, place.before), (start, start, 2));
+            assert_eq!(super::corner(&text, start, 4).unwrap(), corner);
             let rows = rect((0, 0), (1, 0), false).project(&text, 4).unwrap().rows;
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[1].range, Range::point(start));
+            let rows = rect((0, 0), (0, 0), false).project(&text, 4).unwrap().rows;
             assert_eq!(rows.len(), 1);
         }
     }

@@ -369,6 +369,12 @@ impl App {
         }
     }
 
+    /// The last row of the block whose active corner a motion is moving.
+    pub(super) fn block_motion_last_row(&self) -> Option<usize> {
+        let state = self.visual_block.as_ref().filter(|_| self.block_motion)?;
+        Some(state.last_row())
+    }
+
     /// Runs a motion against the active corner alone, then reprojects.
     pub(super) fn run_block_motion<T>(
         &mut self,
@@ -414,7 +420,11 @@ impl App {
             let tab = self.block_tab_width();
             let text = self.active_buffer().text();
             let moved = self.active().selection.primary().head.min(text.len_chars());
-            let row = text.offset_to_row(moved).min(block::last_row(text));
+            let last = block::last_row(text).max(state.last_row());
+            let (row, moved) = match text.offset_to_row(moved) {
+                row if row > last => (last, row_end(text, last)),
+                row => (row, moved),
+            };
             let located = match command {
                 Some(command) if vertical(command) => {
                     if state.rectangle.to_end {
@@ -967,17 +977,7 @@ impl App {
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
         let caret = self.active().selection.primary().head.min(text.len_chars());
-        let row = text.offset_to_row(caret);
-        let corner = if row > block::last_row(text) {
-            // No block selects an empty last row, but a caret there pastes there.
-            Ok(block::Corner {
-                row,
-                ..Default::default()
-            })
-        } else {
-            block::corner(text, caret, tab)
-        };
-        let corner = match corner {
+        let corner = match block::corner(text, caret, tab) {
             Ok(corner) => corner,
             Err(limit) => {
                 self.action_failed(limit_message(limit));
@@ -1197,7 +1197,11 @@ impl App {
         }
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
-        let last = block::last_row(text).max(top);
+        // A replaced block may end on a last row that an edit emptied.
+        let replaced = replacing.and_then(|projection| projection.rows.last());
+        let last = block::last_row(text)
+            .max(top)
+            .max(replaced.map_or(0, |row| row.row));
         let newline = text.line_break();
         let mut changes = Vec::new();
         let mut appended = String::new();
@@ -1281,5 +1285,9 @@ impl BlockState {
 
     fn head_row(&self) -> usize {
         self.rectangle.head.row
+    }
+
+    fn last_row(&self) -> usize {
+        self.anchor_row().max(self.head_row())
     }
 }
