@@ -153,6 +153,12 @@ impl App {
         })
     }
 
+    /// The top-left corner of the active pane's visual block.
+    pub(super) fn block_corner(&self) -> Option<usize> {
+        let first = self.valid_block()?.installed.ranges().first()?;
+        Some(first.from())
+    }
+
     /// Whether this pane is showing a visual block, whose half-open rows
     /// draw their caret on the last selected cluster (`block::caret`).
     pub(crate) fn visual_block_shown(&self, pane: usize) -> bool {

@@ -94,6 +94,8 @@ pub struct Properties {
     pub leave_on_failure: Option<bool>,
     #[serde(default)]
     pub insert_exit_previous: Option<bool>,
+    #[serde(default)]
+    pub collapse_on_prompt_cancel: Option<bool>,
     #[serde(
         default,
         deserialize_with = "super::step::present",
@@ -240,6 +242,19 @@ impl ModeGraph {
             .unwrap_or(false)
     }
 
+    pub fn collapse_on_prompt_cancel_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.collapse_on_prompt_cancel.is_some())
+        })
+    }
+
+    pub fn collapse_on_prompt_cancel(&self, id: ModeId) -> bool {
+        self.collapse_on_prompt_cancel_source(id)
+            .and_then(|id| self.get(id)?.authored.collapse_on_prompt_cancel)
+            .unwrap_or(false)
+    }
+
     pub fn after_each(&self, id: ModeId) -> Option<&super::program::Program> {
         self.chain(id)
             .find_map(|id| {
@@ -319,6 +334,7 @@ impl ModeGraph {
                     && a.authored.after_each == b.authored.after_each
                     && a.authored.leave_on_failure == b.authored.leave_on_failure
                     && a.authored.insert_exit_previous == b.authored.insert_exit_previous
+                    && a.authored.collapse_on_prompt_cancel == b.authored.collapse_on_prompt_cancel
                     && a.parent.map(|id| id.index) == b.parent.map(|id| id.index)
             })
             && self.roles.len() == other.roles.len()

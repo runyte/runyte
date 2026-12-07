@@ -902,6 +902,7 @@ pub(super) fn plugin_bindings(
                         after_each: None,
                         leave_on_failure: None,
                         insert_exit_previous: None,
+                        collapse_on_prompt_cancel: None,
                         use_bindings: None,
                     },
                 );

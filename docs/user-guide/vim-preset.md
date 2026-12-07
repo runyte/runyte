@@ -88,6 +88,11 @@ A final line break ends the last row, so in Normal mode, in Visual mode and
 after an operator the cursor does not move onto the empty row shown after it:
 `j` stops on the last row, and `dd` there leaves the cursor on the row above.
 
+Cancelling `:`, or another prompt opened from Visual mode such as a rename,
+returns to Normal mode with the cursor at the start of the selection, as in
+Vim. `gv` selects the area again. A command run from the prompt still gets the
+selection.
+
 `.` repeats the last change command, even one that changed nothing: after an
 `x` on an empty row it repeats the `x`, not the change before it. A command
 that failed, such as an operator whose motion found nothing, is not repeated. A

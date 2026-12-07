@@ -258,6 +258,29 @@ impl App {
             "stop-at-final-line-break: {}\n  Source: {source}\n",
             graph.stop_at_final_line_break(id)
         ));
+        let source = graph
+            .collapse_on_prompt_cancel_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "collapse-on-prompt-cancel") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "collapse-on-prompt-cancel")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!("{location}{origin} modes.{name}.collapse-on-prompt-cancel")
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "collapse-on-prompt-cancel: {}\n  Source: {source}\n",
+            graph.collapse_on_prompt_cancel(id)
+        ));
         let hook_source = graph
             .chain(id)
             .find(|&id| graph.get(id).unwrap().authored().after_each.is_some());

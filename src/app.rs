@@ -326,6 +326,7 @@ mod plugin_views;
 pub(crate) mod plugin_workflows;
 mod presentation;
 mod program_history;
+mod prompt_cancel;
 mod prompt_editing;
 mod search_history;
 mod search_preview;
@@ -3157,6 +3158,8 @@ pub struct App {
     /// has to be told; nothing else can recover it.
     prompt_origin_mode: Mode,
     prompt_origin_binding_mode: Option<String>,
+    /// What cancelling the prompt collapses. Held only while one is open.
+    prompt_selection: Option<prompt_cancel::PromptSelection>,
     prompt_revision: u64,
     pub picker: Option<FilePicker>,
     /// The project finder's merged name/content coordinator. Directory-scoped
@@ -4140,6 +4143,7 @@ impl App {
             programs,
             prompt_origin_mode: Mode::Normal,
             prompt_origin_binding_mode: None,
+            prompt_selection: None,
             prompt_revision: 0,
             project_root,
             state_root,
