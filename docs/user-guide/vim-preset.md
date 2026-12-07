@@ -135,6 +135,11 @@ and a zero-width space is blank, where Runyte's preset reads the first four as
 whitespace and the last as punctuation. The word objects `iw`, `aw`, `iW` and
 `aW` still read words Runyte's way.
 
+In every preset, ideographs, hiragana, katakana, hangul and emoji are separate
+kinds of word, as in Vim, so `w` stops inside Chinese and Japanese text. `*` and
+`#` end a word where its kind changes too: `*` on `日本` finds the one in
+`日本は` and passes over `日本語`.
+
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,
 leaving it intact. Counts apply to the word motion in either case. The
@@ -203,6 +208,15 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   line break. After `Esc` the cursor is still there, and the row acts as an empty
   last row does in Vim: typing starts a new last row, and `dd` removes the final
   line break.
+- **Symbols are read as Unicode reads them.** `×` is punctuation, and `²` and
+  `ª` are part of a word. Vim's `iskeyword` default, a range of bytes, has them
+  the other way about, and `iskeyword` cannot be changed here.
+- **CJK words follow Vim's, with a few corrections.** A long vowel mark joins the
+  kana before it, so `らーめん` is one word. `々` and `〇` are ideographs. The
+  middle dot `・` separates katakana words. Halfwidth katakana, hangul jamo
+  and the ideographs Vim's table omits are read as their script rather than as
+  Latin letters. A keycap such as `1️⃣` is an emoji, and the cursor takes an
+  emoji sequence such as `👩‍💻` as one character.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **A count and a register on `.` replace the change's own.** `3"b.` repeats

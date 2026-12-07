@@ -1569,6 +1569,7 @@ fn search_extension_adds_primary_wraps_and_converts_half_open_ranges() {
         pattern: "ab".into(),
         mode: SearchMode::Sensitive,
         region: None,
+        whole_word: None,
     };
     app.mode = Mode::Select;
     app.active_mut()

@@ -93,6 +93,7 @@ fn cursor_search_keeps_multicaret_identity_and_ignores_scoped_search_regions() {
             spans: vec![Range::new(0, 2)],
             semantics: SelectionSemantics::Runyte,
         }),
+        whole_word: None,
     };
     app.replace_active_selection(Selection::new(vec![Range::point(0), Range::point(8)], 1));
     keys(&mut app, "n");
@@ -155,6 +156,56 @@ fn word_search_updates_direction_and_uses_word_boundaries() {
     assert_eq!(app.active().selection.primary().head, 9);
     keys(&mut app, "# n");
     assert_eq!(app.active().selection.primary().head, 13);
+}
+
+#[test]
+fn word_search_finds_whole_words_of_every_word_class() {
+    for (text, start, expected) in [
+        // A word ends where the class changes, not only at a space.
+        ("日本は 日本 日本語 日本x 日本", 0, [4, 11, 15, 0]),
+        ("text日本 text texture のtext", 0, [7, 21, 0, 7]),
+        ("ああ あああ ああ日 ああ", 1, [7, 11, 0, 7]),
+        ("😀 😀😀 x😀, 😀", 0, [6, 9, 0, 6]),
+        // ASCII at an edge, beside characters that change what it is: a mark, a
+        // keycap, a character that takes the next letter into its cluster.
+        ("ab xab abx ab\u{301} (ab)", 0, [16, 0, 16, 0]),
+        ("1 a1 1\u{FE0F}\u{20E3} 12 1, 1\u{301}", 0, [12, 0, 12, 0]),
+        (
+            "1\u{FE0F}\u{20E3} a1\u{FE0F}\u{20E3} 1 1\u{FE0F}\u{20E3}b",
+            0,
+            [5, 11, 0, 5],
+        ),
+        ("b \u{600}ab ab bb b", 0, [4, 12, 0, 4]),
+        (
+            "a ab1\u{FE0F}\u{20E3} a1\u{FE0F}\u{20E3} aa",
+            0,
+            [8, 0, 8, 0],
+        ),
+        // A letter whose class Rust's `\b` does not know.
+        ("x² x x² x²y", 0, [5, 0, 5, 0]),
+    ] {
+        let mut app = editor(text, start);
+        keys(&mut app, "*");
+        let mut heads = vec![app.active().selection.primary().head];
+        for _ in 0..3 {
+            keys(&mut app, "n");
+            heads.push(app.active().selection.primary().head);
+        }
+        assert_eq!(heads, expected, "{text}: {}", app.status);
+    }
+}
+
+#[test]
+fn an_empty_prompt_repeats_a_word_search_for_whole_words() {
+    for (text, expected) in [("one ones one one", 13), ("日本は日本語、日本 日本", 10)] {
+        let mut app = editor(text, 0);
+        keys(&mut app, "* / Enter");
+        assert_eq!(app.active().selection.primary().head, expected, "{text}");
+    }
+    // A pattern typed over it is an ordinary search again.
+    let mut app = editor("one ones one", 0);
+    keys(&mut app, "* g g / o n e Enter");
+    assert_eq!(app.active().selection.primary().head, 4);
 }
 
 #[test]

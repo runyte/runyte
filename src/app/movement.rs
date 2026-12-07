@@ -12,8 +12,11 @@ use super::{
     Buffer, Change, DiffProjection, Motion, Offset, Position, Range, ResolvedFold, Selection,
     UnicodeWidthChar, next_visible_row, previous_visible_row, project_visible_rows,
 };
+use crate::word_class::{self, WordClass};
 
-pub(super) fn is_word(ch: char) -> bool {
+/// Whether a character can be part of an identifier, which is what completion
+/// and rename ask. Word motions and the rest read `word_class` instead.
+pub(super) fn is_identifier(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
@@ -23,16 +26,6 @@ pub(super) fn is_word(ch: char) -> bool {
 /// only cover characters that are the same width it is.
 pub(super) fn is_single_cell(ch: char) -> bool {
     UnicodeWidthChar::width(ch) == Some(1)
-}
-
-pub(super) fn word_class(character: char, long: bool) -> u8 {
-    if character.is_whitespace() {
-        0
-    } else if long || is_word(character) {
-        1
-    } else {
-        2
-    }
 }
 
 /// Starts of the characters after the one at `offset`, skipping line feeds.
@@ -69,30 +62,36 @@ pub(super) fn previous_offset(buffer: &Buffer, offset: Offset) -> Option<Offset>
 }
 
 /// The first code point of the user-perceived character containing `offset`.
-///
-/// Word classes read this rather than the code point itself: an accent, a
-/// skin tone or the parts of a joined emoji belong to the character they
-/// continue, so they never end one word and start another.
 pub(super) fn base_char(buffer: &Buffer, offset: Offset) -> Option<char> {
     buffer.char_at(buffer.grapheme_floor(offset))
 }
 
-pub(super) fn class_at(buffer: &Buffer, offset: Offset, long: bool) -> Option<u8> {
-    base_char(buffer, offset)
-        .filter(|ch| *ch != '\n')
-        .map(|ch| word_class(ch, long))
+pub(super) fn class_at(buffer: &Buffer, offset: Offset) -> Option<WordClass> {
+    base_char(buffer, offset).filter(|ch| *ch != '\n')?;
+    word_class_at(buffer, offset, false)
 }
 
-/// Character class for word motion, where a line terminator is whitespace
-/// rather than nothing at all.
+/// Character class for word motion, where a line terminator is a blank rather
+/// than nothing at all.
 ///
 /// `class_at` hides newlines because the Normal-mode cursor cannot rest on
 /// one, and the offset walk it pairs with skips them for the same reason.
 /// Word motion needs the opposite: a line break has to break a run of word
 /// characters, or the last word of a row and the first word of the next row
 /// read as one word and `w`, `b`, and `e` all step over the boundary.
-pub(super) fn word_class_at(buffer: &Buffer, offset: Offset, long: bool) -> Option<u8> {
-    base_char(buffer, offset).map(|ch| word_class(ch, long))
+pub(super) fn word_class_at(buffer: &Buffer, offset: Offset, long: bool) -> Option<WordClass> {
+    match word_class::at(buffer.text(), offset)? {
+        WordClass::LineEnding => Some(WordClass::Blank),
+        class => Some(class.long(long)),
+    }
+}
+
+/// Whether the half-open span is a whole word: its class ends at both sides.
+pub(super) fn is_whole_word(buffer: &Buffer, from: Offset, to: Offset) -> bool {
+    let class = |offset| word_class_at(buffer, offset, false);
+    from < to
+        && (from == 0 || class(from - 1) != class(from))
+        && (to >= buffer.len_chars() || class(to) != class(to - 1))
 }
 
 /// Next offset for a word scan, line terminators included.
@@ -137,7 +136,7 @@ pub(super) fn is_word_start(buffer: &Buffer, offset: Offset, long: bool) -> bool
     let Some(class) = word_class_at(buffer, offset, long) else {
         return false;
     };
-    if class == 0 {
+    if class.is_blank() {
         return false;
     }
     word_scan_previous(offset).and_then(|previous| word_class_at(buffer, previous, long))
@@ -153,11 +152,11 @@ pub(super) fn word_forward_kind(
     let mut previous_class = word_class_at(buffer, offset, long);
     let mut candidate = offset;
     while let Some(next) = word_scan_next(buffer, candidate) {
-        let class = word_class_at(buffer, next, long).unwrap_or(0);
-        if class != 0 && previous_class != Some(class) {
+        let class = word_class_at(buffer, next, long);
+        if class.is_some_and(|class| !class.is_blank()) && previous_class != class {
             return next;
         }
-        previous_class = Some(class);
+        previous_class = class;
         candidate = next;
     }
     word_motion_end(buffer, offset, end)
@@ -183,51 +182,26 @@ pub(super) enum WordTarget {
     PreviousStart,
 }
 
-/// Character categories a selecting word motion tells apart. Unlike
-/// `word_class`, a line terminator is its own category rather than whitespace,
-/// so trailing spaces and the break after them are different runs and a
-/// selection never swallows a line break.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WordCategory {
-    Whitespace,
-    LineEnding,
-    Word,
-    Punctuation,
+/// The class a selecting word motion reads. Unlike `word_class_at`, a line
+/// terminator keeps a class of its own rather than being a blank, so trailing
+/// spaces and the break after them are different runs and a selection never
+/// swallows a line break.
+fn selecting_class_at(buffer: &Buffer, offset: Offset, long: bool) -> Option<WordClass> {
+    word_class::at(buffer.text(), offset).map(|class| class.long(long))
 }
 
 fn is_line_ending(character: char) -> bool {
     matches!(character, '\n' | '\r')
 }
 
-fn word_category(character: char) -> WordCategory {
-    if is_line_ending(character) {
-        WordCategory::LineEnding
-    } else if character.is_whitespace() {
-        WordCategory::Whitespace
-    } else if is_word(character) {
-        WordCategory::Word
-    } else {
-        WordCategory::Punctuation
-    }
-}
-
 /// Whether a selecting word motion stops between `previous` and `next`, which
 /// are adjacent in the direction of travel rather than in the document.
-fn reached_word_target(target: WordTarget, previous: char, next: char, long: bool) -> bool {
-    let boundary = match (word_category(previous), word_category(next)) {
-        (WordCategory::Word, WordCategory::Punctuation)
-        | (WordCategory::Punctuation, WordCategory::Word)
-            if long =>
-        {
-            false
-        }
-        (previous, next) => previous != next,
-    };
-    boundary
+fn reached_word_target(target: WordTarget, previous: WordClass, next: WordClass) -> bool {
+    previous != next
         && match target {
-            WordTarget::NextStart => is_line_ending(next) || !next.is_whitespace(),
+            WordTarget::NextStart => next != WordClass::Blank,
             WordTarget::NextEnd | WordTarget::PreviousStart => {
-                !previous.is_whitespace() || is_line_ending(next)
+                !previous.is_blank() || next == WordClass::LineEnding
             }
         }
 }
@@ -299,21 +273,21 @@ fn walk_word_forward(
     long: bool,
 ) -> (Offset, Offset) {
     let len = buffer.len_chars();
-    let mut previous = head.checked_sub(1).and_then(|at| base_char(buffer, at));
-    while head < len
-        && let Some(character) = buffer.char_at(head).filter(|ch| is_line_ending(*ch))
-    {
-        previous = Some(character);
+    let mut previous = head
+        .checked_sub(1)
+        .and_then(|at| selecting_class_at(buffer, at, long));
+    while head < len && buffer.char_at(head).is_some_and(is_line_ending) {
+        previous = Some(WordClass::LineEnding);
         head += 1;
     }
-    if previous.is_some_and(is_line_ending) {
+    if previous == Some(WordClass::LineEnding) {
         anchor = head;
     }
     let head_start = head;
     while head < len
-        && let Some(next) = base_char(buffer, head)
+        && let Some(next) = selecting_class_at(buffer, head, long)
     {
-        if previous.is_none_or(|previous| reached_word_target(target, previous, next, long)) {
+        if previous.is_none_or(|previous| reached_word_target(target, previous, next)) {
             if head == head_start {
                 anchor = head;
             } else {
@@ -332,21 +306,19 @@ fn walk_word_backward(
     target: WordTarget,
     long: bool,
 ) -> (Offset, Offset) {
-    let mut previous = base_char(buffer, head);
-    while head > 0
-        && let Some(character) = buffer.char_at(head - 1).filter(|ch| is_line_ending(*ch))
-    {
-        previous = Some(character);
+    let mut previous = selecting_class_at(buffer, head, long);
+    while head > 0 && buffer.char_at(head - 1).is_some_and(is_line_ending) {
+        previous = Some(WordClass::LineEnding);
         head -= 1;
     }
-    if previous.is_some_and(is_line_ending) {
+    if previous == Some(WordClass::LineEnding) {
         anchor = head;
     }
     let head_start = head;
     while head > 0
-        && let Some(next) = base_char(buffer, head - 1)
+        && let Some(next) = selecting_class_at(buffer, head - 1, long)
     {
-        if previous.is_none_or(|previous| reached_word_target(target, previous, next, long)) {
+        if previous.is_none_or(|previous| reached_word_target(target, previous, next)) {
             if head == head_start {
                 anchor = head;
             } else {
@@ -372,8 +344,8 @@ pub(super) fn word_end(buffer: &Buffer, offset: Offset, long: bool, end: WordMot
     let past = buffer.next_grapheme(offset);
     let mut candidate = offset;
     loop {
-        let class = word_class_at(buffer, candidate, long).unwrap_or(0);
-        if class != 0 && candidate >= past {
+        let class = word_class_at(buffer, candidate, long).unwrap_or(WordClass::Blank);
+        if !class.is_blank() && candidate >= past {
             let next_class = word_scan_next(buffer, candidate)
                 .and_then(|next| word_class_at(buffer, next, long));
             if next_class != Some(class) {
@@ -625,20 +597,21 @@ impl<'a> VimRows<'a> {
         self.buffer.line_to_offset(row) + self.buffer.line_len(row)
     }
 
-    fn class(&self, offset: Offset) -> u8 {
+    fn class(&self, offset: Offset) -> WordClass {
         let row = self.buffer.offset_to_row(offset);
         if offset >= self.row_end(row) {
-            return 0;
+            return WordClass::Blank;
         }
-        base_char(self.buffer, offset).map_or(0, |ch| {
-            if is_vim_blank(ch) {
-                0
-            } else if self.long || is_word(ch) {
-                1
-            } else {
-                2
-            }
-        })
+        let start = self.buffer.grapheme_floor(offset);
+        if self.buffer.char_at(start).is_none_or(is_vim_blank) {
+            return WordClass::Blank;
+        }
+        match word_class::classify(start, |at| self.buffer.char_at(at)) {
+            // Vim reads what is left of Runyte's blanks as punctuation.
+            None | Some(WordClass::LineEnding | WordClass::Blank) => WordClass::Punctuation,
+            Some(class) => class,
+        }
+        .long(self.long)
     }
 
     fn on_empty_row(&self, offset: Offset) -> bool {
@@ -706,7 +679,7 @@ impl<'a> VimRows<'a> {
             if step.crossed() && row_end_stops {
                 return offset;
             }
-            if class != 0 {
+            if !class.is_blank() {
                 while self.class(offset) == class {
                     let step = self.advance(&mut offset);
                     if step == Step::Stuck || (step.crossed() && row_end_stops) {
@@ -714,7 +687,7 @@ impl<'a> VimRows<'a> {
                     }
                 }
             }
-            while self.class(offset) == 0 && !self.on_empty_row(offset) {
+            while self.class(offset).is_blank() && !self.on_empty_row(offset) {
                 let step = self.advance(&mut offset);
                 if step == Step::Stuck || (step.crossed() && (last_row || row_end_stops)) {
                     return offset;
@@ -732,7 +705,7 @@ impl<'a> VimRows<'a> {
             if !self.back(&mut offset) {
                 return offset;
             }
-            while self.class(offset) == 0 {
+            while self.class(offset).is_blank() {
                 if self.on_empty_row(offset) {
                     continue 'counts;
                 }
@@ -770,14 +743,14 @@ impl<'a> VimRows<'a> {
         if !self.back(&mut offset) {
             return offset;
         }
-        if class != 0 {
+        if !class.is_blank() {
             while self.class(offset) == class {
                 if !self.back(&mut offset) {
                     return offset;
                 }
             }
         }
-        while self.class(offset) == 0 && !self.on_empty_row(offset) {
+        while self.class(offset).is_blank() && !self.on_empty_row(offset) {
             if !self.back(&mut offset) {
                 return offset;
             }
@@ -795,12 +768,12 @@ impl<'a> VimRows<'a> {
             if self.advance(&mut offset) == Step::Stuck {
                 return offset;
             }
-            if class != 0 && self.class(offset) == class {
+            if !class.is_blank() && self.class(offset) == class {
                 if !self.skip_class(&mut offset, class) {
                     return offset;
                 }
-            } else if !stop || class == 0 {
-                while self.class(offset) == 0 {
+            } else if !stop || class.is_blank() {
+                while self.class(offset).is_blank() {
                     if self.advance(&mut offset) == Step::Stuck {
                         return offset;
                     }
@@ -817,7 +790,7 @@ impl<'a> VimRows<'a> {
     }
 
     /// Moves past a run of `class`; false when the text ends inside it.
-    fn skip_class(&self, offset: &mut Offset, class: u8) -> bool {
+    fn skip_class(&self, offset: &mut Offset, class: WordClass) -> bool {
         while self.class(*offset) == class {
             if self.advance(offset) == Step::Stuck {
                 return false;
@@ -837,9 +810,9 @@ pub(super) fn insert_word_back(buffer: &Buffer, offset: Offset) -> Offset {
         };
         candidate = previous;
     }
-    let class = class_at(buffer, candidate, false).unwrap_or(0);
+    let class = class_at(buffer, candidate).unwrap_or(WordClass::Blank);
     while let Some(previous) = previous_offset(buffer, candidate) {
-        if class_at(buffer, previous, false) != Some(class) {
+        if class_at(buffer, previous) != Some(class) {
             break;
         }
         candidate = previous;
@@ -859,9 +832,9 @@ pub(super) fn insert_word_forward(buffer: &Buffer, offset: Offset) -> Offset {
         };
         candidate = next;
     }
-    let class = class_at(buffer, candidate, false).unwrap_or(0);
+    let class = class_at(buffer, candidate).unwrap_or(WordClass::Blank);
     while let Some(next) = next_offset(buffer, candidate) {
-        if class_at(buffer, next, false) != Some(class) {
+        if class_at(buffer, next) != Some(class) {
             break;
         }
         candidate = next;
@@ -872,21 +845,39 @@ pub(super) fn insert_word_forward(buffer: &Buffer, offset: Offset) -> Offset {
 /// Inclusive-start, exclusive-end bounds of the word under `offset`, confined
 /// to a single row.
 pub(super) fn word_bounds(buffer: &Buffer, offset: Offset) -> (Offset, Offset) {
-    let Some(class) = class_at(buffer, offset, false) else {
+    run_bounds(buffer, offset, |offset| class_at(buffer, offset))
+}
+
+/// `word_bounds` for an identifier, which may mix scripts: `変数名カウント` is
+/// one name.
+pub(super) fn identifier_bounds(buffer: &Buffer, offset: Offset) -> (Offset, Offset) {
+    run_bounds(buffer, offset, |offset| {
+        class_at(buffer, offset).map(|class| match base_char(buffer, offset) {
+            Some(ch) if is_identifier(ch) => WordClass::Word,
+            _ => class,
+        })
+    })
+}
+
+fn run_bounds(
+    buffer: &Buffer,
+    offset: Offset,
+    class_at: impl Fn(Offset) -> Option<WordClass>,
+) -> (Offset, Offset) {
+    let Some(class) = class_at(offset) else {
         return (offset, offset);
     };
     let row = buffer.offset_to_row(offset);
     let mut start = offset;
     let mut end = offset;
     while let Some(previous) = previous_offset(buffer, start) {
-        if buffer.offset_to_row(previous) != row || class_at(buffer, previous, false) != Some(class)
-        {
+        if buffer.offset_to_row(previous) != row || class_at(previous) != Some(class) {
             break;
         }
         start = previous;
     }
     while let Some(next) = next_offset(buffer, end) {
-        if buffer.offset_to_row(next) != row || class_at(buffer, next, false) != Some(class) {
+        if buffer.offset_to_row(next) != row || class_at(next) != Some(class) {
             break;
         }
         end = next;

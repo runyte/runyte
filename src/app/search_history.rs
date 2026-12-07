@@ -14,9 +14,9 @@ use super::{
     MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction, MacroReplayCommand, MacroReplayFrame,
     Mode, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
     SearchSelectionPresentation, Selection, SelectionSemantics, Transaction, ViewAlignment,
-    buffer_language, buffer_matches, move_projected_start_backward, next_offset, next_visible_row,
-    offsets_after, offsets_before, previous_offset, previous_visible_row, primary_match,
-    project_visible_rows, region_spans, word_bounds,
+    buffer_language, move_projected_start_backward, next_offset, next_visible_row, offsets_after,
+    offsets_before, previous_offset, previous_visible_row, primary_match, project_visible_rows,
+    region_spans, word_bounds,
 };
 use crate::input::InputEvent;
 
@@ -969,6 +969,7 @@ impl App {
             pattern,
             mode: SearchMode::Sensitive,
             region: None,
+            whole_word: None,
         };
         self.status(format!("search: {}", self.search.pattern));
     }
@@ -1006,12 +1007,7 @@ impl App {
             .as_ref()
             .filter(|region| region.buffer == self.active().buffer)
             .map(|region| region_spans(buffer, region));
-        buffer_matches(
-            buffer,
-            &self.search.pattern,
-            self.search.mode,
-            spans.as_deref(),
-        )
+        self.search.matches(buffer, spans.as_deref())
     }
 
     /// The spans a search started now would be confined to.

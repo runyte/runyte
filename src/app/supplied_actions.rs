@@ -45,6 +45,7 @@ impl App {
                         SearchMode::Insensitive
                     },
                     region: self.scoping_region(),
+                    whole_word: None,
                 };
                 if !self.commit_search(query) {
                     self.sequence_halted = true;

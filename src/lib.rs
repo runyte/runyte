@@ -97,6 +97,7 @@ mod windows_executable;
 mod windows_fs;
 #[cfg(windows)]
 mod windows_process;
+pub(crate) mod word_class;
 pub mod word_index;
 pub mod workspace;
 pub mod workspace_search;

@@ -217,7 +217,8 @@ U+2029, U+202F, U+205F and U+3000: a carriage return inside a row, a vertical
 tab, a form feed and a next-line character (U+0085) are punctuation, and a
 zero-width space is blank. The default preset's word motions and the word
 objects keep Runyte's reading, where those four characters are whitespace and
-a zero-width space is punctuation.
+a zero-width space is punctuation. Both readings tell apart the same
+[kinds of word](key-bindings.md#text-objects).
 
 Counted caret edits are opt-in actions. `cut-characters`,
 `cut-characters-for-change`, `toggle-case-characters` and `replace-characters`

@@ -12,7 +12,10 @@
 //! Knows nothing about syntax trees, buffers, panes, or selections. Every span
 //! is half-open, in character offsets.
 
-use crate::text::{Offset, Text};
+use crate::{
+    text::{Offset, Text},
+    word_class::{self, WordClass},
+};
 
 mod tag;
 pub use tag::{enclosing_tag, tag_scan_cost};
@@ -52,26 +55,6 @@ impl Span {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WordClass {
-    LineEnding,
-    Whitespace,
-    Word,
-    Punctuation,
-}
-
-fn word_class(character: char, long: bool) -> WordClass {
-    if matches!(character, '\n' | '\r') {
-        WordClass::LineEnding
-    } else if character.is_whitespace() {
-        WordClass::Whitespace
-    } else if long || character.is_alphanumeric() || character == '_' {
-        WordClass::Word
-    } else {
-        WordClass::Punctuation
-    }
-}
-
 /// The run of characters sharing `offset`'s class, never crossing a line.
 fn run(text: &Text, offset: Offset, long: bool) -> Span {
     let class = class_at(text, offset, long);
@@ -91,17 +74,17 @@ fn run(text: &Text, offset: Offset, long: bool) -> Span {
 /// or the parts of a joined emoji take the class of the character they
 /// continue, so a run never ends inside one.
 fn class_at(text: &Text, offset: Offset, long: bool) -> Option<WordClass> {
-    text.char_at(text.grapheme_floor(offset))
-        .map(|ch| word_class(ch, long))
+    word_class::at(text, offset).map(|class| class.long(long))
 }
 
 /// The word under `offset`, as Vim's `iw` and `aw` read it.
 ///
 /// Inside is the run of characters of one class: a word, a run of punctuation,
-/// or a run of whitespace. With `long`, punctuation joins words, so the run is
-/// everything between whitespace. Around adds the whitespace after a word, or
-/// the whitespace before it when nothing follows on the line; around a run of
-/// whitespace adds the word after it, or the one before it at a line's end.
+/// or a run of whitespace, as [`word_class`] tells them apart. With `long`,
+/// punctuation joins words, so the run is everything between whitespace. Around
+/// adds the whitespace after a word, or the whitespace before it when nothing
+/// follows on the line; around a run of whitespace adds the word after it, or
+/// the one before it at a line's end.
 /// Nothing crosses a line break, and a caret on one has no word.
 pub fn word(text: &Text, offset: Offset, long: bool, part: Part) -> Option<Span> {
     let class = class_at(text, offset, long)?;
@@ -119,8 +102,8 @@ pub fn word(text: &Text, offset: Offset, long: bool, part: Part) -> Option<Span>
         .and_then(|at| class_at(text, at, long));
     let joins = |neighbour: Option<WordClass>| match neighbour {
         None | Some(WordClass::LineEnding) => false,
-        Some(WordClass::Whitespace) => class != WordClass::Whitespace,
-        Some(_) => class == WordClass::Whitespace,
+        Some(WordClass::Blank) => class != WordClass::Blank,
+        Some(_) => class == WordClass::Blank,
     };
     Some(if joins(after) {
         Span::new(inner.from, run(text, inner.to, long).to)

@@ -817,6 +817,12 @@ buffer.
 
 - A word is a run of letters, digits, and `_`, a run of punctuation, or a run
   of whitespace. A WORD is everything between whitespace.
+- Scripts written without spaces, and emoji, are words of their own: a run of
+  Chinese or Japanese ideographs, of hiragana, of katakana, of hangul, or of
+  emoji. `日本語はtextです` is four words: `日本語`, `は`, `text` and `です`.
+  The word motions, word deletion in Insert mode, `*` and terminal review read
+  words the same way. So does `gw`, but it labels only a word that starts with
+  two single-width characters, which here is `text` alone.
 - Around adds the whitespace after the word, or before it when nothing follows
   on the line.
 - Neither crosses a line break. A cursor on an empty line has no word.

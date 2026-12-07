@@ -22,12 +22,12 @@ use super::{
     SettingId, SettingType, SettingValue, SignatureContext, StashScope, SyntaxObject,
     SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
     buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
-    hint_is_not_before, hover_content_rows, is_path_separator, is_path_token_boundary, is_word,
-    is_word_completion_character, keymap_for, mapped_applied_path, persistent_session_availability,
-    pointer_pane, pointer_resize_pair, prompt_backspace, prompt_delete, prompt_delete_range,
-    prompt_insert, prompt_left, prompt_right, prompt_word_backward, prompt_word_forward,
-    quote_path_hint, rect_contains, resolve_command, resolved_operation_path, row_characters,
-    unclosed_or_complete_quoted_path,
+    hint_is_not_before, hover_content_rows, is_identifier, is_path_separator,
+    is_path_token_boundary, is_word_completion_character, keymap_for, mapped_applied_path,
+    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
+    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
+    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
+    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
 };
 
 /// Why Git commands are refused in a project found outside Git. It names the
@@ -4103,7 +4103,7 @@ impl App {
         if let Some(session) = self.explicit_completion_session() {
             if completion_trigger {
                 self.restart_explicit_lsp_completion(session);
-            } else if is_word(character) {
+            } else if is_identifier(character) {
                 self.refresh_explicit_completion_filter();
             } else {
                 let head = self.active().head();
@@ -5880,6 +5880,7 @@ impl App {
                             pattern: value,
                             mode,
                             region,
+                            whole_word: None,
                         });
                         self.finish_search_preview(search_preview, found);
                     }

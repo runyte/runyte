@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Cursor-only search and owned prompt operands for suspended motion programs.
 use super::*;
+use crate::word_class::WordClass;
 
 pub(super) struct PromptOperand {
     pane: usize,
@@ -150,6 +151,10 @@ impl App {
             pattern: pattern.into(),
             mode: SearchMode::Regex,
             region: None,
+            // An empty prompt accepts the last pattern again, whole words too.
+            whole_word: (pattern == self.search.pattern)
+                .then(|| self.search.whole_word.clone())
+                .flatten(),
         };
         if self
             .move_cursor_search(&query, backward, count, None)
@@ -165,7 +170,11 @@ impl App {
         let head = self.active().selection.primary().head;
         let row = buffer.offset_to_row(head);
         let end = buffer.line_to_offset(row) + buffer.line_len(row);
-        let keyword = (head..end).find(|offset| buffer.char_at(*offset).is_some_and(is_word));
+        // An emoji is a keyword too, as it is to Vim.
+        let keyword = (head..end).find(|offset| {
+            class_at(buffer, *offset)
+                .is_some_and(|class| !class.is_blank() && class != WordClass::Punctuation)
+        });
         let candidate = keyword.or_else(|| {
             (head..end).find(|offset| {
                 buffer
@@ -184,15 +193,16 @@ impl App {
             return;
         }
         let escaped = regex::escape(&word);
-        let pattern = if keyword.is_some() {
-            format!(r"\b{escaped}\b")
+        let (pattern, whole_word) = if keyword.is_some() {
+            (format!(r"\b{escaped}\b"), Some(word))
         } else {
-            escaped
+            (escaped, None)
         };
         let query = SearchQuery {
             pattern,
             mode: SearchMode::Regex,
             region: None,
+            whole_word,
         };
         if self
             .move_cursor_search(&query, backward, count, Some(start))
@@ -220,7 +230,7 @@ impl App {
         primary_origin: Option<usize>,
     ) -> Option<bool> {
         let buffer = self.active_buffer();
-        let mut matches = match buffer_matches(buffer, &query.pattern, query.mode, None) {
+        let mut matches = match query.matches(buffer, None) {
             Ok(matches) if !matches.is_empty() => matches,
             Ok(_) => {
                 self.action_failed(format!("pattern not found: {}", query.pattern));
