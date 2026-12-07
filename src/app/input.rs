@@ -4215,12 +4215,14 @@ impl App {
                     // open nothing on screen could say why Enter did
                     // nothing. Close it as an attempted command does and
                     // echo the refusal in the interaction line instead.
-                    // Nothing runs, so no editor state changes.
+                    // Nothing runs, so this ends as a cancelled prompt does.
                     self.command.clear();
                     self.command_cursor = 0;
                     self.command_selection = 0;
                     self.command_selection_anchor = None;
+                    let selection = self.prompt_selection.take();
                     self.set_editing_role(Mode::Normal);
+                    self.collapse_prompt_selection(selection);
                     self.mark_unavailable(reason.clone());
                     self.report_completed_action(
                         &format!(":{name}"),
@@ -6099,6 +6101,7 @@ impl App {
         if self.mode != Mode::Command {
             self.prompt_origin_mode = self.mode;
             self.prompt_origin_binding_mode = self.binding_mode_name();
+            self.prompt_selection = self.capture_prompt_selection();
         }
         self.set_editing_role(Mode::Command);
         self.prompt_kind = kind;
@@ -6124,7 +6127,14 @@ impl App {
             return;
         }
         self.cancel_selection_prompt();
+        let selection = self.prompt_selection.take();
+        if selection.is_some() {
+            // Outside text, V-LINE has the Normal role, and the prompt would
+            // return to it by name.
+            self.prompt_origin_binding_mode = None;
+        }
         self.finish_prompt();
+        self.collapse_prompt_selection(selection);
     }
 
     pub(super) fn finish_prompt(&mut self) {

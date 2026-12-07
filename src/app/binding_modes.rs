@@ -416,6 +416,9 @@ impl App {
             return;
         }
         self.mode = mode;
+        if mode != Mode::Command {
+            self.prompt_selection = None;
+        }
         if crate::keymap::mode_graph::EditingRole::ALL
             .into_iter()
             .any(|role| role.editing_mode() == mode)

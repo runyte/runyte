@@ -64,6 +64,12 @@ pub const PROPERTIES: &[Property] = &[
         meaning: "When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row.",
     },
     Property {
+        name: "collapse-on-prompt-cancel",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection.",
+    },
+    Property {
         name: "after-each",
         values: "A program; null disables inheritance",
         default: "inherited value, or none",

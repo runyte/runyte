@@ -153,6 +153,12 @@ impl App {
         })
     }
 
+    /// The top-left corner of the active pane's visual block.
+    pub(super) fn block_corner(&self) -> Option<usize> {
+        let first = self.valid_block()?.installed.ranges().first()?;
+        Some(first.from())
+    }
+
     /// Whether this pane is showing a visual block, whose half-open rows
     /// draw their caret on the last selected cluster (`block::caret`).
     pub(crate) fn visual_block_shown(&self, pane: usize) -> bool {
@@ -927,7 +933,17 @@ impl App {
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
         let caret = self.active().selection.primary().head.min(text.len_chars());
-        let corner = match block::corner(text, caret, tab) {
+        let row = text.offset_to_row(caret);
+        let corner = if row > block::last_row(text) {
+            // No block selects an empty last row, but a caret there pastes there.
+            Ok(block::Corner {
+                row,
+                ..Default::default()
+            })
+        } else {
+            block::corner(text, caret, tab)
+        };
+        let corner = match corner {
             Ok(corner) => corner,
             Err(limit) => {
                 self.action_failed(limit_message(limit));
@@ -1147,7 +1163,7 @@ impl App {
         }
         let tab = self.block_tab_width();
         let text = self.active_buffer().text();
-        let last = block::last_row(text);
+        let last = block::last_row(text).max(top);
         let newline = text.line_break();
         let mut changes = Vec::new();
         let mut appended = String::new();

@@ -183,6 +183,7 @@ that supplies an inspected binding.
 | `stop-at-final-line-break` | true, false; null inherits | inherited value, or false | Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays. |
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
+| `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -213,6 +214,13 @@ ends in a line break is shown with an empty row after it, where Vim has none;
 in such a mode no motion, whole-row deletion, undo, jump or click moves a caret
 there. A caret already there stays, such as one that typing left. The Vim preset
 sets it in Normal, in Visual and for operators; the Runyte preset leaves it off.
+
+`collapse-on-prompt-cancel: true` ends the selection when a prompt opened in
+the mode, such as the command palette, is cancelled. Such a prompt returns to
+Normal, where the next command would otherwise act on what was selected. A
+command run from the prompt still gets the selection, and a cursor search
+returns to the mode it was opened in either way. The Vim preset sets it in
+Visual; the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized
