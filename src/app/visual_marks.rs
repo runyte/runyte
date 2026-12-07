@@ -41,11 +41,16 @@ impl App {
                 }
             }
         };
+        let buffer = self.active_buffer();
+        let past_end = buffer.offset_to_row(anchor.max(head).min(buffer.len_chars()))
+            > super::movement::last_document_row(buffer);
         let mark = VisualMark {
             mode,
             anchor,
             head,
             to_end,
+            past_end,
+            deleted: false,
         };
         if self.active_buffer().visual_mark().as_ref() != Some(&mark) {
             let buffer = self.active().buffer;
@@ -78,6 +83,18 @@ impl App {
             self.action_failed("no previous visual selection in this buffer");
             return;
         };
+        if mark.deleted {
+            self.action_failed("the previous visual selection was deleted");
+            return;
+        }
+        // The row after a final line break is restored when the caret is on it
+        // or the area was: there, an edit emptied a last row that had no break.
+        let buffer = self.active_buffer();
+        let reached = if mark.past_end {
+            buffer.last_row()
+        } else {
+            buffer.offset_to_row(buffer.clamp_offset(self.active().head(), true))
+        };
         // The mode that selected the area may not exist for the buffer type
         // shown now; the buffer type's own Select role takes its place.
         if self.named_mode_available(&mark.mode) {
@@ -93,7 +110,7 @@ impl App {
             }
         }
         let buffer = self.active_buffer();
-        let last = self.last_caret_row(buffer);
+        let last = self.last_caret_row(buffer).max(reached);
         let clamp = |offset: usize| {
             if buffer.offset_to_row(offset) > last {
                 super::movement::first_non_blank(buffer, last)

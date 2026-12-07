@@ -458,3 +458,29 @@ fn a_caret_that_insert_left_past_the_end_stays_usable() {
         assert_eq!(app.active().head(), caret, "{source}");
     }
 }
+
+/// `gv` fails after an edit deletes the area's rows from the end of the text,
+/// but only until the next edit (#248).
+#[test]
+fn gv_forgets_an_area_deleted_from_the_end_until_the_next_edit() {
+    let mut app = editor("ab\ncd\n", 3);
+    keys(&mut app, "V d g v");
+    assert!(app.status_error);
+    assert_eq!(app.mode, Mode::Normal);
+    keys(&mut app, "u g v");
+    assert_eq!(app.mode, Mode::Select);
+    keys(&mut app, "d");
+    assert_eq!(app.active_buffer().to_string(), "ab\n");
+}
+
+/// An area on an emptied last row is selected again after the cursor has left
+/// it, until an edit may have moved the end of the text (#248).
+#[test]
+fn gv_returns_to_an_emptied_last_row_until_the_next_edit() {
+    let mut app = editor("ab\ncd", 3);
+    keys(&mut app, "D v Esc k g v");
+    assert_eq!(app.active().selection, Selection::point(3));
+    keys(&mut app, "Esc k x g v");
+    assert_eq!(app.active_buffer().to_string(), "b\n");
+    assert_eq!(app.active_buffer().offset_to_row(app.active().head()), 0);
+}

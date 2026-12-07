@@ -864,9 +864,13 @@ impl App {
         let buffer = &self.buffers[buffer_id];
         let folds = self.resolved_folds(pane_id);
         let diff = self.diff_projection(pane_id);
-        let last_caret_row = self.last_caret_row(buffer);
+        // A selection that started on the row after a final line break can
+        // return there.
+        let last_caret_row = self
+            .last_caret_row(buffer)
+            .max(self.block_motion_last_row().unwrap_or(0));
         let selection = self.panes[&pane_id].selection.transform(|range| {
-            let last_row = last_caret_row.max(buffer.offset_to_row(range.head));
+            let last_row = last_caret_row.max(buffer.offset_to_row(range.to()));
             let head = if matches!(
                 motion,
                 Motion::Up
@@ -913,8 +917,14 @@ impl App {
     }
 
     pub(super) fn goto_document_line(&mut self, one_based: Option<usize>) {
-        let last = super::movement::last_document_row(self.active_buffer());
         let buffer = self.active_buffer();
+        let extends = self.motion_extends() || self.block_motion;
+        let last = super::movement::last_document_row(buffer);
+        let last = if extends && self.last_caret_row(buffer) == last {
+            last.max(self.last_selected_row(buffer))
+        } else {
+            last
+        };
         let row = one_based.unwrap_or(last + 1).saturating_sub(1).min(last);
         let head = super::movement::first_non_blank(buffer, row);
         let selection = if self.motion_extends() {
@@ -929,11 +939,22 @@ impl App {
         self.reveal_active_selection_from_folds();
     }
 
+    /// The last row the selection or a moving block covers. A motion can go
+    /// as far, even when that is the row after a final line break.
+    fn last_selected_row(&self, buffer: &Buffer) -> usize {
+        let ranges = self.active().selection.ranges().iter();
+        ranges
+            .map(|range| buffer.offset_to_row(range.to()))
+            .chain(self.block_motion_last_row())
+            .max()
+            .unwrap_or(0)
+    }
+
     pub(super) fn goto_line(&mut self, one_based: usize) {
         let buffer = self.active_buffer();
         let last = self
             .last_caret_row(buffer)
-            .max(buffer.offset_to_row(self.active().head()));
+            .max(self.last_selected_row(buffer));
         let row = one_based.saturating_sub(1).min(last);
         let head = buffer.clamp_offset(buffer.line_to_offset(row), false);
         let selection = if self.motion_extends() {
@@ -1361,6 +1382,12 @@ impl App {
     }
 
     pub(super) fn operative_range(&self, range: &Range) -> (Offset, Offset) {
+        if range.is_empty() && self.takes_empty_row_breaks() {
+            return super::movement::operative_span_with_empty_row_break(
+                self.active_buffer(),
+                range,
+            );
+        }
         super::movement::selection_span(
             self.active_buffer(),
             range,
@@ -3790,7 +3817,12 @@ impl App {
             || for_change
                 && self.active().selection.is_linewise()
                 && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion;
-        if yank && !self.empty_exclusive_selection(linewise_extent) {
+        // In Visual mode a caret on an empty last row holds nothing to delete,
+        // and the register keeps what it held, as in Vim.
+        let holds_nothing = !linewise_extent
+            && self.takes_empty_row_breaks()
+            && self.text_spans().iter().all(|(from, to)| from == to);
+        if yank && !holds_nothing && !self.empty_exclusive_selection(linewise_extent) {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
             // its entries as a copy, so pasting them elsewhere reviews as a
@@ -3886,8 +3918,8 @@ impl App {
             return;
         }
         let changes = merged
-            .into_iter()
-            .map(|(first_row, last_row)| {
+            .iter()
+            .map(|&(first_row, last_row)| {
                 if last_row < buffer.last_row() {
                     Change::new(
                         buffer.line_to_offset(first_row),
@@ -3905,9 +3937,24 @@ impl App {
                 }
             })
             .collect();
+        let ended = merged
+            .last()
+            .filter(|(first, last)| {
+                *first > 0 && *last >= super::movement::last_document_row(buffer)
+            })
+            .map(|(first, _)| buffer.line_to_offset(*first));
+        let visual_deleted = ended.is_some_and(|start| {
+            buffer
+                .visual_mark()
+                .is_some_and(|mark| mark.anchor.min(mark.head) >= start)
+        });
+        let revision = buffer.revision();
         let panes = self.panes_on_text_rows(buffer_id);
         self.finish_delete(buffer_id, changes, for_change);
         self.keep_carets_on_text_rows(buffer_id, &panes);
+        if visual_deleted && self.buffers[buffer_id].revision() != revision {
+            self.buffers[buffer_id].visual_mark_deleted();
+        }
     }
 
     fn finish_delete(&mut self, buffer_id: usize, changes: Vec<Change>, for_change: bool) {
@@ -4875,7 +4922,7 @@ impl App {
                     }
                 };
                 if replace {
-                    let (from, mut to, text) = replaced_span(
+                    let (mut from, mut to, text) = replaced_span(
                         buffer,
                         range,
                         register,
@@ -4884,7 +4931,8 @@ impl App {
                         self.active().selection.mode_imposed_linewise(),
                     );
                     if empty_row_breaks {
-                        to = super::movement::operative_span_with_empty_row_break(buffer, range).1;
+                        (from, to) =
+                            super::movement::operative_span_with_empty_row_break(buffer, range);
                     }
                     return (from, to, text, true);
                 }
