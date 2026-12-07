@@ -84,7 +84,9 @@ pub use catalog::{
     rename_known_workspace, resolve_known_workspace, resolve_known_workspace_from_directory,
 };
 #[cfg(any(unix, windows))]
-pub use catalog_values::{DestinationInventory, PublicationKey, WorkspaceSelection};
+pub use catalog_values::{
+    DestinationInventory, PublicationKey, WorkspaceAttachment, WorkspaceSelection,
+};
 #[cfg(windows)]
 pub use catalog_values::{WorkspaceEvent, WorkspaceRow};
 pub use host::{

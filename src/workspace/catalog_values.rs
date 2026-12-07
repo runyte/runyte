@@ -135,6 +135,27 @@ pub fn abbreviated_id_width<'a>(ids: impl IntoIterator<Item = &'a str>) -> usize
     longest.max(ABBREVIATED_WORKSPACE_ID)
 }
 
+/// The interactive attachment a running host reported.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkspaceAttachment {
+    /// Equal only for the same attachment, and only while this host runs.
+    pub id: u64,
+    /// A graphical window rather than a terminal client.
+    pub window: bool,
+    /// Whether a window has drawn this attachment. Absent for a terminal.
+    pub drawn: Option<bool>,
+}
+
+impl From<crate::protocol::AttachmentHealth> for WorkspaceAttachment {
+    fn from(value: crate::protocol::AttachmentHealth) -> Self {
+        Self {
+            id: value.id,
+            window: value.window,
+            drawn: value.drawn,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkspaceRow {
     /// Opaque current-publication lookup identity. Native live rows set this
@@ -174,6 +195,8 @@ pub struct WorkspaceRow {
     /// sessions. Host-owned and never persisted in recent history.
     pub terminal_line_activity_unix_seconds: Option<u64>,
     pub interactive_attached: Option<bool>,
+    /// Absent when nothing is attached, and when the host could not be asked.
+    pub attachment: Option<WorkspaceAttachment>,
     /// What this workspace's own directory says about its Git checkout, when
     /// it is one. Read from files rather than answered by the host, because a
     /// stopped session has no host and its branch is worth listing anyway.

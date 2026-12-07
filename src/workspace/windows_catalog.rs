@@ -380,6 +380,7 @@ fn row(metadata: &EndpointMetadata) -> Result<WorkspaceRow> {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     })
 }
@@ -405,6 +406,7 @@ fn apply_health(
         terminal_line_activity_unix_seconds,
         unread_terminals,
         terminal_bell,
+        attachment,
     } = response
     else {
         anyhow::bail!("native catalog received an unexpected health response");
@@ -433,6 +435,7 @@ fn apply_health(
         "native catalog aggregate health limit exceeded"
     );
     row.interactive_attached = Some(interactive_attached);
+    row.attachment = attachment.map(|attachment| (*attachment).into());
     row.unsaved_buffers = Some(unsaved_buffers);
     row.open_buffers = Some(open_buffers);
     row.pending_wait_requests = Some(pending_wait_requests);

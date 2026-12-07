@@ -652,13 +652,16 @@ fn native_host_control_handshake_rename_order_and_interactive_refusal() {
                 name: "native renamed".into()
             }
         );
-        assert!(matches!(
-            response(&mut client).await,
-            HostResponse::Health {
-                interactive_attached: true,
-                ..
-            }
-        ));
+        let HostResponse::Health {
+            interactive_attached: true,
+            attachment: Some(attachment),
+            ..
+        } = response(&mut client).await
+        else {
+            panic!("expected the interactive attachment")
+        };
+        assert!(!attachment.window);
+        assert_eq!(attachment.drawn, None);
         let current = fixture
             .layout
             .discovery_view(false)
@@ -790,7 +793,7 @@ fn native_host_buffered_interactive_wire_is_single_owned_and_waits_stay_peer_sco
         assert!(matches!(request(&mut control, ClientRequest::WaitStatus { token: control_wait }).await,
             HostResponse::WaitState { status: WaitStatus::Pending { .. }, .. }));
         assert!(matches!(request(&mut control, ClientRequest::Health).await,
-            HostResponse::Health { interactive_attached: false, .. }));
+            HostResponse::Health { interactive_attached: false, attachment: None, .. }));
         let mut reattached = BufferedLocalClient::connect_with_handoff(&metadata, geometry, false).await.unwrap();
         assert!(matches!(timeout(BUDGET, reattached.recv_handshake()).await.unwrap().unwrap(),
             Some(HostResponse::Welcome { .. })));

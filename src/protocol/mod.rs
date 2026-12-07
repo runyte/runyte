@@ -229,7 +229,8 @@ use crate::workspace::{
 // Version 98 carries experimental focus fading settings.
 // Version 99 carries the optional inactive-pane focus palette.
 // Version 102 carries directional cursor-search prompt identity.
-pub const VERSION: u32 = 102;
+// Version 103 reports the interactive attachment in Health.
+pub const VERSION: u32 = 103;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -1091,6 +1092,19 @@ pub enum ClientRole {
     Control,
 }
 
+/// Which attachment a host holds, and whether its window has drawn it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachmentHealth {
+    /// Equal only for the same attachment, and only while this host runs.
+    pub id: u64,
+    /// A graphical window rather than a terminal client.
+    pub window: bool,
+    /// Whether a window has confirmed one of this attachment's frames with
+    /// [`ClientRequest::FrameDrawn`]. Absent for a terminal client.
+    pub drawn: Option<bool>,
+}
+
 /// Bounded host-owned activity metadata; no countdown or plugin payload.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ActivityLeaseHealth {
@@ -1290,6 +1304,9 @@ pub enum HostResponse {
         terminal_line_activity_unix_seconds: Option<u64>,
         unread_terminals: usize,
         terminal_bell: bool,
+        /// The interactive attachment, when there is one.
+        #[serde(default)]
+        attachment: Option<Box<AttachmentHealth>>,
     },
     SessionPreview {
         preview: SessionPreview,
@@ -1642,7 +1659,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 102);
+        assert_eq!(VERSION, 103);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

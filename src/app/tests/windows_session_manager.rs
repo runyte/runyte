@@ -26,6 +26,7 @@ fn row(project: &Path, tag: &[u8], name: &str) -> WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }

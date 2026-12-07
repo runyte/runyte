@@ -242,6 +242,8 @@ impl ResponseSender {
             .is_some_and(|visual| visual.sequence != self.delivered_visual.load(Ordering::Acquire))
     }
 
+    // A refused response returns to its caller whole, as the channel's own does.
+    #[allow(clippy::result_large_err)]
     pub fn try_send(
         &self,
         response: HostResponse,

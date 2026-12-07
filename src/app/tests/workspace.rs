@@ -91,6 +91,7 @@ fn worktree_removal_refuses_unsaved_or_uninspectable_persistent_sessions() {
         interactive_attached: Some(false),
         open_buffers: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     };
 
@@ -199,6 +200,7 @@ fn worktree_removal_names_its_session_and_takes_it_down_before_the_directory() {
             interactive_attached: Some(false),
             open_buffers: Some(3),
             git: None,
+            attachment: None,
             missing_directory: false,
         })),
     );
@@ -1478,6 +1480,7 @@ fn session_terminal_output_status_requires_every_live_terminal_to_be_quiet() {
         interactive_attached: Some(false),
         open_buffers: Some(1),
         git: None,
+        attachment: None,
         missing_directory: false,
     };
 
@@ -1545,6 +1548,7 @@ fn an_open_session_manager_transitions_into_and_out_of_quiet() {
         interactive_attached: Some(true),
         open_buffers: Some(1),
         git: None,
+        attachment: None,
         missing_directory: false,
     };
     let quiet = crate::workspace::TERMINAL_OUTPUT_QUIET_INTERVAL.as_secs();
@@ -1627,6 +1631,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
             interactive_attached: Some(true),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         },
         WorkspaceRow {
@@ -1657,6 +1662,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
                 worktree: None,
                 remote: None,
             }),
+            attachment: None,
             missing_directory: false,
         },
     ];
@@ -1746,6 +1752,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
             interactive_attached: Some(true),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -1813,6 +1820,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(true),
                 open_buffers: Some(1),
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1837,6 +1845,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(false),
                 open_buffers: Some(1),
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1861,6 +1870,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ];
@@ -1966,6 +1976,7 @@ fn session_picker_omits_counts_a_running_host_answers_with_zero() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1990,6 +2001,7 @@ fn session_picker_omits_counts_a_running_host_answers_with_zero() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2060,6 +2072,7 @@ fn session_picker_marks_a_running_hosts_unanswered_health_as_unavailable() {
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2130,6 +2143,7 @@ fn session_picker_states_the_session_as_fields_rather_than_pane_contents() {
                 worktree: Some(root.clone()),
                 remote: Some("git@example.com:me/runyte.git".to_owned()),
             }),
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2254,6 +2268,7 @@ fn session_directory_paths_cannot_manufacture_manager_rows() {
                 worktree: Some(PathBuf::from("/tmp/linked\nforged\trow")),
                 remote: None,
             }),
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2321,6 +2336,7 @@ fn the_session_list_marks_stopped_rows_dormant_without_hiding_or_reordering_them
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2345,6 +2361,7 @@ fn the_session_list_marks_stopped_rows_dormant_without_hiding_or_reordering_them
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2419,6 +2436,7 @@ fn numbered_sessions(label: &str) -> (App, PathBuf, Vec<PathBuf>) {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             })
             .collect()),
@@ -2710,6 +2728,7 @@ fn workspace_actions_match_the_selected_session_state() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2734,6 +2753,7 @@ fn workspace_actions_match_the_selected_session_state() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2876,6 +2896,7 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2900,6 +2921,7 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]
@@ -3374,6 +3396,7 @@ fn navigation_row(path: PathBuf, running: bool, number: Option<u8>) -> Workspace
         terminal_line_activity_unix_seconds: None,
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }
@@ -4205,6 +4228,7 @@ fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> Works
         interactive_attached: None,
         open_buffers: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }

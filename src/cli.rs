@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(unix)]
+mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
 #[cfg(any(unix, windows))]
@@ -2943,6 +2945,15 @@ struct AttachedClient {
     last_frame: Option<crate::protocol::HostFrame>,
     input_barrier: Option<u64>,
     launch_pending: bool,
+    window: bool,
+    frames: attachment::AttachmentFrames,
+}
+
+#[cfg(unix)]
+impl AttachedClient {
+    fn health(&self) -> crate::protocol::AttachmentHealth {
+        self.frames.health(self.id, self.window)
+    }
 }
 
 #[cfg(unix)]
@@ -3064,6 +3075,8 @@ async fn run_host_server(
                                 last_frame: None,
                                 input_barrier: None,
                                 launch_pending: native_media,
+                                window: native_media,
+                                frames: Default::default(),
                             };
                             if client.responses.try_send(HostResponse::Welcome {
                                 protocol: crate::workspace::transport::PROTOCOL_VERSION,
@@ -3220,7 +3233,7 @@ async fn run_host_server(
                             } else if let Some(reply) = handle_workspace_request(
                                 &mut host,
                                 request,
-                                active.is_some(),
+                                active.as_ref().map(AttachedClient::health),
                                 false,
                             ) {
                                 if let HostResponse::WaitCreated { token, .. } = &reply.response
@@ -3273,7 +3286,7 @@ async fn run_host_server(
                             if let Some(reply) = handle_workspace_request(
                                 &mut host,
                                 request,
-                                true,
+                                active.as_ref().map(AttachedClient::health),
                                 true,
                             ) {
                                 if let HostResponse::WaitCreated { token, .. } = &reply.response
@@ -3289,6 +3302,9 @@ async fn run_host_server(
                             match request {
                             ClientRequest::FrameDrawn { frame } => {
                                 host.acknowledge_frontend_paint(Some(frame.into()));
+                                if let Some(client) = active.as_mut() {
+                                    client.frames.draw(frame);
+                                }
                                 #[cfg(debug_assertions)]
                                 native_test_state::acknowledge(frame.get(), id);
                             }
@@ -3998,6 +4014,7 @@ fn publish_attached_frame(
     match client.responses.try_send(response) {
         Ok(()) => {
             client.input_barrier = None;
+            client.frames.publish(frame.id);
             client.last_frame = Some(frame);
             return Some((kind, id));
         }
@@ -9156,6 +9173,8 @@ mod tests {
             last_frame: None,
             input_barrier: None,
             launch_pending: false,
+            window: false,
+            frames: Default::default(),
         };
 
         // Visual responses have one replaceable slot, so a repaint burst

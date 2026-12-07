@@ -9380,6 +9380,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9457,6 +9458,7 @@ mod tests {
                     worktree: None,
                     remote: None,
                 }),
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9764,6 +9766,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9858,6 +9861,7 @@ mod tests {
                         worktree: None,
                         remote: None,
                     }),
+                    attachment: None,
                     missing_directory: false,
                 },
                 crate::workspace::WorkspaceRow {
@@ -9886,6 +9890,7 @@ mod tests {
                         worktree: None,
                         remote: None,
                     }),
+                    attachment: None,
                     missing_directory: false,
                 },
             ]),
@@ -9948,6 +9953,7 @@ mod tests {
                     interactive_attached: None,
                     open_buffers: None,
                     git: None,
+                    attachment: None,
                     missing_directory: false,
                 },
                 crate::workspace::WorkspaceRow {
@@ -9972,6 +9978,7 @@ mod tests {
                     interactive_attached: None,
                     open_buffers: None,
                     git: None,
+                    attachment: None,
                     missing_directory: false,
                 },
             ]),

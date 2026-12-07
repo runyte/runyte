@@ -217,6 +217,15 @@ impl Clients {
         self.active.is_some()
     }
 
+    /// Native clients are consoles; no graphical window attaches on Windows.
+    pub(super) fn attachment(&self) -> Option<crate::protocol::AttachmentHealth> {
+        Some(crate::protocol::AttachmentHealth {
+            id: self.active?,
+            window: false,
+            drawn: None,
+        })
+    }
+
     pub(super) fn active_id(&self) -> Option<u64> {
         self.active
     }
@@ -1228,7 +1237,7 @@ impl Clients {
                     );
                     return false;
                 }
-                let reply = handle_workspace_request(host, request, self.attached(), interactive)
+                let reply = handle_workspace_request(host, request, self.attachment(), interactive)
                     .expect("semantic request classified");
                 if let HostResponse::WaitCreated { token, .. } = &reply.response {
                     let peer = self.peers.get_mut(&id).expect("admitted peer");

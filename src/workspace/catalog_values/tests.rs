@@ -179,6 +179,7 @@ fn numbering_row(project_root: &Path, running: bool) -> WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }
@@ -243,6 +244,7 @@ fn recent_names_fill_unnamed_running_rows_without_overriding_explicit_names() {
             interactive_attached: Some(false),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         },
         WorkspaceRow {
@@ -267,6 +269,7 @@ fn recent_names_fill_unnamed_running_rows_without_overriding_explicit_names() {
             interactive_attached: Some(false),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         },
     ];

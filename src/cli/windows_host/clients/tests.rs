@@ -699,6 +699,28 @@ fn attachment_becomes_ready_only_after_acknowledging_its_latest_issued_frame() {
 }
 
 #[test]
+fn the_reported_attachment_is_the_active_console_and_never_a_drawn_window() {
+    let mut fixture = Fixture::new();
+    let mut clients = Clients::default();
+    let _control = fixture.connect(&mut clients, 1);
+    assert_eq!(clients.attachment(), None);
+    for id in [2, 3] {
+        let _interactive = fixture.connect_interactive(&mut clients, id);
+        let attachment = Some(crate::protocol::AttachmentHealth {
+            id,
+            window: false,
+            drawn: None,
+        });
+        assert_eq!(clients.attachment(), attachment);
+        fixture.acknowledge_initial_frame(&mut clients, id);
+        assert_eq!(clients.active_ready, Some(id));
+        assert_eq!(clients.attachment(), attachment);
+        clients.disconnected(&mut fixture.host, id);
+        assert_eq!(clients.attachment(), None);
+    }
+}
+
+#[test]
 fn any_issued_pre_ready_frame_can_acknowledge_the_current_attachment() {
     let mut fixture = Fixture::new();
     let mut clients = Clients::default();
