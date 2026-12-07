@@ -44,11 +44,15 @@ modes:
   # and the load-time mode-flow analysis stays within its work bound.
   op-motions: {}
   op-objects: {inherits: op-motions}
+  #
+  # An operator whose edit is refused still goes back to Normal and collapses
+  # its operand: rows left selected would be taken by the next command. That is
+  # what continue-on-failure on an edit does, here and in Visual.
   operator-pending: {use-bindings: [op-motions, op-objects], motions: extend, leave-on-failure: true, stop-at-final-line-break: true}
   delete-pending:
     inherits: operator-pending
     display-name: d
-    after-each: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
   change-pending:
     inherits: operator-pending
     display-name: c
@@ -61,29 +65,29 @@ modes:
   reindent-pending:
     inherits: operator-pending
     display-name: =
-    after-each: [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
   # A count is the motion's or object's, so a shift by an operator is one level
   # even when the operand ignores it: 2>ip. Visual's count is the levels: V2>.
   indent-pending:
     inherits: operator-pending
     display-name: '>'
-    after-each: [{action: indent, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: indent, count: none, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
   unindent-pending:
     inherits: operator-pending
     display-name: '<'
-    after-each: [{action: unindent, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: unindent, count: none, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
   case-pending:
     inherits: operator-pending
     display-name: g~
-    after-each: [toggle-case, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
   lowercase-pending:
     inherits: operator-pending
     display-name: gu
-    after-each: [lowercase, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
   uppercase-pending:
     inherits: operator-pending
     display-name: gU
-    after-each: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
   insert: {display-name: INSERT, insert-exit-previous: true}
   replace: {display-name: REPLACE}
 
@@ -333,17 +337,17 @@ keys:
       V: {action: mode-enter, arg: visual-line}
       Ctrl-v: {action: mode-enter, arg: visual-block}
       o: selection-flip
-      d: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
-      x: [cut-selection, {action: mode-enter, arg: normal}, selection-collapse]
+      d: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      x: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
       c: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       s: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
-      '=': [reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
-      '>': [indent, {action: mode-enter, arg: normal}, selection-collapse]
-      '<': [unindent, {action: mode-enter, arg: normal}, selection-collapse]
-      '~': [toggle-case, {action: mode-enter, arg: normal}, selection-collapse-start]
-      u: [lowercase, {action: mode-enter, arg: normal}, selection-collapse-start]
-      U: [uppercase, {action: mode-enter, arg: normal}, selection-collapse-start]
+      '=': [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      '>': [{action: indent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      '<': [{action: unindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      '~': [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      u: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      U: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
       J: [join-lines, {action: mode-enter, arg: normal}, selection-collapse]
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
       p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
@@ -391,7 +395,7 @@ keys:
       '>': block-indent
       '<': block-unindent
       J: [{action: mode-enter, arg: select}, join-lines, {action: mode-enter, arg: normal}, selection-collapse]
-      '=': [{action: mode-enter, arg: visual-line}, reindent, {action: mode-enter, arg: normal}, selection-collapse-start]
+      '=': [{action: mode-enter, arg: visual-line}, {action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
 
     # ── Operator-pending. j, k, G and gg are linewise under an operator, so
     #    dj deletes two whole lines and dG deletes to the end of the file.

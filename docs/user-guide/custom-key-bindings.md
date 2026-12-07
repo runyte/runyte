@@ -1108,6 +1108,7 @@ Action mappings accept these optional fields:
 | `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the binding-entry register, use the unnamed register, or select a fixed register. Requires a register-using action. |
 | `extend` | `true` or `false` | Extend from the existing anchor or move a caret for this motion only. Requires a supported motion and does not change mode. |
 | `exclusive` | `true`, `false` or `backward` | When extending a text motion, exclude the higher endpoint after the complete counted motion. Does not change mode or affect caret-only movement. |
+| `continue-on-failure` | `true` or `false` | Run the rest of the program even when this step fails. Accepted by any action. |
 
 Without a field, the first eligible executed step consumes that pending prefix.
 Later eligible steps run without a count or use the unnamed register. Fixed,
@@ -1125,6 +1126,21 @@ keys:
         - {action: move-right, count: 2, extend: true}
         - {action: yank, register: a}
         - {action: move-right, count: inherit, extend: false}
+```
+
+A failed step ends its program. With `continue-on-failure: true` the steps after
+it still run, so that they can put the selection or mode back; the binding has
+failed all the same. Its message stays, `.` does not record it, and an
+`after-each` program that has not started does not run. The Vim preset uses it
+so that a `=` that cannot reindent leaves a caret rather than selected rows:
+
+```yaml
+modes:
+  reindent-pending:
+    after-each:
+      - {action: reindent, continue-on-failure: true}
+      - {action: mode-enter, arg: normal}
+      - selection-collapse-start
 ```
 
 Without `extend`, the motion uses its normal selection policy. With the field,

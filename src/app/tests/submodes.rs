@@ -812,3 +812,74 @@ keys:
         }
     }
 }
+
+/// `find-next-char` fails when there is no such character.
+#[test]
+fn a_failed_step_can_let_its_program_go_on() {
+    for (option, mode, anchor) in [
+        // The program stops where it failed, with its operand selected.
+        ("", "pending", 0),
+        (", continue-on-failure: false", "pending", 0),
+        // The rest of it runs.
+        (", continue-on-failure: true", "normal", 2),
+    ] {
+        let config: Config = serde_yaml::from_str(&format!(
+            r#"
+editor: {{scratch_markdown: false}}
+modes:
+  pending:
+    inherits: normal
+    motions: extend
+    after-each: [{{action: find-next-char, arg: z{option}}}, {{action: mode-enter, arg: normal}}, selection-collapse]
+keys:
+  bind:
+    normal:
+      F6: {{action: mode-enter, arg: pending}}
+    pending:
+      F7: {{action: move-right, count: 2}}
+"#
+        ))
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("abc\nabc\n");
+        app.active_mut()
+            .replace_selection(crate::selection::Selection::point(0));
+        press(&mut app, "F6 F7");
+        assert_eq!(app.binding_mode_name().as_deref(), Some(mode), "{option}");
+        let range = app.active().selection.primary();
+        assert_eq!((range.anchor, range.head), (anchor, 2), "{option}");
+        assert!(app.status_error, "{option}: {}", app.status);
+        assert!(app.status.contains('z'), "{option}: {}", app.status);
+    }
+}
+
+#[test]
+fn a_binding_that_went_on_after_a_failure_still_skips_its_hook() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+editor: {scratch_markdown: false}
+modes:
+  pending:
+    inherits: normal
+    motions: extend
+    leave-on-failure: true
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+keys:
+  bind:
+    normal:
+      F6: {action: mode-enter, arg: pending}
+    pending:
+      F7: [{action: find-next-char, arg: z, continue-on-failure: true}, move-right]
+"#,
+    )
+    .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.insert_text("abc");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(&mut app, "F6 F7");
+    assert_eq!(app.active_buffer().text().to_string(), "abc");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.active().selection.primary().head, 1);
+    assert!(app.status_error);
+}

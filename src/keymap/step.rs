@@ -138,6 +138,8 @@ pub(super) struct StepRecord {
     pub keep_count: Option<bool>,
     #[serde(rename = "keep-register", default, deserialize_with = "present")]
     pub keep_register: Option<bool>,
+    #[serde(rename = "continue-on-failure", default, deserialize_with = "present")]
+    pub continue_on_failure: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     pub command: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present")]
@@ -165,13 +167,15 @@ impl StepRecord {
         let has_options = self.count.is_some()
             || self.register.is_some()
             || self.extend.is_some()
-            || self.exclusive.is_some();
+            || self.exclusive.is_some()
+            || self.continue_on_failure.is_some();
         if has_options && self.action.is_none() {
             return Err(E::custom("step options require an action"));
         }
         let options = program::StepOptions {
             keep_count: self.keep_count.unwrap_or(false),
             keep_register: self.keep_register.unwrap_or(false),
+            continue_on_failure: self.continue_on_failure.unwrap_or(false),
             count: parse_prefix(self.count, |v| {
                 v.as_u64()
                     .filter(|n| (1..=999_999).contains(n))
@@ -530,6 +534,9 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                 if options.keep_count {
                     map.insert("keep-count".into(), true.into());
                 }
+                if options.continue_on_failure {
+                    map.insert("continue-on-failure".into(), true.into());
+                }
                 if let Some(v) = options.exclusive {
                     map.insert(
                         "exclusive".into(),
@@ -711,6 +718,7 @@ mod tests {
             "[{if: recording-macro, then: [macro-stop-recording], else: []}]",
             "[{if: {buffer-type: text}, then: [yank], else: []}, {if: selection-has-text, then: [yank], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]",
             "[{action: repeat-find, exclusive: backward}, {action: move-right, exclusive: false}]",
+            "[{action: reindent, continue-on-failure: true}, {action: yank, continue-on-failure: false}]",
             "[{action: find-next-char, arg: λ}, {action: surround-replace, arg: '(]'}]",
             "[{action: search, arg: abc}, {action: join-selections, arg: ''}]",
             "[{action: move-right, count: 3, extend: true}, {action: yank, register: a}]",
@@ -765,6 +773,9 @@ mod tests {
             "{action: mode-enter, arg: normal, keep-register: 1}",
             "{action: mode-enter, arg: normal, keep-count: null}",
             "{action: mode-enter, arg: normal, keep-count: 1}",
+            "{action: yank, continue-on-failure: null}",
+            "{action: yank, continue-on-failure: 1}",
+            "{if: read-only, then: [], else: [], continue-on-failure: true}",
             "{action: yank, extra: true}",
         ] {
             cases.push((source.into(), false));
