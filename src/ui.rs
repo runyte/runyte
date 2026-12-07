@@ -6698,24 +6698,16 @@ mod tests {
 
     #[test]
     fn rendered_status_tracks_the_directory_selected_by_cd() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "runyte-status-workspace-{}-{unique}",
-            std::process::id()
-        ));
-        let before = root.join("before");
-        let after = root.join("café");
-        std::fs::create_dir_all(&before).unwrap();
-        std::fs::create_dir_all(&after).unwrap();
-        let root = root.canonicalize().unwrap();
-        let before = root.join("before");
-        let after = root.join("café");
-        let mut app = App::new(Config::default(), None).unwrap();
+        // The fixture owns the workspace as well as the directories, so the
+        // label does not depend on where the checkout is.
+        let fixture = crate::test_support::OwnedTempDir::new().unwrap();
+        let workspace = fixture.path().join("workspace");
+        let before = fixture.path().join("before");
+        let after = fixture.path().join("café");
+        for directory in [&workspace, &before, &after] {
+            std::fs::create_dir(directory).unwrap();
+        }
+        let mut app = App::new_in_project(Config::default(), None, &workspace).unwrap();
         app.working_directory = before;
 
         app.handle_key(crate::input::KeyStroke::char(':')).unwrap();
@@ -6736,16 +6728,16 @@ mod tests {
             snapshot.status.workspace_directory,
             crate::project_root::ordinary_spelling(&app.project_root).to_string_lossy()
         );
-        let screen = rendered(&mut app, 200, 8);
-        assert!(
-            screen.contains(&format!(
-                "Workspace: {} (cd: {after})",
-                snapshot.status.workspace_directory
-            )),
-            "{screen:?}"
+        // Both paths are below the system temporary directory, which can be
+        // long. A row too narrow for the label abbreviates it, so leave room
+        // for all of it and the rest of the row.
+        let label = format!(
+            "Workspace: {} (cd: {after})",
+            snapshot.status.workspace_directory
         );
-
-        std::fs::remove_dir_all(root).unwrap();
+        let width = u16::try_from(UnicodeWidthStr::width(label.as_str()) + 80).unwrap();
+        let screen = rendered(&mut app, width, 8);
+        assert!(screen.contains(&label), "{screen:?}");
     }
 
     #[test]
