@@ -327,6 +327,7 @@ pub(crate) mod plugin_workflows;
 mod presentation;
 mod program_history;
 mod prompt_cancel;
+mod prompt_continuation;
 mod prompt_editing;
 mod search_history;
 mod search_preview;
@@ -3525,7 +3526,7 @@ pub struct App {
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
     cursor_search_backward: bool,
-    prompt_operand: Option<cursor_search::PromptOperand>,
+    prompt_continuation: Option<prompt_continuation::PromptContinuation>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -4306,7 +4307,7 @@ impl App {
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
             cursor_search_backward: false,
-            prompt_operand: None,
+            prompt_continuation: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,

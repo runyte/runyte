@@ -131,7 +131,7 @@ fn cursor_search_owns_revision_selection_and_registry_until_acceptance() {
         );
         assert_eq!(app.mode, Mode::Normal);
         assert!(app.submode_return.is_none());
-        assert!(app.prompt_operand.is_none());
+        assert!(app.prompt_continuation.is_none());
     }
 }
 
@@ -366,7 +366,7 @@ fn search_prompt_departure_and_macro_cancellation_discard_continuation() {
     app.activate_pane(source);
     keys(&mut app, "Esc");
     assert_eq!(text(&app), "one two one");
-    assert!(app.prompt_operand.is_none());
+    assert!(app.prompt_continuation.is_none());
     assert!(app.submode_return.is_none());
 
     let mut app = editor("one two one", 0);
@@ -377,7 +377,7 @@ fn search_prompt_departure_and_macro_cancellation_discard_continuation() {
     keys(&mut app, "d / o n e");
     app.replay_macro('a', 1).unwrap();
     assert!(app.cancel_macro_replay());
-    assert!(app.prompt_operand.is_none());
+    assert!(app.prompt_continuation.is_none());
     assert!(app.submode_return.is_none());
     assert_eq!(app.mode, Mode::Normal);
     assert_eq!(text(&app), "one two one");

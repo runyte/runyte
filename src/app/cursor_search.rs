@@ -1,149 +1,38 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Cursor-only search and owned prompt operands for suspended motion programs.
+//! Cursor-only search, whose prompt is the motion's operand.
 use super::*;
 use crate::word_class::WordClass;
 
-pub(super) struct PromptOperand {
-    pane: usize,
-    destination: OpenDestination,
-    scope: BindingScope,
-    buffer_revision: u64,
-    selection_revision: u64,
-    binding_generation: u64,
-    keymap: Arc<Keymap>,
-    mode: Mode,
-    name: Option<String>,
-    submode: Option<binding_modes::TemporaryMode>,
-    command: EditorCommand,
-    count: usize,
-    pub output: Option<GrammarOutput>,
-    pub description: Option<String>,
-    /// The visual block a `/` or `?` started from, restored with the mode so
-    /// the search moves its corner rather than starting a new block.
-    pub block: Option<visual_block::BlockState>,
-}
-
 impl App {
     pub(super) fn open_cursor_search(&mut self, command: EditorCommand, count: usize) {
-        let mode = self.mode;
-        let name = self.binding_mode_name();
-        let submode = self.submode_return.clone();
-        self.open_prompt(PromptKind::CursorSearch {
-            backward: command == EditorCommand::SearchCursorBackward,
-        });
-        self.prompt_operand = Some(PromptOperand {
-            pane: self.active_pane,
-            destination: self.active().destination(),
-            scope: self.key_binding_scope(),
-            buffer_revision: self.active_buffer().revision(),
-            selection_revision: self.active().selection_revision,
-            binding_generation: self.active().binding_generation,
-            keymap: Arc::clone(&self.keymap),
-            mode,
-            name,
-            submode,
-            command,
-            count,
-            output: None,
-            description: None,
-            block: None,
-        });
-    }
-
-    fn owns_prompt_operand(&self, operand: &PromptOperand) -> bool {
-        self.mode == Mode::Command
-            && matches!(self.prompt_kind, PromptKind::CursorSearch { .. })
-            && operand.pane == self.active_pane
-            && operand.destination == self.active().destination()
-            && operand.scope == self.key_binding_scope()
-            && operand.buffer_revision == self.active_buffer().revision()
-            && operand.selection_revision == self.active().selection_revision
-            && operand.binding_generation == self.active().binding_generation
-            && Arc::ptr_eq(&operand.keymap, &self.keymap)
-    }
-
-    fn restore_prompt_operand(&mut self, operand: &PromptOperand) {
-        self.finish_prompt();
-        self.restore_binding_mode(operand.mode, operand.name.as_deref());
-        self.submode_return = operand.submode.clone();
-        if let Some(state) = operand.block.clone() {
-            self.restore_block(state);
-        }
-    }
-
-    pub(super) fn discard_prompt_operand(&mut self) {
-        let Some(operand) = self.prompt_operand.take() else {
-            return;
-        };
-        if self.owns_prompt_operand(&operand) {
-            self.restore_prompt_operand(&operand);
-            self.leave_failed_submode();
-        } else if self.mode == Mode::Command
-            && matches!(self.prompt_kind, PromptKind::CursorSearch { .. })
-        {
-            // A stale operand may not restore a named mode from its old view.
-            self.prompt_origin_mode = Mode::Normal;
-            self.prompt_origin_binding_mode = None;
-            self.grammar.reset();
-            let selection = self.prompt_selection.take();
-            self.finish_prompt();
-            self.set_editing_role(Mode::Normal);
-            self.collapse_prompt_selection(selection);
-        }
-        self.cancel_selection_prompt();
-    }
-
-    pub(super) fn cancel_prompt_operand(&mut self) {
-        self.discard_prompt_operand();
-        self.reset_program_input();
+        let backward = command == EditorCommand::SearchCursorBackward;
+        self.open_continued_prompt(PromptKind::CursorSearch { backward }, command, count);
     }
 
     pub(super) fn accept_cursor_search(&mut self) -> Result<()> {
         let value = self.command.clone();
-        let Some(mut operand) = self.prompt_operand.take() else {
+        if self.prompt_continuation.is_none() {
             self.finish_prompt();
             self.action_failed("search operand is no longer active");
             return Ok(());
-        };
-        if !self.owns_prompt_operand(&operand) {
-            self.prompt_operand = Some(operand);
-            self.cancel_prompt_operand();
-            self.action_failed("search owner changed; motion cancelled");
-            return Ok(());
         }
-        self.restore_prompt_operand(&operand);
+        let Some(continuation) =
+            self.take_accepted_prompt("search owner changed; motion cancelled")
+        else {
+            return Ok(());
+        };
         let pattern = if value.is_empty() {
             self.search.pattern.clone()
         } else {
             value
         };
         if pattern.is_empty() || pattern.chars().any(char::is_control) || pattern.len() > 4096 {
-            self.action_failed(
+            self.refuse_accepted_prompt(
                 "search needs a pattern of at most 4096 bytes without control characters",
             );
-            self.leave_failed_submode();
-            self.reset_program_input();
             return Ok(());
         }
-        let invocation = CommandInvocation::from_parts(
-            CommandId::Editor(operand.command),
-            InvocationParameters::OptionalText(Some(pattern)),
-            CommandExecutionContext::default()
-                .with_count(std::num::NonZeroUsize::new(operand.count.max(1)).unwrap()),
-        )?;
-        if let Some(mut output) = operand.output.take() {
-            output.intents.push(EditorIntent::Command(invocation));
-            if let Some(input) =
-                self.run_editor_program(output, None, operand.description.as_deref(), true)?
-            {
-                self.handle_editor_input(input)?;
-            }
-        } else if operand.block.is_some() && self.valid_block().is_some() {
-            self.run_block_motion(Some(operand.command), |app| app.execute(invocation))?;
-        } else {
-            self.execute(invocation)?;
-        }
-        Ok(())
+        self.resume_prompt_continuation(continuation, pattern)
     }
 
     pub(super) fn commit_cursor_search(&mut self, pattern: &str, backward: bool, count: usize) {

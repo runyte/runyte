@@ -398,10 +398,10 @@ impl App {
         // A motion that opened a prompt (`/`, `?`) resumes later; it keeps
         // this block to restore when the prompt is accepted or cancelled.
         if self.mode == Mode::Command
-            && let Some(operand) = self.prompt_operand.as_mut()
-            && operand.block.is_none()
+            && let Some(continuation) = self.prompt_continuation.as_mut()
+            && continuation.block.is_none()
         {
-            operand.block = Some(state);
+            continuation.block = Some(state);
             self.visual_block = None;
             return result;
         }

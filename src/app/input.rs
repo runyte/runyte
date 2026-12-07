@@ -2838,7 +2838,7 @@ impl App {
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
                 self.reconcile_search_selection_presentation();
-                if self.prompt_operand.is_some()
+                if self.prompt_continuation.is_some()
                     && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))
                 {
                     break;
@@ -2882,7 +2882,7 @@ impl App {
             // The steps after a failed one have run, unless one of them waits
             // for more input. Report the failure in place of their results.
             if let Some((status, status_error, sequence_halted, outcome)) = failure
-                && self.prompt_operand.is_none()
+                && self.prompt_continuation.is_none()
                 && self.grammar.awaiting_character().is_none()
             {
                 self.status = status;
@@ -2902,14 +2902,14 @@ impl App {
                 return Err(error);
             }
         };
-        if let Some(operand) = self.prompt_operand.as_mut() {
-            operand.output = Some(GrammarOutput {
+        if let Some(continuation) = self.prompt_continuation.as_mut() {
+            continuation.output = Some(GrammarOutput {
                 intents: Vec::new(),
                 reprocess,
                 post_action,
                 resolved_binding,
             });
-            operand.description = configured_description.map(str::to_owned);
+            continuation.description = configured_description.map(str::to_owned);
             return Ok(None);
         }
         if self.grammar.awaiting_character().is_some() {
@@ -3232,7 +3232,7 @@ impl App {
                     self.grammar.note_empty_operand();
                 }
                 if result.is_ok()
-                    && self.prompt_operand.is_none()
+                    && self.prompt_continuation.is_none()
                     && !self.status_error
                     && !self.sequence_halted
                     && exclusive_moved.unwrap_or_else(|| {
@@ -6140,8 +6140,8 @@ impl App {
     }
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
-        if self.prompt_operand.is_some() {
-            self.cancel_prompt_operand();
+        if self.prompt_continuation.is_some() {
+            self.cancel_prompt_continuation();
         }
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
@@ -6171,8 +6171,8 @@ impl App {
     }
 
     pub(super) fn close_prompt(&mut self) {
-        if self.prompt_operand.is_some() {
-            self.cancel_prompt_operand();
+        if self.prompt_continuation.is_some() {
+            self.cancel_prompt_continuation();
             return;
         }
         self.cancel_selection_prompt();
