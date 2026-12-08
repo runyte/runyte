@@ -2775,6 +2775,9 @@ impl App {
                     self.change_register_prefix.is_some() || self.selected_register != '"',
                 );
             let output = self.grammar.translate(input, context)?;
+            if self.grammar.dropped_prefixes() {
+                self.drop_register_prefix();
+            }
             let Some(next) = self.run_editor_program(
                 output,
                 typed_character,
@@ -3189,6 +3192,9 @@ impl App {
                     self.action_failed("extend is unavailable in this view");
                     return Ok(None);
                 }
+                // A register left behind in another pane or buffer goes first, so
+                // that it does not take this step's with it.
+                self.discard_departed_temporary_mode();
                 let previous_register = self.selected_register;
                 if let Some((register, _)) = register {
                     self.selected_register = register;
@@ -3361,21 +3367,6 @@ impl App {
                 }
             }
             EditorIntent::Notice(notice) => {
-                if self.command_mode.is_some()
-                    && matches!(
-                        notice,
-                        GrammarNotice::BindingNoEffect
-                            | GrammarNotice::CountOverflow
-                            | GrammarNotice::SequenceCancelled
-                            | GrammarNotice::NoBinding(_)
-                            | GrammarNotice::CharacterInputCancelled
-                            | GrammarNotice::ExpectedCharacter
-                            | GrammarNotice::InvalidRegister { .. }
-                            | GrammarNotice::UnavailableBinding { .. }
-                    )
-                {
-                    self.change_register_prefix = None;
-                }
                 match notice {
                     GrammarNotice::BindingNoEffect => self.leave_failed_submode(),
                     GrammarNotice::PendingSequence(sequence) => {

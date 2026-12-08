@@ -271,6 +271,7 @@ pub struct RunyteGrammar {
     program: Option<ProgramExecution>,
     awaiting_post_action: GrammarPostAction,
     awaiting_reprocess: Option<InputEvent>,
+    prefixes_dropped: bool,
 }
 
 /// A resolved binding advances only after the application acknowledges its
@@ -619,6 +620,13 @@ impl ActiveGrammar {
         grammar.carried_register = None;
     }
 
+    /// Whether the last input abandoned the pending command. Its register goes
+    /// with its count.
+    pub(crate) fn dropped_prefixes(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar.prefixes_dropped
+    }
+
     /// Mode actions clear prefixes without cancelling the program invoking them.
     pub(crate) fn reset_prefix(&mut self) {
         let Self::Runyte(grammar) = self;
@@ -792,6 +800,12 @@ impl RunyteGrammar {
                 }))
             }
         }
+    }
+
+    fn drop_prefixes(&mut self) {
+        self.carried_count = None;
+        self.carried_register = None;
+        self.prefixes_dropped = true;
     }
 
     fn program_intents(
@@ -1012,8 +1026,7 @@ impl RunyteGrammar {
             return Ok(GrammarOutput::default());
         }
         let InputEvent::Key(key) = input else {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
             self.pending.clear();
             let InputEvent::Text(text) = input else {
                 unreachable!()
@@ -1083,16 +1096,14 @@ impl RunyteGrammar {
                             .then_some((prefix, target)),
                     })
                 } else {
-                    self.carried_count = None;
-                    self.carried_register = None;
+                    self.drop_prefixes();
                     Ok(GrammarOutput::one(EditorIntent::Notice(
                         GrammarNotice::NoBinding(candidate),
                     )))
                 }
             }
             Lookup::NoMatch => {
-                self.carried_count = None;
-                self.carried_register = None;
+                self.drop_prefixes();
                 if context.leaves_on_unbound()
                     || context.unbound() == crate::keymap::mode_graph::UnboundKeys::Report
                 {
@@ -1184,8 +1195,7 @@ impl RunyteGrammar {
             .ui()
             .lookup(crate::keymap::ui::Owner::GrammarPrefix, key);
         if prefix_action == Some(crate::keymap::ui::Action::Cancel) {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
         }
         if prefix_action == Some(crate::keymap::ui::Action::Cancel)
             && (!self.pending.is_empty() || self.count.is_some())
@@ -1232,8 +1242,7 @@ impl RunyteGrammar {
         candidate.push(key);
         match context.lookup(&candidate) {
             Lookup::NoMatch => {
-                self.carried_count = None;
-                self.carried_register = None;
+                self.drop_prefixes();
                 self.pending.clear();
                 self.count = None;
                 self.count_keys.clear();
@@ -1294,9 +1303,9 @@ impl InputGrammar for RunyteGrammar {
         input: InputEvent,
         context: GrammarContext<'_>,
     ) -> Result<GrammarOutput, CommandInvocationError> {
+        self.prefixes_dropped = false;
         if matches!(input, InputEvent::Key(key) if key.code == KeyCode::Escape) {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
         }
 
         if self.awaiting_character.is_some()
@@ -1344,8 +1353,7 @@ impl InputGrammar for RunyteGrammar {
         self.first_operand = None;
         self.awaiting_binding = None;
         self.program = None;
-        self.carried_count = None;
-        self.carried_register = None;
+        self.drop_prefixes();
         self.awaiting_post_action = GrammarPostAction::None;
         self.awaiting_reprocess = None;
     }
