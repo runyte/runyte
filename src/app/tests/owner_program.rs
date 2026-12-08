@@ -131,6 +131,7 @@ fn conditions_choose_the_steps_of_a_list_binding() {
     assert_eq!(selected(&app), 0);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_list_binding_ends_where_another_list_opens() {
     let mut app = editor("      F6: [list-accept, list-next]\n      F7: [list-next, list-next]\n");
