@@ -228,9 +228,9 @@ impl ActionDescriptor {
         })
     }
 
-    /// What these list actions do depends on the selected row. A binding goes
-    /// on after them unless something other than its list or the editor then
-    /// reads the keys.
+    /// What these actions of a list or a merge review do depends on the
+    /// selected row. A binding goes on after them unless they begin something,
+    /// or something else then reads the keys.
     fn continues_by_outcome(self) -> bool {
         matches!(
             self.id,
@@ -238,6 +238,7 @@ impl ActionDescriptor {
                 EditorCommand::ListAccept
                     | EditorCommand::ListOpenActions
                     | EditorCommand::ListCloseTarget
+                    | EditorCommand::MergeReviewEnter
             )
         )
     }

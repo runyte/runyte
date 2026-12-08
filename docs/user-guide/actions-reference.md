@@ -1437,8 +1437,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `git-review-approve` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `git-review-cancel` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-back` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-left` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-right` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-enter` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |

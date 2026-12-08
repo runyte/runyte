@@ -50,6 +50,11 @@ impl Condition {
         }
     }
 
+    /// Whether the condition can be asked in a merge review.
+    pub fn applicable_in_review(&self) -> bool {
+        matches!(self, Self::RegisterEmpty | Self::RecordingMacro)
+    }
+
     /// Whether the condition can be asked in `mode`. In a list, what the pane
     /// under it shows and how it is being edited is no answer.
     pub fn applicable_to(&self, scope: BindingScope, mode: Mode) -> bool {
@@ -384,6 +389,31 @@ impl Program {
         let mut actions = Vec::new();
         collect(self, &mut actions);
         actions
+    }
+
+    /// Whether some path runs `command` after another action.
+    pub fn runs_after_another(&self, command: crate::command::EditorCommand) -> bool {
+        // Returns whether an action may have run once `program` has.
+        fn walk(program: &Program, mut ran: bool, target: BindingTarget, found: &mut bool) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        *found |= ran && action.target() == target;
+                        ran = true;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let taken = walk(then, ran, target, found);
+                        ran = walk(otherwise, ran, target, found) || taken;
+                    }
+                }
+            }
+            ran
+        }
+        let mut found = false;
+        walk(self, false, command.into(), &mut found);
+        found
     }
 
     pub fn len(&self) -> usize {

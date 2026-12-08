@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Programs bound in lists (#176).
+//! Programs bound in lists and merge reviews (#176).
 
 use super::*;
 
@@ -407,5 +407,135 @@ fn the_session_manager_inherits_or_replaces_the_lists_completion_program() {
         app.list.as_mut().unwrap().title = "Sessions".into();
         keys(&mut app, "Down");
         assert_eq!(selected(&app), row, "{modes}");
+    }
+}
+
+/// A merge review with a focusable row for the one changed file, one for
+/// conflicts, then Approve and the initially focused Cancel.
+fn review(
+    yaml: &str,
+) -> (
+    git_merges::MergeFixture,
+    App,
+    std::sync::mpsc::Receiver<GitOperation>,
+) {
+    let fixture = git_merges::MergeFixture::new(false, false);
+    let (mut app, operations) = fixture.app();
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(&config, &app.keymap);
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    fixture.review(&mut app, &operations);
+    assert_eq!(focus(&app), 3);
+    (fixture, app, operations)
+}
+
+fn focus(app: &App) -> usize {
+    app.merge_ui.review.as_ref().unwrap().focus
+}
+
+#[test]
+fn merge_review_bindings_run_every_step() {
+    let (_fixture, mut app, operations) = review(
+        "keys:\n  bind:\n    git-merge-review:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
+    );
+    keys(&mut app, "F6 x");
+    assert_eq!(focus(&app), 1);
+    keys(&mut app, "F9");
+    assert_eq!(focus(&app), 2);
+    keys(&mut app, "F7");
+    assert_eq!(focus(&app), 0);
+    // Into the change's details and out again, as one review.
+    keys(&mut app, "F8");
+    assert!(app.merge_ui.review.as_ref().unwrap().detail.is_none());
+    assert_eq!(focus(&app), 1);
+    assert!(matches!(
+        operations.try_recv(),
+        Ok(GitOperation::RevisionFile { .. })
+    ));
+    assert!(operations.try_recv().is_err());
+}
+
+#[test]
+fn only_a_first_step_approves_a_merge_review() {
+    let bindings = "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
+    let (_fixture, mut app, operations) = review(bindings);
+    for key in ["F6", "F7", "F8"] {
+        assert!(app.input_requires_presented_approval(&stroke(key)), "{key}");
+    }
+    for key in ["F6", "F8"] {
+        app.merge_ui.review.as_mut().unwrap().focus = 3;
+        keys(&mut app, key);
+        assert!(app.merge_ui.review.is_some(), "{key}");
+        assert!(operations.try_recv().is_err(), "{key}");
+        assert_eq!(
+            app.status,
+            "git-review-enter approves this choice and must be the binding's first step",
+            "{key}"
+        );
+        assert_eq!(focus(&app), 2, "{key}");
+    }
+    // The focus is on Approve, and the key's first step activates it.
+    keys(&mut app, "F7");
+    assert!(app.merge_ui.review.is_none());
+    assert!(!app.status_error, "{}", app.status);
+    assert!(matches!(
+        operations.recv_timeout(Duration::from_secs(1)).unwrap(),
+        GitOperation::Mutate {
+            mutation: GitMutation::Merge(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
+    let (_fixture, mut app, operations) = review(
+        "modes: {git-merge-review: {after-each: [git-review-previous]}, git-merge-detail: {after-each: [git-review-next]}}\n",
+    );
+    keys(&mut app, "Up");
+    assert_eq!(focus(&app), 1);
+    keys(&mut app, "Up");
+    assert_eq!(focus(&app), 0);
+    // Enter opens the details, which are another part.
+    keys(&mut app, "Enter");
+    let review = app.merge_ui.review.as_mut().unwrap();
+    review.detail = Some(vec!["line".into(); 9]);
+    assert_eq!(review.detail_scroll, 0);
+    keys(&mut app, "Down");
+    assert_eq!(app.merge_ui.review.as_ref().unwrap().detail_scroll, 2);
+    keys(&mut app, "Esc");
+    assert_eq!(focus(&app), 0);
+    git_merges::MergeFixture::drain_details(&operations);
+    // It cannot approve.
+    let review = app.merge_ui.review.as_mut().unwrap();
+    review.focus = 2;
+    app.keymap = {
+        let config: Config =
+            serde_yaml::from_str("modes: {git-merge-review: {after-each: [git-review-enter]}}\n")
+                .unwrap();
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+            .keymap
+    };
+    keys(&mut app, "Left");
+    assert!(app.merge_ui.review.is_some());
+    assert!(operations.try_recv().is_err());
+    assert!(app.status.contains("must be the binding's first step"));
+}
+
+#[test]
+fn review_hints_name_the_one_action_a_key_would_run() {
+    for (binding, hint) in [
+        ("Enter: [git-review-enter, git-review-next]", "Enter"),
+        (
+            "Enter: null, F6: [git-review-next, git-review-enter], F7: {action: git-review-enter, continue-on-failure: true}",
+            "F7",
+        ),
+    ] {
+        let (_fixture, app, _operations) = review(&format!(
+            "keys: {{bind: {{git-merge-review: {{{binding}}}}}}}"
+        ));
+        let snapshot = app.merge_review_snapshot().unwrap();
+        assert_eq!(snapshot.actions[0].key_hint, hint, "{binding}");
     }
 }

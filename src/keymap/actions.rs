@@ -949,34 +949,22 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
     parse_rule_in(mode, source, value, base, None)
 }
 
-/// Refuses what a list or merge review reads no keys for: a macro would replay
-/// its keys into the list itself. Merge reviews still run one plain action.
+/// Refuses a macro in a list or a merge review: it would replay its keys there.
 pub(super) fn validate_owner_binding(
     value: &Value,
     mode: Mode,
     scope: BindingScope,
 ) -> Result<(), String> {
-    if scope.is_merge_review() {
-        let plain = value.is_null()
-            || value.is_string()
-            || value.as_mapping().is_some_and(|fields| {
-                fields.len() == 1
-                    && fields
-                        .get(Value::String("action".into()))
-                        .is_some_and(Value::is_string)
-            });
-        if !plain {
-            return Err(format!(
-                "bindings in {} take a single action in 0.5",
-                scope.name()
-            ));
-        }
-    } else if mode == Mode::List
+    if (mode == Mode::List || scope.is_merge_review())
         && (value.get("macro").is_some() || value.get("macro-keys").is_some())
     {
         return Err(format!(
             "bindings in {} cannot run macros",
-            list_name(scope)
+            if mode == Mode::List {
+                list_name(scope)
+            } else {
+                scope.name()
+            }
         ));
     }
     Ok(())

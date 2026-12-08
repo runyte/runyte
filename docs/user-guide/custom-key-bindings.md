@@ -440,7 +440,7 @@ and conditional branches.
 Prefixes have at most eight keys. Prompt, menu, overlay and native controls
 remain under `keys.ui`; they are not named editor modes.
 
-### Programs in lists
+### Programs in lists and merge reviews
 
 A binding in `keys.bind.list` or `keys.bind.session-manager` can run several list
 actions, with options, conditions and a description:
@@ -478,6 +478,15 @@ question must have been on screen when the key was pressed. In the language
 server permission list, `[list-next, list-accept]` moves to the next choice and
 then stops with `list-accept approves this choice and must be the binding's first
 step`.
+
+The tables of a merge review, `git-merge-review`, `git-merge-detail` and
+`git-merge-input`, run programs of `git-review-*` actions in the same way. The
+review, its details and its acknowledgment field are one owner, so a binding can
+go from one to another, and each step has to be possible where it then is.
+`count` repeats `git-review-next` and `git-review-previous`, the conditions are
+`recording-macro` and `register-empty`, and an `after-each` program runs after a
+binding that stays in its part. `git-review-approve` must be the first step, and
+`git-review-enter` approves a merge only as the first one.
 
 ### Upgrading to 0.5
 
@@ -1242,10 +1251,7 @@ rather than a no-op, so a submode's hook runs on it: a cut deletes nothing, a
 change still enters Insert, and an indent shifts the caret's row. Cuts and
 yanks of it preserve the register.
 
-The `list` and `session-manager` tables run [programs of their
-own](#programs-in-lists). The `git-merge-review`, `git-merge-detail` and
-`git-merge-input` tables accept a single plain action, as a name or
-`{action: <name>}`; `null` removes a binding.
+Lists and merge reviews run [programs of their own](#programs-in-lists-and-merge-reviews).
 
 ### Removed bundled mode actions
 

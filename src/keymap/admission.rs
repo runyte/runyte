@@ -23,6 +23,23 @@ pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
     }
 }
 
+/// Whether `target` acts on an open merge review.
+pub(crate) fn reviews_merge(target: BindingTarget) -> bool {
+    matches!(
+        target,
+        BindingTarget::Editor(
+            C::MergeReviewApprove
+                | C::MergeReviewCancel
+                | C::MergeReviewBack
+                | C::MergeReviewEnter
+                | C::MergeReviewNext
+                | C::MergeReviewPrevious
+                | C::MergeReviewLeft
+                | C::MergeReviewRight
+        )
+    )
+}
+
 /// Whether `command` does anything in `scope`. Every scope not listed here
 /// shows its buffer as text, where every command has its ordinary meaning.
 pub fn admits_command(scope: BindingScope, command: C) -> bool {

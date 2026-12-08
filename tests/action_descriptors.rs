@@ -18,7 +18,7 @@ fn continuation_follows_effects_for_every_builtin_action() {
         .chain(ColonCommand::ALL.iter().copied().map(CommandId::Colon))
     {
         let d = id.descriptor().unwrap();
-        // What these do depends on the row of the list they act on,
+        // What these do depends on the row of the list or review they act on,
         // so it is decided when they have run.
         let by_outcome = matches!(
             id,
@@ -26,6 +26,7 @@ fn continuation_follows_effects_for_every_builtin_action() {
                 EditorCommand::ListAccept
                     | EditorCommand::ListOpenActions
                     | EditorCommand::ListCloseTarget
+                    | EditorCommand::MergeReviewEnter
             )
         );
         let expected = by_outcome

@@ -221,6 +221,10 @@ impl MergeReview {
     pub fn input_focused(&self) -> bool {
         self.requires_ack && self.detail.is_none() && self.focus == self.rows.len()
     }
+    /// Whether activating the focused row approves the review.
+    pub fn approval_focused(&self) -> bool {
+        self.detail.is_none() && self.focus == self.rows.len() + usize::from(self.requires_ack)
+    }
     fn display_message(&self) -> String {
         let body = self.detail.as_ref().unwrap_or(&self.rows);
         let offset = if self.detail.is_some() {
@@ -252,18 +256,31 @@ impl App {
         let scope = self
             .merge_scope()
             .unwrap_or(crate::keymap::BindingScope::GitMergeReview);
-        self.keymap
-            .bindings_for_scope(super::Mode::Normal, scope)
-            .filter(|binding| {
-                binding.scope == scope
-                    && self.keymap.merge_binding_reachable(
-                        scope,
-                        binding,
-                        self.space_dismisses_input_overlay()
-                            .then_some(self.keymap.leader()),
-                    )
-                    && binding.target == crate::keymap::BindingTarget::Editor(command)
-            })
+        let reachable = || {
+            self.keymap
+                .bindings_for_scope(super::Mode::Normal, scope)
+                .filter(|binding| {
+                    binding.scope == scope
+                        && self.keymap.merge_binding_reachable(
+                            scope,
+                            binding,
+                            self.space_dismisses_input_overlay()
+                                .then_some(self.keymap.leader()),
+                        )
+                })
+        };
+        let target = crate::keymap::BindingTarget::Editor(command);
+        let mut bindings = reachable()
+            .filter(|binding| self.merge_binding_action(binding) == Some(target))
+            .collect::<Vec<_>>();
+        if bindings.is_empty() {
+            // Better a key that does more besides, or does it at other times.
+            bindings = reachable()
+                .filter(|binding| binding.can_start_with(command))
+                .collect();
+        }
+        bindings
+            .into_iter()
             .min_by_key(|binding| {
                 (
                     usize::from(binding.sequence.as_slice().iter().any(|key| {
@@ -320,7 +337,7 @@ impl App {
             self.merge_ui.keys.clear();
         }
         self.merge_ui.keys.push(key);
-        let command = match self
+        let binding = match self
             .keymap
             .lookup_in(super::Mode::Normal, scope, &self.merge_ui.keys)
         {
@@ -328,23 +345,36 @@ impl App {
             | crate::keymap::Lookup::ExactAndPrefix { exact: binding, .. }
                 if binding.scope == scope =>
             {
-                let command = match binding.target {
-                    crate::keymap::BindingTarget::Editor(c) => Some(c),
-                    _ => None,
-                };
-                self.merge_ui.keys.clear();
-                command
+                Some(binding.clone())
             }
-            crate::keymap::Lookup::Prefix(_) => None,
-            _ => {
-                self.merge_ui.keys.clear();
-                None
-            }
+            crate::keymap::Lookup::Prefix(_) => return Ok(()),
+            _ => None,
         };
-        if let Some(command) = command {
-            self.handle_merge_command(command);
+        self.merge_ui.keys.clear();
+        match binding {
+            Some(binding) => self.run_merge_program(&binding),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Runs one step of a review binding. Returns whether it is an action of
+    /// the review.
+    pub(super) fn run_merge_step(
+        &mut self,
+        target: crate::keymap::BindingTarget,
+        count: usize,
+    ) -> bool {
+        let crate::keymap::BindingTarget::Editor(command) = target else {
+            return false;
+        };
+        // Both motions stop at the ends.
+        let rows = self.merge_ui.review.as_ref().map_or(0, |review| {
+            review
+                .detail
+                .as_ref()
+                .map_or(review.rows.len() + 2, Vec::len)
+        });
+        (0..count.min(rows.max(1))).all(|_| self.handle_merge_command(command))
     }
 
     pub(super) fn reflow_merge_review(&mut self) {

@@ -1296,14 +1296,15 @@ Post-0.5: decide a general list program executor together with the `keys.ui`
 revisit; do not introduce a partial conditional resolver in 0.5.
 
 Amendment (after 0.5, [#176](https://github.com/runyte/runyte/issues/176)):
-bindings in `list` and `session-manager` run programs. `keys.ui` and
+bindings in lists and merge reviews run programs. `keys.ui` and
 `keys.pointer`, including the file finder, stay as they are until 0.6.0 (#181).
 
 - The editor's program engine is not entered: it owns the undo group, submode
   and repeat state of the pane under the list. `src/app/owner_program.rs` runs
   the steps through the list's own dispatch and, after each, asks who reads the
-  keys. The program goes on only while it is the same list. Both engines walk a
-  program with `src/keymap/cursor.rs`.
+  keys. The program goes on only while it is the same list, or the merge review,
+  whose three tables are one owner. Both engines walk a program with
+  `src/keymap/cursor.rs`.
 - The editor requires a question to have been drawn before the key that approves
   it counts, and an earlier step changes what was drawn. A step that approves
   must therefore be the binding's first action, whatever the program's shape.
@@ -1312,8 +1313,11 @@ bindings in `list` and `session-manager` run programs. `keys.ui` and
 - Conditions are limited to the ones that do not ask about the pane under the
   list, and `list-filter-empty`. Macros, plugin commands and `mode-enter` stay
   rejected. Digits filter, so there are no typed counts.
-- `after-each` runs under decision 63's rules while the same list is open.
-  Typing a filter is not a binding.
+- `after-each` runs under decision 63's rules while the same list, or the same
+  part of a review, is open. Typing a filter is not a binding.
+- A step must be possible in some part of its owner that the steps before it can
+  lead to, rather than in all of them: what accepting a row or entering a review
+  leads to depends on the row.
 
 ### Decision 56 — Effective keymap export (2026-11-28)
 

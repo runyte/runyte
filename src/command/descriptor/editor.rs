@@ -875,8 +875,6 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::DirectoryTreeLast
         | C::DirectoryTreePageUp
         | C::DirectoryTreePageDown
-        | C::MergeReviewNext
-        | C::MergeReviewPrevious
         | C::MergeReviewLeft
         | C::MergeReviewRight
         | C::ListFirst
@@ -888,7 +886,12 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::ListNext | C::ListPrevious | C::ListPageDown | C::ListPageUp => ActionPolicy {
+        C::MergeReviewNext
+        | C::MergeReviewPrevious
+        | C::ListNext
+        | C::ListPrevious
+        | C::ListPageDown
+        | C::ListPageUp => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[Selection],
             count: CountBehavior::Repeat,

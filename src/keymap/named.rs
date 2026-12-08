@@ -4,7 +4,7 @@ use super::{
     Binding, BindingScope, KeySequence,
     mode_graph::{BufferTypes, Definitions, EditingRole, ModeGraph, ModeId},
 };
-use crate::command::Mode;
+use crate::command::{EditorCommand, Mode};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -225,6 +225,8 @@ impl Tables {
     }
 }
 
+const APPROVE_FIRST: &str = "git-review-approve must be the first step";
+
 /// `authored` is the person's own `modes` section. It differs from `modes`
 /// when an embedded preset layers its modes underneath, and only the
 /// person's properties are reported as configuration.
@@ -343,15 +345,13 @@ pub(super) fn configure_graph(
     }));
     let tables = candidate.overrides.1.as_ref().unwrap();
     for (id, mode) in tables.graph.modes() {
-        if tables.graph.after_each(id).is_some()
-            && tables.contexts(id).iter().any(|(mode, scope)| {
-                scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
-            })
-        {
-            return Err(format!(
-                "modes.{}.after-each is unavailable for merge reviews",
-                mode.name()
-            ));
+        if tables.graph.after_each(id).is_some_and(|hook| {
+            hook.iter()
+                .any(|action| action.target() == EditorCommand::MergeReviewApprove.into())
+        }) && tables.contexts(id).iter().any(|(mode, scope)| {
+            scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
+        }) {
+            return Err(format!("modes.{}.after-each: {APPROVE_FIRST}", mode.name()));
         }
     }
     drop_unreachable_aliases(&mut candidate);
@@ -545,9 +545,16 @@ fn apply_candidate(
                 ));
                 continue;
             };
-            if let Some(reason) = contexts.iter().find_map(|&(mode, scope)| {
-                actions::validate_owner_binding(value, mode, scope).err()
-            }) {
+            // A merge review runs only the bindings of its own tables.
+            let runs = |scope: BindingScope| !scope.is_merge_review() || scope == owner_scope;
+            if let Some(reason) =
+                contexts
+                    .iter()
+                    .filter(|(_, scope)| runs(*scope))
+                    .find_map(|&(mode, scope)| {
+                        actions::validate_owner_binding(value, mode, scope).err()
+                    })
+            {
                 errors.push(format!("bind.{name}.{source}: {reason}"));
                 continue;
             }
@@ -570,6 +577,14 @@ fn apply_candidate(
                 }
             };
             let rule = &rule;
+            if owner_scope.is_merge_review()
+                && rule
+                    .program
+                    .runs_after_another(EditorCommand::MergeReviewApprove)
+            {
+                errors.push(format!("bind.{name}.{source}: {APPROVE_FIRST}"));
+                continue;
+            }
             if !seen.insert(rule.sequence.clone()) {
                 errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
                 continue;

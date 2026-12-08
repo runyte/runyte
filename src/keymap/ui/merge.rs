@@ -105,7 +105,7 @@ impl crate::keymap::Keymap {
                 Lookup::Exact(found) | Lookup::ExactAndPrefix { exact: found, .. } => {
                     return index + 1 == binding.sequence.len()
                         && found.scope == scope
-                        && found.target == binding.target;
+                        && found.program == binding.program;
                 }
                 Lookup::Prefix(_) => {}
                 Lookup::NoMatch => return false,

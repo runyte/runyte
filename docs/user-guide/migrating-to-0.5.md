@@ -132,8 +132,8 @@ Replace. See [action sequences](custom-key-bindings.md#action-sequences).
 the Git merge-review tables. It takes a plain action, such as `F6: list-next` or
 `F6: {action: list-next}`, or `null` to remove a binding, and rejects anything
 else with `bindings in <owner> take a single action in 0.5`. Later releases
-[run programs in lists](custom-key-bindings.md#programs-in-lists); a configuration
-that 0.5.0 accepts keeps its meaning.
+[run programs there](custom-key-bindings.md#programs-in-lists-and-merge-reviews);
+a configuration that 0.5.0 accepts keeps its meaning.
 
 The separate `keys.ui.<owner>.<action>` surface still takes **a list of key
 spellings**, for example `accept: [Enter]`; `[]` unbinds it. Do not convert those

@@ -537,23 +537,83 @@ fn a_table_shared_with_the_list_is_checked_there_too() {
 }
 
 #[test]
-fn merge_review_owners_reject_programs_instead_of_flattening_them() {
+fn merge_review_owners_accept_programs_of_their_own_actions() {
     for owner in ["git-merge-review", "git-merge-detail", "git-merge-input"] {
         for value in [
+            "null",
+            "git-review-next",
+            "{action: git-review-next}",
             "[git-review-next]",
-            "{if: read-only, then: [git-review-next], else: [git-review-previous]}",
-            "{action: git-review-next, arg: x}",
             "{action: git-review-next, count: 2}",
+            "{steps: [git-review-next, git-review-enter], description: Inspect the next change}",
+            "{if: register-empty, then: [git-review-next], else: [git-review-previous]}",
+            "[git-review-enter, git-review-next]",
         ] {
             let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
             assert!(
-                result.errors.iter().any(|error| error
-                    .contains(&format!("bindings in {owner} take a single action in 0.5"))),
+                result.errors.is_empty(),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+        for (value, reason) in [
+            (
+                "{macro-keys: jj}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{if: read-only, then: [git-review-next], else: []}",
+                format!("read-only is unavailable in {owner}"),
+            ),
+            (
+                "{if: {mode: normal}, then: [git-review-next], else: []}",
+                format!("mode: normal is unavailable in {owner}"),
+            ),
+            (
+                "{if: list-filter-empty, then: [git-review-next], else: []}",
+                format!("list-filter-empty is unavailable in {owner}"),
+            ),
+            (
+                "[yank, git-review-next]",
+                format!("yank is unavailable in {owner}"),
+            ),
+            ("[git-review-next, yank]", "yank is unavailable in".into()),
+            (
+                "{action: git-review-next, arg: x}",
+                "does not take an argument".into(),
+            ),
+            ("{action: git-review-enter, count: 2}", "count".into()),
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.iter().any(|error| error.contains(&reason)),
                 "{owner}: {value}: {:?}",
                 result.errors
             );
         }
     }
+    // A step may be possible in only one of the parts the one before leads to.
+    for (owner, value) in [
+        ("git-merge-review", "[git-review-enter, git-review-back]"),
+        ("git-merge-input", "[git-review-enter, git-review-back]"),
+    ] {
+        let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+        assert!(
+            result.errors.is_empty(),
+            "{owner}: {value}: {:?}",
+            result.errors
+        );
+    }
+    let result =
+        compile("keys: {bind: {git-merge-review: {F6: [git-review-next, git-review-back]}}}");
+    assert!(
+        result
+            .errors
+            .iter()
+            .any(|error| error.contains("step 2: git-review-back is unavailable")),
+        "{:?}",
+        result.errors
+    );
     use runyte::keymap::BindingScope;
     for scope in [
         BindingScope::GitMergeReview,
@@ -565,6 +625,74 @@ fn merge_review_owners_reject_programs_instead_of_flattening_them() {
                 assert!(binding.is_plain_action(), "{}", binding.sequence);
             }
         }
+    }
+}
+
+#[test]
+fn only_a_first_step_may_approve_a_merge() {
+    for value in [
+        "git-review-approve",
+        "{steps: [git-review-approve], description: Merge}",
+        "{if: recording-macro, then: [], else: [git-review-approve]}",
+        "{if: recording-macro, then: [git-review-approve], else: [git-review-next]}",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
+    }
+    for value in [
+        "[git-review-next, git-review-approve]",
+        "[git-review-next, {if: recording-macro, then: [git-review-approve], else: []}]",
+        "[{if: recording-macro, then: [], else: [git-review-next]}, git-review-approve]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains("git-review-approve must be the first step")),
+            "{value}: {:?}",
+            result.errors
+        );
+    }
+    let result = compile("modes: {git-merge-review: {after-each: [git-review-approve]}}");
+    assert!(
+        result
+            .errors
+            .iter()
+            .any(|error| error.contains("git-review-approve must be the first step")),
+        "{:?}",
+        result.errors
+    );
+}
+
+#[test]
+fn a_reviews_completion_program_is_checked_after_each_of_its_bindings() {
+    for mode in ["git-merge-review", "git-merge-detail", "git-merge-input"] {
+        let result = compile(&format!(
+            "modes: {{{mode}: {{after-each: [git-review-next]}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{mode}: {:?}", result.errors);
+        for hook in ["yank", "move-right"] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: [{hook}]}}}}"));
+            assert!(!result.errors.is_empty(), "{mode}: {hook}");
+        }
+    }
+}
+
+#[test]
+fn a_table_merge_reviews_inherit_may_run_programs_elsewhere() {
+    // A review runs only the bindings of its own tables.
+    for value in [
+        "[pane-focus-left, pane-focus-right]",
+        "{macro-keys: jj}",
+        "{if: read-only, then: [pane-focus-left], else: []}",
+    ] {
+        let result = compile(&format!("keys: {{bind: {{common: {{F6: {value}}}}}}}"));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
     }
 }
 
