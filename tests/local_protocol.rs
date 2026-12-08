@@ -5698,6 +5698,12 @@ async fn integrated_parent_wait_outlasts_a_host_that_stops_answering() {
     exercise_parent_wait_route("suspended-host").await;
 }
 
+/// Such as a host that is saving to a slow disk when a commit asks for its message.
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_is_busy_when_it_starts() {
+    exercise_parent_wait_route("busy-host").await;
+}
+
 async fn exercise_parent_wait_route(route: &str) {
     let root = project();
     let outside = project();
@@ -5705,6 +5711,8 @@ async fn exercise_parent_wait_route(route: &str) {
     fs::write(&prompt, "original\n").unwrap();
     let result_path = root.join("parent-result");
     let error_path = root.join("parent-error");
+    let started_path = root.join("parent-started");
+    let go_path = root.join("parent-go");
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
         &root.join(".runyte"),
         &root,
@@ -5748,8 +5756,17 @@ async fn exercise_parent_wait_route(route: &str) {
             parent_shell_quote(Path::new(env!("CARGO_BIN_EXE_runyte")))
         ),
     };
+    let before = if route == "busy-host" {
+        format!(
+            ": > {}; until [ -e {} ]; do sleep 0.1; done; ",
+            parent_shell_quote(&started_path),
+            parent_shell_quote(&go_path)
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
-        "cd {}; {} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
+        "cd {}; {before}{} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
         parent_shell_quote(&outside),
         editor,
         parent_shell_quote(&prompt),
@@ -5765,6 +5782,19 @@ async fn exercise_parent_wait_route(route: &str) {
         )),
     )
     .await;
+    if route == "busy-host" {
+        let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+        while !started_path.exists() {
+            assert!(Instant::now() < deadline, "the terminal never started");
+            tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+        }
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        fs::write(&go_path, []).unwrap();
+        host_wait::wait_for_command_line_notice(&error_path).await;
+        // A wait that gives its connection and its request three seconds fails.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        drop(suspended);
+    }
     let mut control = connect_control(&endpoint).await;
     parent_wait_pending(&mut control).await;
     assert!(
@@ -5853,7 +5883,8 @@ async fn exercise_parent_wait_route(route: &str) {
         );
         invoke_parent_test_command(&mut interactive, "q", None).await;
     } else {
-        invoke_parent_test_command(&mut interactive, route, None).await;
+        let command = if route == "busy-host" { "wq" } else { route };
+        invoke_parent_test_command(&mut interactive, command, None).await;
     }
     control.send(&ClientRequest::Health).await.unwrap();
     let completed_health = response(&mut control).await;

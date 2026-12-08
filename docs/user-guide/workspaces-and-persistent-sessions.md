@@ -152,6 +152,10 @@ moment, but a stalled disk or a busy host can hold it up. On Linux and macOS:
   wrote to standard error. It also gives up switching to a session and takes
   you back. It doesn't give up when you launch it for a session that is already
   running, as with `runyte -a` or `--wait`: a busy host may answer yet.
+- In an integrated terminal, `--wait` waits for the session that the terminal is
+  in. What you type there, including `Ctrl-C`, reaches the command only once that
+  session answers. `runyte -a` gives up there if the session doesn't answer
+  within 2 seconds.
 - If you interrupt Runyte or it gives up, a host that Runyte was starting is stopped if it isn't ready
   for clients yet. Any other host is left running, even if it doesn't answer;
   you can attach again later. The message names the process of a host that

@@ -6222,10 +6222,10 @@ async fn run_parent_request(
         "Runyte parent context is stale; return to its persistent session or open a fresh terminal",
     )?;
     let directory = std::env::current_dir()?;
-    let mut control = tokio::time::timeout(Duration::from_secs(3), connect_control(&endpoint))
-        .await
-        .context("owning Runyte host did not answer")??;
     if arguments.mode == LaunchMode::Persistent {
+        let mut control = tokio::time::timeout(Duration::from_secs(3), connect_control(&endpoint))
+            .await
+            .context("owning Runyte host did not answer")??;
         let state = Config::load(arguments.config.as_deref())?.0.workspace.state;
         let selector = parent_attach_selector(
             arguments.workspace_selector.as_deref(),
@@ -6256,6 +6256,8 @@ async fn run_parent_request(
             ),
         }
     }
+    let launching_parent =
+        launching_parent.context("parent wait launch has no lifecycle watcher")?;
     let mut termination = TerminationSignals::new()?;
     let mut terminal_loss = TerminalLoss::new()?;
     let paths = arguments
@@ -6270,22 +6272,43 @@ async fn run_parent_request(
         })
         .map(|path| encode_path(&path))
         .collect();
-    control
-        .send(&ClientRequest::ParentWait {
-            terminal: context.terminal,
-            capability: context.capability,
-            paths,
-        })
-        .await?;
-    let token = match tokio::time::timeout(Duration::from_secs(3), control.recv())
-        .await
-        .context("parent editor did not accept the request")??
-    {
-        Some(HostResponse::WaitCreated { token, .. }) => token,
-        Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
-            anyhow::bail!(message)
+    let created = async {
+        let mut control = connect_control_unhurried(&endpoint).await?;
+        control
+            .send(&ClientRequest::ParentWait {
+                terminal: context.terminal,
+                capability: context.capability,
+                paths,
+            })
+            .await?;
+        match control.recv().await? {
+            Some(HostResponse::WaitCreated { token, .. }) => Ok((control, token)),
+            Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
+                anyhow::bail!(message)
+            }
+            _ => anyhow::bail!("owning host did not create an external editor request"),
         }
-        _ => anyhow::bail!("owning host did not create an external editor request"),
+    };
+    let ended = async {
+        tokio::select! {
+            biased;
+            signal = termination.recv() => terminated(signal),
+            parent = launching_parent.recv() => parent.map_or_else(
+                |error| error.context("failed while watching the wait client's launching process"),
+                |()| anyhow::anyhow!("wait request lost its launching process before completion"),
+            ),
+            loss = terminal_loss.recv() => {
+                loss.map_or_else(|error| error, |()| WaitTerminalLost.into())
+            }
+        }
+    };
+    // Interrupting this closes the connection, and the host cancels a request
+    // whose connection has closed, so the token is not needed for that.
+    let (mut control, token) = match host_wait::on_command_line_until(created, ended).await {
+        Err(error) if error.downcast_ref::<WaitTerminalLost>().is_some() => {
+            return Err(terminal_loss_error(&mut termination).await);
+        }
+        created => created?,
     };
     let outcome = wait_for_completion(
         &mut control,
@@ -6294,7 +6317,7 @@ async fn run_parent_request(
         token,
         &mut termination,
         &mut terminal_loss,
-        launching_parent.context("parent wait launch has no lifecycle watcher")?,
+        launching_parent,
         true,
     )
     .await;

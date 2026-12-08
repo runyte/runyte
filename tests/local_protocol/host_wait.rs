@@ -135,6 +135,18 @@ fn runyte_in(root: &Path) -> Command {
     command
 }
 
+/// Waits until a command says in `errors`, its standard error, that it waits.
+pub(super) async fn wait_for_command_line_notice(errors: &Path) {
+    let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+    while !fs::read_to_string(errors)
+        .unwrap_or_default()
+        .contains(COMMAND_LINE_NOTICE)
+    {
+        assert!(Instant::now() < deadline, "the wait was never explained");
+        tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+    }
+}
+
 /// The host that `client` has started for a project and is waiting for.
 async fn host_of(client: &mut Child, root: &Path) -> u32 {
     let project = format!("--detached-host --project-root {} ", root.display());
@@ -249,14 +261,7 @@ async fn a_slow_wait_keeps_its_notice_out_of_standard_output_and_obeys_a_signal(
             .unwrap(),
     ));
     let host = host_of(client.0.as_mut().unwrap(), &root).await;
-    let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
-    while !fs::read_to_string(&notice)
-        .unwrap()
-        .contains(COMMAND_LINE_NOTICE)
-    {
-        assert!(Instant::now() < deadline, "the wait was never explained");
-        tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
-    }
+    wait_for_command_line_notice(&notice).await;
     signal(client.0.as_ref().unwrap(), libc::SIGTERM);
     let status = wait_child(client.0.as_mut().unwrap()).await;
     assert_eq!(status.code(), Some(128 + libc::SIGTERM));
@@ -518,6 +523,38 @@ async fn a_launch_for_a_busy_host_waits_past_the_limit_until_it_is_interrupted()
     fs::remove_dir_all(root).unwrap();
 }
 
+/// How a host greets a control connection, from a test that stands in for one.
+fn welcome() -> HostResponse {
+    HostResponse::Welcome {
+        protocol: PROTOCOL_VERSION,
+        pid: std::process::id(),
+        features: vec![
+            FeatureGroup::Control,
+            FeatureGroup::Buffers,
+            FeatureGroup::Wait,
+        ],
+        host_version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+/// The first event a stand-in host was waiting for.
+async fn event_of<T>(
+    server: &mut LocalServer,
+    mut awaited: impl FnMut(ServerEvent) -> Option<T>,
+) -> T {
+    let found = async {
+        loop {
+            let event = server.recv().await.expect("the host stopped listening");
+            if let Some(found) = awaited(event) {
+                return found;
+            }
+        }
+    };
+    tokio::time::timeout(ASYNC_STATE_TIMEOUT, found)
+        .await
+        .expect("the host did not hear what it was waiting for")
+}
+
 /// The same host, when it becomes busy only after it was found running.
 #[tokio::test]
 async fn attaching_at_launch_waits_past_the_limit_until_it_is_interrupted() {
@@ -535,17 +572,7 @@ async fn attaching_at_launch_waits_past_the_limit_until_it_is_interrupted() {
                 continue;
             };
             if !interactive {
-                let welcome = HostResponse::Welcome {
-                    protocol: PROTOCOL_VERSION,
-                    pid: std::process::id(),
-                    features: vec![
-                        FeatureGroup::Control,
-                        FeatureGroup::Buffers,
-                        FeatureGroup::Wait,
-                    ],
-                    host_version: env!("CARGO_PKG_VERSION").to_owned(),
-                };
-                let _ = responses.send(welcome).await;
+                let _ = responses.send(welcome()).await;
             }
             connections.push(responses);
         }
@@ -687,4 +714,142 @@ async fn a_switch_that_fails_with_a_lot_to_say_returns_to_the_source() {
     switching.detach().await;
     fs::remove_dir_all(directory).unwrap();
     switching.clean_up();
+}
+
+/// What ends a command that waits for an edit in the session of the integrated
+/// terminal it runs in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Loss {
+    Signal,
+    Launcher,
+    Terminal,
+}
+
+#[tokio::test]
+async fn a_parent_wait_without_an_answer_ends_with_what_started_it() {
+    let root = project();
+    let mut server = LocalServer::bind(&endpoint(&root)).await.unwrap();
+    let context = runyte::workspace::parent::ParentLaunch::new(endpoint(&root).metadata())
+        .unwrap()
+        .context(runyte::terminal::TerminalId::from_raw(1));
+    for welcomed in [false, true] {
+        for loss in [Loss::Signal, Loss::Launcher, Loss::Terminal] {
+            let mut launcher = ChildGuard(Some(Command::new("sleep").arg("120").spawn().unwrap()));
+            let mut command = runyte_in(&root);
+            isolate_runyte_children(&mut command);
+            command
+                .args(["--wait", "note.txt"])
+                .env(runyte::workspace::parent::ENVIRONMENT, &context)
+                .env(
+                    "RUNYTE_TEST_WAIT_PARENT_PID",
+                    launcher.0.as_ref().unwrap().id().to_string(),
+                );
+            let (client, terminal, _) = spawn_in_pty_with_terminal_ownership(&mut command, false);
+            let mut client = ChildGuard(Some(client));
+
+            // The hosts of other tests ask about this session too.
+            let process = Some(client.0.as_ref().unwrap().id());
+            let (connection, responses) = event_of(&mut server, |event| match event {
+                ServerEvent::Connected {
+                    id,
+                    peer_process,
+                    responses,
+                    ..
+                } if peer_process == process => Some((id, responses)),
+                _ => None,
+            })
+            .await;
+            if welcomed {
+                responses.send(welcome()).await.unwrap();
+                event_of(&mut server, |event| {
+                    matches!(
+                        event,
+                        ServerEvent::Request {
+                            id,
+                            request: ClientRequest::ParentWait { .. },
+                        } if id == connection
+                    )
+                    .then_some(())
+                })
+                .await;
+            }
+            let mut terminal = Some(terminal);
+            match loss {
+                Loss::Signal => signal(client.0.as_ref().unwrap(), libc::SIGTERM),
+                Loss::Launcher => {
+                    launcher.0.as_mut().unwrap().kill().unwrap();
+                    wait_child(launcher.0.as_mut().unwrap()).await;
+                }
+                Loss::Terminal => drop(terminal.take()),
+            }
+            let status = wait_child(client.0.as_mut().unwrap()).await;
+            let expected = if loss == Loss::Signal {
+                128 + libc::SIGTERM
+            } else {
+                1
+            };
+            assert_eq!(status.code(), Some(expected), "{loss:?}, {welcomed}");
+
+            // Which is when a host cancels what the connection asked for.
+            drop(responses);
+            event_of(&mut server, |event| {
+                matches!(event, ServerEvent::Disconnected { id } if id == connection).then_some(())
+            })
+            .await;
+        }
+    }
+    drop(server);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_wait_whose_client_leaves_before_the_answer_is_cancelled() {
+    let root = project();
+    let mut host = running_host(&root).await;
+    let mut leaving = connect_control(&endpoint(&root)).await;
+    let suspended = Suspended::new(host.0.as_ref().unwrap().id());
+    let file = root.join("note.txt");
+    leaving
+        .send(&ClientRequest::CreateWait {
+            paths: vec![encode_path(&file)],
+        })
+        .await
+        .unwrap();
+    drop(leaving);
+    drop(suspended);
+
+    let mut control = connect_control(&endpoint(&root)).await;
+    let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+    loop {
+        control.send(&ClientRequest::ListBuffers).await.unwrap();
+        let HostResponse::Buffers { buffers } =
+            receive_response(&mut control, "listing buffers").await
+        else {
+            panic!("expected buffers");
+        };
+        let opened = buffers
+            .into_iter()
+            .filter_map(|buffer| buffer.path_bytes)
+            .any(|path| decode_path(path).unwrap() == file);
+        control.send(&ClientRequest::Health).await.unwrap();
+        let health = receive_response(&mut control, "asking for waits").await;
+        let HostResponse::Health {
+            pending_wait_requests,
+            ..
+        } = health
+        else {
+            panic!("expected health: {health:?}");
+        };
+        if opened && pending_wait_requests == 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "opened: {opened}, waiting: {pending_wait_requests}"
+        );
+        tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+    }
+    stop_session(&root);
+    wait_child(host.0.as_mut().unwrap()).await;
+    fs::remove_dir_all(root).unwrap();
 }
