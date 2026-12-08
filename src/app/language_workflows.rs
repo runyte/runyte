@@ -26,27 +26,39 @@ use super::{SessionAction, SessionActionMenu};
 #[cfg(any(unix, windows))]
 use crate::command::ColonCommand;
 use crate::command::EditorCommand;
-use crate::keymap::{BindingScope, BindingTarget};
+use crate::keymap::{Binding, BindingScope, BindingTarget};
 
 /// Resolved list ownership, including transparent return handlers. Carry the
 /// actual registry key so authority and execution share leader provenance.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ListInputAction {
+pub(super) enum ListInputAction<'a> {
     ReturnToManager,
-    Target {
-        target: BindingTarget,
+    Binding {
+        binding: &'a Binding,
         registry_key: KeyStroke,
     },
     ConsumedLeader,
 }
 
-impl ListInputAction {
-    fn target(self) -> Option<BindingTarget> {
+impl<'a> ListInputAction<'a> {
+    fn binding(self) -> Option<&'a Binding> {
         match self {
-            Self::Target { target, .. } => Some(target),
+            Self::Binding { binding, .. } => Some(binding),
             _ => None,
         }
     }
+}
+
+/// The list actions that act on the selected row, so that a row the selection
+/// fell back to must not receive them.
+fn acts_on_list_selection(binding: &Binding) -> bool {
+    [
+        EditorCommand::ListAccept,
+        EditorCommand::ListOpenActions,
+        EditorCommand::ListCloseTarget,
+    ]
+    .into_iter()
+    .any(|command| binding.runs(command))
 }
 
 /// Whether a list binding only moves the selection.
@@ -2680,21 +2692,16 @@ impl App {
             self.return_to_plugin_manager();
             return Ok(());
         }
-        let bound = resolved.and_then(ListInputAction::target);
+        // A removed Escape still consumes the generic empty-filter leader.
+        let consumed = resolved == Some(ListInputAction::ConsumedLeader);
+        let bound = resolved.and_then(ListInputAction::binding).cloned();
         let activating = if let Some(owner) = self.list_menu_ui_owner() {
             matches!(
                 self.keymap.ui().lookup(owner, key),
                 Some(crate::keymap::ui::Action::Accept | crate::keymap::ui::Action::Back)
             )
         } else {
-            matches!(
-                bound,
-                Some(BindingTarget::Editor(
-                    EditorCommand::ListAccept
-                        | EditorCommand::ListOpenActions
-                        | EditorCommand::ListCloseTarget
-                ))
-            )
+            bound.as_ref().is_some_and(acts_on_list_selection)
         };
         if self.navigator_open() && self.navigator_selection_lost {
             if activating {
@@ -2716,18 +2723,22 @@ impl App {
                 self.action_failed("selected session changed; select a session again");
                 return Ok(());
             }
-            if bound.is_some_and(is_list_movement) {
+            if bound.as_ref().is_some_and(|binding| {
+                binding
+                    .program
+                    .iter()
+                    .any(|step| is_list_movement(step.target()))
+            }) {
                 self.session_manager_selection_lost = false;
             }
         }
         if self.buffer_action_menu.is_some() {
             return self.handle_buffer_action_key(key);
         }
-        if let Some(target) = bound {
-            return self.run_list_binding(target);
+        if let Some(binding) = bound {
+            return self.run_list_binding(binding.target);
         }
-        if resolved == Some(ListInputAction::ConsumedLeader) {
-            // A removed Escape still consumes the generic empty-filter leader.
+        if consumed {
             return Ok(());
         }
         let report = self
@@ -2857,12 +2868,12 @@ impl App {
 
     /// What `key` does in the open list, from the same registry that draws
     /// the list's key legend.
-    pub(super) fn list_binding_for(&self, key: KeyStroke) -> Option<BindingTarget> {
+    pub(super) fn list_binding_for(&self, key: KeyStroke) -> Option<&Binding> {
         self.list_input_action(key)
-            .and_then(ListInputAction::target)
+            .and_then(ListInputAction::binding)
     }
 
-    pub(super) fn list_input_action(&self, key: KeyStroke) -> Option<ListInputAction> {
+    pub(super) fn list_input_action(&self, key: KeyStroke) -> Option<ListInputAction<'_>> {
         use crate::keymap::ui::{Action, Owner};
         let manager = self.plugin_manager_actions_open();
         let leader_active = self.space_dismisses_input_overlay();
@@ -2885,8 +2896,8 @@ impl App {
         };
         self.keymap
             .list_binding(self.list_binding_scope(), registry_key)
-            .map(|binding| ListInputAction::Target {
-                target: binding.target,
+            .map(|binding| ListInputAction::Binding {
+                binding,
                 registry_key,
             })
             .or_else(|| alias.then_some(ListInputAction::ConsumedLeader))

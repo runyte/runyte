@@ -895,13 +895,14 @@ impl App {
     pub(crate) fn list_action_keys(&self, command: crate::command::EditorCommand) -> String {
         use crate::keymap::{BindingRole, BindingTarget};
         let target = BindingTarget::Editor(command);
+        let reaches = |key| {
+            self.list_binding_for(key)
+                .is_some_and(|binding| binding.target == target)
+        };
         let bindings = self
             .keymap
             .bindings_for_scope(Mode::List, self.list_binding_scope())
-            .filter(|binding| {
-                binding.target == target
-                    && self.list_binding_for(binding.sequence.as_slice()[0]) == Some(target)
-            })
+            .filter(|binding| binding.target == target && reaches(binding.sequence.as_slice()[0]))
             .collect::<Vec<_>>();
         let mut primary = bindings
             .iter()
@@ -911,7 +912,7 @@ impl App {
         let leader = self.keymap.leader();
         if primary.is_empty()
             && self.list_leader_active(leader)
-            && self.list_binding_for(leader) == Some(target)
+            && reaches(leader)
             && !primary.contains(&leader.label())
         {
             primary.push(leader.label());
@@ -943,7 +944,10 @@ impl App {
         ]
         .into_iter()
         .map(|(key, action, label)| {
-            if self.list_binding_for(KeyStroke::plain(key)) == Some(BindingTarget::Editor(action)) {
+            if self
+                .list_binding_for(KeyStroke::plain(key))
+                .is_some_and(|binding| binding.target == BindingTarget::Editor(action))
+            {
                 label.to_owned()
             } else {
                 self.list_action_keys(action)
@@ -1031,7 +1035,9 @@ impl App {
             legend.push(("1-9".to_owned(), "attach"));
         }
         for binding in self.keymap.bindings_for_scope(Mode::List, scope) {
-            if self.list_binding_for(binding.sequence.as_slice()[0]) != Some(binding.target)
+            if self
+                .list_binding_for(binding.sequence.as_slice()[0])
+                .is_none_or(|found| found.target != binding.target)
                 || binding.role != BindingRole::Primary
                 || binding.availability != BindingAvailability::Implemented
                 || binding.target.id().platform_unavailable().is_some()
@@ -1844,10 +1850,9 @@ impl App {
                 .iter()
                 .any(|action| matches!(action, super::ListAction::LspTrust { .. }))
         {
-            return self.list_binding_for(*key)
-                == Some(crate::keymap::BindingTarget::Editor(
-                    crate::command::EditorCommand::ListAccept,
-                ));
+            return self
+                .list_binding_for(*key)
+                .is_some_and(|binding| binding.runs(crate::command::EditorCommand::ListAccept));
         }
         if let Some(owner) = self.confirmation_ui_owner() {
             use crate::keymap::ui::{Action, Owner};

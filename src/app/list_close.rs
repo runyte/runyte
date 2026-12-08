@@ -162,7 +162,9 @@ impl App {
     pub(super) fn handle_list_close_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
         // The opening key is never a confirmation, even when customized UI keys overlap.
-        if self.list_binding_for(key) == Some(BindingTarget::Editor(EditorCommand::ListCloseTarget))
+        if self
+            .list_binding_for(key)
+            .is_some_and(|binding| binding.runs(EditorCommand::ListCloseTarget))
         {
             return Ok(());
         }

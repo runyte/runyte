@@ -350,6 +350,33 @@ impl Program {
         })
     }
 
+    /// The actions this program can run first, one for every path through its
+    /// conditions.
+    pub fn first_actions(&self) -> Vec<&Action> {
+        fn collect<'a>(program: &'a Program, actions: &mut Vec<&'a Action>) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        actions.push(action);
+                        return false;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let passes = [collect(then, actions), collect(otherwise, actions)];
+                        if passes == [false, false] {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        }
+        let mut actions = Vec::new();
+        collect(self, &mut actions);
+        actions
+    }
+
     pub fn len(&self) -> usize {
         self.steps()
             .iter()
@@ -443,3 +470,49 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "media",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::EditorCommand as C;
+
+    #[test]
+    fn first_actions_follow_every_path_to_its_first_action() {
+        let one = |command| Program::single(BindingTarget::Editor(command));
+        let none = || Program::from_steps(Vec::new()).unwrap();
+        let branch = |then, otherwise| Step::If {
+            condition: Condition::RecordingMacro,
+            then: Box::new(then),
+            otherwise: Box::new(otherwise),
+        };
+        let action = |command| Step::Action(Action::Editor(command));
+        let firsts = |steps| {
+            Program::from_steps(steps)
+                .unwrap()
+                .first_actions()
+                .into_iter()
+                .map(Action::target)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            firsts(vec![action(C::ListNext), action(C::ListAccept)]),
+            [C::ListNext.into()]
+        );
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), one(C::ListPrevious)),
+                action(C::ListAccept),
+            ]),
+            [C::ListNext.into(), C::ListPrevious.into()]
+        );
+        // An empty branch reaches what follows the condition.
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), none()),
+                action(C::ListAccept),
+                action(C::ListClose),
+            ]),
+            [C::ListNext.into(), C::ListAccept.into()]
+        );
+    }
+}

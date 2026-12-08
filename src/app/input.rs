@@ -766,10 +766,10 @@ impl App {
         let plain_enter = key.code == KeyCode::Enter && key.modifiers.is_empty();
         if self.list_input_active() {
             return match self.list_input_action(*key) {
-                Some(super::language_workflows::ListInputAction::Target {
-                    target: crate::keymap::BindingTarget::Editor(EditorCommand::ListAccept),
+                Some(super::language_workflows::ListInputAction::Binding {
+                    binding,
                     registry_key,
-                }) => {
+                }) if binding.can_start_with(EditorCommand::ListAccept) => {
                     plain_enter
                         || self
                             .keymap
