@@ -94,8 +94,8 @@ async fn running_host(root: &Path) -> ChildGuard {
 }
 
 /// Whether the host of one project answers with or without a terminal. `false`
-/// also when it does not answer: one that was suspended first refuses more
-/// connections than it can serve at once, and other tests' hosts have asked too.
+/// also when it does not answer in time: one that was suspended first has the
+/// connections of other tests' hosts to serve, and refuses some if they last.
 async fn is_attached(root: &Path, expected: bool) -> bool {
     let Ok(mut control) = try_connect_control(&endpoint(root)).await else {
         return false;
