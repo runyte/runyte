@@ -1011,12 +1011,12 @@ async fn every_advertised_request_round_trips_through_its_wire_shape() {
 
     let position = runyte::lsp::LspPosition::new(3, 7);
     let range = runyte::lsp::LspRange::new(position, runyte::lsp::LspPosition::new(3, 9));
-    let action = serde_json::from_value::<lsp_types::CodeAction>(json!({
+    let action = serde_json::from_value::<runyte::lsp::CodeAction>(json!({
         "title": "fix it",
         "kind": "quickfix"
     }))
     .unwrap();
-    let command = lsp_types::Command {
+    let command = runyte::lsp::ServerCommand {
         title: "run fix".to_owned(),
         command: "mock.command".to_owned(),
         arguments: Some(vec![json!("argument")]),

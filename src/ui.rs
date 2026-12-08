@@ -10574,7 +10574,7 @@ mod tests {
     fn publish_diagnostic(
         app: &mut App,
         path: std::path::PathBuf,
-        diagnostic: lsp_types::Diagnostic,
+        diagnostic: crate::lsp::LspDiagnostic,
     ) {
         let server = crate::lsp::ServerId::new("rust", app.project_root.clone());
         app.diagnostics
@@ -10588,12 +10588,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 4),
                     crate::lsp::LspPosition::new(0, 5),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "unused variable".to_owned(),
                 ..Default::default()
             },
@@ -10643,12 +10643,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "界".repeat(10_000),
                 ..Default::default()
             },
@@ -10690,12 +10690,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "at eof".to_owned(),
                 ..Default::default()
             },

@@ -192,7 +192,8 @@ and the order of the push. Do not infer any of those from the commit history.
 - `src/syntax/`: tree-sitter highlighting. The only module aware of
   `tree-house`; everything above it sees `Scope` values and character offsets.
   Grammars are statically linked, not loaded from disk.
-- `src/lsp/`: language server client. The only module aware of `lsp-types`.
+- `src/lsp/`: language server client. The only module that names `lsp-types`;
+  other code uses the types `src/lsp/mod.rs` re-exports.
   All JSON-RPC lives in one Tokio task; the editor holds a non-blocking
   handle and drains events from the main loop, so no language server can
   stall rendering or input.

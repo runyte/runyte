@@ -724,7 +724,7 @@ impl App {
         &self,
         server: &ServerId,
         generation: u64,
-        command: &lsp_types::Command,
+        command: &crate::lsp::ServerCommand,
     ) -> bool {
         self.lsp_servers.get(server).is_some_and(|server| {
             server.generation == generation
@@ -739,7 +739,7 @@ impl App {
         buffer: usize,
         server: ServerId,
         generation: u64,
-        command: lsp_types::Command,
+        command: crate::lsp::ServerCommand,
     ) {
         if !self.action_command_supported(&server, generation, &command) {
             self.mark_unsupported(format!(
@@ -2302,7 +2302,7 @@ impl App {
             path: PathBuf,
             identity: PathBuf,
             version: Option<i32>,
-            edits: Vec<lsp_types::TextEdit>,
+            edits: Vec<crate::lsp::TextEdit>,
         }
 
         let mut grouped = Vec::<GroupedEdit>::new();

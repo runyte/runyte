@@ -474,9 +474,9 @@ fn git_project_availability_distinguishes_missing_git_and_non_repository() {
 }
 
 fn diagnostic(row: u32, from: u32, to: u32, message: &str) -> crate::lsp::Diagnostic {
-    crate::lsp::Diagnostic::new(lsp_types::Diagnostic {
+    crate::lsp::Diagnostic::new(crate::lsp::LspDiagnostic {
         range: LspRange::new(LspPosition::new(row, from), LspPosition::new(row, to)),
-        severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+        severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
         message: message.to_owned(),
         ..Default::default()
     })
@@ -2424,7 +2424,7 @@ fn resolved_code_action_command_keeps_server_provenance_and_is_preflighted() {
                 }],
                 skipped,
                 encoding: Encoding::Utf8,
-                command: Some(lsp_types::Command {
+                command: Some(crate::lsp::ServerCommand {
                     title: "finish".to_owned(),
                     command: command_name.to_owned(),
                     arguments: None,
@@ -2480,7 +2480,7 @@ fn code_action_command_is_suppressed_when_an_edit_cannot_be_synchronized() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,
@@ -2536,7 +2536,7 @@ fn code_action_command_is_suppressed_when_a_new_target_cannot_be_opened() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,
@@ -2597,7 +2597,7 @@ fn code_action_command_is_suppressed_for_a_target_owned_by_another_server() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,

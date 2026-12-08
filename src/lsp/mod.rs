@@ -30,7 +30,7 @@ use std::{
 };
 
 use lsp_types::{
-    ClientCapabilities, CodeAction, CodeActionProviderCapability, CodeActionResponse, Command,
+    ClientCapabilities, CodeActionProviderCapability, CodeActionResponse, Command,
     CompletionResponse, DeclarationCapability, DocumentSymbol, DocumentSymbolResponse,
     GotoDefinitionResponse, HoverContents, HoverProviderCapability,
     ImplementationProviderCapability, InitializeResult, MarkedString, OneOf, PositionEncodingKind,
@@ -50,11 +50,12 @@ pub use diagnostics::{Diagnostic, DiagnosticStore, Severity};
 pub use root::ServerId;
 use transport::{Connection, Incoming};
 
-/// The protocol types the editor itself needs, re-exported so `lsp_types`
-/// stays an implementation detail of this module.
+/// The protocol types the editor itself needs, re-exported so that nothing
+/// else names `lsp_types`.
 pub use lsp_types::{
-    CodeActionOrCommand, Position as LspPosition, Range as LspRange,
-    TextDocumentContentChangeEvent, TextEdit,
+    CodeAction, CodeActionOrCommand, Command as ServerCommand, Diagnostic as LspDiagnostic,
+    DiagnosticSeverity, Position as LspPosition, Range as LspRange, TextDocumentContentChangeEvent,
+    TextEdit,
 };
 
 /// Splits a workspace edit carried inline by a code action into per-file text

@@ -259,7 +259,7 @@ async fn manager(project: &Path, server: &Path, descendants: &Descendants) {
         server: server.clone(),
         path: path.clone(),
         version: 2,
-        changes: vec![lsp_types::TextDocumentContentChangeEvent {
+        changes: vec![lsp::TextDocumentContentChangeEvent {
             range: None,
             range_length: None,
             text: "fn main(){let value=1;println!(\"{value}\");}\n".into(),
