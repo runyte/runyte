@@ -306,6 +306,10 @@ and the order of the push. Do not infer any of those from the commit history.
   words, paragraphs, and the bounded balanced-pair scan delimiter objects fall
   back to without a syntax tree. Knows nothing about syntax trees, buffers, or
   selections.
+- `src/word_class.rs`: which neighbouring characters read as one word, for every
+  word motion, text object, word deletion, word search and jump label in editors
+  and terminal review. Knows nothing about motions or identifiers; completion,
+  rename and the word index do not read it.
 - `src/media.rs`: native media classification and presentation operations;
   media projections have no editable file identity.
 - `src/document_preview.rs`: bounded, engine-independent text captures.
