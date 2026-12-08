@@ -1368,12 +1368,14 @@ The boolean `temporary: true` retains the selection-gesture behavior above.
 
 Configuration checks every reachable step after inheritance and removals have
 been applied. Each branch contributes its possible resulting modes to the
-tail. Selection undo/redo and syntax shrink can restore historical modes;
+tail. A step with `continue-on-failure: true` also contributes the mode it
+started in. Selection undo/redo and syntax shrink can restore historical modes;
 insert an explicit `mode-enter` before a tail that needs one particular mode.
 Diagnostics identify the buffer type, named mode, key and failing step. A bad
 binding is rejected independently. Invalid graph changes restore the preset
 graph while retaining valid key edits. Read-only buffers, terminal state and
-unavailable language services remain runtime refusals and stop the program.
+unavailable language services remain runtime refusals and stop the program,
+unless the step sets `continue-on-failure: true`.
 
 Action names are the hyphenated names in the
 [reference](actions-reference.md#bindable-action-reference). An action does not need a default key

@@ -61,7 +61,9 @@ fn configured_key(config: &crate::config::Config, build: &str, target: &str) -> 
 }
 
 fn key_for(yaml: &str, build: &str, target: &str) -> String {
-    crate::hash::sha256_hex(format!("runyte-keymap-flow-v1\0{target}\0{build}\0{yaml}").as_bytes())
+    // The number changes with the rules of the check: a build without a commit
+    // in its identity may share that with an older one.
+    crate::hash::sha256_hex(format!("runyte-keymap-flow-v2\0{target}\0{build}\0{yaml}").as_bytes())
 }
 
 fn valid_key(key: &str) -> bool {
@@ -109,6 +111,12 @@ mod tests {
         store.record(&last);
         assert_eq!(store.read().unwrap().len(), CAPACITY);
         assert_eq!(store.read().unwrap()[0], last);
+    }
+
+    #[test]
+    fn a_marker_of_older_rules_does_not_count() {
+        let old = crate::hash::sha256_hex(b"runyte-keymap-flow-v1\0target\0build\0config");
+        assert_ne!(key_for("config", "build", "target"), old);
     }
 
     #[test]

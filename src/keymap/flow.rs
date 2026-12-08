@@ -32,6 +32,8 @@ struct State {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct CountState {
     body_action: bool,
+    /// A step of the binding failed and let it go on, which leaves out its hook.
+    failed: bool,
     pending: bool,
     original: Option<bool>,
 }
@@ -46,6 +48,7 @@ impl CountState {
                         Self {
                             pending: true,
                             body_action: false,
+                            failed: false,
                             original: Some(present),
                         },
                     )
@@ -57,6 +60,7 @@ impl CountState {
                 Self {
                     pending: true,
                     body_action: false,
+                    failed: false,
                     original: None,
                 },
             )]
@@ -374,38 +378,10 @@ impl Analysis<'_> {
         }
         Ok(outputs)
     }
-    fn step_path(
-        &self,
-        action: &Action,
-        mut s: State,
-        follow: bool,
-        counted_boundary: bool,
-    ) -> Result<Vec<State>, String> {
+    /// The state an action runs in: many end a temporary mode first.
+    fn settle_temporary(&self, action: &Action, mut s: State, counted_boundary: bool) -> State {
         let target = action.target();
-        let id = target.id();
-        if let Action::Invocation(invocation) = action
-            && id == CommandId::Editor(C::ModeEnter)
-        {
-            return match invocation.parameters() {
-                P::OptionalText(Some(name)) => Ok(vec![self.enter(s, name, false)?]),
-                P::TemporaryMode(name) => Ok(vec![self.enter(s, name, true)?]),
-                P::OneCommandMode(name) => {
-                    let mut entered = self.enter(s, name, false)?;
-                    let (role, origin) = s
-                        .command_return
-                        .map_or((self.role(s), s.mode), |frame| (frame.role, frame.origin));
-                    entered.command_return = Some(CommandReturn {
-                        role,
-                        origin,
-                        entry: entered.mode,
-                        fresh: true,
-                    });
-                    Ok(vec![entered])
-                }
-                _ => Err("mode-enter requires an argument".into()),
-            };
-        }
-        if let CommandId::Editor(command) = id {
+        if let CommandId::Editor(command) = target.id() {
             let early_tree = matches!(command, C::FocusDirectoryTree | C::ToggleDirectoryTree)
                 || (self.scope(s) == BindingScope::DirectoryTree
                     && !admission::TREE_PASSES.contains(&command));
@@ -488,9 +464,49 @@ impl Analysis<'_> {
                 s = self.restore_temporary(s);
             }
         }
+        s
+    }
+    /// The states a step can leave when it fails. It may be refused before it
+    /// ends a temporary mode.
+    fn failed_step(&self, action: &Action, state: State) -> [State; 2] {
+        [state, self.settle_temporary(action, state, false)]
+    }
+    fn step_path(
+        &self,
+        action: &Action,
+        mut s: State,
+        follow: bool,
+        counted_boundary: bool,
+    ) -> Result<Vec<State>, String> {
+        let target = action.target();
+        let id = target.id();
+        if let Action::Invocation(invocation) = action
+            && id == CommandId::Editor(C::ModeEnter)
+        {
+            return match invocation.parameters() {
+                P::OptionalText(Some(name)) => Ok(vec![self.enter(s, name, false)?]),
+                P::TemporaryMode(name) => Ok(vec![self.enter(s, name, true)?]),
+                P::OneCommandMode(name) => {
+                    let mut entered = self.enter(s, name, false)?;
+                    let (role, origin) = s
+                        .command_return
+                        .map_or((self.role(s), s.mode), |frame| (frame.role, frame.origin));
+                    entered.command_return = Some(CommandReturn {
+                        role,
+                        origin,
+                        entry: entered.mode,
+                        fresh: true,
+                    });
+                    Ok(vec![entered])
+                }
+                _ => Err("mode-enter requires an argument".into()),
+            };
+        }
+        s = self.settle_temporary(action, s, counted_boundary);
         let mode = self.role(s);
         let scope = self.scope(s);
-        // View capabilities are runtime refusals; a failed step has no tail.
+        // View capabilities are runtime refusals. Only a step that continues on
+        // failure has a tail then, which `walk` adds.
         if !admission::admits(scope, target) {
             return if self.owned_start || (self.configured && scope == self.owner) {
                 Err(format!(
@@ -560,7 +576,8 @@ impl Analysis<'_> {
             }
         }
         // An accepted search prompt ends in Select, as a supplied pattern does.
-        // Cancelling it, or finding nothing, ends the program: no tail runs.
+        // Cancelling it ends the program: no tail runs. Finding nothing is a
+        // failure.
         if follow
             && matches!(id, CommandId::Editor(C::Search | C::SearchRegex))
             && !matches!(action, Action::Invocation(invocation)
@@ -921,6 +938,11 @@ impl Analysis<'_> {
                         Step::ActionWithOptions { options, .. } => options.count,
                         _ => program::Prefix::Consume,
                     };
+                    let tail = outer_tail || index + 1 < program.steps().len();
+                    let continues = tail
+                        && action.can_continue()
+                        && matches!(step, Step::ActionWithOptions { options, .. }
+                            if options.continue_on_failure);
                     // A list or review binding may be in one of several places
                     // by now. A step has to be possible in one of them.
                     let lenient =
@@ -928,18 +950,6 @@ impl Analysis<'_> {
                     let mut refused = None;
                     let mut admitted = false;
                     for (state, mut count_state) in states {
-                        match self.step_options(step, action, state) {
-                            Ok(true) => {}
-                            Ok(false) => continue,
-                            Err(reason) => {
-                                let reason = format!("step {path}: {reason}");
-                                if !lenient {
-                                    return Err(reason);
-                                }
-                                refused = Some(reason);
-                                continue;
-                            }
-                        }
                         use program::Prefix;
                         let counted = match count {
                             Prefix::Fixed(_) => Some(true),
@@ -962,12 +972,39 @@ impl Analysis<'_> {
                                     .descriptor()
                                     .is_some_and(|d| d.policy.count.accepts()));
                         count_state.body_action = true;
+                        let failed = if continues {
+                            let count = CountState {
+                                failed: count_state.failed || successful_only,
+                                ..count_state
+                            };
+                            self.failed_step(action, state)
+                                .map(|state| (state, count))
+                                .to_vec()
+                        } else {
+                            Vec::new()
+                        };
+                        match self.step_options(step, action, state) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                self.append_states(&mut next, &mut seen, failed)?;
+                                continue;
+                            }
+                            Err(reason) => {
+                                let reason = format!("step {path}: {reason}");
+                                if !lenient {
+                                    return Err(reason);
+                                }
+                                refused = Some(reason);
+                                if self.owned(state) {
+                                    self.append_states(&mut next, &mut seen, failed)?;
+                                }
+                                continue;
+                            }
+                        }
                         let outputs = match self.step(
                             action,
                             state,
-                            outer_tail
-                                || index + 1 < program.steps().len()
-                                || (successful_only && action.can_continue()),
+                            tail || (successful_only && action.can_continue()),
                             counted,
                         ) {
                             Ok(outputs) => outputs,
@@ -977,6 +1014,9 @@ impl Analysis<'_> {
                                     return Err(reason);
                                 }
                                 refused = Some(reason);
+                                if self.owned(state) {
+                                    self.append_states(&mut next, &mut seen, failed)?;
+                                }
                                 continue;
                             }
                         };
@@ -988,6 +1028,7 @@ impl Analysis<'_> {
                                 .collect();
                             self.append_states(&mut next, &mut seen, outputs)?;
                         }
+                        self.append_states(&mut next, &mut seen, failed)?;
                     }
                     if let Some(reason) = refused.filter(|_| !admitted) {
                         return Err(reason);
@@ -1551,7 +1592,7 @@ fn analyze_with_options(
                     if let Some(hook) = hook {
                         let (continuing, mut departed): (Vec<_>, Vec<_>) =
                             states.into_iter().partition(|(output, count)| {
-                                output.mode == state.mode && count.body_action
+                                output.mode == state.mode && count.body_action && !count.failed
                             });
                         // Different motions often feed exactly the same state
                         // into one operator hook. Reuse that first-pass work,
