@@ -3382,6 +3382,10 @@ impl App {
                     GrammarNotice::SequenceCancelled => {
                         self.note_change_sequence_cancelled();
                         self.status("key sequence cancelled");
+                        // Backspace over the last key only takes it back.
+                        if self.grammar.dropped_prefixes() {
+                            self.leave_failed_submode();
+                        }
                     }
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
@@ -3406,6 +3410,7 @@ impl App {
                     }
                     GrammarNotice::CharacterInputCancelled => {
                         self.status("character input cancelled");
+                        self.leave_failed_submode();
                     }
                     GrammarNotice::ExpectedCharacter => self.action_failed("expected a character"),
                     GrammarNotice::InvalidRegister {

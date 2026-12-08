@@ -11072,6 +11072,65 @@ fn a_failed_reindent_leaves_every_cursor_a_caret() {
     assert_eq!(editor.active_text(), "b\nd\n");
 }
 
+/// Escape while an operator waits for the rest of its motion or object drops
+/// the operator, its counts and its register (#262). The results are Vim's.
+#[test]
+fn escape_cancels_an_operator_that_waits_for_a_key() {
+    let text = "one two three four\nb\n";
+    for keys in [
+        "d f",
+        "d t",
+        "d F",
+        "c T",
+        "d i",
+        "c a",
+        "y i",
+        "g U i",
+        "> a",
+        "d g",
+        "g u g",
+        "d 2",
+        "2 d 3",
+        "2 d f",
+        "d 3 f",
+        "2 d 3 i",
+        "\" a d f",
+        "2 \" a 3 d i",
+    ] {
+        let (_root, mut editor) = editor(text, 4);
+        press(&mut editor, &format!("{keys} Esc"));
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        press(&mut editor, "w x");
+        assert_eq!(editor.active_text(), "one two hree four\nb\n", "{keys}");
+    }
+    for (keys, expected) in [
+        // The register goes too.
+        (
+            "\" a Y w \" a d f Esc d w \" a P",
+            "one two three four\none two four\nb\n",
+        ),
+        (
+            "\" a Y w 2 \" a 3 d i Esc d w \" a P",
+            "one two three four\none two four\nb\n",
+        ),
+        // The last change stays the one `.` repeats.
+        ("x d f Esc w .", "one wo hree four\nb\n"),
+        ("x 2 d 3 Esc w .", "one wo hree four\nb\n"),
+        ("q q d f Esc w x q @ q", "one two hree our\nb\n"),
+        ("q q d i Esc w x q @ q", "one two hree our\nb\n"),
+        // Insert's Ctrl-o has had its one command.
+        ("i Ctrl-o d f Esc X Esc", "one Xtwo three four\nb\n"),
+        ("i Ctrl-o 2 d 3 i Esc X Esc", "one Xtwo three four\nb\n"),
+        // Backspace takes the key back instead.
+        ("d i Backspace w", "one three four\nb\n"),
+    ] {
+        let (_root, mut editor) = editor(text, 4);
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+    }
+}
+
 /// Vim, with 'nomodifiable', returns to Normal at the start of the operand.
 #[test]
 fn an_operator_refused_in_a_read_only_buffer_leaves_a_caret() {

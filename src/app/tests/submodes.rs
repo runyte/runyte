@@ -862,6 +862,43 @@ keys:
     }
 }
 
+#[test]
+fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
+    for keys in [
+        "d f Esc",
+        "d 3 f Esc",
+        "d 3 Esc",
+        "d Z Esc",
+        "2 \" a d 3 f Esc",
+    ] {
+        for (policy, expected) in [(false, "delete-pending"), (true, "normal")] {
+            let mut app = configured_app(policy);
+            let before = app.active_buffer().text().to_string();
+            press(&mut app, keys);
+            assert_eq!(app.binding_mode_name().as_deref(), Some(expected), "{keys}");
+            assert!(app.status.ends_with("cancelled"), "{keys}: {}", app.status);
+            assert_eq!(app.grammar.next_count(), None, "{keys}");
+            assert_eq!(app.selected_register, '"', "{keys}");
+            assert_eq!(app.active_buffer().text().to_string(), before, "{keys}");
+        }
+    }
+    // Taking back the last key is not cancelling.
+    let mut app = configured_app(true);
+    press(&mut app, "d Z Backspace");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
+    // A key configured to cancel counts, and one that is not a character.
+    let config: Config = serde_yaml::from_str(
+        "editor: {scratch_markdown: false}\nmodes: {pending: {leave-on-failure: true}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n  bind:\n    normal: {F6: {action: mode-enter, arg: pending}}\n    pending: {f: find-next-char, g g: move-file-start}\n",
+    )
+    .unwrap();
+    for keys in ["F6 f F8", "F6 g F8", "F6 3 F8", "F6 f Left"] {
+        let mut app = App::new(config.clone(), None).unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        press(&mut app, keys);
+        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"), "{keys}");
+    }
+}
+
 /// `find-next-char` fails when there is no such character.
 #[test]
 fn a_failed_step_can_let_its_program_go_on() {

@@ -110,7 +110,9 @@ After a Visual change the count is ignored.
 A count can come before a register or after it, and one in both places
 multiplies: `2"add` and `"a2dd` delete two rows, and `2"a2dd` deletes four.
 Escape, an unbound key or another command drops the register with the count, so
-after `"a3` and Escape a `dd` leaves register `a` alone.
+after `"a3` and Escape a `dd` leaves register `a` alone. Escape cancels an
+operator with them, whatever it is waiting for: after `df`, `yi` or `2d3` and
+Escape, `w` only moves.
 
 A count on `$`, `D` and `C` goes to the end of the row that many rows down,
 counting the cursor's own: `2D` deletes the rest of this row and the next row. On

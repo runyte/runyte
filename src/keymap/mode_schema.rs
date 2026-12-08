@@ -55,7 +55,7 @@ pub const PROPERTIES: &[Property] = &[
         name: "leave-on-failure",
         values: "true, false; null inherits",
         default: "inherited value, or false",
-        meaning: "Return from a submode after failed, no-op or unbound input, without running its hook.",
+        meaning: "Return from a submode after failed, no-op, unbound or cancelled input, without running its hook.",
     },
     Property {
         name: "insert-exit-previous",

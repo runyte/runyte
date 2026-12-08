@@ -181,7 +181,7 @@ that supplies an inspected binding.
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
 | `include-empty-row-break` | true, false; null inherits | inherited value, or false | Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's. |
 | `stop-at-final-line-break` | true, false; null inherits | inherited value, or false | Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays. |
-| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
+| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op, unbound or cancelled input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
@@ -253,8 +253,9 @@ A mode outside the current buffer type's role roots is a submode. Entry records
 its source mode; entering a role root clears that return point. The status line
 shows its display name. Escape first cancels any pending key or character input;
 a later Escape returns to the source mode without changing the selection or
-running a hook. A binding authored directly on the submode for Escape takes
-priority over this engine cancellation rule.
+running a hook. With `leave-on-failure: true` the first Escape does both. A
+binding authored directly on the submode for Escape takes priority over this
+engine cancellation rule.
 
 An `after-each` program runs once after a successful complete binding that
 started and ended in the mode, including after character operands arrive.
@@ -266,9 +267,9 @@ it out. The hook does not run between steps, recursively for its own steps, or
 for macro wrappers. Replayed bindings run their hooks. Failed, no-op and unbound input skips the hook and
 leaves the submode active by default. `leave-on-failure: true` instead returns
 to the captured source mode without running the hook or replaying the failed
-key. Pending counts, key prefixes and character operands keep waiting. A
-motion that moves only part of its count succeeds. The property is inherited;
-`false` overrides an inherited opt-in. Background actions and most prompts end
+key. Pending counts, key prefixes and character operands keep waiting, and
+cancelling one with Escape returns too. A motion that moves only part of its
+count succeeds. The property is inherited; `false` overrides an inherited opt-in. Background actions and most prompts end
 execution without running the hook. After a [prompt that a list can wait
 for](#action-sequences), such as `selections-keep-matching`, the hook runs once
 the prompt is accepted, even when that action is the whole binding. In 0.5 only
