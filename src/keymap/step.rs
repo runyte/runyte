@@ -117,6 +117,7 @@ pub(super) struct BufferTypeCondition {
 pub(super) enum ConditionName {
     SelectionHasText,
     MultipleSelections,
+    SelectionLinewise,
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
@@ -392,6 +393,7 @@ pub(super) fn compile(
                         ConditionDef::Name(n) => match n {
                             ConditionName::SelectionHasText => C::SelectionHasText,
                             ConditionName::MultipleSelections => C::MultipleSelections,
+                            ConditionName::SelectionLinewise => C::SelectionLinewise,
                             ConditionName::RegisterEmpty => C::RegisterEmpty,
                             ConditionName::ReadOnly => C::ReadOnly,
                             ConditionName::RecordingMacro => C::RecordingMacro,

@@ -3077,7 +3077,19 @@ impl App {
                 }
                 Condition::BufferType(_) => condition.matches_buffer_type(self.key_binding_scope()),
                 Condition::RegisterEmpty => self.register_is_empty(self.grammar.pending_register()),
-                Condition::SelectionHasText | Condition::MultipleSelections => {
+                Condition::SelectionLinewise
+                    if matches!(
+                        self.key_binding_scope(),
+                        crate::keymap::BindingScope::Media
+                            | crate::keymap::BindingScope::DirectoryTree
+                            | crate::keymap::BindingScope::SessionManager
+                    ) =>
+                {
+                    false
+                }
+                Condition::SelectionHasText
+                | Condition::MultipleSelections
+                | Condition::SelectionLinewise => {
                     let selection = if let Some(id) = self.active_terminal() {
                         self.terminals
                             .get(id)
@@ -3090,6 +3102,7 @@ impl App {
                         Condition::SelectionHasText => {
                             selection.ranges().iter().any(|range| !range.is_empty())
                         }
+                        Condition::SelectionLinewise => selection.is_linewise(),
                         _ => selection.len() > 1,
                     })
                 }
@@ -5029,6 +5042,8 @@ impl App {
             Command::MoveLineEnd => self.motion(Motion::LineEnd),
             Command::MoveLineEndDown => self.move_line_end_down(count),
             Command::MoveFirstNonWhitespace => self.motion(Motion::FirstNonWhitespace),
+            Command::MoveFirstNonBlank => self.motion(Motion::FirstNonBlank),
+            Command::MoveToPastedText => self.move_to_pasted_text(),
             // The file boundaries are the two motions that can cross an
             // arbitrary distance, so they are the two that record a jump.
             Command::MoveFileStart => {
@@ -5373,8 +5388,8 @@ impl App {
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
             Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
-            Command::JoinLines => self.join_lines(1),
-            Command::JoinLinesDown => self.join_lines(count),
+            Command::JoinLines => self.join_lines(),
+            Command::JoinLinesDown => self.join_lines_down(count),
             Command::FormatTable => self.format_selected_tables(),
             Command::Search => {
                 self.open_step_prompt(command, PromptKind::Search(SearchMode::Insensitive))

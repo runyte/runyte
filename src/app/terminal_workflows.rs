@@ -840,6 +840,7 @@ impl App {
             | Command::MoveLineEnd
             | Command::MoveLineEndDown
             | Command::MoveFirstNonWhitespace
+            | Command::MoveFirstNonBlank
             | Command::MoveFileStart
             | Command::MoveFileEnd
             | Command::MoveWordForward
@@ -871,7 +872,9 @@ impl App {
                     Command::MoveDown => ReviewMotion::Down,
                     Command::MoveLineStart => ReviewMotion::LineStart,
                     Command::MoveLineEnd | Command::MoveLineEndDown => ReviewMotion::LineEnd,
-                    Command::MoveFirstNonWhitespace => ReviewMotion::FirstNonWhitespace,
+                    Command::MoveFirstNonWhitespace | Command::MoveFirstNonBlank => {
+                        ReviewMotion::FirstNonWhitespace
+                    }
                     Command::MoveFileStart => ReviewMotion::FileStart,
                     Command::MoveFileEnd => ReviewMotion::FileEnd,
                     Command::MoveWordForward | Command::MoveWordOrEmptyRowForward => {

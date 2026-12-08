@@ -534,6 +534,31 @@ struct ProgramOwner {
     selection: Option<selection_history::Origin>,
 }
 
+/// The column a run of vertical motions keeps while it crosses shorter rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VerticalGoal {
+    /// A column, or a screen column where rows are wrapped.
+    Column(usize),
+    /// The end of each row, after Vim's `$`.
+    RowEnd,
+}
+
+/// Valid while the selection and text are those the last motion left.
+#[derive(Clone, Debug)]
+struct VerticalGoals {
+    buffer_revision: u64,
+    selection_revision: u64,
+    goals: Vec<(crate::text::Offset, VerticalGoal)>,
+}
+
+/// One of an operator's row ranges, and the column its operand starts at.
+#[derive(Clone, Copy, Debug)]
+struct OperandRows {
+    first: usize,
+    last: usize,
+    column: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pane {
     /// A paused binding belongs to this pane, never to the next focused view.
@@ -582,6 +607,11 @@ pub struct Pane {
     /// Coordinate mapping through a text transaction deliberately does not
     /// bump this revision.
     selection_revision: u64,
+    /// The columns `j` and `k` return to on a row long enough for them.
+    vertical_goals: Option<VerticalGoals>,
+    /// The rows an operator takes. `selection-collapse-start` goes to their
+    /// columns while they are still selected.
+    operand_rows: Vec<OperandRows>,
     /// Monotonic source binding, independent of selection and scroll changes.
     pub(crate) binding_generation: u64,
     pub scroll_row: usize,
@@ -640,6 +670,8 @@ impl Pane {
             markdown_origin: None,
             selection_semantics: SelectionSemantics::Runyte,
             selection_revision: 0,
+            vertical_goals: None,
+            operand_rows: Vec::new(),
             binding_generation: 0,
             scroll_row: 0,
             scroll_wrap: 0,
@@ -1219,6 +1251,7 @@ enum Motion {
     NextParagraph,
     PreviousParagraph,
     FirstNonWhitespace,
+    FirstNonBlank,
     PageUp,
     PageDown,
     HalfPageUp,
@@ -3148,6 +3181,7 @@ pub struct App {
     visual_block: Option<visual_block::BlockState>,
     /// A motion is running against the rectangle's corner alone.
     block_motion: bool,
+    last_paste: Option<editing::LastPaste>,
     /// An Insert or Replace session whose end has not set `gi`'s mark yet.
     insert_mark_pending: bool,
     /// Replication owed to a block's other rows when Insert ends.
@@ -4102,6 +4136,7 @@ impl App {
             counted_insert: None,
             visual_block: None,
             block_motion: false,
+            last_paste: None,
             insert_mark_pending: false,
             block_insert: None,
             counted_insert_replay: None,

@@ -13,13 +13,14 @@ use crate::word_class::{self, WordClass};
 use super::{
     App, Assoc, BTreeMap, Buffer, Change, DelimiterPair, DirectoryRegister, HashMap, HashSet,
     HistoryReset, Jump, JumpLabels, KeyCode, KeyStroke, LanguageId, ListAction, ListPicker, Mode,
-    Modifiers, Motion, Offset, Outline, Pane, PickerItem, Press, Range, Regex, Register, Result,
-    SearchSelectionPresentation, Selection, SelectionSemantics, ShrinkResult, SyntaxError,
-    SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform, TerminalId,
-    TextObjectPart, Transaction, TransferMode, WordMotionEnd, WordTarget, buffer_language,
-    column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
-    is_single_cell, merged_line_spans, move_offset, move_offset_projected, navigate_text_object,
-    outline_item_detail, outline_status, project_visible_rows, select_delimiter,
+    Modifiers, Motion, Offset, OperandRows, Outline, Pane, PickerItem, Press, Range, Regex,
+    Register, Result, SearchSelectionPresentation, Selection, SelectionSemantics, ShrinkResult,
+    SyntaxError, SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform,
+    TerminalId, TextObjectPart, Transaction, TransferMode, VerticalGoal, VerticalGoals,
+    WordMotionEnd, WordTarget, buffer_language, column_at_visual_column, fold_degradation_suffix,
+    insert_word_back, insert_word_forward, is_single_cell, merged_line_spans, move_offset,
+    move_offset_projected, navigate_text_object, next_visible_row, outline_item_detail,
+    outline_status, previous_visible_row, project_visible_rows, select_delimiter,
     select_text_object, select_word_motion, syntax_object_label, syntax_object_part_label,
     text_object, trailing_whitespace_changes, transform_selection, visual_column,
     without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
@@ -702,12 +703,14 @@ impl App {
     }
 
     /// Moves to the end of the row, or with a count to the end of the row
-    /// that many rows down, this one included. A caret on the last row cannot
-    /// go down: it stays, or is dropped when the motion would extend it. When
-    /// no caret can go down, the motion fails, as in Vim.
+    /// that many rows down, this one included. Vertical motions after it stay
+    /// at row ends. A caret on the last row cannot go down: it stays, or is
+    /// dropped when the motion would extend it. When no caret can go down, the
+    /// motion fails, as in Vim.
     pub(super) fn move_line_end_down(&mut self, count: usize) {
         if count <= 1 {
             self.motion(Motion::LineEnd);
+            self.keep_row_ends();
             return;
         }
         self.counted_insert = None;
@@ -746,6 +749,7 @@ impl App {
         let pane = self.active_mut();
         pane.preserve_scroll = false;
         pane.replace_selection(Selection::new(ranges, primary));
+        self.keep_row_ends();
         self.reveal_active_selection_from_folds();
     }
 
@@ -946,32 +950,73 @@ impl App {
         let last_caret_row = self
             .last_caret_row(buffer)
             .max(self.block_motion_last_row().unwrap_or(0));
+        let vertical = matches!(
+            motion,
+            Motion::Up
+                | Motion::Down
+                | Motion::PageUp
+                | Motion::PageDown
+                | Motion::HalfPageUp
+                | Motion::HalfPageDown
+        );
+        let kept = self.panes[&pane_id]
+            .vertical_goals
+            .as_ref()
+            .filter(|kept| {
+                vertical
+                    && kept.buffer_revision == buffer.revision()
+                    && kept.selection_revision == self.panes[&pane_id].selection_revision
+            })
+            .map_or(&[][..], |kept| &kept.goals);
+        let column = |offset| {
+            super::movement::vertical_column(buffer, offset, wrap_width, tab_width, soft_wrap)
+        };
+        let projected = |offset, column, last_row| {
+            move_offset_projected(
+                buffer,
+                offset,
+                motion,
+                (viewport_height, scroll_row, scroll_wrap),
+                wrap_width,
+                tab_width,
+                soft_wrap,
+                &folds,
+                diff,
+                last_row,
+                column,
+            )
+        };
+        let row_end = |row| buffer.row_end_offset(row, false);
+        let mut goals = Vec::new();
         let selection = self.panes[&pane_id].selection.transform(|range| {
             let last_row = last_caret_row.max(buffer.offset_to_row(range.to()));
-            let head = if matches!(
+            let head = if vertical {
+                let goal = kept
+                    .binary_search_by_key(&range.head, |(head, _)| *head)
+                    .map_or_else(
+                        |_| VerticalGoal::Column(column(range.head)),
+                        |index| kept[index].1,
+                    );
+                let row = buffer.offset_to_row(range.head);
+                let head = match (goal, motion) {
+                    (VerticalGoal::Column(column), _) => projected(range.head, column, last_row),
+                    (VerticalGoal::RowEnd, Motion::Up) => {
+                        row_end(previous_visible_row(&folds, row))
+                    }
+                    (VerticalGoal::RowEnd, Motion::Down) => {
+                        row_end(next_visible_row(&folds, row, last_row))
+                    }
+                    (VerticalGoal::RowEnd, _) => {
+                        row_end(buffer.offset_to_row(projected(range.head, 0, last_row)))
+                    }
+                };
+                goals.push((head, goal));
+                head
+            } else if matches!(
                 motion,
-                Motion::Up
-                    | Motion::Down
-                    | Motion::PageUp
-                    | Motion::PageDown
-                    | Motion::HalfPageUp
-                    | Motion::HalfPageDown
-                    | Motion::WindowTop
-                    | Motion::WindowCenter
-                    | Motion::WindowBottom
+                Motion::WindowTop | Motion::WindowCenter | Motion::WindowBottom
             ) {
-                move_offset_projected(
-                    buffer,
-                    range.head,
-                    motion,
-                    (viewport_height, scroll_row, scroll_wrap),
-                    wrap_width,
-                    tab_width,
-                    soft_wrap,
-                    &folds,
-                    diff,
-                    last_row,
-                )
+                projected(range.head, column(range.head), last_row)
             } else {
                 let head = move_offset(buffer, range.head, motion, viewport_height, scroll_row);
                 if buffer.offset_to_row(head) > last_row {
@@ -986,11 +1031,30 @@ impl App {
                 Range::point(head)
             }
         });
-        self.panes
-            .get_mut(&pane_id)
-            .unwrap()
-            .replace_selection(selection);
+        goals.sort_unstable_by_key(|(head, _)| *head);
+        let buffer_revision = buffer.revision();
+        let pane = self.panes.get_mut(&pane_id).unwrap();
+        pane.replace_selection(selection);
+        pane.vertical_goals = vertical.then_some(VerticalGoals {
+            buffer_revision,
+            selection_revision: pane.selection_revision,
+            goals,
+        });
         self.reveal_active_selection_from_folds();
+    }
+
+    /// Makes the next vertical motions follow the row ends the carets are on.
+    fn keep_row_ends(&mut self) {
+        let buffer_revision = self.active_buffer().revision();
+        let pane = self.active_mut();
+        let ranges = pane.selection.ranges().iter();
+        pane.vertical_goals = Some(VerticalGoals {
+            buffer_revision,
+            selection_revision: pane.selection_revision,
+            goals: ranges
+                .map(|range| (range.head, VerticalGoal::RowEnd))
+                .collect(),
+        });
     }
 
     pub(super) fn goto_document_line(&mut self, one_based: Option<usize>) {
@@ -2478,9 +2542,27 @@ impl App {
             })
             .collect();
         let selection = Selection::new(ranges, primary).with_extent(SelectionExtent::Linewise);
+        // Vim's operator starts where its motion or its caret does.
+        let operand_rows = selection
+            .ranges()
+            .iter()
+            .map(|rows| {
+                let first = buffer.offset_to_row(rows.from());
+                let starts = original.ranges().iter().map(|range| range.from());
+                OperandRows {
+                    first,
+                    last: buffer.offset_to_row(rows.to()),
+                    column: starts
+                        .map(|from| buffer.position_of(from))
+                        .find(|start| start.row >= first)
+                        .map_or(0, |start| start.col),
+                }
+            })
+            .collect();
         let pane = self.active_mut();
         pane.replace_selection(selection);
         pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        pane.operand_rows = operand_rows;
         self.grammar.note_binding_effect();
     }
 
@@ -2541,10 +2623,31 @@ impl App {
 
     pub(super) fn collapse_selection_raw(&mut self, start: bool) {
         self.line_select = None;
-        let selection = self
-            .active()
-            .selection
-            .transform(|range| Range::point(if start { range.from() } else { range.head }));
+        let operand = std::mem::take(&mut self.active_mut().operand_rows);
+        let pane = self.active();
+        let buffer = self.active_buffer();
+        let ranges = pane.selection.ranges();
+        let operand = operand
+            .iter()
+            .zip(ranges)
+            .all(|(rows, range)| {
+                rows.first == buffer.offset_to_row(range.from())
+                    && rows.last == buffer.offset_to_row(range.to())
+            })
+            .then_some(operand)
+            .filter(|rows| start && pane.selection.is_linewise() && rows.len() == ranges.len());
+        let mut columns = operand.iter().flatten().map(|rows| rows.column);
+        let selection = pane.selection.transform(|range| {
+            Range::point(match columns.next() {
+                Some(column) => {
+                    let row = buffer.offset_to_row(range.from());
+                    let column = column.min(buffer.line_len(row));
+                    buffer.clamp_offset(buffer.line_to_offset(row) + column, false)
+                }
+                None if start => range.from(),
+                None => range.head,
+            })
+        });
         self.active_mut().replace_selection(selection);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
@@ -3666,12 +3769,73 @@ impl App {
     /// nothing in the result, since only the whitespace against a removed break
     /// is touched; it is what lets overlapping row runs from several cursors be
     /// merged into one change instead of conflicting.
-    ///
-    /// There a count is the number of rows to join, two at least.
+    pub(super) fn join_lines(&mut self) {
+        let buffer = self.active_buffer();
+        let changes = self
+            .joined_rows(1)
+            .into_iter()
+            .filter_map(|(first, last)| {
+                let from = buffer.line_to_offset(first);
+                let to = buffer.line_to_offset(last) + buffer.line_len(last);
+                let original = buffer.slice(from, to);
+                let joined = crate::wrap::join_lines_with_space(&unpaired(buffer, &original));
+                (joined != original).then(|| Change::new(from, to, joined))
+            })
+            .collect();
+        if self.edit(Transaction::new(changes)) {
+            self.status("joined the lines");
+        } else {
+            self.note_change_refused();
+            self.status("no line below to join");
+        }
+    }
+
+    /// Vim's `J`: as `join_lines`, with a count as the number of rows to join
+    /// where the selection is within one row, blanks at the end of a row kept,
+    /// and each caret left where the last row was joined.
+    pub(super) fn join_lines_down(&mut self, count: usize) {
+        let buffer = self.active_buffer();
+        let runs = self.joined_rows(count);
+        let joins: Vec<Vec<Change>> = runs
+            .iter()
+            .map(|&(first, last)| vim_join(buffer, first, last))
+            .collect();
+        let transaction = Transaction::new(joins.iter().flatten().cloned().collect());
+        let selection = self.active().selection.transform(|range| {
+            let row = buffer.offset_to_row(range.from());
+            let run = runs.partition_point(|(_, last)| *last < row);
+            let joined = runs.get(run).is_some_and(|(first, _)| *first <= row);
+            match joined.then(|| joins[run].last()).flatten() {
+                Some(join) => Range::point(transaction.map_offset(join.from, Assoc::Before)),
+                None => range.map(&transaction),
+            }
+        });
+        if !self.edit(transaction) {
+            self.note_change_refused();
+            self.status("no line below to join");
+            return;
+        }
+        let buffer = self.active_buffer();
+        let selection = selection.transform(|range| {
+            if range.is_empty() {
+                Range::point(buffer.clamp_offset(range.head, false))
+            } else {
+                range
+            }
+        });
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        self.status("joined the lines");
+    }
+
+    /// The runs of rows a join takes: those each selection touches, or where
+    /// that is one row, `count` rows from it, two at least. Runs that share a
+    /// row are one run.
     ///
     /// The empty row after a final line terminator is not a row to pull up:
     /// joining it would take the file's last newline away.
-    pub(super) fn join_lines(&mut self, count: usize) {
+    fn joined_rows(&self, count: usize) -> Vec<(usize, usize)> {
         let below = count.max(2) - 1;
         let buffer = self.active_buffer();
         let half_open = self.active().selection_semantics().is_half_open();
@@ -3718,22 +3882,7 @@ impl App {
                 _ => merged.push((first, last)),
             }
         }
-        let changes = merged
-            .into_iter()
-            .filter_map(|(first, last)| {
-                let from = buffer.line_to_offset(first);
-                let to = buffer.line_to_offset(last) + buffer.line_len(last);
-                let original = buffer.slice(from, to);
-                let joined = crate::wrap::join_lines_with_space(&unpaired(buffer, &original));
-                (joined != original).then(|| Change::new(from, to, joined))
-            })
-            .collect();
-        if self.edit(Transaction::new(changes)) {
-            self.status("joined the lines");
-        } else {
-            self.note_change_refused();
-            self.status("no line below to join");
-        }
+        merged
     }
 
     /// Aligns the columns of the table each selection covers.
@@ -4831,6 +4980,7 @@ impl App {
     }
 
     pub(super) fn paste_count(&mut self, paste: Paste, linewise_extent: bool, count: usize) {
+        self.last_paste = None;
         let register = self.read_selected_register();
         if register.text.is_empty() {
             self.sequence_halted = true;
@@ -4875,6 +5025,40 @@ impl App {
             return;
         };
         self.paste_register(&register, Paste::AfterOrReplace, linewise_extent);
+    }
+
+    /// Moves each caret to where Vim's `p` leaves it: the first non-blank of
+    /// the first row for rows, the last character for text within a row, and
+    /// the first one for other text.
+    pub(super) fn move_to_pasted_text(&mut self) {
+        let paste = self.last_paste.take();
+        let buffer = self.active_buffer();
+        let Some(paste) = paste.filter(|paste| {
+            paste.pane == self.active_pane
+                && paste.buffer == self.active().buffer
+                && paste.revision == buffer.revision()
+        }) else {
+            return;
+        };
+        let last = buffer.len_chars();
+        let ranges = paste
+            .puts
+            .iter()
+            .map(|put| {
+                let from = (put.from + put.lead).min(last);
+                Range::point(if put.rows {
+                    super::movement::first_non_blank(buffer, buffer.offset_to_row(from))
+                } else if put.several_rows || put.len == 0 {
+                    buffer.clamp_offset(from, false)
+                } else {
+                    buffer.grapheme_floor((from + put.len - 1).min(last))
+                })
+            })
+            .collect();
+        let primary = self.active().selection.primary_index();
+        let pane = self.active_mut();
+        pane.replace_selection(Selection::new(ranges, primary));
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     /// Counted paste expands once, before choosing each range's insertion or
@@ -5066,6 +5250,24 @@ impl App {
             })
             .collect();
 
+        let pasted_len = clipboard.chars().count();
+        let puts: Vec<Put> = spans
+            .iter()
+            .map(|(from, _, text, replace)| {
+                let len = text.chars().count();
+                Put {
+                    from: *from,
+                    lead: if *replace { 0 } else { len - pasted_len },
+                    len,
+                    rows: if *replace {
+                        line_selection
+                    } else {
+                        register.linewise
+                    },
+                    several_rows: text.contains('\n'),
+                }
+            })
+            .collect();
         // An empty final line has no text to span, so keep the replacement
         // decision separately from the transaction's offsets.
         let replaced: Vec<Option<Offset>> = spans
@@ -5158,7 +5360,20 @@ impl App {
             self.buffers[buffer_id].decide_line_ending(ending);
         }
         let panes = self.panes_on_text_rows(buffer_id);
+        let puts: Vec<Put> = puts
+            .into_iter()
+            .map(|put| Put {
+                from: transaction.map_offset(put.from, Assoc::Before),
+                ..put
+            })
+            .collect();
         if self.edit(transaction) {
+            self.last_paste = Some(LastPaste {
+                pane: self.active_pane,
+                buffer: buffer_id,
+                revision: self.buffers[buffer_id].revision(),
+                puts,
+            });
             let buffer = &self.buffers[buffer_id];
             let ranges = pasted
                 .into_iter()
@@ -5403,6 +5618,61 @@ fn trim_final_line_terminator(text: &mut String, literal_returns: bool) {
             text.pop();
         }
     }
+}
+
+/// The changes that join rows `first` to `last` as Vim's `J` does.
+///
+/// A row keeps the blanks it ends with, and the one below loses those it starts
+/// with. A space goes between them unless the first is empty or ends in a
+/// blank, or the second is empty or starts with `)`.
+fn vim_join(buffer: &Buffer, first: usize, last: usize) -> Vec<Change> {
+    let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+    let mut changes: Vec<Change> = Vec::new();
+    let mut spaced = false;
+    for row in first..=last {
+        let mut start = buffer.line_to_offset(row);
+        let end = buffer.row_end_offset(row, true);
+        if row > first {
+            let from = buffer.row_end_offset(row - 1, true);
+            while start < end && blank(start) {
+                start += 1;
+            }
+            let space = spaced && start < end && buffer.char_at(start) != Some(')');
+            let text = if space { " " } else { "" };
+            match changes.last_mut() {
+                // The row above added no text.
+                Some(previous) if previous.to == from => {
+                    *previous = Change::new(previous.from, start, text);
+                }
+                _ => changes.push(Change::new(from, start, text)),
+            }
+        }
+        if start < end {
+            spaced = !blank(end - 1);
+        }
+    }
+    changes
+}
+
+/// What the last paste put in, for `move-to-pasted-text`.
+#[derive(Clone, Debug)]
+pub(super) struct LastPaste {
+    pane: usize,
+    buffer: usize,
+    revision: u64,
+    puts: Vec<Put>,
+}
+
+/// One paste's text in the buffer.
+#[derive(Clone, Copy, Debug)]
+struct Put {
+    from: Offset,
+    /// Characters before the pasted rows: the break that ends the row above.
+    lead: usize,
+    len: usize,
+    /// It was pasted as whole rows.
+    rows: bool,
+    several_rows: bool,
 }
 
 /// The range covering `len` characters just pasted at `start`.

@@ -266,6 +266,7 @@ const TERMINAL: &[C] = &[
     C::MoveDown,
     C::MoveFileEnd,
     C::MoveFileStart,
+    C::MoveFirstNonBlank,
     C::MoveFirstNonWhitespace,
     C::MoveLeft,
     C::MoveLeftOnLine,

@@ -667,6 +667,8 @@ editor_commands! {
         "move-first-non-whitespace",
         "Move to first non-whitespace character"
     ),
+    MoveFirstNonBlank => ("move-first-non-blank", "Move to the line's first non-blank character, or its last character"),
+    MoveToPastedText => ("move-to-pasted-text", "Move to the text the last paste put in"),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
     MoveLastLine => ("move-last-line", "Move to the last document line"),
@@ -1388,6 +1390,8 @@ impl EditorCommand {
             | Self::MoveLineEnd
             | Self::MoveLineEndDown
             | Self::MoveFirstNonWhitespace
+            | Self::MoveFirstNonBlank
+            | Self::MoveToPastedText
             | Self::MoveFileStart
             | Self::MoveFileEnd
             | Self::MoveLastLine

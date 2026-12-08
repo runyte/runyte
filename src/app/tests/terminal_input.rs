@@ -614,6 +614,7 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::MoveDown,
         C::MoveFileEnd,
         C::MoveFileStart,
+        C::MoveFirstNonBlank,
         C::MoveFirstNonWhitespace,
         C::MoveLeft,
         C::MoveLeftOnLine,

@@ -142,7 +142,7 @@ fn tree_motion_options_are_rejected_in_the_reachable_view() {
 
 #[test]
 fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
-    let section = serde_yaml::from_str("bind: {normal: {F6: [{if: {buffer-type: text}, then: [{if: selection-has-text, then: [yank], else: []}], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]}}").unwrap();
+    let section = serde_yaml::from_str("bind: {normal: {F6: [{if: {buffer-type: text}, then: [{if: selection-has-text, then: [yank], else: []}], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: selection-linewise, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]}}").unwrap();
     let compiled = configured::compile(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let key = KeySequence::parse("F6").unwrap();

@@ -110,6 +110,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MoveFirstNonWhitespace
+        | C::MoveFirstNonBlank
         | C::KeepPrimarySelection
         | C::RemovePrimarySelection
         | C::CopySelectionDown
@@ -548,14 +549,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectAll | C::CollapseSelection | C::SelectLinesForDelete => ActionPolicy {
-            global_binding_modes: NORMAL_SELECT,
-            effects: &[Selection],
-            count: CountBehavior::Reject,
-            operands: OperandArity::Zero,
-            requires_writable_buffer: false,
-            buffer_mutation: BufferMutation::Unchanged,
-        },
+        C::SelectAll | C::CollapseSelection | C::SelectLinesForDelete | C::MoveToPastedText => {
+            ActionPolicy {
+                global_binding_modes: NORMAL_SELECT,
+                effects: &[Selection],
+                count: CountBehavior::Reject,
+                operands: OperandArity::Zero,
+                requires_writable_buffer: false,
+                buffer_mutation: BufferMutation::Unchanged,
+            }
+        }
         C::FlipSelection | C::SplitSelectionAtLineEnds | C::SplitSelectionAtLineStarts => {
             ActionPolicy {
                 global_binding_modes: NORMAL_SELECT,

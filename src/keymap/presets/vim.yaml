@@ -52,42 +52,48 @@ modes:
   delete-pending:
     inherits: operator-pending
     display-name: d
-    after-each: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+    # A cut of whole rows leaves the cursor on the first non-blank of the row
+    # that takes their place.
+    after-each:
+      - if: selection-linewise
+        then: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
+        else: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
   change-pending:
     inherits: operator-pending
     display-name: c
-    after-each: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+    after-each: [{action: cut-selection-or-lines-for-change, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: insert}]
   yank-pending:
     inherits: operator-pending
     display-name: y
-    # Vim leaves the cursor at the start of what was yanked.
-    after-each: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
+    # Vim leaves the cursor at the start of what was yanked. For rows that is
+    # where the motion reached or began, not the first column.
+    after-each: [yank, selection-collapse-start, {action: mode-enter, arg: normal}]
   reindent-pending:
     inherits: operator-pending
     display-name: =
-    after-each: [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: reindent, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
   # A count is the motion's or object's, so a shift by an operator is one level
   # even when the operand ignores it: 2>ip. Visual's count is the levels: V2>.
   indent-pending:
     inherits: operator-pending
     display-name: '>'
-    after-each: [{action: indent, count: none, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: indent, count: none, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
   unindent-pending:
     inherits: operator-pending
     display-name: '<'
-    after-each: [{action: unindent, count: none, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+    after-each: [{action: unindent, count: none, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
   case-pending:
     inherits: operator-pending
     display-name: g~
-    after-each: [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: toggle-case, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
   lowercase-pending:
     inherits: operator-pending
     display-name: gu
-    after-each: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: lowercase, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
   uppercase-pending:
     inherits: operator-pending
     display-name: gU
-    after-each: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+    after-each: [{action: uppercase, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
   insert: {display-name: INSERT, insert-exit-previous: true}
   replace: {display-name: REPLACE}
 
@@ -260,33 +266,34 @@ keys:
 
       # Single-key edits
       x: cut-characters
-      X: [{action: move-left-on-line, extend: true, exclusive: true}, cut-selection, selection-collapse]
+      X: [{action: move-left-on-line, extend: true, exclusive: true}, {action: cut-selection, continue-on-failure: true}, selection-collapse]
       s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       S:
         - select-lines-for-operator
-        - cut-selection-or-lines-for-change
-        - {action: mode-enter, arg: insert}
+        - {action: cut-selection-or-lines-for-change, continue-on-failure: true}
         - selection-collapse-start
+        - {action: mode-enter, arg: insert}
       # The second step takes the row's last character, or nothing on an
       # empty row. With a count, D may take whole rows.
       D:
         - {action: move-line-end-down, extend: true}
         - {action: move-right-on-line, extend: true, exclusive: true, count: none}
         - select-lines-for-delete
-        - cut-selection
-        - selection-collapse
+        - if: selection-linewise
+          then: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, move-first-non-blank]
+          else: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start]
       C:
         - {action: move-line-end-down, extend: true}
         - {action: move-right-on-line, extend: true, exclusive: true, count: none}
-        - cut-selection-for-change
-        - {action: mode-enter, arg: insert}
+        - {action: cut-selection-for-change, continue-on-failure: true}
         - selection-collapse-start
+        - {action: mode-enter, arg: insert}
       Y: yank-lines
       r: replace-characters
       J: join-lines-down
       '~': toggle-case-characters
-      p: [paste-after, selection-collapse]
-      P: [paste-before, selection-collapse]
+      p: [paste-after, selection-collapse, move-to-pasted-text]
+      P: [paste-before, selection-collapse, move-to-pasted-text]
       u: undo
       Ctrl-r: redo
       '.': repeat-last-change-command
@@ -343,16 +350,16 @@ keys:
       c: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       s: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
       y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
-      '=': [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
-      '>': [{action: indent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
-      '<': [{action: unindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      '=': [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+      '>': [{action: indent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+      '<': [{action: unindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
       '~': [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
       u: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
       U: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
-      J: [join-lines, {action: mode-enter, arg: normal}, selection-collapse]
+      J: [{action: join-lines-down, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
-      p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
-      P: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse]
+      p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse, move-to-pasted-text]
+      P: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse, move-to-pasted-text]
       '"': {action: register-select, keep-count: true}
       Ctrl-a: [number-increment, {action: mode-enter, arg: normal}, selection-collapse]
       Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}, selection-collapse]
@@ -365,8 +372,17 @@ keys:
       V: [{action: mode-enter, arg: normal}, selection-collapse]
       Ctrl-\: [{action: mode-enter, arg: normal}, selection-collapse]
       Ctrl-4: [{action: mode-enter, arg: normal}, selection-collapse]
-      Y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
-      # Vim leaves the cursor in the first row's first column.
+      d: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse, move-first-non-blank]
+      x: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse, move-first-non-blank]
+      # Vim leaves the cursor in the first row's first column, or in its own
+      # place when it is in a row above the one Visual started in. After the
+      # flip the head is where Visual started, and goes to that row's start.
+      y: [yank, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      Y: [yank, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      '~': [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      u: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      U: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      # Here it is always the first column.
       r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start, move-line-start]
 
     # ── Visual-block. Motions move the active corner of a rectangle of
@@ -396,8 +412,8 @@ keys:
       U: block-uppercase
       '>': block-indent
       '<': block-unindent
-      J: [{action: mode-enter, arg: select}, join-lines, {action: mode-enter, arg: normal}, selection-collapse]
-      '=': [{action: mode-enter, arg: visual-line}, {action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      J: [{action: mode-enter, arg: select}, {action: join-lines-down, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
+      '=': [{action: mode-enter, arg: visual-line}, {action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
 
     # ── Operator-pending. j, k, G and gg are linewise under an operator, so
     #    dj deletes two whole lines and dG deletes to the end of the file.
@@ -417,13 +433,13 @@ keys:
       k: select-lines-up-for-operator
       Down: select-lines-down-for-operator
       Up: select-lines-up-for-operator
-      # select-line-up only widens the motion's range to whole rows. select-line
-      # would add a row to a range that already covers whole rows.
-      G: [{action: move-last-line, extend: true}, {action: select-line-up, count: none}]
-      g g: [{action: move-file-start, extend: true}, {action: select-line-up, count: none}]
-      H: [{action: goto-window-top, extend: true}, {action: select-line-up, count: none}]
-      M: [{action: goto-window-center, extend: true}, {action: select-line-up, count: none}]
-      L: [{action: goto-window-bottom, extend: true}, {action: select-line-up, count: none}]
+      # Here select-lines-for-operator only widens the motion's range to whole
+      # rows, as it does with no count.
+      G: [{action: move-last-line, extend: true}, {action: select-lines-for-operator, count: none}]
+      g g: [{action: move-file-start, extend: true}, {action: select-lines-for-operator, count: none}]
+      H: [{action: goto-window-top, extend: true}, {action: select-lines-for-operator, count: none}]
+      M: [{action: goto-window-center, extend: true}, {action: select-lines-for-operator, count: none}]
+      L: [{action: goto-window-bottom, extend: true}, {action: select-lines-for-operator, count: none}]
       ";": {action: repeat-find, exclusive: backward}
       ",": {action: repeat-find-reverse, exclusive: backward}
       # An h or l that cannot move is an empty operand: dh at a row's first
@@ -468,15 +484,16 @@ keys:
       '>': select-lines-for-operator
     unindent-pending:
       '<': select-lines-for-operator
+    # A doubled case change goes back to the row's first non-blank.
     lowercase-pending:
-      u: select-lines-for-operator
-      g u: select-lines-for-operator
+      u: [move-first-non-blank, select-lines-for-operator]
+      g u: [move-first-non-blank, select-lines-for-operator]
     uppercase-pending:
-      U: select-lines-for-operator
-      g U: select-lines-for-operator
+      U: [move-first-non-blank, select-lines-for-operator]
+      g U: [move-first-non-blank, select-lines-for-operator]
     case-pending:
-      '~': select-lines-for-operator
-      g ~: select-lines-for-operator
+      '~': [move-first-non-blank, select-lines-for-operator]
+      g ~: [move-first-non-blank, select-lines-for-operator]
 
     # ── The directory tree keeps its own d, v, hjkl, gg and G. It cannot
     #    extend a selection or run an operator, so these Vim keys are removed.

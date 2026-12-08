@@ -342,6 +342,7 @@ impl EditorCommand {
                 | Self::MoveRightOnLine
                 | Self::MoveLineStart
                 | Self::MoveFirstNonWhitespace
+                | Self::MoveFirstNonBlank
         )
     }
 
@@ -412,6 +413,7 @@ impl EditorCommand {
                     | EditorCommand::MoveLineEnd
                     | EditorCommand::MoveLineEndDown
                     | EditorCommand::MoveFirstNonWhitespace
+                    | EditorCommand::MoveFirstNonBlank
                     | EditorCommand::MoveFileStart
                     | EditorCommand::MoveLastLine
                     | EditorCommand::MoveFileEnd

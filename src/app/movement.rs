@@ -1144,6 +1144,23 @@ pub(super) fn operative_span(buffer: &Buffer, range: &Range) -> (Offset, Offset)
     (from, buffer.next_grapheme(to).min(row_end).max(from))
 }
 
+/// The column of a caret that vertical motions keep: a screen column where
+/// rows are wrapped.
+pub(super) fn vertical_column(
+    buffer: &Buffer,
+    offset: Offset,
+    width: usize,
+    tab_width: usize,
+    soft_wrap: bool,
+) -> usize {
+    let position = buffer.position_of(offset);
+    if soft_wrap {
+        crate::wrap::line_screen_column(buffer, position.row, position.col, width, tab_width)
+    } else {
+        position.col
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn move_offset_projected(
     buffer: &Buffer,
@@ -1156,14 +1173,10 @@ pub(super) fn move_offset_projected(
     folds: &[ResolvedFold],
     diff: Option<DiffProjection<'_>>,
     last_row: usize,
+    desired: usize,
 ) -> Offset {
     let (viewport_height, scroll_row, scroll_wrap) = viewport;
     let position = buffer.position_of(offset);
-    let desired = if soft_wrap {
-        crate::wrap::line_screen_column(buffer, position.row, position.col, width, tab_width)
-    } else {
-        position.col
-    };
     let move_once = |position: Position, down: bool| {
         let current = if soft_wrap {
             crate::wrap::line_segment_index(buffer, position.row, position.col, width, tab_width)
@@ -1392,6 +1405,7 @@ fn move_offset_unsnapped(
         Motion::PreviousParagraphBoundary => paragraph_boundary(buffer, offset, false),
         Motion::NextParagraph => next_paragraph(buffer, offset),
         Motion::PreviousParagraph => previous_paragraph(buffer, offset),
+        Motion::FirstNonBlank => first_non_blank(buffer, position.row),
         Motion::FirstNonWhitespace => {
             let column = buffer
                 .line_string(position.row)
