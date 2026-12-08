@@ -1056,20 +1056,18 @@ async fn a_line_written_with_enter_is_submitted_once_written_but_never_while_the
     prompts.finished(&mut host, terminal, &enter, "stale").await;
     prompts.idle(&mut host, Duration::from_millis(300)).await;
     assert!(!prompts.text(terminal).contains("run the tests"));
-    // The person's own Enter then submits the line they were typing, in one
-    // piece: an Enter of the agent's, however slow the shell was to show it,
-    // would have ended that line before the `y`.
-    host.app
-        .terminals
-        .get_mut(terminal)
-        .unwrap()
-        .send_key(KeyStroke::plain(KeyCode::Enter));
-    prompts.wait(&mut host, terminal, "y;").await;
+    // The person types on and presses their own Enter, which submits their
+    // line in one piece: an Enter of the agent's, however slow the shell was
+    // to show it, would have ended that line before the `z`.
+    for key in [KeyStroke::char('z'), KeyStroke::plain(KeyCode::Enter)] {
+        host.app.terminals.get_mut(terminal).unwrap().send_key(key);
+    }
+    prompts.wait(&mut host, terminal, "z;").await;
     let text = prompts.text(terminal);
     let submitted = text.split("SUBMITTED:").skip(1).collect::<Vec<_>>();
     assert_eq!(submitted.len(), 2, "{text:?}");
     assert!(
-        submitted[1].starts_with('x') && submitted[1].ends_with("y;"),
+        submitted[1].starts_with('x') && submitted[1].ends_with("yz;"),
         "{text:?}"
     );
     host.app.terminals.close(terminal);
