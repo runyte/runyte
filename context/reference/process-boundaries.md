@@ -259,8 +259,10 @@ Private protocol version 105 lets `EditorDamage` carry an edit. Besides the
 changed rows and status, it holds the active buffer's revision, a pane's title
 when that changed, and every overlay when any of them changed. It still applies
 only to the exact frame it names. A change to the active buffer, mode, layout,
-viewport, a terminal, media or preview pane, or more than half of the rows is
-sent as a complete frame, as is anything replacing an undelivered one.
+viewport, window shortcuts, a terminal, media or preview pane, or more than half
+of the rows is sent as a complete frame, as is anything replacing an undelivered
+one. An input acknowledgment can overtake an older update; the client ignores an
+update no newer than the frame it shows.
 
 ## Choosing a tier
 

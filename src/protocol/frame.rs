@@ -205,28 +205,7 @@ pub struct EditorRowDamage {
 impl EditorDamageFrame {
     pub fn between(base: &HostFrame, next: &HostFrame) -> Option<Self> {
         if base.active_buffer != next.active_buffer
-            || base.editor.geometry != next.editor.geometry
-            || base.editor.theme != next.editor.theme
-            || base.editor.inactive_theme != next.editor.inactive_theme
-            || base.editor.terminal_theme_colors != next.editor.terminal_theme_colors
-            || base.editor.preview_theme_colors != next.editor.preview_theme_colors
-            || base.editor.focus != next.editor.focus
-            || base.editor.mode != next.editor.mode
-            || base.editor.session_strip != next.editor.session_strip
-            || base.editor.resize != next.editor.resize
-            || base.editor.pane_drop != next.editor.pane_drop
-            || base.editor.pointer_bindings != next.editor.pointer_bindings
-            || base.editor.window_bindings != next.editor.window_bindings
-            || base.editor.window_authored != next.editor.window_authored
-            || base.editor.window_guard != next.editor.window_guard
-            || base.editor.preview_bindings != next.editor.preview_bindings
-            || base.editor.preview_fallback != next.editor.preview_fallback
-            || base.editor.preview_source != next.editor.preview_source
-            || base.editor.preview_terminal != next.editor.preview_terminal
-            || base.editor.preview_structural != next.editor.preview_structural
-            || base.editor.preview_unavailable != next.editor.preview_unavailable
-            || base.editor.directory_tree != next.editor.directory_tree
-            || base.editor.panes.len() != next.editor.panes.len()
+            || !same_editor_shell(&base.editor, &next.editor)
         {
             return None;
         }
@@ -349,6 +328,59 @@ pub struct TerminalRowDamage {
     pub line_id: Option<u64>,
 }
 
+// Compare everything both updates leave alone outside the panes, which each
+// compares for itself. Both carry the status.
+// Destructure exhaustively so newly added fields cannot silently bypass fallback.
+fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
+    let EditorSnapshot {
+        geometry,
+        theme,
+        inactive_theme,
+        terminal_theme_colors,
+        preview_theme_colors,
+        focus,
+        mode,
+        session_strip,
+        resize,
+        pane_drop,
+        pointer_bindings,
+        window_bindings,
+        window_authored,
+        window_guard,
+        preview_bindings,
+        preview_fallback,
+        preview_source,
+        preview_terminal,
+        preview_structural,
+        preview_unavailable,
+        directory_tree,
+        panes,
+        status: _,
+    } = old;
+    geometry == &new.geometry
+        && theme == &new.theme
+        && inactive_theme == &new.inactive_theme
+        && terminal_theme_colors == &new.terminal_theme_colors
+        && preview_theme_colors == &new.preview_theme_colors
+        && focus == &new.focus
+        && mode == &new.mode
+        && session_strip == &new.session_strip
+        && resize == &new.resize
+        && pane_drop == &new.pane_drop
+        && pointer_bindings == &new.pointer_bindings
+        && window_bindings == &new.window_bindings
+        && window_authored == &new.window_authored
+        && window_guard == &new.window_guard
+        && preview_bindings == &new.preview_bindings
+        && preview_fallback == &new.preview_fallback
+        && preview_source == &new.preview_source
+        && preview_terminal == &new.preview_terminal
+        && preview_structural == &new.preview_structural
+        && preview_unavailable == &new.preview_unavailable
+        && directory_tree == &new.directory_tree
+        && panes.len() == new.panes.len()
+}
+
 // Compare what neither pane update carries, without cloning terminal grids or
 // document rows. Each update compares the excluded fields it does not carry.
 // Destructure exhaustively so newly added fields cannot silently bypass fallback.
@@ -422,28 +454,7 @@ impl TerminalDamageFrame {
         if base.active_buffer != next.active_buffer
             || base.active_revision != next.active_revision
             || base.overlays != next.overlays
-            || base.editor.geometry != next.editor.geometry
-            || base.editor.theme != next.editor.theme
-            || base.editor.inactive_theme != next.editor.inactive_theme
-            || base.editor.terminal_theme_colors != next.editor.terminal_theme_colors
-            || base.editor.preview_theme_colors != next.editor.preview_theme_colors
-            || base.editor.focus != next.editor.focus
-            || base.editor.mode != next.editor.mode
-            || base.editor.session_strip != next.editor.session_strip
-            || base.editor.resize != next.editor.resize
-            || base.editor.pane_drop != next.editor.pane_drop
-            || base.editor.pointer_bindings != next.editor.pointer_bindings
-            || base.editor.window_bindings != next.editor.window_bindings
-            || base.editor.window_authored != next.editor.window_authored
-            || base.editor.window_guard != next.editor.window_guard
-            || base.editor.preview_bindings != next.editor.preview_bindings
-            || base.editor.preview_fallback != next.editor.preview_fallback
-            || base.editor.preview_source != next.editor.preview_source
-            || base.editor.preview_terminal != next.editor.preview_terminal
-            || base.editor.preview_structural != next.editor.preview_structural
-            || base.editor.preview_unavailable != next.editor.preview_unavailable
-            || base.editor.directory_tree != next.editor.directory_tree
-            || base.editor.panes.len() != next.editor.panes.len()
+            || !same_editor_shell(&base.editor, &next.editor)
         {
             return None;
         }

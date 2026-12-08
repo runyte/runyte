@@ -3513,7 +3513,9 @@ async fn persistent_worktree_switch_detaches_to_a_new_root_without_retargeting_t
                 };
                 break decode_path(selector_bytes).unwrap();
             }
-            HostResponse::Frame { .. } => {}
+            HostResponse::Frame { .. }
+            | HostResponse::TerminalDamage { .. }
+            | HostResponse::EditorDamage { .. } => {}
             response => panic!("expected workspace switch, got {response:?}"),
         }
     };

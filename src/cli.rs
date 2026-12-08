@@ -5721,17 +5721,25 @@ async fn run_attached(
                     terminal.draw_host(&current_frame, color_depth)?;
                 }
                 Some(HostResponse::TerminalDamage { damage }) => {
-                    if apply_terminal_damage(&mut current_frame, &damage)? {
-                        terminal.draw_host(&current_frame, color_depth)?;
-                    } else {
-                        client.send(&ClientRequest::Resynchronize).await?;
+                    match apply_terminal_damage(&mut current_frame, &damage)? {
+                        DamageOutcome::Applied => {
+                            terminal.draw_host(&current_frame, color_depth)?;
+                        }
+                        DamageOutcome::Stale => {}
+                        DamageOutcome::Mismatched => {
+                            client.send(&ClientRequest::Resynchronize).await?;
+                        }
                     }
                 }
                 Some(HostResponse::EditorDamage { damage }) => {
-                    if apply_editor_damage(&mut current_frame, &damage)? {
-                        terminal.draw_host(&current_frame, color_depth)?;
-                    } else {
-                        client.send(&ClientRequest::Resynchronize).await?;
+                    match apply_editor_damage(&mut current_frame, &damage)? {
+                        DamageOutcome::Applied => {
+                            terminal.draw_host(&current_frame, color_depth)?;
+                        }
+                        DamageOutcome::Stale => {}
+                        DamageOutcome::Mismatched => {
+                            client.send(&ClientRequest::Resynchronize).await?;
+                        }
                     }
                 }
                 Some(HostResponse::WaitState {
@@ -5904,23 +5912,39 @@ async fn run_attached(
                         terminal.draw_host(&current_frame, color_depth)?;
                     }
                     Some(HostResponse::TerminalDamage { damage }) => {
-                        let applied = apply_terminal_damage(&mut current_frame, &damage)?;
+                        let outcome = apply_terminal_damage(&mut current_frame, &damage)?;
                         #[cfg(debug_assertions)]
-                        terminal_events.trace_received("terminal-damage", damage.id.get(), applied)?;
-                        if applied {
-                            terminal.draw_host(&current_frame, color_depth)?;
-                        } else {
-                            client.send(&ClientRequest::Resynchronize).await?;
+                        terminal_events.trace_received(
+                            "terminal-damage",
+                            damage.id.get(),
+                            outcome == DamageOutcome::Applied,
+                        )?;
+                        match outcome {
+                            DamageOutcome::Applied => {
+                                terminal.draw_host(&current_frame, color_depth)?;
+                            }
+                            DamageOutcome::Stale => {}
+                            DamageOutcome::Mismatched => {
+                                client.send(&ClientRequest::Resynchronize).await?;
+                            }
                         }
                     }
                     Some(HostResponse::EditorDamage { damage }) => {
-                        let applied = apply_editor_damage(&mut current_frame, &damage)?;
+                        let outcome = apply_editor_damage(&mut current_frame, &damage)?;
                         #[cfg(debug_assertions)]
-                        terminal_events.trace_received("editor-damage", damage.id.get(), applied)?;
-                        if applied {
-                            terminal.draw_host(&current_frame, color_depth)?;
-                        } else {
-                            client.send(&ClientRequest::Resynchronize).await?;
+                        terminal_events.trace_received(
+                            "editor-damage",
+                            damage.id.get(),
+                            outcome == DamageOutcome::Applied,
+                        )?;
+                        match outcome {
+                            DamageOutcome::Applied => {
+                                terminal.draw_host(&current_frame, color_depth)?;
+                            }
+                            DamageOutcome::Stale => {}
+                            DamageOutcome::Mismatched => {
+                                client.send(&ClientRequest::Resynchronize).await?;
+                            }
                         }
                     }
                     Some(HostResponse::WaitState { token, status, .. }) if Some(token) == wait_token => {
@@ -6115,34 +6139,51 @@ async fn recover_attached_wait_after_status_write(
     }
 }
 
+/// What an attached client did with one damage frame.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DamageOutcome {
+    Applied,
+    /// The frame being shown is at least as new. A host numbers its frames
+    /// upward, and a semantic reply carrying one can overtake the visual slot.
+    Stale,
+    /// It builds on a frame this client does not have.
+    Mismatched,
+}
+
 #[cfg(unix)]
 fn apply_terminal_damage(
     current: &mut crate::workspace::HostFrame,
     damage: &crate::protocol::TerminalDamageFrame,
-) -> Result<bool> {
-    let mut wire: crate::protocol::HostFrame = current.clone().into();
-    if !damage.apply(&mut wire) {
-        return Ok(false);
-    }
-    *current = wire
-        .try_into()
-        .map_err(|error: String| anyhow::anyhow!(error))?;
-    Ok(true)
+) -> Result<DamageOutcome> {
+    apply_damage(current, damage.id, |frame| damage.apply(frame))
 }
 
 #[cfg(unix)]
 fn apply_editor_damage(
     current: &mut crate::workspace::HostFrame,
     damage: &crate::protocol::EditorDamageFrame,
-) -> Result<bool> {
+) -> Result<DamageOutcome> {
+    apply_damage(current, damage.id, |frame| damage.apply(frame))
+}
+
+#[cfg(unix)]
+fn apply_damage(
+    current: &mut crate::workspace::HostFrame,
+    id: crate::protocol::FrameId,
+    apply: impl FnOnce(&mut crate::protocol::HostFrame) -> bool,
+) -> Result<DamageOutcome> {
+    if id.get() <= current.id.get() {
+        return Ok(DamageOutcome::Stale);
+    }
     let mut wire: crate::protocol::HostFrame = current.clone().into();
-    if !damage.apply(&mut wire) {
-        return Ok(false);
+    if !apply(&mut wire) {
+        return Ok(DamageOutcome::Mismatched);
     }
     *current = wire
         .try_into()
         .map_err(|error: String| anyhow::anyhow!(error))?;
-    Ok(true)
+    Ok(DamageOutcome::Applied)
 }
 
 /// What a `-a` from inside an integrated terminal asks the outer TUI to
@@ -9520,6 +9561,51 @@ mod tests {
         assert_eq!(notice.as_deref(), Some(message.as_str()));
 
         drop(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn damage_older_than_the_shown_frame_needs_no_resynchronization() {
+        use super::{DamageOutcome, apply_editor_damage};
+        use crate::protocol::EditorDamageFrame;
+
+        let mut host = WorkspaceHost::new(App::new(Config::default(), None).unwrap());
+        let mut prepare = || host.prepare_frame(crate::app::FrameGeometry::default());
+        let first = prepare();
+        let second = prepare();
+        let third = prepare();
+        let between = |base: &crate::workspace::HostFrame, next: &crate::workspace::HostFrame| {
+            EditorDamageFrame::between(&base.clone().into(), &next.clone().into()).unwrap()
+        };
+        let to_second = between(&first, &second);
+        let to_third = between(&second, &third);
+
+        // The normal order.
+        let mut current = first.clone();
+        assert_eq!(
+            apply_editor_damage(&mut current, &to_second).unwrap(),
+            DamageOutcome::Applied
+        );
+        assert_eq!(current.id, second.id);
+
+        // The third frame, or the second, came in an input acknowledgment that
+        // overtook this damage.
+        for shown in [&third, &second] {
+            let mut current = shown.clone();
+            assert_eq!(
+                apply_editor_damage(&mut current, &to_second).unwrap(),
+                DamageOutcome::Stale
+            );
+            assert_eq!(current.id, shown.id);
+        }
+
+        // Newer damage whose base never arrived still asks for a frame.
+        let mut current = first.clone();
+        assert_eq!(
+            apply_editor_damage(&mut current, &to_third).unwrap(),
+            DamageOutcome::Mismatched
+        );
+        assert_eq!(current.id, first.id);
     }
 
     #[cfg(unix)]
