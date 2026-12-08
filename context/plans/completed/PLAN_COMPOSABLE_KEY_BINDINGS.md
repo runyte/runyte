@@ -1342,6 +1342,14 @@ list executor as the point where these owners can become a full export. UI and
 pointer overrides retain their existing public syntax. Plugin registrations and
 bindings remain external and are excluded.
 
+Amendment (after 0.5, [#177](https://github.com/runyte/runyte/issues/177)): with
+decision 54's amendment these rows are exported in full, as `steps` and
+`description`. A row written that way and equal to the preset's is the preset's
+when loaded: it keeps its teaching metadata and is not a key the person chose,
+which hints would spell out and which could answer an approval on Windows. Only
+rows that cannot be assigned (decision 57) stay implicit: the context launcher's
+Tab, and Left and Right in a merge review's acknowledgment field.
+
 The default output is `keymap.yaml` beside the per-user configuration target.
 An existing file is refused, with its path in the diagnostic. The round-trip
 contract uses the same preset, platform and fast-pane-key setting: export,

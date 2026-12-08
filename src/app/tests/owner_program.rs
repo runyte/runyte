@@ -758,3 +758,63 @@ fn steps_after_a_review_closes_run_in_the_editor() {
     assert_ne!(app.active().selection, before);
     assert_idle(&app);
 }
+
+#[test]
+fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
+    let commands = [
+        EditorCommand::ListAccept,
+        EditorCommand::ListClose,
+        EditorCommand::ListNext,
+        EditorCommand::ListPrevious,
+        EditorCommand::ListPageDown,
+        EditorCommand::ListOpenActions,
+    ];
+    let enters = [
+        "Enter",
+        "Shift-Enter",
+        "Ctrl-Enter",
+        "Alt-Enter",
+        "Ctrl-Alt-Shift-Enter",
+        "Ctrl-y",
+        "F2",
+        "F3",
+        "F4",
+    ];
+    for fast in [false, true] {
+        for source in [
+            "{}",
+            "keys: {bind: {list: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}, session-manager: {F5: [list-next, list-next]}, git-merge-review: {F6: [git-review-previous, git-review-enter]}}}",
+        ] {
+            let mut config: Config = serde_yaml::from_str(source).unwrap();
+            config.editor.fast_pane_keys = fast;
+            let original = App::new(config, None).unwrap();
+            let exported = crate::keymap::export::yaml(&original.keymap).unwrap();
+            let mut config: Config = serde_yaml::from_str(&exported).unwrap();
+            config.editor.fast_pane_keys = fast;
+            let loaded = App::new(config, None).unwrap();
+            assert!(loaded.key_configuration_errors().is_empty());
+            assert_eq!(
+                crate::keymap::export::yaml(&loaded.keymap).unwrap(),
+                exported
+            );
+            let seen = [original, loaded].map(|mut app| {
+                ask_for_lsp(&mut app);
+                (
+                    app.list_legend(),
+                    commands.map(|command| app.list_action_keys(command)),
+                    enters.map(|key| {
+                        (
+                            app.fresh_physical_approval_key(&stroke(key)),
+                            app.input_requires_presented_approval(&stroke(key)),
+                        )
+                    }),
+                )
+            });
+            assert_eq!(seen[0], seen[1], "{source}");
+            // Only a key the person chose approves beside Enter.
+            assert!(seen[1].2[0].0);
+            assert_eq!(seen[1].2[2].0, source != "{}");
+            assert!(!seen[1].2[1].0);
+        }
+    }
+}

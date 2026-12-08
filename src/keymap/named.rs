@@ -105,6 +105,15 @@ pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
 }
 
 impl Tables {
+    /// Whether a list or merge review runs the bindings of `id`, even one that
+    /// inherits from it.
+    pub fn owned(&self, id: ModeId) -> bool {
+        self.contexts(id).iter().any(|&(mode, scope)| {
+            mode == Mode::List
+                || (scope.is_merge_review() && self.mode_for(mode, scope) == Some(id))
+        })
+    }
+
     pub fn mode_for(&self, mode: Mode, scope: BindingScope) -> Option<ModeId> {
         let role = match mode {
             Mode::Normal => EditingRole::Normal,
@@ -378,6 +387,17 @@ pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
     }
 }
 
+/// Whether two rows bind the same key of a table to the same program.
+pub(super) fn same_row(a: &Binding, b: &Binding) -> bool {
+    a.binding_mode == b.binding_mode
+        && a.sequence == b.sequence
+        && a.description == b.description
+        && a.macro_binding == b.macro_binding
+        && (a.program == b.program
+            || super::program_yaml(&a.program)
+                .is_ok_and(|yaml| super::program_yaml(&b.program) == Ok(yaml)))
+}
+
 pub(super) fn apply(
     section: Option<&serde_yaml::Value>,
     base: super::Keymap,
@@ -587,6 +607,24 @@ fn apply_candidate(
             }
             if !seen.insert(rule.sequence.clone()) {
                 errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
+                continue;
+            }
+            // A list row as the export writes it, unchanged from the preset's,
+            // is the preset's: it names no key the person chose, which hints
+            // would then spell out and which could answer an approval.
+            if value.get("steps").is_some()
+                && value.get("description").is_some()
+                && tables.owned(id)
+                && candidate.bindings.iter().any(|binding| {
+                    !binding.configured_actions
+                        && binding.binding_mode.as_deref() == Some(name)
+                        && binding.sequence == rule.sequence
+                        && binding.description == rule.description
+                        && binding.macro_binding.is_none()
+                        && super::program_yaml(&binding.program)
+                            == super::program_yaml(&rule.program)
+                })
+            {
                 continue;
             }
             applied.push((name.into(), source.into(), rule.sequence.clone()));

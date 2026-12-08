@@ -1857,13 +1857,14 @@ It contains root `modes`, `buffer-types` and `keys` sections: merge those sectio
 into your configuration, or use the fragment as a configuration file. Remappings
 are resolved to explicit keys and exact removals. Export, load and export again
 produces identical YAML and executable bindings. Planned/unsupported bindings,
-representative targets and alias teaching metadata are omitted. Unchanged list
-and structural UI-owned bindings remain supplied by the preset; plugin
-registrations and bindings remain in `plugins[].bindings`.
+representative targets and alias teaching metadata are omitted. Bindings of
+lists and merge reviews are included; one left as the preset has it still counts
+as the preset's when loaded. Structural UI-owned bindings remain supplied by the
+preset; plugin registrations and bindings remain in `plugins[].bindings`.
 The export refuses a result above 65,536 assignments before writing a file.
 Generated descriptions use canonical action names and arguments, escape control
 characters, and are limited to 1024 UTF-8 bytes; explicit descriptions are
-preserved. The post-0.5 list executor will allow full export of list-owner rows.
+preserved.
 
 ### Configured macros
 
