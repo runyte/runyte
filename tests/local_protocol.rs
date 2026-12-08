@@ -7139,3 +7139,6 @@ async fn health_reports_only_a_frame_the_current_attachment_drew() {
     wait_child(host.0.as_mut().unwrap()).await;
     fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "local_protocol/host_wait.rs"]
+mod host_wait;

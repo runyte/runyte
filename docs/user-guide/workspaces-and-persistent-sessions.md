@@ -139,6 +139,20 @@ open it with: cd '/path/to/project' && runyte   or   runyte --mux '/path/to/proj
 **Only one interactive TUI** may be attached at a time. Separate control
 connections can still manage the host.
 
+**A session that is slow to start.** Starting a session normally takes a moment,
+but a stalled disk can hold it up. On Linux and macOS:
+
+- After 2 seconds, Runyte says that it is waiting for the session host. A
+  command that has not opened the editor yet says so on standard error.
+- `Ctrl-C` ends such a command. While switching sessions, `Esc` or `Ctrl-C`
+  returns you to the session you came from; other keys you type while waiting
+  are discarded once the message appears. In a window that is still opening its
+  first session, they close the window.
+- After 15 seconds, Runyte gives up and shows what the host wrote to standard
+  error.
+- A host that has not finished starting is stopped in both cases. A session that
+  is already running, or that another client started, is left alone.
+
 ### Editor mode
 
 **Editor mode** is Runyte as a simple editor for a config file or a system

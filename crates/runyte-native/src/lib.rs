@@ -507,6 +507,15 @@ pub(crate) fn begin_attachment() {
     bridge.media_views.lock().unwrap().clear();
     bridge.preview_dismissals.lock().unwrap().clear();
     bridge.media.lock().unwrap().clear();
+    // A client can draw a screen of its own before the next session's first
+    // frame, and nothing of the previous session may cover it.
+    bridge.previews.lock().unwrap().clear();
+    bridge.overlays.lock().unwrap().clear();
+    bridge.pane_areas.lock().unwrap().clear();
+    bridge.metadata_paths.lock().unwrap().clear();
+    *bridge.preview_source.lock().unwrap() = None;
+    *bridge.preview_terminal.lock().unwrap() = None;
+    *bridge.prepared.lock().unwrap() = None;
     bridge.painted_media.lock().unwrap().clear();
     bridge.painted_pointer_surfaces.lock().unwrap().clear();
     *bridge.presented.lock().unwrap() = None;

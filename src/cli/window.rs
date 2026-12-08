@@ -180,6 +180,12 @@ impl TerminalInput {
     pub(super) async fn next(&mut self) -> Option<io::Result<Event>> {
         self.events.recv().await
     }
+
+    /// The next event already read from the terminal, if there is one.
+    #[cfg(unix)]
+    pub(super) fn try_next(&mut self) -> Option<io::Result<Event>> {
+        self.events.try_recv().ok()
+    }
 }
 
 #[cfg(not(windows))]

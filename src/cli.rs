@@ -4,6 +4,8 @@
 mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
+#[cfg(unix)]
+mod host_wait;
 #[cfg(any(unix, windows))]
 mod session_json;
 #[cfg(any(unix, windows))]
@@ -1583,11 +1585,7 @@ async fn run(
                     let startup = HostStartup::new(std::env::current_exe()?, "restarted")
                         .with_config(config_path.as_deref())
                         .with_logging(arguments.verbosity, arguments.log.as_deref());
-                    if arguments.force {
-                        force_restart_host(&endpoint, startup).await
-                    } else {
-                        restart_host(&endpoint, startup).await
-                    }
+                    restart_session(&endpoint, startup, arguments.force).await
                 }
                 LaunchMode::StopSession => {
                     let selector = arguments
@@ -1896,18 +1894,30 @@ async fn run(
                     // running. Starting the missing host here is what a bare
                     // launch under `mode: mux` has always
                     // done.
+                    let mut missing = None;
                     if connect_control(&endpoint).await.is_err() {
                         let startup = HostStartup::new(std::env::current_exe()?, "attached")
                             .with_workspace_origin(workspace_origin)
                             .with_working_directory(&working_directory)
                             .with_config(config_path.as_deref())
                             .with_logging(arguments.verbosity, arguments.log.as_deref());
-                        start_detached_host(&endpoint, startup).await?;
+                        if window.is_some() {
+                            // The window, unlike a terminal the editor has not
+                            // taken over yet, is where a person would look.
+                            missing = Some(startup);
+                        } else {
+                            host_wait::on_command_line(
+                                start_detached_host(&endpoint, startup),
+                                &mut TerminationSignals::new()?,
+                            )
+                            .await?;
+                        }
                     } else {
                         report_retained_host_logging(&arguments);
                     }
                     run_workspace_switcher(
                         endpoint,
+                        missing,
                         mouse_enabled,
                         window,
                         cwd_file.as_deref(),
@@ -1938,11 +1948,7 @@ async fn run(
                     let startup = HostStartup::new(std::env::current_exe()?, "restarted")
                         .with_config(config_path.as_deref())
                         .with_logging(arguments.verbosity, arguments.log.as_deref());
-                    if arguments.force {
-                        force_restart_host(&endpoint, startup).await
-                    } else {
-                        restart_host(&endpoint, startup).await
-                    }
+                    restart_session(&endpoint, startup, arguments.force).await
                 }
                 LaunchMode::StopSession => stop_selected_session(&endpoint, arguments.force).await,
                 _ => unreachable!(),
@@ -4530,9 +4536,13 @@ impl AttachedSurface for Surface {
 /// re-exec by spawning a child `runyte --mux` and blocking on it, so moving
 /// from one workspace to another and back again stacked processes and quitting
 /// unwound a stack.
+///
+/// `missing_host` starts the first session's host from inside the window.
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)] // One launch, decided in one place.
 async fn run_workspace_switcher(
     endpoint: LocalEndpoint,
+    missing_host: Option<HostStartup>,
     mouse_enabled: bool,
     window: Option<&'static dyn WindowFrontend>,
     cwd_file: Option<&Path>,
@@ -4560,6 +4570,24 @@ async fn run_workspace_switcher(
     };
     let mut terminal_events = AttachedTerminalEvents::for_frontend(window)?;
     let mut current = endpoint;
+    if let Some(startup) = missing_host {
+        let waited = host_wait::in_client(
+            start_detached_host(&current, startup),
+            &current.project_root().to_string_lossy(),
+            host_wait::Client {
+                window,
+                terminal: &mut terminal,
+                events: &mut terminal_events,
+                geometry: &mut geometry,
+            },
+            &mut termination,
+        )
+        .await?;
+        match waited {
+            host_wait::Waited::Finished(started) => started?,
+            host_wait::Waited::Interrupted | host_wait::Waited::Closed => return Ok(()),
+        }
+    }
     let mut previous: Option<LocalEndpoint> = None;
     let mut notice: Option<String> = None;
     let mut history = AttachmentHistory::default();
@@ -4648,14 +4676,46 @@ async fn run_workspace_switcher(
                         .map(|host| (host.project_root != current.project_root()).then(|| host.endpoint().clone()))
                         .context("the destination persistent session is no longer available; it was not restarted")
                 } else {
-                    prepare_switch_target(
-                        &selector,
-                        &working_directory,
-                        &current,
-                        config,
-                        config_path,
+                    let waited = host_wait::in_client(
+                        prepare_switch_target(
+                            &selector,
+                            &working_directory,
+                            &current,
+                            config,
+                            config_path,
+                        ),
+                        &selector.to_string_lossy(),
+                        host_wait::Client {
+                            window,
+                            terminal: &mut terminal,
+                            events: &mut terminal_events,
+                            geometry: &mut geometry,
+                        },
+                        &mut termination,
                     )
-                    .await
+                    .await;
+                    match waited {
+                        Ok(host_wait::Waited::Finished(prepared)) => prepared,
+                        Ok(host_wait::Waited::Interrupted) => Err(anyhow::anyhow!(
+                            "stopped waiting for the session host of {}",
+                            selector.display()
+                        )),
+                        ended @ (Ok(host_wait::Waited::Closed) | Err(_)) => {
+                            if let Some(handoff) = parent_handoff.take() {
+                                // This client is leaving and cannot stay for a
+                                // host that does not take the answer.
+                                let _ = tokio::time::timeout(
+                                    Duration::from_millis(500),
+                                    complete_parent_handoff(
+                                        &handoff,
+                                        Some("the outer TUI ended before it attached".to_owned()),
+                                    ),
+                                )
+                                .await;
+                            }
+                            return ended.map(drop);
+                        }
+                    }
                 };
                 if let Err(error) = &prepared
                     && let Some(handoff) = parent_handoff.take()
@@ -4901,6 +4961,26 @@ async fn prepare_switch_target(
     Ok(Some(endpoint))
 }
 
+/// Replaces a session's host from the command line.
+#[cfg(unix)]
+async fn restart_session(
+    endpoint: &LocalEndpoint,
+    startup: HostStartup,
+    force: bool,
+) -> Result<()> {
+    host_wait::on_command_line(
+        async {
+            if force {
+                force_restart_host(endpoint, startup).await
+            } else {
+                restart_host(endpoint, startup).await
+            }
+        },
+        &mut TerminationSignals::new()?,
+    )
+    .await
+}
+
 #[cfg(unix)]
 async fn start_workspace_switch_host(endpoint: &LocalEndpoint, startup: HostStartup) -> Result<()> {
     match start_detached_host(endpoint, startup).await {
@@ -5027,6 +5107,27 @@ enum AttachedEventSource {
 }
 
 #[cfg(unix)]
+fn host_wait_input(event: &CrosstermEvent) -> host_wait::Input {
+    use crate::input::{KeyCode, Modifiers};
+
+    match event {
+        CrosstermEvent::Resize(width, height) => host_wait::Input::Resize(*width, *height),
+        // A key still held down from before the wait was shown is no answer to it.
+        CrosstermEvent::Key(key) if key.kind == KeyEventKind::Press => {
+            let stroke = crate::tui::input::convert_key_event(*key).ok().flatten();
+            if stroke == Some(KeyStroke::new(KeyCode::Escape, Modifiers::NONE))
+                || stroke == Some(KeyStroke::new(KeyCode::Char('c'), Modifiers::CONTROL))
+            {
+                host_wait::Input::Stop
+            } else {
+                host_wait::Input::Other
+            }
+        }
+        _ => host_wait::Input::Other,
+    }
+}
+
+#[cfg(unix)]
 impl AttachedTerminalEvents {
     fn new(source: AttachedEventSource) -> Result<Self> {
         Ok(Self {
@@ -5112,6 +5213,26 @@ impl AttachedTerminalEvents {
             })
             .context("failed to start wait terminal input reader")?;
         Self::new(AttachedEventSource::Isolated(receiver))
+    }
+
+    /// Reads input for a client that is attached to no session.
+    async fn next_while_waiting(&mut self) -> Option<io::Result<host_wait::Input>> {
+        Some(self.next().await?.map(|event| host_wait_input(&event)))
+    }
+
+    /// Discards the input a terminal has already delivered, and returns the
+    /// size it last reported among it. A window needs none of this: it drops the
+    /// input of a frame that another attachment has replaced.
+    fn discard_queued(&mut self) -> Option<(u16, u16)> {
+        let mut size = None;
+        if let AttachedEventSource::Stream(input) = &mut self.source {
+            while let Some(event) = input.try_next() {
+                if let Ok(CrosstermEvent::Resize(width, height)) = event {
+                    size = Some((width, height));
+                }
+            }
+        }
+        size
     }
 
     async fn next(&mut self) -> Option<io::Result<CrosstermEvent>> {
@@ -5964,7 +6085,8 @@ async fn run_wait(
                 .with_config(config_path.as_deref())
                 .with_logging(verbosity, log)
                 .with_targets(paths.clone());
-            start_detached_host(&endpoint, startup).await?;
+            host_wait::on_command_line(start_detached_host(&endpoint, startup), &mut termination)
+                .await?;
             connect_control(&endpoint)
                 .await
                 .context("workspace host for --wait did not publish an endpoint")?
@@ -9611,6 +9733,36 @@ mod tests {
         assert_eq!(
             rejected_text_input(&InputEvent::Key(KeyStroke::char('x'))),
             None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_fresh_escape_or_control_c_stops_waiting_for_a_session_host() {
+        use super::{host_wait::Input, host_wait_input};
+        use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let key = |code, modifiers, kind| {
+            host_wait_input(&Event::Key(KeyEvent::new_with_kind(code, modifiers, kind)))
+        };
+        let press = |code, modifiers| key(code, modifiers, KeyEventKind::Press);
+        assert_eq!(press(KeyCode::Esc, KeyModifiers::NONE), Input::Stop);
+        assert_eq!(
+            press(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            Input::Stop
+        );
+        assert_eq!(press(KeyCode::Char('c'), KeyModifiers::NONE), Input::Other);
+        assert_eq!(press(KeyCode::Esc, KeyModifiers::ALT), Input::Other);
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            assert_eq!(key(KeyCode::Esc, KeyModifiers::NONE, kind), Input::Other);
+        }
+        assert_eq!(
+            host_wait_input(&Event::Paste("\u{1b}".into())),
+            Input::Other
+        );
+        assert_eq!(
+            host_wait_input(&Event::Resize(60, 20)),
+            Input::Resize(60, 20)
         );
     }
 
