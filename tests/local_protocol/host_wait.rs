@@ -69,10 +69,10 @@ impl Drop for HeldHost {
 }
 
 /// Keeps a process from running until this is dropped.
-struct Suspended(u32);
+pub(super) struct Suspended(u32);
 
 impl Suspended {
-    fn new(pid: u32) -> Self {
+    pub(super) fn new(pid: u32) -> Self {
         // SAFETY: `pid` names a process this test started and has not reaped.
         assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) }, 0);
         Self(pid)

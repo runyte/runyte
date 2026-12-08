@@ -5631,12 +5631,18 @@ async fn integrated_parent_wait_survives_explicit_frontend_handoff() {
     }
 }
 
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_stops_answering() {
+    exercise_parent_wait_route("suspended-host").await;
+}
+
 async fn exercise_parent_wait_route(route: &str) {
     let root = project();
     let outside = project();
     let prompt = outside.join("prompt.txt");
     fs::write(&prompt, "original\n").unwrap();
     let result_path = root.join("parent-result");
+    let error_path = root.join("parent-error");
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
         &root.join(".runyte"),
         &root,
@@ -5681,10 +5687,11 @@ async fn exercise_parent_wait_route(route: &str) {
         ),
     };
     let script = format!(
-        "cd {}; {} {}; printf '%s' $? > {}; exec /bin/cat",
+        "cd {}; {} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
         parent_shell_quote(&outside),
         editor,
         parent_shell_quote(&prompt),
+        parent_shell_quote(&error_path),
         parent_shell_quote(&result_path)
     );
     invoke_parent_test_command(
@@ -5741,7 +5748,13 @@ async fn exercise_parent_wait_route(route: &str) {
             HostResponse::TransactionApplied { .. }
         ));
     }
-    if matches!(route, "detach-handoff" | "window-close") {
+    if route == "suspended-host" {
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        // Long enough for a wait that gives every answer three seconds to fail.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        drop(suspended);
+        invoke_parent_test_command(&mut interactive, "wq", None).await;
+    } else if matches!(route, "detach-handoff" | "window-close") {
         if route == "detach-handoff" {
             invoke_parent_test_command(&mut interactive, "detach", None).await;
         } else {
@@ -5794,7 +5807,12 @@ async fn exercise_parent_wait_route(route: &str) {
     );
     let _ = resynchronized_frame(&mut interactive, "draining parent completion frame").await;
     let result = parent_shell_result(&result_path).await;
-    assert_eq!(result == "0", route != "q!", "route {route}: {result}");
+    let error = fs::read_to_string(&error_path).unwrap_or_default();
+    assert_eq!(
+        result == "0",
+        route != "q!",
+        "route {route}: {result}: {error}"
+    );
     assert_eq!(
         fs::read_to_string(&prompt).unwrap(),
         if matches!(route, "q" | "q!") {

@@ -7551,11 +7551,9 @@ async fn wait_for_completion(
                 }
                 return recover_wait_after_lifecycle_loss(client, token, true, error).await;
             }
-            response = async {
-                if parent_routed { tokio::time::timeout(Duration::from_secs(3), client.recv()).await
-                    .context("owning host stopped answering the parent wait request")? }
-                else { client.recv().await }
-            } => response?,
+            // However long it takes: a host busy with a slow save has not lost
+            // the edit, and one that ends closes the connection.
+            response = client.recv() => response?,
         };
         match response {
             Some(HostResponse::WaitState {
