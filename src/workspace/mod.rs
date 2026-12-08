@@ -6,6 +6,8 @@
 //! former calls it directly; a later transport adapter will exchange bounded
 //! DTOs without exposing `App` or service implementation types.
 
+#[cfg(unix)]
+mod accept;
 mod buffers;
 #[cfg(unix)]
 mod catalog;

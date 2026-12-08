@@ -2262,6 +2262,68 @@ async fn wait_for_host_start(child: Child, endpoint: &LocalEndpoint) -> Option<C
     }
 }
 
+/// A host without descriptors to spare goes on, and is reached again once it
+/// has some.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_host_that_cannot_accept_a_connection_goes_on_until_it_can() {
+    fn set_descriptor_limit(pid: u32, new: u64) -> u64 {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        let pid = pid as libc::pid_t;
+        // SAFETY: `limit` outlives the calls, and `pid` names a process this
+        // test started and has not reaped.
+        unsafe {
+            let read = libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit);
+            assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+            let previous = limit.rlim_cur;
+            limit.rlim_cur = new;
+            let set = libc::prlimit(pid, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut());
+            assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+            previous
+        }
+    }
+
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host_opening(&root, &endpoint, None).await else {
+        return;
+    };
+    let pid = host.0.as_ref().unwrap().id();
+    // With nothing attached, a host whose listener stops ends at once.
+    let previous = set_descriptor_limit(pid, 3);
+    let mut client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), client.recv())
+            .await
+            .is_err(),
+        "the host accepted a connection, or ended"
+    );
+    assert_eq!(host.0.as_mut().unwrap().try_wait().unwrap(), None);
+    let log = fs::read_to_string(root.join(".runyte/host.log")).unwrap();
+    assert_eq!(
+        log.matches("cannot accept a connection").count(),
+        1,
+        "{log}"
+    );
+
+    set_descriptor_limit(pid, previous);
+    let welcome = receive_response(&mut client, "reaching the host again").await;
+    assert!(matches!(welcome, HostResponse::Welcome { .. }));
+    client.send(&ClientRequest::Shutdown).await.unwrap();
+    assert!(wait_child(host.0.as_mut().unwrap()).await.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Every process-group signal a host sends names a group it still owns.
 ///
 /// A negative PID is recycled the moment its leader is reaped, so a signal
