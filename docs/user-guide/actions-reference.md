@@ -904,6 +904,7 @@ indicated buffer owner; raw UI input remains under `keys.ui`.
 #### pdf-pages
 
 - `media-back`: normal, select
+- `media-leave`: normal, select
 - `media-show-page`: normal, select
 
 #### directory

@@ -39,8 +39,11 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
     ) {
         return scope == BindingScope::Terminal;
     }
-    if matches!(command, C::MediaSelectionClear | C::MediaLeave) {
+    if command == C::MediaSelectionClear {
         return scope == BindingScope::Media;
+    }
+    if command == C::MediaLeave {
+        return matches!(scope, BindingScope::Media | BindingScope::PdfPages);
     }
     if command == C::DirectoryPaste {
         return scope == BindingScope::Directory;
@@ -105,7 +108,7 @@ fn addresses_text(command: C) -> bool {
 /// Actions keys may name in a buffer type though no default key there does.
 pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
     match scope {
-        BindingScope::Media => &[C::MediaBack],
+        BindingScope::Media | BindingScope::PdfPages => &[C::MediaBack],
         _ => &[],
     }
 }

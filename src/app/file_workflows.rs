@@ -3544,10 +3544,9 @@ impl App {
                         self.active_mut().replace_selection(Selection::point(head));
                         return true;
                     }
-                    if let Err(error) = self.open_active_directory_explorer() {
-                        self.action_failed(error.to_string());
-                    }
+                    self.leave_media();
                 }
+                C::MediaLeave => self.leave_media(),
                 _ => return false,
             }
             return true;
@@ -3619,7 +3618,7 @@ impl App {
                 match self.media_view().back() {
                     Some(action) => action,
                     None => {
-                        self.leave_media_page();
+                        self.leave_media();
                         return true;
                     }
                 }
@@ -3627,7 +3626,7 @@ impl App {
             C::MediaSelectAll => A::SelectAll,
             C::MediaSelectionClear => A::ClearSelection,
             C::MediaLeave => {
-                self.leave_media_page();
+                self.leave_media();
                 return true;
             }
             _ => return false,
@@ -3647,15 +3646,15 @@ impl App {
             .replace_selection(Selection::point(offset));
     }
 
-    /// A PDF shown in a window returns to its page rows. Anything else returns
-    /// to the directory holding the file.
-    fn leave_media_page(&mut self) {
+    /// A PDF page shown in a window returns to the page rows. Those rows and
+    /// anything else return to the directory holding the file.
+    fn leave_media(&mut self) {
         let pdf = self
             .active_buffer()
             .media_path
             .as_deref()
             .is_some_and(crate::media::is_pdf);
-        if pdf && self.native_media {
+        if pdf && self.native_media && !self.active().shows_pdf_pages() {
             self.active_mut().pdf_page_list = Some(self.active().buffer);
         } else if let Err(error) = self.open_active_directory_explorer() {
             self.action_failed(error.to_string());

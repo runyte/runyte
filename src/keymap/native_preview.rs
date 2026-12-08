@@ -80,18 +80,23 @@ impl Action {
         }
     }
 }
-/// Whether these are the steps the preset gives the media back keys, which
-/// return from a preview. The same steps under another key, as in an exported
-/// keymap, do so too. No other program has a local meaning.
+/// Whether these are the steps the preset gives the back keys of a page or a
+/// page list, which return from a preview. The same steps under another key,
+/// as in an exported keymap, do so too. No other program has a local meaning.
 fn is_preset_back(program: &Program) -> bool {
-    static BACK: LazyLock<Option<Program>> = LazyLock::new(|| {
+    static BACK: LazyLock<Vec<Program>> = LazyLock::new(|| {
         let escape = KeySequence::from(KeyStroke::plain(KeyCode::Escape));
-        match super::default_keymap().lookup_in(Mode::Normal, BindingScope::Media, &escape) {
-            super::Lookup::Exact(binding) => Some(binding.program.clone()),
-            _ => None,
-        }
+        [BindingScope::Media, BindingScope::PdfPages]
+            .into_iter()
+            .filter_map(|scope| {
+                match super::default_keymap().lookup_in(Mode::Normal, scope, &escape) {
+                    super::Lookup::Exact(binding) => Some(binding.program.clone()),
+                    _ => None,
+                }
+            })
+            .collect()
     });
-    BACK.as_ref() == Some(program)
+    BACK.contains(program)
 }
 fn local(binding: &Binding) -> Option<Action> {
     if binding.availability != BindingAvailability::Implemented {
@@ -777,12 +782,19 @@ mod tests {
             }
         }
         let exported = compile(&super::super::export::yaml(&runyte).unwrap());
-        assert_eq!(
-            exported
-                .native_preview(Mode::Normal, BindingScope::Global)
-                .lookup(&sequence("q")),
-            Lookup::Action(Action::Back)
-        );
+        for (scope, key) in [
+            (BindingScope::Global, "q"),
+            (BindingScope::PdfPages, "q"),
+            (BindingScope::PdfPages, "Esc"),
+        ] {
+            assert_eq!(
+                exported
+                    .native_preview(Mode::Normal, scope)
+                    .lookup(&sequence(key)),
+                Lookup::Action(Action::Back),
+                "{scope:?} {key}"
+            );
+        }
 
         let steps = "{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}";
         let map = configured(&format!(
@@ -795,6 +807,19 @@ mod tests {
         );
         for key in ["F9", "F10", "F11", "k"] {
             assert_eq!(preview.lookup(&sequence(key)), Lookup::None, "{key}");
+        }
+
+        // Keys spelled out in a page list return to it without acting there.
+        let map = configured(
+            "bind: {pdf-pages: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}",
+        );
+        let preview = map.native_preview(Mode::Normal, BindingScope::PdfPages);
+        for (key, action) in [("q", Action::Back), ("Esc", Action::DismissAndForward)] {
+            assert_eq!(
+                preview.lookup(&sequence(key)),
+                Lookup::Action(action),
+                "{key}"
+            );
         }
 
         // Replacing Back still removes the keys the preset gives it.

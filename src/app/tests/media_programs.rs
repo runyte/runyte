@@ -158,19 +158,25 @@ fn media_leave_and_selection_clear_do_one_thing_and_keep_the_mode() {
     assert_eq!(app.key_binding_scope(), BindingScope::PdfPages);
     assert_eq!(app.mode, Mode::Select);
 
-    // Elsewhere the actions only say where they belong.
-    for command in [
-        EditorCommand::MediaLeave,
-        EditorCommand::MediaSelectionClear,
-    ] {
-        app.media_requests.clear();
+    // Leaving the page list opens the directory. Elsewhere the actions only
+    // say where they belong.
+    let run = |app: &mut App, command| {
         app.execute(CommandInvocation::editor(command, Default::default()).unwrap())
             .unwrap();
+    };
+    let refused = |app: &mut App, command| {
+        taken(app);
+        run(app, command);
         assert_eq!(app.status, "media commands require an image or PDF pane");
-        assert!(app.status_error);
-        assert!(app.active().shows_pdf_pages());
-        assert!(app.media_requests.is_empty());
-    }
+        assert!(app.status_error && app.media_requests.is_empty());
+    };
+    refused(&mut app, EditorCommand::MediaSelectionClear);
+    assert!(app.active().shows_pdf_pages());
+    run(&mut app, EditorCommand::MediaLeave);
+    assert!(app.active_buffer().is_directory());
+    refused(&mut app, EditorCommand::MediaSelectionClear);
+    refused(&mut app, EditorCommand::MediaLeave);
+    assert!(app.active_buffer().is_directory());
 
     // A directory that cannot be opened fails the step and ends the program.
     let directory = root.join("gone");
@@ -257,9 +263,20 @@ fn only_media_buffer_types_accept_the_media_programs() {
             "help",
             "list",
         ] {
-            assert!(!compile(mode, binding).is_empty(), "{mode} {binding}");
+            let page_list = mode.starts_with("pdf-pages") && binding == "media-leave";
+            assert_eq!(
+                compile(mode, binding).is_empty(),
+                page_list,
+                "{mode} {binding}"
+            );
         }
     }
+    // The default keys spell out media-back, which other keys may still name.
+    for mode in ["media", "media-select", "pdf-pages", "pdf-pages-select"] {
+        let errors = compile(mode, "media-back");
+        assert!(errors.is_empty(), "{mode}: {errors:?}");
+    }
+    assert!(!compile("normal", "media-back").is_empty());
     // Leaving reaches a page list or a directory, so only what works in both
     // can follow.
     for (tail, accepted) in [
@@ -272,6 +289,9 @@ fn only_media_buffer_types_accept_the_media_programs() {
         let errors = compile("media", &format!("[media-leave, {tail}]"));
         assert_eq!(errors.is_empty(), accepted, "{tail}: {errors:?}");
     }
+    let errors = compile("pdf-pages", "[media-leave, directory-open-parent]");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(!compile("pdf-pages", "[media-leave, media-show-page]").is_empty());
     // A guard keeps a shared binding's condition away from other buffer types.
     let errors = compile(
         "normal",
@@ -387,6 +407,87 @@ fn media_keys_keep_their_descriptions_in_help_and_hints() {
                 }),
                 "{preset} {key}: {help}"
             );
+        }
+
+        // The page list's back keys say what they do there.
+        let mut app = media_app(&root, "pages.pdf", &format!("keys:\n  preset: {preset}\n"));
+        type_keys(&mut app, "Esc");
+        assert!(app.active().shows_pdf_pages());
+        app.open_help();
+        let help = app.active_buffer().to_string();
+        for key in ["Esc", "q"] {
+            assert!(
+                help.lines().any(|line| {
+                    line.trim_start().starts_with(key)
+                        && line.contains("Return to Normal mode or open the containing directory")
+                }),
+                "{preset} {key}: {help}"
+            );
+        }
+        assert!(!help.contains(back), "{preset}: {help}");
+    }
+}
+
+/// In the page list too, Escape and `q` run a program that spells out
+/// `media-back`.
+#[test]
+fn page_list_back_keys_do_what_media_back_does() {
+    let root = TestRuntimeRoot::new("page-list-parity").unwrap();
+    let directory = root.join("held");
+    let state = |app: &App| {
+        let notes = app
+            .notifications()
+            .entries()
+            .iter()
+            .map(|note| (note.severity, &note.title, &note.body))
+            .collect::<Vec<_>>();
+        format!(
+            "{:?} {:?} {:?} {:?} {} {} {notes:?}",
+            app.mode,
+            app.binding_mode_name(),
+            app.key_binding_scope(),
+            app.active().selection,
+            app.active_buffer().text(),
+            app.status_error,
+        )
+    };
+    for preset in ["runyte", "vim"] {
+        let source =
+            format!("keys:\n  preset: {preset}\n  bind: {{pdf-pages: {{F7: media-back}}}}\n");
+        for gone in [false, true] {
+            for setup in ["", "v", "v j", "v C j", "C", "x"] {
+                for back in ["Esc", "q"] {
+                    fs::create_dir_all(&directory).unwrap();
+                    let open = || {
+                        let mut app = media_app(&root, "held/pages.pdf", &source);
+                        type_keys(&mut app, "j Esc");
+                        assert!(app.active().shows_pdf_pages());
+                        app
+                    };
+                    let mut key = open();
+                    let mut action = open();
+                    if gone {
+                        fs::remove_dir_all(&directory).unwrap();
+                    }
+                    type_keys(&mut key, setup);
+                    type_keys(&mut action, setup);
+                    // The line gesture ends before the key looks at the mode.
+                    let collapses = key.mode == Mode::Select && setup != "x";
+                    type_keys(&mut key, back);
+                    type_keys(&mut action, "F7");
+                    let context = format!("{preset} gone={gone} [{setup}] {back}");
+                    assert_eq!(state(&key), state(&action), "{context}");
+                    assert_eq!(
+                        key.key_binding_scope() == BindingScope::PdfPages,
+                        collapses || gone,
+                        "{context}"
+                    );
+                    // One selection undo restores what the key collapsed.
+                    type_keys(&mut key, "Alt-u");
+                    type_keys(&mut action, "Alt-u");
+                    assert_eq!(state(&key), state(&action), "{context} Alt-u");
+                }
+            }
         }
     }
 }

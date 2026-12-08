@@ -1215,8 +1215,20 @@ keys:
         target: media-leave
       '%': media-select-all
     pdf-pages:
-      Esc: media-back
-      q: media-back
+      Esc:
+        steps:
+          - if: {mode: select}
+            then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head]
+            else: [media-leave]
+        description: Return to Normal mode or open the containing directory
+        target: media-leave
+      q:
+        steps:
+          - if: {mode: select}
+            then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head]
+            else: [media-leave]
+        description: Return to Normal mode or open the containing directory
+        target: media-leave
       Enter: media-show-page
     directory:
       Enter: directory-open-entry

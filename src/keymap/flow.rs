@@ -592,10 +592,16 @@ impl Analysis<'_> {
                 })
                 .collect());
         }
-        // Leaving media shows a PDF's page list or the file's directory.
+        // Leaving a page shows the PDF's page list or the file's directory;
+        // leaving the list shows the directory.
         if id == CommandId::Editor(C::MediaLeave) {
-            return Ok(["pdf-pages", "directory"]
-                .into_iter()
+            let names: &[&str] = match scope {
+                BindingScope::PdfPages => &["directory"],
+                _ => &["pdf-pages", "directory"],
+            };
+            return Ok(names
+                .iter()
+                .copied()
                 .flat_map(|name| {
                     let kind = self
                         .kinds
