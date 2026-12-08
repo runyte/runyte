@@ -4466,6 +4466,198 @@ fn configured_session_menu_arming_navigation_and_stale_identity_follow_actions()
 }
 
 #[cfg(unix)]
+fn force_close_question(app: &App) -> Option<crate::snapshot::OverlaySnapshot> {
+    app.overlay_snapshots()
+        .into_iter()
+        .find(|overlay| overlay.kind == crate::snapshot::OverlayKind::Confirmation)
+}
+
+/// Opens the first session's menu on Force close.
+#[cfg(unix)]
+fn select_force_close(app: &mut App) {
+    key(app, KeyCode::Tab, Modifiers::NONE);
+    let menu = app.session_action_menu.as_mut().unwrap();
+    menu.selected = menu
+        .actions
+        .iter()
+        .position(|action| *action == SessionAction::ForceClose)
+        .unwrap();
+    assert!(force_close_question(app).is_none());
+}
+
+#[test]
+#[cfg(unix)]
+fn force_close_draws_its_question_before_a_key_can_answer_it() {
+    use crate::workspace::WorkspaceHost;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    for accept in ["Enter", "F8"] {
+        let (mut app, root) =
+            session_manager_with_running_and_stopped_rows("force-close-question", true);
+        let cancel = if accept == "F8" {
+            let source = "ui: {session-actions: {accept: [F8], back: [F7], cancel: [F10]}}";
+            let compiled = crate::keymap::configured::compile(
+                &serde_yaml::from_str(source).unwrap(),
+                &app.keymap,
+            );
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            app.keymap = compiled.keymap;
+            "F7/F10"
+        } else {
+            "Tab/Esc/Ctrl-c/Space"
+        };
+        let project = app.workspace_rows[0].project_root.clone();
+        select_force_close(&mut app);
+        let accept_key = InputEvent::Key(KeyStroke::parse(accept).unwrap());
+
+        let mut host = WorkspaceHost::new(app);
+        host.defer_frontend_presentation(true);
+        let geometry = crate::ui::frame_geometry(Rect::new(0, 0, 100, 30));
+        let menu = host.prepare_frame(geometry).id;
+        assert!(host.accepts_frontend_input(&accept_key, Some(menu), false));
+        host.execute_frontend_input(accept_key.clone(), false)
+            .unwrap();
+
+        // Neither the frame with the menu nor one still to be drawn will do.
+        assert!(!host.accepts_frontend_input(&accept_key, Some(menu), true));
+        let frame = host.prepare_frame(geometry);
+        assert!(!host.accepts_frontend_input(&accept_key, Some(menu), false));
+        assert!(host.accepts_frontend_input(&accept_key, Some(frame.id), false));
+
+        let question = force_close_question(host.app()).unwrap();
+        assert!(frame.overlays.contains(&question));
+        assert_eq!(question.title, "Force close session");
+        assert_eq!(
+            question.message.as_deref(),
+            Some(
+                format!(
+                    "Force close current ({})?\nThis discards its unsaved buffers, ends its live terminals, and drops commands waiting for an edit.\n{accept} confirms.\n{cancel} cancels.",
+                    project.display()
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            spelled(&question.actions),
+            [format!("{accept} force close"), format!("{cancel} cancel")]
+        );
+
+        // A frame sent to a client and one drawn in this process both show it.
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        for standalone in [false, true] {
+            terminal
+                .draw(|area| {
+                    if standalone {
+                        crate::ui::render_exact_colors_for_test(
+                            area,
+                            host.app(),
+                            &frame.editor,
+                            &crate::key_hints::KeyHintState::default(),
+                        );
+                    } else {
+                        crate::ui::render_host_frame_exact_colors_for_test(area, &frame);
+                    }
+                })
+                .unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            for text in [
+                "Force close session",
+                "Force close current",
+                "discards its unsaved buffers",
+                &format!("{accept} confirms."),
+                &format!("{cancel} cancels."),
+            ] {
+                assert!(screen.contains(text), "{standalone} {text}: {screen}");
+            }
+        }
+
+        host.execute_frontend_input(accept_key, false).unwrap();
+        assert_eq!(host.app().status, "session service is unavailable");
+        drop(host);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn force_close_withdraws_its_question() {
+    let (mut app, root) =
+        session_manager_with_running_and_stopped_rows("force-close-withdrawn", true);
+    let armed = |app: &App| {
+        app.session_action_menu
+            .as_ref()
+            .is_some_and(|menu| menu.force_armed)
+    };
+    select_force_close(&mut app);
+    // Moving in either direction, pressed or held.
+    for code in [KeyCode::Down, KeyCode::Up] {
+        for repeated in [false, true] {
+            key(&mut app, KeyCode::Enter, Modifiers::NONE);
+            assert!(force_close_question(&app).is_some());
+            let input = InputEvent::Key(KeyStroke::plain(code));
+            if repeated {
+                app.handle_repeated_input(input).unwrap();
+            } else {
+                app.handle_input(input).unwrap();
+            }
+            assert!(!armed(&app) && force_close_question(&app).is_none());
+            let menu = app.session_action_menu.as_mut().unwrap();
+            menu.selected = menu
+                .actions
+                .iter()
+                .position(|action| *action == SessionAction::ForceClose)
+                .unwrap();
+            // It has to be asked for again.
+            assert!(force_close_question(&app).is_none());
+        }
+    }
+    // Every way out of the menu.
+    for (code, modifiers) in [
+        (KeyCode::Escape, Modifiers::NONE),
+        (KeyCode::Tab, Modifiers::NONE),
+        (KeyCode::Char('c'), Modifiers::CONTROL),
+        (KeyCode::Char(' '), Modifiers::NONE),
+    ] {
+        key(&mut app, KeyCode::Enter, Modifiers::NONE);
+        assert!(force_close_question(&app).is_some());
+        key(&mut app, code, modifiers);
+        assert!(app.session_action_menu.is_none() && force_close_question(&app).is_none());
+        assert!(app.list.is_some());
+        select_force_close(&mut app);
+        assert!(!armed(&app));
+    }
+
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    // Another decision covers it.
+    app.buffer_discard_confirmation = Some(app.active().buffer);
+    assert_eq!(
+        force_close_question(&app).unwrap().title,
+        "Discard buffer changes"
+    );
+    app.buffer_discard_confirmation = None;
+    assert!(force_close_question(&app).is_some());
+    // A host of another version can be closed only this way, so it asks too.
+    app.workspace_rows[0].incompatible_protocol = Some(1);
+    assert!(force_close_question(&app).is_some());
+    // Nothing is left to close, or the session is another one.
+    app.workspace_rows[0].running = false;
+    assert!(force_close_question(&app).is_none());
+    app.workspace_rows[0].running = true;
+    app.workspace_rows[0].project_root = root.join("elsewhere");
+    assert!(force_close_question(&app).is_none());
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(app.status, "selected session changed; choose it again");
+    drop(app);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
 fn configure_session_navigation(app: &mut App, owner: &str, cancel: &str) {
     let browse = if owner == "session-directory" {
         ", enter-directory: [F9]"

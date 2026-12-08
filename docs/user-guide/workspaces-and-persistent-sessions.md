@@ -380,6 +380,9 @@ actions follow under a **Manager** heading, with their direct keys:
 - Open is the same as Enter.
 - Close stops the host and keeps the workspace as a stopped row. Project files
   are not touched.
+- Force close stops a session that Close cannot, such as one with unsaved
+  buffers. It first asks, naming the session and what is lost: Enter confirms,
+  Escape cancels.
 - Forget removes only the history record behind a stopped row. Project files
   are not touched. Naming the directory again starts a host there and lists it
   again.

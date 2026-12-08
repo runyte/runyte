@@ -1919,7 +1919,13 @@ impl App {
     /// Whether `key` confirms the menu's action, if that has asked for a
     /// second press.
     fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
-        use crate::keymap::ui::{Action, Owner};
+        let owner = self.armed_menu_owner()?;
+        Some(self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept))
+    }
+
+    /// The menu reading keys, if its action has asked for a second press.
+    fn armed_menu_owner(&self) -> Option<crate::keymap::ui::Owner> {
+        use crate::keymap::ui::Owner;
         if !self.list_layer_input_active() {
             return None;
         }
@@ -1935,7 +1941,7 @@ impl App {
                 .is_some_and(|menu| menu.force_armed),
             _ => false,
         };
-        armed.then(|| self.keymap.ui().lookup(owner, key) == Some(Action::Accept))
+        armed.then_some(owner)
     }
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {
@@ -2179,10 +2185,9 @@ impl App {
                 input: None,
             });
         }
+        let armed = self.armed_menu_owner();
         if let Some(menu) = &self.terminal_action_menu
-            && self.list_layer_input_active()
-            && self.list_menu_ui_owner() == Some(crate::keymap::ui::Owner::TerminalActions)
-            && menu.close_armed
+            && armed == Some(crate::keymap::ui::Owner::TerminalActions)
             && menu.selected_action() == Some(super::TerminalAction::ForceKill)
             && let Some(session) = self.terminals.get(menu.id).filter(|session| session.live())
         {
@@ -2202,6 +2207,28 @@ impl App {
                     self.keymap
                         .ui()
                         .dismissal_label(crate::keymap::ui::Owner::TerminalActions),
+                ),
+                input: None,
+            });
+        }
+        #[cfg(any(unix, windows))]
+        if let Some(menu) = &self.session_action_menu
+            && armed == Some(crate::keymap::ui::Owner::SessionActions)
+            && menu.selected_action() == Some(super::SessionAction::ForceClose)
+            && let Ok(Some(index)) = self.workspace_row_index(&menu.selection)
+            && let Some(row) = self.workspace_rows.get(index).filter(|row| row.running)
+        {
+            use crate::keymap::ui::{Action, Owner};
+            let ui = self.keymap.ui();
+            return Some(ConfirmationOverlay {
+                title: "Force close session",
+                accept: "force close",
+                message: format!(
+                    "Force close {} ({})?\nThis discards its unsaved buffers, ends its live terminals, and drops commands waiting for an edit.\n{} confirms.\n{} cancels.",
+                    row.display_name(),
+                    row.project_root.display(),
+                    ui.label(Owner::SessionActions, Action::Accept),
+                    ui.dismissal_label(Owner::SessionActions),
                 ),
                 input: None,
             });
@@ -3247,25 +3274,14 @@ impl App {
                     OverlayAction::new(label(Action::Cancel), "cancel"),
                 ];
             }
-            if self.list_layer_input_active()
-                && self.list_menu_ui_owner() == Some(crate::keymap::ui::Owner::TerminalActions)
-                && self.terminal_action_menu.as_ref().is_some_and(|menu| {
-                    menu.close_armed
-                        && menu.selected_action() == Some(super::TerminalAction::ForceKill)
-                })
-            {
-                use crate::keymap::ui::{Action, Owner};
+            if let Some(owner) = self.armed_menu_owner() {
+                let ui = self.keymap.ui();
                 overlay.actions = vec![
                     OverlayAction::new(
-                        self.keymap
-                            .ui()
-                            .label(Owner::TerminalActions, Action::Accept),
-                        "force kill",
+                        ui.label(owner, crate::keymap::ui::Action::Accept),
+                        confirmation.accept,
                     ),
-                    OverlayAction::new(
-                        self.keymap.ui().dismissal_label(Owner::TerminalActions),
-                        "cancel",
-                    ),
+                    OverlayAction::new(ui.dismissal_label(owner), "cancel"),
                 ];
             }
             if let Some((_, cursor)) = typed_input {
