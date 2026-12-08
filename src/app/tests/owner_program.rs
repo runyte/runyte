@@ -183,6 +183,115 @@ fn ask_for_lsp(app: &mut App) {
 }
 
 #[test]
+fn a_repeated_key_never_gives_a_language_server_permission() {
+    for key in ["Enter", "Ctrl-Enter", "F6", "F7", "F8", "F9"] {
+        let mut app = editor(
+            "      F6: list-accept\n      F7: [list-accept, {action: insert-text, arg: a}]\n      F8: {if: recording-macro, then: [], else: [list-accept]}\n      F9: [{action: list-accept, continue-on-failure: true}, list-accept]\n",
+        );
+        ask_for_lsp(&mut app);
+        keys(&mut app, "Down");
+        for _ in 0..3 {
+            app.handle_repeated_input(stroke(key)).unwrap();
+            assert!(!app.lsp_workspace_allowed, "{key}");
+            assert_eq!(selected(&app), 1, "{key}");
+            assert!(app.status_error, "{key}");
+        }
+        assert!(app.input_requires_presented_approval(&stroke(key)));
+        assert_eq!(document(&app), "");
+        keys(&mut app, key);
+        assert!(app.lsp_workspace_allowed, "{key}");
+        assert!(app.list.is_none(), "{key}");
+    }
+
+    // Moving and refusing are no approval.
+    let mut app = editor("      F6: list-accept\n");
+    ask_for_lsp(&mut app);
+    app.lsp_workspace_allowed = true;
+    app.handle_repeated_input(stroke("Down")).unwrap();
+    app.handle_repeated_input(stroke("Up")).unwrap();
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    assert!(app.list.is_none());
+}
+
+#[test]
+fn replayed_input_never_gives_a_language_server_permission() {
+    // A recorded macro.
+    let mut app = editor("      F6: list-accept\n");
+    for accept in ["Enter", "F6"] {
+        ask_for_lsp(&mut app);
+        app.macros.insert('a', vec![stroke("Down"), stroke(accept)]);
+        replay(&mut app, 'a', 1);
+        assert!(!app.lsp_workspace_allowed);
+        assert_eq!(selected(&app), 1);
+    }
+    keys(&mut app, "F6");
+    assert!(app.lsp_workspace_allowed);
+
+    // Macros that open the question, alone and inside another.
+    let mut app = configured(
+        "keys:\n  bind:\n    normal:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
+    );
+    for outer in [false, true] {
+        app.lsp_workspace_allowed = false;
+        app.list = None;
+        if outer {
+            app.macros.insert('a', vec![stroke("F6")]);
+            replay(&mut app, 'a', 1);
+        } else {
+            keys(&mut app, "F6");
+            finish_macro_replay(&mut app);
+        }
+        assert!(!app.lsp_workspace_allowed);
+        assert_eq!(selected(&app), 1);
+        keys(&mut app, "Enter");
+        assert!(app.lsp_workspace_allowed);
+    }
+
+    // One replayed key, as `.` sends it.
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down");
+    app.handle_replayed_input(stroke("Enter")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    keys(&mut app, "Enter");
+    assert!(app.lsp_workspace_allowed);
+}
+
+#[test]
+fn only_a_key_gives_a_language_server_permission() {
+    let mut app = editor("      F6: list-accept\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down");
+    app.execute_counted_editor_command(EditorCommand::ListAccept, 1)
+        .unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    for text in ["\n", "Allow\n", "Allow"] {
+        app.handle_input(InputEvent::Text(text.into())).unwrap();
+        assert!(!app.lsp_workspace_allowed);
+        assert!(app.list.is_some());
+    }
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down Enter");
+    assert!(app.lsp_workspace_allowed);
+}
+
+#[test]
+fn a_repeated_key_remembers_no_language_server_permission() {
+    let root = crate::test_support::TestRuntimeRoot::new("repeated-permission").unwrap();
+    let mut app = editor("      F6: list-accept\n");
+    app.project_root = root.create_private_dir("project").unwrap();
+    app.configure_lsp_trust(Some(root.join("private/trust")));
+    keys(&mut app, "Down Down");
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), None);
+    assert_eq!(selected(&app), 2);
+    keys(&mut app, "F6");
+    assert!(app.lsp_workspace_allowed);
+    assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), Some(true));
+}
+
+#[test]
 fn only_a_first_step_gives_a_language_server_permission() {
     let mut app = editor(
         "      F6: [list-next, list-accept, list-previous]\n      F7: [list-accept, list-next]\n      F8: {if: recording-macro, then: [], else: [list-accept]}\n      F9: [list-next, list-next]\n",

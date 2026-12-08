@@ -4212,6 +4212,12 @@ impl App {
             _ => {}
         }
         if let Some(ListAction::LspTrust { allowed, remember }) = chosen {
+            // Whatever binding or program got here, only a key pressed now
+            // allows anything.
+            if allowed && (!self.fresh_key_input || self.macro_replay.is_some()) {
+                self.action_failed("allowing LSP needs a new key press");
+                return Ok(());
+            }
             self.choose_lsp_trust(allowed, remember);
             return Ok(());
         }

@@ -4685,15 +4685,13 @@ fn workspace_lsp_permission_gates_all_servers_and_remembers_both_answers() {
     );
     // Temporary approval removes any durable decision.
     app.list.as_mut().unwrap().selected = 1;
-    app.handle_list_key(KeyStroke::plain(KeyCode::Enter))
-        .unwrap();
+    app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
     assert!(app.lsp_workspace_allowed);
     assert!(matches!(commands.try_recv(), Ok(LspCommand::Ensure { .. })));
     assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), None);
     app.open_lsp_trust();
     app.list.as_mut().unwrap().selected = 2;
-    app.handle_list_key(KeyStroke::plain(KeyCode::Enter))
-        .unwrap();
+    app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
     assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), Some(true));
     app.configure_lsp_trust(Some(storage.clone()));
     assert!(app.lsp_workspace_allowed);

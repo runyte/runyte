@@ -716,7 +716,12 @@ impl App {
         self.discard_departed_temporary_mode();
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = self.fresh_physical_approval_key(&input);
+        let previous_fresh = std::mem::replace(
+            &mut self.fresh_key_input,
+            matches!(input, InputEvent::Key(_)) && self.macro_replay.is_none(),
+        );
         let result = self.handle_frontend_input(input, true, true);
+        self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         self.apply_mode_selection_extent();
         self.record_visual_mark();
@@ -834,7 +839,9 @@ impl App {
         };
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = false;
+        let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
         let result = self.handle_frontend_input(input, approval, false);
+        self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         if result.is_ok() && repeated_provider_accept {
             match provider_owner {
@@ -952,7 +959,9 @@ impl App {
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
+        let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
         let result = self.handle_input_inner(input, true);
+        self.fresh_key_input = previous_fresh;
         // Macros and `.` leave Visual areas for `gv` as typed keys do.
         self.record_visual_mark();
         result

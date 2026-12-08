@@ -3298,6 +3298,9 @@ pub struct App {
     /// Set only while dispatching an unmodified physical Enter. Native plugin
     /// handoffs may consume authority captured in this scope.
     plugin_physical_input: bool,
+    /// The input being handled is a key the person pressed, neither repeated
+    /// by the system nor replayed.
+    fresh_key_input: bool,
     next_action_id: u64,
     /// When the person last acted in the editor.
     ///
@@ -4156,6 +4159,7 @@ impl App {
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,
+            fresh_key_input: false,
             next_action_id: 1,
             last_interaction: Instant::now(),
             reported_registry_errors,
