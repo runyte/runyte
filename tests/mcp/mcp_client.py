@@ -11,12 +11,9 @@ FRAME_BYTES = 1024 * 1024
 
 
 class RealMCPClient:
-    def __init__(self, binary, root, env, identity, *, channel_profile=None):
-        arguments = [str(binary), 'mcp', '--identity', identity, '--timeout', '2']
-        if channel_profile is not None:
-            arguments += ['--channel-profile', str(channel_profile)]
+    def __init__(self, binary, root, env, identity):
         self.process = subprocess.Popen(
-            arguments,
+            [str(binary), 'mcp', '--identity', identity, '--timeout', '2'],
             cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )

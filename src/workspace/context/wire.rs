@@ -15,7 +15,6 @@ use crate::plugin::{
 pub const FEATURE: &str = "runyte.context.v1";
 /// Hosts carrying the agent channel name this in their hello, so a client
 /// asks for `agent_channel` only from a host that knows it.
-pub const DURABLE_FEATURE: &str = "runyte.context.channel.durable.v1";
 pub const CHANNEL_FEATURE: &str = "runyte.context.channel.v1";
 /// Hosts that accept `terminal.input.write` and `terminal.input.enter` name
 /// this in their hello, so a client asks for `terminal_write` only from a host
@@ -283,7 +282,6 @@ pub fn parse_registration(raw: &str) -> Result<Registration, Error> {
         &[
             FEATURE,
             CHANNEL_FEATURE,
-            DURABLE_FEATURE,
             TERMINAL_WRITE_FEATURE,
             TERMINAL_SUBMIT_FEATURE,
         ],
@@ -355,8 +353,6 @@ pub struct Empty {}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "method", content = "params", deny_unknown_fields)]
 pub enum Request {
-    #[serde(rename = "channel.durable")]
-    ChannelDurable(super::durable_protocol::Command),
     #[serde(rename = "buffer.list")]
     BufferList { offset: usize, limit: usize },
     #[serde(rename = "buffer.read")]
@@ -496,8 +492,7 @@ impl Request {
             Self::TerminalInputWrite { .. }
             | Self::TerminalInputEnter { .. }
             | Self::TerminalInputEnterStatus { .. } => Scope::TerminalWrite,
-            Self::ChannelDurable(_)
-            | Self::ChannelJoin { .. }
+            Self::ChannelJoin { .. }
             | Self::ChannelPost { .. }
             | Self::ChannelRead { .. }
             | Self::ChannelWho(_) => Scope::AgentChannel,
@@ -677,7 +672,6 @@ impl Request {
             }
             Self::ChannelRead { limit, .. } => page(0, *limit, super::channel::MAX_READ)?,
             Self::ChannelWho(_) => {}
-            Self::ChannelDurable(command) => command.validate()?,
         }
         Ok(())
     }

@@ -19,15 +19,11 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-mod durable;
-
 type FrameSource = (usize, u64, Option<(TerminalId, u64)>);
 
 #[derive(Default)]
 pub(super) struct State {
     events: Option<mpsc::Sender<Event>>,
-    durable_root: Option<std::path::PathBuf>,
-    durable_worker: Option<durable::Worker>,
     /// The workspace's agent channel, for as long as this host runs.
     pub(super) channel: crate::workspace::context::channel::Channel,
     /// The channel revision the open `[agent channel]` page last showed.
@@ -91,8 +87,6 @@ struct InitialGrants {
 }
 
 pub(super) struct Reader {
-    fingerprint: String,
-    durable: bool,
     pub(super) identity: String,
     /// Every capability the identity's grant here allows.
     granted: BTreeSet<Scope>,
@@ -141,11 +135,6 @@ impl WorkspaceHost {
     }
     #[cfg(unix)]
     pub fn start_context(&mut self, mode: HostMode) -> mpsc::Receiver<Event> {
-        self.context.durable_root = if cfg!(test) {
-            None
-        } else {
-            std::env::var_os("RUNYTE_CHANNEL_HOME").map(std::path::PathBuf::from)
-        };
         self.start_context_with_root(
             mode,
             self.app
@@ -199,11 +188,6 @@ impl WorkspaceHost {
 
     #[cfg(windows)]
     pub fn start_context(&mut self, mode: HostMode) -> anyhow::Result<mpsc::Receiver<Event>> {
-        self.context.durable_root = if cfg!(test) {
-            None
-        } else {
-            std::env::var_os("RUNYTE_CHANNEL_HOME").map(std::path::PathBuf::from)
-        };
         let location = self.app.context_store_location.clone();
         let environment = storage::environment_fingerprint();
         self.start_context_windows(mode, location, environment)
@@ -881,12 +865,8 @@ impl WorkspaceHost {
                     )));
                     return;
                 }
-                let mut reply = Some(reply);
-                if self.context_durable_frame(connection, &bytes, &mut reply) {
-                    return;
-                }
                 let response = self.context_frame(connection, &bytes);
-                let _ = reply.unwrap().send(response);
+                let _ = reply.send(response);
             }
         }
     }
@@ -930,8 +910,6 @@ impl WorkspaceHost {
             self.context.readers.insert(
                 id,
                 Reader {
-                    fingerprint,
-                    durable: false,
                     identity: identity.name().to_owned(),
                     granted: wire::granted_scopes(permissions),
                     scopes: BTreeSet::new(),
@@ -942,15 +920,12 @@ impl WorkspaceHost {
                     writes: Vec::new(),
                 },
             );
-            let mut features = vec![
+            let features = [
                 wire::FEATURE,
                 wire::CHANNEL_FEATURE,
                 wire::TERMINAL_WRITE_FEATURE,
                 wire::TERMINAL_SUBMIT_FEATURE,
             ];
-            if self.context.durable_root.is_some() {
-                features.push(wire::DURABLE_FEATURE);
-            }
             let capabilities = wire::CAPABILITIES
                 .iter()
                 .copied()
@@ -1023,24 +998,6 @@ impl WorkspaceHost {
                 {
                     features.push(wire::TERMINAL_SUBMIT_FEATURE);
                 }
-                if registration
-                    .required_features
-                    .contains(wire::DURABLE_FEATURE)
-                    && self.context.durable_root.is_none()
-                {
-                    return Err(Error::new(
-                        Code::Unsupported,
-                        "Durable storage is not configured",
-                    ));
-                }
-                reader.durable = self.context.durable_root.is_some()
-                    && registration
-                        .required_features
-                        .union(&registration.optional_features)
-                        .any(|f| f == wire::DURABLE_FEATURE);
-                if reader.durable {
-                    features.push(wire::DURABLE_FEATURE);
-                }
                 Ok(
                     json!({"type":"registered","runyte":registration.runyte,"features":features,"commands":[],"capabilities":reader.scopes,"limits":wire::limits()}),
                 )
@@ -1112,7 +1069,6 @@ impl WorkspaceHost {
             Request::ChannelPost { .. } => ("channel.post", "channel"),
             Request::ChannelRead { .. } => ("channel.read", "channel"),
             Request::ChannelWho(_) => ("channel.who", "channel"),
-            Request::ChannelDurable(_) => ("channel.durable", "channel"),
         };
         let inspection = format!(
             "{}: {} {} at {:?}",

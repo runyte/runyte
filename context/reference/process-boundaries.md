@@ -106,7 +106,7 @@ not a same-account process sandbox or terminal-output redaction.
 
 [`runyte mcp`](../../docs/mcp.md) adapts MCP over stdio to this same context
 transport. An external client starts the adapter; the adapter connects to
-granted hosts and gains no additional authority. Its thirteen-tool catalog is
+granted hosts and gains no additional authority. Its twelve-tool catalog is
 distinct from the fuller context operation catalog. The agent channel
 (`agent_channel`, feature `runyte.context.channel.v1`) lets readers of one host
 exchange messages; the host verifies a participant's terminal from the

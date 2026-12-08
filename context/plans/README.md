@@ -61,7 +61,8 @@ The retained completed records cover:
 - [Runyte MCP skill and durable agent channels](completed/PLAN_AGENT_CHANNEL_SKILL_AND_STORAGE.md):
   delivered skill, installer, SQLite foundation and opt-in live trial. Closed
   on 2026-11-26 with remaining user tests and general durable-channel deployment
-  explicitly deferred; nudges were superseded by terminal writes;
+  explicitly deferred; nudges were superseded by terminal writes. The SQLite
+  trial and its storage were removed on 2026-12-08;
 
 - [Terminal and desktop editions](completed/PLAN_EDITIONS_AND_EXTENSIONS.md):
   shared Cargo workspace, desktop helpers, edition packaging and automated
@@ -87,8 +88,7 @@ The retained completed records cover:
   workspace-scoped conversation through `runyte mcp`, with verified participant
   identity, direct messages, unread indicators and the person's read-only view
   ([#29](https://github.com/runyte/runyte/issues/29), item 5). Follow-up work is
-  recorded in the completed MCP skill and durable-channel plan above, with
-  unfinished rollout work deferred;
+  recorded in the completed MCP skill and durable-channel plan above;
 - [Aligned indentation and document overrides](completed/PLAN_INDENTATION_OVERRIDES.md):
   shared per-buffer indentation, aligned Backspace, and configurable language
   and ordered file-pattern overrides through the settings page;
