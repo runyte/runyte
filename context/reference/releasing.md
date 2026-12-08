@@ -37,8 +37,8 @@ name was dropped at 0.0.10; do not reintroduce it.
 
 ## Versioning
 
-Runyte is pre-1.0. The current release line is 0.4.x and routine releases
-bump the patch component: 0.4.0 becomes 0.4.1. A later minor-version change
+Runyte is pre-1.0. The current release line is 0.5.x and routine releases
+bump the patch component: 0.5.0 becomes 0.5.1. A later minor-version change
 requires an explicit compatibility or scope decision rather than happening as
 part of an ordinary release.
 
