@@ -22,7 +22,6 @@ src/app/file_workflows.rs	next_window_from_terminal_insert	1	role adapter: publi
 src/app/file_workflows.rs	settle_terminal_focus	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/file_workflows.rs	handle_media_command	3	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merge_review.rs	review_key_hint	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/git_merge_review.rs	handle_merge_review_key	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	receive_merge_plan	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	show_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	return_to_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
@@ -106,7 +105,7 @@ src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission 
 src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/step.rs	compile	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
-src/keymap/ui/merge.rs	merge_binding_reachable	1	role adapter: registry construction, admission or mode-flow validation
+src/keymap/ui/merge.rs	merge_lookup	1	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
 src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation

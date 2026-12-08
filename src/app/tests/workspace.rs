@@ -2972,8 +2972,26 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
     );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.session_action_menu.as_ref().unwrap().force_armed);
+    // Not while the key that armed it is still down.
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert!(app.session_action_menu.as_ref().unwrap().force_armed);
+    assert!(!app.status_error);
+    assert!(app.status.contains("press Enter again to confirm"));
+    assert_eq!(
+        app.displayed_status_message(),
+        "confirming needs a new key press"
+    );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.status_error);
+    assert_eq!(app.status, "session service is unavailable");
+    app.status_error = false;
+    app.status.clear();
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::plain(KeyCode::Enter))]);
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
     assert_eq!(app.status, "session service is unavailable");
 
     // A refresh can stop the row while its menu is open. The menu still

@@ -770,6 +770,12 @@ first stroke of a sequence. Literal text and acknowledgment editing take precede
 over prefix reset. Outside acknowledgment editing, the leader keeps
 its existing alias to the scoped Escape binding.
 
+A key held down accepts none of the confirmations above, whichever key accepts
+them: that takes a new press. The same goes for approving a merge and for
+stopping or restarting a plugin from its action list. A macro can still accept
+them, and a held key can still cancel, move and type. In some terminals the first
+repeat [counts as a press](configuration.md#held-key-speed) and can still accept.
+
 Plugin input uses separate owners for each interaction:
 
 | Owner | Actions |

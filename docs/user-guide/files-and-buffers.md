@@ -630,7 +630,9 @@ delete.
 | Escape | Cancel |
 | Arrows, paging, Home, End | Scroll the plan |
 
-The confirmation shows each reviewed operation and the total.
+The confirmation shows each reviewed operation and the total. Holding Enter or
+`P` down does not apply the plan: press the key again. In some terminals the
+first repeat [counts as a press](configuration.md#held-key-speed) and does.
 
 **Before applying**, the whole plan is rejected if:
 

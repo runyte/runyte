@@ -1339,6 +1339,9 @@ impl App {
     }
 
     pub(crate) fn displayed_status_message(&self) -> &str {
+        if self.refused_repeat {
+            return "confirming needs a new key press";
+        }
         self.action_feedback
             .as_ref()
             .map_or("", |feedback| feedback.text.as_str())
@@ -1347,9 +1350,11 @@ impl App {
     /// Whether [`Self::displayed_status_message`] reports a failure, for the
     /// interaction line's error/non-error styling distinction.
     pub(crate) fn displayed_status_message_is_error(&self) -> bool {
-        self.action_feedback
-            .as_ref()
-            .is_some_and(|feedback| feedback.is_error)
+        self.refused_repeat
+            || self
+                .action_feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.is_error)
     }
 
     pub(super) fn mark_unavailable(&mut self, message: impl Into<String>) {

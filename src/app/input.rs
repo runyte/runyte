@@ -884,6 +884,9 @@ impl App {
         approval: bool,
         fresh: bool,
     ) -> Result<()> {
+        if !matches!(input, InputEvent::Pointer(_)) {
+            self.refused_repeat = false;
+        }
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
@@ -944,6 +947,12 @@ impl App {
         if self.list_close.is_some() && !fresh {
             return Ok(());
         }
+        // Dropped here, a repeat is not recorded either, for a macro to accept.
+        if !fresh && matches!(&input, InputEvent::Key(key) if self.key_accepts_decision(*key)) {
+            // The tree asks its question on the interaction line.
+            self.refused_repeat = self.tree_interaction().is_none();
+            return Ok(());
+        }
         self.handle_input_inner(input, false)
     }
 
@@ -952,6 +961,7 @@ impl App {
             return Ok(());
         }
         self.prompt_input_error = None;
+        self.refused_repeat = false;
         if self.plugins.provider_reload.is_some()
             || self.plugins.provider_overwrite.is_some()
             || self.plugins.input.is_some()
@@ -6573,6 +6583,7 @@ impl App {
         // they can move the originating selection just as surely as a key.
         self.invalidate_all_partial_guards();
         self.action_feedback = None;
+        self.refused_repeat = false;
         // Direct and protocol callers get the same semantic error reset as a
         // terminal key. Retained feedback lives in the notification center;
         // status_error remains only part of command-outcome inference.

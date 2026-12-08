@@ -448,6 +448,7 @@ mod document_preview;
 mod list_close;
 mod ui_list_menus;
 
+mod confirmation_repeat;
 mod ui_confirmations;
 
 #[test]

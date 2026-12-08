@@ -3291,6 +3291,9 @@ pub struct App {
     /// Presentation-only action echo for the last interactive command.
     /// Notifications never replace it; the next interaction does.
     action_feedback: Option<ActionFeedback>,
+    /// The last input was a repeat that would have accepted something, and the
+    /// interaction line says so until the next one.
+    refused_repeat: bool,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -4156,6 +4159,7 @@ impl App {
             notifications: NotificationCenter::new(notification_limit),
             notifications_refresh_pending: false,
             action_feedback: None,
+            refused_repeat: false,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,

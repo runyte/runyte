@@ -5,6 +5,7 @@
 use super::git_merges::{ReviewIntent, ReviewPlan};
 use super::{App, EditorCommand, KeyCode, KeyStroke, Modifiers};
 use crate::git::{BaseContent, GitOperation, GitRequestId, MergePreviewOutcome, RevisionFileView};
+use crate::keymap::{Binding, Lookup};
 use crate::snapshot::{
     OverlayAction, OverlayInput, OverlayKind, OverlayLayout, OverlayPurpose, OverlayRow,
     OverlaySnapshot,
@@ -303,6 +304,24 @@ impl App {
         )
     }
 
+    /// The binding `key` would run, after the keys already pressed.
+    pub(super) fn merge_review_binding(&self, key: KeyStroke) -> Option<&Binding> {
+        let scope = self.merge_scope()?;
+        let crate::keymap::ui::MergeInput::Scoped { key, reset } = self.merge_input_route(key)
+        else {
+            return None;
+        };
+        let mut keys = self.merge_ui.keys.clone();
+        if reset {
+            keys.clear();
+        }
+        keys.push(key);
+        match self.keymap.merge_lookup(scope, &keys) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
+            Lookup::Prefix(_) | Lookup::NoMatch => None,
+        }
+    }
+
     pub(super) fn handle_merge_review_key(&mut self, key: KeyStroke) -> super::Result<()> {
         use crate::keymap::ui::{Action, MergeInput};
         let scope = self.merge_scope().unwrap();
@@ -337,18 +356,12 @@ impl App {
             self.merge_ui.keys.clear();
         }
         self.merge_ui.keys.push(key);
-        let binding = match self
-            .keymap
-            .lookup_in(super::Mode::Normal, scope, &self.merge_ui.keys)
-        {
-            crate::keymap::Lookup::Exact(binding)
-            | crate::keymap::Lookup::ExactAndPrefix { exact: binding, .. }
-                if binding.scope == scope =>
-            {
+        let binding = match self.keymap.merge_lookup(scope, &self.merge_ui.keys) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
                 Some(binding.clone())
             }
-            crate::keymap::Lookup::Prefix(_) => return Ok(()),
-            _ => None,
+            Lookup::Prefix(_) => return Ok(()),
+            Lookup::NoMatch => None,
         };
         self.merge_ui.keys.clear();
         match binding {

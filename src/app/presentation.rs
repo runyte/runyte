@@ -1870,24 +1870,8 @@ impl App {
         {
             return false;
         }
-        if self.list_layer_input_active()
-            && let Some(owner) = self.list_menu_ui_owner()
-        {
-            use crate::keymap::ui::{Action, Owner};
-            let armed = match owner {
-                Owner::TerminalActions => self
-                    .terminal_action_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.close_armed),
-                Owner::SessionActions => self
-                    .session_action_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.force_armed),
-                _ => false,
-            };
-            if armed {
-                return self.keymap.ui().lookup(owner, *key) == Some(Action::Accept);
-            }
+        if let Some(accepts) = self.armed_menu_accepts(*key) {
+            return accepts;
         }
         if self.list_input_active()
             && self
@@ -1899,23 +1883,59 @@ impl App {
                 .list_binding_for(*key)
                 .is_some_and(|binding| binding.runs(crate::command::EditorCommand::ListAccept));
         }
-        if let Some(owner) = self.confirmation_ui_owner() {
-            use crate::keymap::ui::{Action, Owner};
-            return match owner {
-                Owner::TreeDestination => false,
-                Owner::TreeDelete => self.tree_delete_choice(*key) == Some(true),
-                Owner::FilesystemConfirmation => {
-                    self.confirmation_action(*key) == Some(Action::Accept)
-                        || self.filesystem_permanent_choice(*key)
-                }
-                _ => self.confirmation_action(*key) == Some(Action::Accept),
-            };
+        if let Some(accepts) = self.confirmation_accepts(*key) {
+            return accepts;
         }
         if key.code == KeyCode::Escape {
             return false;
         }
         key.code == KeyCode::Enter
             || (self.context_overlay_active() && key.code == KeyCode::Char('x'))
+    }
+
+    /// Whether `key` would accept the decision it reaches now. A key the system
+    /// repeats accepts none of these, while a macro may. The decisions that
+    /// refuse both check that themselves.
+    pub(super) fn key_accepts_decision(&self, key: crate::input::KeyStroke) -> bool {
+        self.armed_menu_accepts(key)
+            .or_else(|| self.confirmation_accepts(key))
+            .unwrap_or_else(|| self.merge_review_key_approves(key) || self.list_key_decides(key))
+    }
+
+    /// Whether `key` accepts the open confirmation, if one reads it.
+    fn confirmation_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
+        use crate::keymap::ui::{Action, Owner};
+        Some(match self.confirmation_ui_owner()? {
+            Owner::TreeDestination => false,
+            Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
+            Owner::FilesystemConfirmation => {
+                self.confirmation_action(key) == Some(Action::Accept)
+                    || self.filesystem_permanent_choice(key)
+            }
+            _ => self.confirmation_action(key) == Some(Action::Accept),
+        })
+    }
+
+    /// Whether `key` confirms the menu's action, if that has asked for a
+    /// second press.
+    fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
+        use crate::keymap::ui::{Action, Owner};
+        if !self.list_layer_input_active() {
+            return None;
+        }
+        let owner = self.list_menu_ui_owner()?;
+        let armed = match owner {
+            Owner::TerminalActions => self
+                .terminal_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.close_armed),
+            Owner::SessionActions => self
+                .session_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.force_armed),
+            _ => false,
+        };
+        armed.then(|| self.keymap.ui().lookup(owner, key) == Some(Action::Accept))
     }
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {

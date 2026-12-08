@@ -296,16 +296,55 @@ impl App {
 
     /// The first action it would run now, whatever follows.
     pub(super) fn list_binding_first_action(&self, binding: &Binding) -> Option<BindingTarget> {
+        self.owner_binding_first_action(Owner::List, binding)
+    }
+
+    fn owner_binding_first_action(&self, owner: Owner, binding: &Binding) -> Option<BindingTarget> {
         let mut cursor = ProgramCursor::new(&binding.program);
         loop {
             match cursor.advance()? {
                 Progress::BodyDone => return None,
                 Progress::Condition(condition) => {
-                    cursor.resolve_condition(self.owner_condition(Owner::List, &condition)?);
+                    cursor.resolve_condition(self.owner_condition(owner, &condition)?);
                 }
                 Progress::Action(action, _) => return Some(action.target()),
             }
         }
+    }
+
+    /// Whether `key` would approve the open merge review.
+    pub(super) fn merge_review_key_approves(&self, key: KeyStroke) -> bool {
+        // Only a first action can.
+        self.merge_ui.review.is_some()
+            && self
+                .merge_review_binding(key)
+                .and_then(|binding| self.owner_binding_first_action(Owner::Review, binding))
+                .is_some_and(|target| self.approves_merge(target))
+    }
+
+    /// Whether `key` could choose a row of the open list that decides
+    /// something, at any step or in the list's completion program.
+    pub(super) fn list_key_decides(&self, key: KeyStroke) -> bool {
+        let decides = |action: &ListAction| matches!(action, ListAction::PluginLifecycle(_));
+        if !self.list_input_active() || !self.list_actions.iter().any(decides) {
+            return false;
+        }
+        let Some(binding) = self.list_binding_for(key) else {
+            return false;
+        };
+        let accept = BindingTarget::Editor(EditorCommand::ListAccept);
+        if self.list_binding_first_action(binding) == Some(accept) {
+            // The row chosen ends the binding.
+            return self.selected_list_action().as_ref().is_some_and(decides);
+        }
+        let hook = self
+            .owner_mode(Owner::List)
+            .and_then(|mode| self.keymap.mode_graph()?.after_each(mode));
+        binding
+            .program
+            .iter()
+            .chain(hook.into_iter().flat_map(Program::iter))
+            .any(|action| action.target() == accept)
     }
 
     /// The one action pressing a merge review binding's key would run now.

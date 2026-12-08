@@ -397,7 +397,8 @@ language servers may run there.
 | Escape | Dismisses without changing permission; on a first visit LSP stays off |
 
 Editing, search, and highlighting work either way. Holding a key down or replaying
-a macro never allows LSP.
+a macro does not allow LSP, though in some terminals the first repeat of a held
+key [counts as a press](configuration.md#held-key-speed).
 
 **Why it asks.** Language servers can run project code, such as build scripts
 and plugins, with your permissions. Approval covers every configured server,
