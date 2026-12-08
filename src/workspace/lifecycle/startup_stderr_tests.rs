@@ -70,6 +70,16 @@ fn detached_child_keeps_draining_diagnostics_after_readiness_owner_returns() {
     run_fixture("detached");
 }
 
+#[test]
+fn a_start_that_runs_out_of_time_reports_printable_diagnostics() {
+    run_fixture("timeout");
+}
+
+#[test]
+fn a_start_that_runs_out_of_time_does_not_wait_for_endless_diagnostics() {
+    run_fixture("endless");
+}
+
 #[tokio::test]
 #[ignore = "owned by the bounded startup stderr fixtures"]
 async fn startup_stderr_fixture() {
@@ -88,6 +98,10 @@ async fn startup_stderr_fixture() {
         "flood" | "detached" => {
             "head -c 1048576 /dev/zero | tr '\\000' x >&2\nprintf done > \"$RUNYTE_STDERR_ROOT/flood-done\"\nexit 7\n"
         }
+        "timeout" => {
+            "printf 'waiting for \\033[31mthe disk\\007\\r\\nand \\342\\200\\256more\\n' >&2\nexec sleep 60\n"
+        }
+        "endless" => "exec yes noise >&2\n",
         _ => panic!("unknown startup stderr fixture"),
     };
     fs::write(executable.with_extension("behavior"), behavior).unwrap();
@@ -127,16 +141,38 @@ async fn startup_stderr_fixture() {
         .with_env("XDG_CACHE_HOME", root.join("cache"))
         .with_env("RUNYTE_ALL_HOSTS_DIR", root.join("inventory"))
         .with_env("RUNYTE_STDERR_ROOT", &root);
+    let times_out = matches!(case.as_str(), "timeout" | "endless");
+    let startup = if times_out {
+        startup.with_start_limit(Duration::from_millis(1500))
+    } else {
+        startup
+    };
     let started = Instant::now();
     let error = start_detached_host(&endpoint, startup).await.unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(3), "{error:#}");
     let message = error.to_string();
-    assert!(message.contains("exited with exit status: 7"), "{message}");
+    if times_out {
+        assert!(
+            message.contains("did not answer within 1.5 seconds and was stopped: "),
+            "{message}"
+        );
+    } else {
+        assert!(message.contains("exited with exit status: 7"), "{message}");
+    }
     match case.as_str() {
         "descendant" => assert!(message.contains("startup detail retained"), "{message}"),
         "flood" => {
             assert!(root.join("flood-done").exists(), "stderr writer blocked");
             assert!(message.len() < 64 * 1024, "unbounded diagnostic retention");
+            assert!(message.contains("startup stderr truncated"));
+        }
+        "timeout" => assert!(
+            message.ends_with(": waiting for \u{fffd}[31mthe disk\u{fffd}\nand \u{fffd}more"),
+            "{message:?}"
+        ),
+        "endless" => {
+            assert!(message.len() < 64 * 1024, "unbounded diagnostic retention");
+            assert!(message.contains(": noise\nnoise\n"), "{message}");
             assert!(message.contains("startup stderr truncated"));
         }
         _ => unreachable!(),

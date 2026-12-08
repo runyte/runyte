@@ -17,7 +17,7 @@ use runyte::{
     test_support::TestRuntimeRoot,
     workspace::ABBREVIATED_WORKSPACE_ID,
     workspace::lifecycle::{HostStartup, start_detached_host},
-    workspace::transport::{ClientRequest, HostResponse, LocalClient, LocalEndpoint},
+    workspace::transport::{ClientRequest, HostResponse, LocalClient, LocalEndpoint, LocalServer},
 };
 
 /// A private runtime, cache, and host catalog for the processes owned by one
@@ -353,9 +353,9 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
     // A published host answers Welcome only once its startup services are
     // running, which takes longer when a whole suite starts hosts at once on
     // a small macOS runner. The client's own wait in `workspace::lifecycle`
-    // allows 200 polls 25 ms apart, each of which may itself wait for Welcome,
-    // so a shorter budget here fails hosts the product accepts. This one only
-    // bounds a hang: a busy CI disk can hold up publication for ten seconds.
+    // allows 15 seconds, so a shorter budget here fails hosts the product
+    // accepts. This one only bounds a hang: a busy CI disk can hold up
+    // publication for ten seconds.
     let deadline = Instant::now() + EDITOR_STATE_TIMEOUT;
     loop {
         if endpoint.metadata().exists() {
@@ -2747,6 +2747,54 @@ async fn racing_starts_for_one_workspace_both_reach_the_winning_host() {
     }
     outcome.unwrap();
     assert_cli_success(&shutdown);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// One attempt to reach a host may take two seconds. The time left to start it
+/// is the limit when that is less.
+#[tokio::test]
+async fn a_host_that_does_not_answer_cannot_hold_a_start_past_its_limit() {
+    let sandbox = TestSandbox::new();
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(sandbox.runtime_dir()),
+    )
+    .unwrap();
+    // It accepts connections and says nothing.
+    let _silent = match LocalServer::bind(&endpoint).await {
+        Ok(server) => server,
+        Err(error) if format!("{error:#}").contains("Operation not permitted") => return,
+        Err(error) => panic!("{error:#}"),
+    };
+    let executable = sandbox.runtime_dir().join("stalled-host");
+    std::os::unix::fs::symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fixtures/stand-in"),
+        &executable,
+    )
+    .unwrap();
+    fs::write(executable.with_extension("behavior"), "exec sleep 60\n").unwrap();
+    let limit = Duration::from_millis(200);
+    let started = Instant::now();
+    let error = start_detached_host(
+        &endpoint,
+        sandbox
+            .host_startup(&executable, "stalled")
+            .with_start_limit(limit),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    let elapsed = started.elapsed();
+    assert!(
+        (limit..Duration::from_secs(2)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+    assert_eq!(
+        error,
+        "stalled workspace host did not answer within 0.2 seconds and was stopped"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
