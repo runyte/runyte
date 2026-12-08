@@ -11,6 +11,19 @@ use std::{
 };
 
 #[test]
+fn trace_template_preserves_explicit_paths() {
+    use std::os::unix::ffi::OsStringExt;
+    for (given, expected) in [
+        ("input-{pid}.log", "input-42.log"),
+        ("input.log", "input.log"),
+    ] {
+        assert_eq!(super::trace_path(given.into(), 42), PathBuf::from(expected));
+    }
+    let path = std::ffi::OsString::from_vec(b"input-\xff.log".to_vec());
+    assert_eq!(super::trace_path(path.clone(), 42), PathBuf::from(path));
+}
+
+#[test]
 fn input_trace_refuses_special_files_without_blocking() {
     let root = crate::test_support::TestRuntimeRoot::new("input-trace-file").unwrap();
     let pipe = root.path().join("trace");

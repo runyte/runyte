@@ -22,12 +22,12 @@ use super::{
     SettingId, SettingType, SettingValue, SignatureContext, StashScope, SyntaxObject,
     SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
     buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
-    hint_is_not_before, hover_content_rows, is_path_separator, is_path_token_boundary, is_word,
-    is_word_completion_character, keymap_for, mapped_applied_path, persistent_session_availability,
-    pointer_pane, pointer_resize_pair, prompt_backspace, prompt_delete, prompt_delete_range,
-    prompt_insert, prompt_left, prompt_right, prompt_word_backward, prompt_word_forward,
-    quote_path_hint, rect_contains, resolve_command, resolved_operation_path, row_characters,
-    unclosed_or_complete_quoted_path,
+    hint_is_not_before, hover_content_rows, is_identifier, is_path_separator,
+    is_path_token_boundary, is_word_completion_character, keymap_for, mapped_applied_path,
+    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
+    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
+    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
+    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
 };
 
 /// Why Git commands are refused in a project found outside Git. It names the
@@ -963,14 +963,19 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.begin_one_command_input();
         }
+        // Something else closed the prompt a program was waiting for, such as
+        // a file opened from outside. The program may not claim this input.
+        if self.prompt_continuation.is_some() && self.mode != Mode::Command {
+            self.reset_program_input();
+        }
         self.settle_mode_selection_extent();
         self.begin_change_input(&input);
         self.capturing_change_input = true;
-        let from_prompt = self.mode == Mode::Command;
+        let from_prompt = self.mode == Mode::Command && self.prompt_continuation.is_none();
         let result = self.with_selection_action(|app| {
             let result = app.handle_input_action(input, replaying);
             // A prompt's command may finish later, so its rows stay until the
-            // next input.
+            // next input. A program that waited for the prompt has run.
             if !from_prompt {
                 app.settle_mode_selection_extent();
             }
@@ -2838,7 +2843,7 @@ impl App {
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
                 self.reconcile_search_selection_presentation();
-                if self.prompt_operand.is_some()
+                if self.prompt_continuation.is_some()
                     && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))
                 {
                     break;
@@ -2882,7 +2887,7 @@ impl App {
             // The steps after a failed one have run, unless one of them waits
             // for more input. Report the failure in place of their results.
             if let Some((status, status_error, sequence_halted, outcome)) = failure
-                && self.prompt_operand.is_none()
+                && self.prompt_continuation.is_none()
                 && self.grammar.awaiting_character().is_none()
             {
                 self.status = status;
@@ -2902,14 +2907,14 @@ impl App {
                 return Err(error);
             }
         };
-        if let Some(operand) = self.prompt_operand.as_mut() {
-            operand.output = Some(GrammarOutput {
+        if let Some(continuation) = self.prompt_continuation.as_mut() {
+            continuation.output = Some(GrammarOutput {
                 intents: Vec::new(),
                 reprocess,
                 post_action,
                 resolved_binding,
             });
-            operand.description = configured_description.map(str::to_owned);
+            continuation.description = configured_description.map(str::to_owned);
             return Ok(None);
         }
         if self.grammar.awaiting_character().is_some() {
@@ -3157,15 +3162,21 @@ impl App {
                     use crate::command::descriptor::ActionEffect;
                     d.supports_extend
                         || (!d.policy.effects.is_empty()
-                            && d.policy.effects.iter().all(|effect| {
-                                matches!(
-                                    effect,
-                                    ActionEffect::Text
-                                        | ActionEffect::Selection
-                                        | ActionEffect::Mode
-                                        | ActionEffect::Pane
-                                        | ActionEffect::View
-                                )
+                            && d.policy.effects.iter().all(|effect| match effect {
+                                ActionEffect::Text
+                                | ActionEffect::Selection
+                                | ActionEffect::Mode
+                                | ActionEffect::Pane
+                                | ActionEffect::View => true,
+                                // An edit whose prompt has been answered.
+                                ActionEffect::Prompt => {
+                                    d.policy.effects.contains(&ActionEffect::Text)
+                                        && matches!(
+                                            invocation.parameters(),
+                                            InvocationParameters::OptionalText(Some(_))
+                                        )
+                                }
+                                _ => false,
                             }))
                 });
                 let before = (observable_editor_effect && self.grammar.has_pending_hook())
@@ -3232,7 +3243,7 @@ impl App {
                     self.grammar.note_empty_operand();
                 }
                 if result.is_ok()
-                    && self.prompt_operand.is_none()
+                    && self.prompt_continuation.is_none()
                     && !self.status_error
                     && !self.sequence_halted
                     && exclusive_moved.unwrap_or_else(|| {
@@ -4103,7 +4114,7 @@ impl App {
         if let Some(session) = self.explicit_completion_session() {
             if completion_trigger {
                 self.restart_explicit_lsp_completion(session);
-            } else if is_word(character) {
+            } else if is_identifier(character) {
                 self.refresh_explicit_completion_filter();
             } else {
                 let head = self.active().head();
@@ -5308,10 +5319,10 @@ impl App {
             Command::RotateSelectionContentsForward => self.rotate_selection_contents(true),
             Command::RotateSelectionContentsBackward => self.rotate_selection_contents(false),
             Command::KeepMatchingSelections => {
-                self.open_prompt(PromptKind::FilterSelections { keep: true })
+                self.open_step_prompt(command, PromptKind::FilterSelections { keep: true })
             }
             Command::RemoveMatchingSelections => {
-                self.open_prompt(PromptKind::FilterSelections { keep: false })
+                self.open_step_prompt(command, PromptKind::FilterSelections { keep: false })
             }
             Command::AlignSelections => self.align_selections(),
             Command::TrimSelections => self.trim_selections(),
@@ -5319,12 +5330,16 @@ impl App {
             Command::HardWrap => self.hard_wrap_selections(self.config.editor.hard_wrap_width),
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
-            Command::JoinSelections => self.open_prompt(PromptKind::JoinDelimiter),
+            Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
             Command::JoinLines => self.join_lines(1),
             Command::JoinLinesDown => self.join_lines(count),
             Command::FormatTable => self.format_selected_tables(),
-            Command::Search => self.open_prompt(PromptKind::Search(SearchMode::Insensitive)),
-            Command::SearchRegex => self.open_prompt(PromptKind::Search(SearchMode::Regex)),
+            Command::Search => {
+                self.open_step_prompt(command, PromptKind::Search(SearchMode::Insensitive))
+            }
+            Command::SearchRegex => {
+                self.open_step_prompt(command, PromptKind::Search(SearchMode::Regex))
+            }
             Command::SearchCursorForward | Command::SearchCursorBackward => {
                 self.open_cursor_search(command, count);
             }
@@ -5690,6 +5705,9 @@ impl App {
                 ) {
                     return Ok(());
                 }
+                if self.prompt_continuation.is_some() {
+                    return self.accept_step_prompt(value);
+                }
                 if let PromptKind::IndentationPattern(setting) = kind {
                     if let Err(error) = crate::indentation::compile_pattern(&value) {
                         self.action_failed(error);
@@ -5880,6 +5898,7 @@ impl App {
                             pattern: value,
                             mode,
                             region,
+                            whole_word: None,
                         });
                         self.finish_search_preview(search_preview, found);
                     }
@@ -6139,8 +6158,8 @@ impl App {
     }
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
-        if self.prompt_operand.is_some() {
-            self.cancel_prompt_operand();
+        if self.prompt_continuation.is_some() {
+            self.reset_program_input();
         }
         self.indentation_prompt_scope = None;
         self.indentation_prompt_hint = None;
@@ -6170,8 +6189,8 @@ impl App {
     }
 
     pub(super) fn close_prompt(&mut self) {
-        if self.prompt_operand.is_some() {
-            self.cancel_prompt_operand();
+        if self.prompt_continuation.is_some() {
+            self.cancel_prompt_continuation();
             return;
         }
         self.cancel_selection_prompt();

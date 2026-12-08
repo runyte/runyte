@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(unix)]
+mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
+#[cfg(any(unix, windows))]
+mod session_json;
 #[cfg(any(unix, windows))]
 mod skills;
 #[cfg(windows)]
@@ -175,8 +179,9 @@ use crate::workspace::transport::{
 use crate::workspace::{
     WorkspaceRow, WorkspaceService, abbreviated_id_width, clear_stopped_sessions,
     ensure_recent_workspace, known_workspaces, known_workspaces_all_namespaces,
-    known_workspaces_for_navigation, record_recent_workspace, record_workspace_activity,
-    rename_known_workspace, resolve_known_workspace, resolve_known_workspace_from_directory,
+    known_workspaces_for_navigation, observed_workspaces, record_recent_workspace,
+    record_workspace_activity, rename_known_workspace, resolve_known_workspace,
+    resolve_known_workspace_from_directory,
 };
 #[cfg(windows)]
 use crate::workspace::{
@@ -1526,7 +1531,12 @@ async fn run(
             return match arguments.mode {
                 LaunchMode::ListSessions => {
                     let config = Config::load(arguments.config.as_deref())?.0;
-                    list_sessions(&config.workspace.state, arguments.include_hidden).await
+                    let state = &config.workspace.state;
+                    if arguments.json {
+                        let rows = observed_workspaces(state, arguments.include_hidden).await?;
+                        return session_json::write(stdout().lock(), &rows);
+                    }
+                    list_sessions(state, arguments.include_hidden).await
                 }
                 LaunchMode::StopAllSessions => {
                     let (config, config_path) = Config::load(arguments.config.as_deref())?;
@@ -2943,6 +2953,15 @@ struct AttachedClient {
     last_frame: Option<crate::protocol::HostFrame>,
     input_barrier: Option<u64>,
     launch_pending: bool,
+    window: bool,
+    frames: attachment::AttachmentFrames,
+}
+
+#[cfg(unix)]
+impl AttachedClient {
+    fn health(&self) -> crate::protocol::AttachmentHealth {
+        self.frames.health(self.id, self.window)
+    }
 }
 
 #[cfg(unix)]
@@ -3064,6 +3083,8 @@ async fn run_host_server(
                                 last_frame: None,
                                 input_barrier: None,
                                 launch_pending: native_media,
+                                window: native_media,
+                                frames: Default::default(),
                             };
                             if client.responses.try_send(HostResponse::Welcome {
                                 protocol: crate::workspace::transport::PROTOCOL_VERSION,
@@ -3099,8 +3120,6 @@ async fn run_host_server(
                                         input_trace.as_mut(),
                                         format_args!("published {published:?} on attach"),
                                     )?;
-                                    #[cfg(debug_assertions)]
-                                    native_test_state::record(host.app(), published.map(|(_, id)| id), active.as_ref().map(|client| client.id));
                                     frame_pending = false;
                                 }
                             }
@@ -3220,7 +3239,7 @@ async fn run_host_server(
                             } else if let Some(reply) = handle_workspace_request(
                                 &mut host,
                                 request,
-                                active.is_some(),
+                                active.as_ref().map(AttachedClient::health),
                                 false,
                             ) {
                                 if let HostResponse::WaitCreated { token, .. } = &reply.response
@@ -3273,7 +3292,7 @@ async fn run_host_server(
                             if let Some(reply) = handle_workspace_request(
                                 &mut host,
                                 request,
-                                true,
+                                active.as_ref().map(AttachedClient::health),
                                 true,
                             ) {
                                 if let HostResponse::WaitCreated { token, .. } = &reply.response
@@ -3289,8 +3308,9 @@ async fn run_host_server(
                             match request {
                             ClientRequest::FrameDrawn { frame } => {
                                 host.acknowledge_frontend_paint(Some(frame.into()));
-                                #[cfg(debug_assertions)]
-                                native_test_state::acknowledge(frame.get(), id);
+                                if let Some(client) = active.as_mut() {
+                                    client.frames.draw(frame);
+                                }
                             }
                             ClientRequest::MediaNavigate { pane, path, delta } if host.app().native_media => {
                                 host.app_mut().navigate_native_media(pane, &decode_path(path)?, delta);
@@ -3845,12 +3865,6 @@ async fn run_host_server(
                 input_trace.as_mut(),
                 format_args!("published {published:?}"),
             )?;
-            #[cfg(debug_assertions)]
-            native_test_state::record(
-                host.app(),
-                published.map(|(_, id)| id),
-                active.as_ref().map(|client| client.id),
-            );
             frame_pending = false;
         }
     }
@@ -3998,6 +4012,7 @@ fn publish_attached_frame(
     match client.responses.try_send(response) {
         Ok(()) => {
             client.input_barrier = None;
+            client.frames.publish(frame.id);
             client.last_frame = Some(frame);
             return Some((kind, id));
         }
@@ -4125,6 +4140,17 @@ fn observe_editor_key_hint(
     )
 }
 
+/// Existing explicit paths, including non-UTF-8 paths, retain their identity.
+#[cfg(debug_assertions)]
+fn trace_path(path: std::ffi::OsString, pid: u32) -> PathBuf {
+    match path.to_str() {
+        Some(text) if text.contains("{pid}") => {
+            PathBuf::from(text.replace("{pid}", &pid.to_string()))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
 /// Opens the opt-in development trace used to diagnose native key dispatch.
 ///
 /// `InputEvent` deliberately redacts pasted/composed text in its `Debug`
@@ -4138,7 +4164,7 @@ fn open_input_trace() -> Result<Option<fs::File>> {
     // An inherited trace template keeps host and client file offsets separate.
     // A client may reopen its stream when switching workspaces in the same process.
     let append = path.to_str().is_some_and(|path| path.contains("{pid}"));
-    let path = native_test_state::trace_path(path, std::process::id());
+    let path = trace_path(path, std::process::id());
     let mut options = fs::OpenOptions::new();
     options.create(true).write(true).append(append);
     #[cfg(unix)]
@@ -6594,10 +6620,12 @@ async fn run_native_control_cli(
     .await?;
     match arguments.mode {
         LaunchMode::ListSessions => {
-            print!(
-                "{}",
-                format_session_table(controls.history().entries().iter().map(|entry| entry.row()))
-            );
+            let rows = controls.history().entries().iter().map(|entry| entry.row());
+            if arguments.json {
+                session_json::write(stdout().lock(), rows)?;
+            } else {
+                print!("{}", format_session_table(rows));
+            }
         }
         LaunchMode::StopAllSessions => {
             let mut operation = controls.stop_all(arguments.force)?;
@@ -8304,7 +8332,8 @@ PERSISTENT SESSIONS:
     or directory, so a session is reachable from anywhere.
 
         --serve          Keep a persistent session alive in the foreground
-    -l, --session-list   List running and recently visited sessions
+    -l, --session-list   List running and recently visited sessions;
+                         --json prints versioned JSON for programs
     -s, --session-stop [WORKSPACE]
                          Stop the selected or current session
         --session-stop-all
@@ -9156,6 +9185,8 @@ mod tests {
             last_frame: None,
             input_barrier: None,
             launch_pending: false,
+            window: false,
+            frames: Default::default(),
         };
 
         // Visual responses have one replaceable slot, so a repaint burst
@@ -10347,7 +10378,3 @@ fn assert_one_test_passed(output: &str) {
         "expected exactly one successful fixture test, got: {output}"
     );
 }
-
-#[cfg(debug_assertions)]
-#[path = "tui/native_test_state.rs"]
-mod native_test_state;

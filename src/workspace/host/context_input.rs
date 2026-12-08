@@ -413,6 +413,17 @@ impl WorkspaceHost {
         self.context.enters.get(id).map(|e| e.state)
     }
 
+    /// Every Enter's state, and that of the line it submits, for reporting
+    /// why a test saw no Enter.
+    #[cfg(all(test, unix))]
+    pub(super) fn context_enter_states(&self) -> Vec<(&'static str, Option<DeliveryState>)> {
+        self.context
+            .enters
+            .values()
+            .map(|e| (e.state, e.after.as_ref().map(|(line, _)| line.state())))
+            .collect()
+    }
+
     /// Moves every waiting Enter's due time, and the end of the settling
     /// pass of one already armed, into the past. A first pass then arms an
     /// Enter, and a pass after a second call presses it.

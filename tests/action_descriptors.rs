@@ -4,8 +4,8 @@ use runyte::command::EditorCommand;
 use runyte::keymap::{BindingTarget, actions};
 
 // Every built-in identity follows the same effect rule, including colon-only
-// actions. Operands are resumable, including a prompt that is a motion's
-// operand; other prompts and deferred work own the tail.
+// actions. Operands are resumable, and so are the prompts whose text becomes
+// their step's argument; other prompts and deferred work own the tail.
 #[test]
 fn continuation_follows_effects_for_every_builtin_action() {
     use runyte::command::{
@@ -30,6 +30,36 @@ fn continuation_follows_effects_for_every_builtin_action() {
         );
     }
     assert!(!actions::can_continue(BindingTarget::Plugin(42)));
+
+    // The prompts in scope, so that no other one starts to resume unnoticed.
+    use EditorCommand as C;
+    let resumable: Vec<_> = C::ALL
+        .iter()
+        .copied()
+        .filter(|command| command.descriptor().resumable_prompt())
+        .collect();
+    let mut expected = vec![
+        C::Search,
+        C::SearchRegex,
+        C::SearchCursorForward,
+        C::SearchCursorBackward,
+        C::KeepMatchingSelections,
+        C::RemoveMatchingSelections,
+        C::JoinSelections,
+        C::TerminalSearch,
+        C::TerminalSearchRegex,
+        C::DirectoryTreeSearch,
+    ];
+    expected.sort_by_key(|command| C::ALL.iter().position(|other| other == command));
+    assert_eq!(resumable, expected);
+    for command in resumable {
+        assert!(
+            command
+                .supplied_argument()
+                .is_some_and(|argument| argument.replaces_prompt()),
+            "{command:?}"
+        );
+    }
 }
 
 #[test]

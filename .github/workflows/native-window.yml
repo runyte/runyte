@@ -138,7 +138,7 @@ jobs:
           python3 contrib/packaging/package.py linux --binary target/debug/runyte-desktop \
             --output "$RUNNER_TEMP/runyte-desktop"
           xvfb-run -a -s '-screen 0 3200x1800x24' python3 contrib/packaging/check_package.py \
-            "$RUNNER_TEMP/runyte-desktop" --window --debug-readiness --output "$RUNNER_TEMP/native-preview-diagnostics"
+            "$RUNNER_TEMP/runyte-desktop" --window --output "$RUNNER_TEMP/native-preview-diagnostics"
       - name: Bundled PDF helper without Poppler
         run: python3 tests/native_pdf.py --binary target/debug/runyte-desktop
       - name: macOS block ABI compatibility

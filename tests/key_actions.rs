@@ -43,7 +43,7 @@ fn action_bindings_override_after_remapping_and_follow_declared_inheritance() {
 #[test]
 fn action_binding_conflicts_roll_back_without_losing_valid_remaps() {
     let compiled = compile(
-        "leader: Ctrl-x\nbind:\n  normal:\n    F1: yank\n    F1 x: select-all\n    F2: [search, yank]\n    F3: not-an-action\n    F4: insert-newline\n    F5: commit-undo-checkpoint\n    F6: {action: pipe}\n    Leader g: yank\n    F8: yank\n",
+        "leader: Ctrl-x\nbind:\n  normal:\n    F1: yank\n    F1 x: select-all\n    F2: [search-workspace, yank]\n    F3: not-an-action\n    F4: insert-newline\n    F5: commit-undo-checkpoint\n    F6: {action: pipe}\n    Leader g: yank\n    F8: yank\n",
     );
     assert!(compiled.errors.len() >= 7, "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -215,6 +215,7 @@ fn configured_continuation_uses_effects_and_actual_prompt_arguments() {
         "{action: mode-enter, arg: insert}, move-left",
         "find-next-char, yank",
         "surround-replace, yank",
+        "search, yank",
         "pane-focus-right, move-left",
         "show-help, move-file-end",
         "match-bracket, yank",
@@ -225,7 +226,7 @@ fn configured_continuation_uses_effects_and_actual_prompt_arguments() {
         assert!(compiled.errors.is_empty(), "{steps}: {:?}", compiled.errors);
     }
     for steps in [
-        "search, yank",
+        "search-workspace, yank",
         "goto-word, delete-selection",
         "terminal-rename, move-left",
         "{action: terminal-rename, arg: ''}, move-left",

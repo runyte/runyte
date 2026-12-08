@@ -57,6 +57,7 @@ src/app/pane_resize.rs	begin_layout_draft	1	role adapter: public editing-role id
 src/app/picker_workflows.rs	activate_finder_target	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/presentation.rs	open_help	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/prompt_continuation.rs	close_continued_prompt	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
 src/app/search_history.rs	binding_label	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/search_history.rs	commit_search	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/selection_history.rs	capture_selection_origin	1	role adapter: captured role identity with property-driven restoration
@@ -121,7 +122,6 @@ src/app/binding_modes.rs	finish_one_command_mode	2	temporary restore: an excursi
 src/app/binding_modes.rs	settle_one_command_mode	3	temporary restore: an excursion stays pending through prompts and Select until its command completes
 src/app/counted_insert.rs	check_counted_insert	1	role adapter: a counted insertion belongs to the Insert role it started in
 src/app/counted_insert.rs	start_counted_insert	2	role adapter: counted insertion enters the buffer type's Insert role and starts only once it is entered
-src/app/cursor_search.rs	discard_prompt_operand	2	temporary restore: a stale search prompt cannot restore its old view's named mode, so it returns to Normal
 src/app/editing.rs	indent_unrecorded	3	role adapter: indentation typed in the Insert role keeps each caret's column on its row, and ignores a count
 src/app/editing.rs	select_tag_object	2	role adapter: tag objects from a linewise Visual mode move to the buffer type's characterwise Select role
 src/app/visual_marks.rs	record_visual_mark	1	role adapter: the Select role identifies the Visual areas gv restores, excluding operator submodes

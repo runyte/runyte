@@ -107,6 +107,9 @@ replaces the count the change was given, before the operator or before the
 motion, and later repeats keep it: `d2w3..` deletes two, three and three words.
 After a Visual change the count is ignored.
 
+A count can come before a register or after it, and one in both places
+multiplies: `2"add` and `"a2dd` delete two rows, and `2"a2dd` deletes four.
+
 A count on `$`, `D` and `C` goes to the end of the row that many rows down,
 counting the cursor's own: `2D` deletes the rest of this row and the next row. On
 the last row it fails. A count on `J` is the number of rows to join.
@@ -131,6 +134,11 @@ vertical tab, a form feed and a next-line character (U+0085) are punctuation,
 and a zero-width space is blank, where Runyte's preset reads the first four as
 whitespace and the last as punctuation. The word objects `iw`, `aw`, `iW` and
 `aW` still read words Runyte's way.
+
+In every preset, ideographs, hiragana, katakana, hangul and emoji are separate
+kinds of word, as in Vim, so `w` stops inside Chinese and Japanese text. `*` and
+`#` end a word where its kind changes too: `*` on `日本` finds the one in
+`日本は` and passes over `日本語`.
 
 `cw` and `cW` change through the word end when started on a word. When
 started on a space, a tab or an empty row, they change up to the next word,
@@ -200,8 +208,20 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   line break. After `Esc` the cursor is still there, and the row acts as an empty
   last row does in Vim: typing starts a new last row, and `dd` removes the final
   line break.
+- **Symbols are read as Unicode reads them.** `×` is punctuation, and `²` and
+  `ª` are part of a word. Vim's `iskeyword` default, a range of bytes, has them
+  the other way about, and `iskeyword` cannot be changed here.
+- **CJK words follow Vim's, with a few corrections.** A long vowel mark joins the
+  kana before it, so `らーめん` is one word. `々` and `〇` are ideographs. The
+  middle dot `・` separates katakana words. Halfwidth katakana, hangul jamo
+  and the ideographs Vim's table omits are read as their script rather than as
+  Latin letters. A keycap such as `1️⃣` is an emoji, and the cursor takes an
+  emoji sequence such as `👩‍💻` as one character.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
+- **A count and a register on `.` replace the change's own.** `3"b.` repeats
+  the change with a count of three, into `b`. Vim applies the count twice, as
+  nine, and keeps a register that the change was given.
 - **No ex command line.** `:` opens Runyte's command palette. Ex ranges,
   `:normal`, `:s` and `:g` are not available.
 - **Search uses Runyte's regular expressions**, the syntax of the Rust

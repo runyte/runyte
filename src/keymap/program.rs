@@ -134,10 +134,15 @@ pub struct StepOptions {
 
 impl StepOptions {
     pub fn validate(self, action: &Action) -> Result<(), &'static str> {
-        if (self.keep_count || self.keep_register)
-            && action.target() != BindingTarget::Editor(crate::command::EditorCommand::ModeEnter)
-        {
-            return Err("keep-count and keep-register require mode-enter");
+        use crate::command::EditorCommand;
+        let mode_enter = action.target() == BindingTarget::Editor(EditorCommand::ModeEnter);
+        let register_select =
+            action.target() == BindingTarget::Editor(EditorCommand::SelectRegister);
+        if self.keep_count && !mode_enter && !register_select {
+            return Err("keep-count requires mode-enter or register-select");
+        }
+        if self.keep_register && !mode_enter {
+            return Err("keep-register requires mode-enter");
         }
         if matches!(self.count, Prefix::Fixed(n) if !(1..=999_999).contains(&n)) {
             return Err("count must be between 1 and 999999");

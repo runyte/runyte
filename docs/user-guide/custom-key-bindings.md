@@ -268,7 +268,14 @@ leaves the submode active by default. `leave-on-failure: true` instead returns
 to the captured source mode without running the hook or replaying the failed
 key. Pending counts, key prefixes and character operands keep waiting. A
 motion that moves only part of its count succeeds. The property is inherited;
-`false` overrides an inherited opt-in. Prompt and background actions end execution.
+`false` overrides an inherited opt-in. Background actions and most prompts end
+execution without running the hook. After a [prompt that a list can wait
+for](#action-sequences), such as `selections-keep-matching`, the hook runs once
+the prompt is accepted, even when that action is the whole binding. In 0.5 only
+the cursor searches did this, so a mode that has both an `after-each` program
+and a binding for one of the other prompts now runs its program after it. To
+open the prompt without it, leave the mode first, as in
+`[{action: mode-enter, arg: normal}, selections-keep-matching]`.
 
 ```yaml
 modes:
@@ -292,13 +299,15 @@ and `"add` deletes a line into register `a`. `d` then Escape changes nothing.
 `i: null` removes, in this submode only, the `i` inherited from Normal: a key
 that runs an action cannot also begin a longer sequence such as `i w` (see
 [How bindings are resolved](#how-bindings-are-resolved)).
-The boolean `keep-count` and `keep-register` options belong only on `mode-enter`.
-They reserve still-pending prefixes for the very next binding, including its
-hook; later steps in the current binding cannot consume them. The next binding
-consumes the carried prefixes even when unused. A carried count multiplies a
-newly typed count; a product above 999999 fails before any action. Escape,
-failed or unbound input, focus or buffer changes, and reload clear the carry.
-Without these options, prefixes expire at the binding boundary.
+The boolean `keep-count` and `keep-register` options belong on `mode-enter`;
+`keep-count` also works on `register-select`, so that with
+`'"': {action: register-select, keep-count: true}` in Normal, `3"add` deletes
+three lines into `a`. They reserve still-pending prefixes for the very next
+binding, including its hook; later steps in the current binding cannot consume
+them. The next binding consumes the carried prefixes even when unused. A carried
+count multiplies a newly typed count; a product above 999999 fails before any
+action. Escape, failed or unbound input, focus or buffer changes, and reload
+clear the carry. Without these options, prefixes expire at the binding boundary.
 
 ### Named modes and buffer types
 
@@ -1541,14 +1550,49 @@ The supported key-program arguments are:
 | `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
 | `search-workspace`, `search-workspace-regex` | Nonempty pattern; remains last-only because the search runs in the background |
 
-`search-cursor-forward` and `search-cursor-backward` treat their prompt as a
-motion operand: accepting it resumes the same program and its `after-each`
-hook. Counts, register prefixes and step options survive the prompt. Escape,
-invalid input, a changed pane, document or selection, and keymap reload discard
-the pending continuation. No-match and stationary motions do not run an
-operator hook. Ordinary prompts keep their existing last-step requirement.
-The cursor-search prompt applies the motion on acceptance; it does not preview
-selection changes while typing.
+**Steps after a prompt.** A list waits while one of these actions has its prompt
+open, and goes on once the prompt is accepted, with the typed text as that
+action's argument:
+
+- `search`, `search-regex`
+- `search-cursor-forward`, `search-cursor-backward`
+- `selections-keep-matching`, `selections-remove-matching`
+- `join-selections`
+- `terminal-search`, `terminal-search-regex`
+- `directory-tree-search`
+
+```yaml
+keys:
+  bind:
+    normal:
+      # Type a pattern, then delete every match.
+      F6: [search, cut-selection, {action: mode-enter, arg: normal}]
+```
+
+The remaining steps run in the mode the prompt was opened from, or in Select
+after a `search` or `search-regex` that found something. Counts, register
+prefixes and step options survive the prompt, and so does the undo group. `.`
+and recorded macros type the same text again. An
+[`after-each`](#submodes-and-completion-programs) program runs once the prompt
+is accepted.
+
+Cancelling the prompt ends the list: steps that already ran stay applied, the
+rest and any `after-each` program do not run, and a pending count or register is
+dropped. The same happens when the prompt is accepted with an invalid or
+unmatched pattern, or after its pane, buffer, text or selection has changed, or
+after a buffer the list had already edited was saved, and when the key bindings
+are reloaded. `continue-on-failure: true` on the prompting
+step lets the list go on after a pattern that finds nothing, but not after a
+cancelled prompt. A paused list survives detaching from a persistent session.
+
+A cursor search that finds nothing or does not move, and a join that joins
+nothing, run no `after-each` program. A cursor search's prompt applies the motion
+on acceptance; it does not preview selection changes while typing.
+
+A binding with only one of these actions, in a mode without an `after-each`
+program, has nothing left to run. Its prompt behaves as it does in the default
+bindings: accepting `selections-keep-matching`, for instance, returns to Normal,
+and `.` does not repeat it.
 
 `insert-text` preserves the document's selected text: it inserts at each range's
 head, then leaves a caret after the insertion. It works in every editing role
@@ -1559,7 +1603,7 @@ read-only buffers refuse the edit. Empty strings are rejected at load.
 
 Existing palette arguments remain available. Omitting an optional argument keeps
 the interactive operand or prompt. Supplied arguments do not answer confirmations
-or multi-step prompts, and do not resume a program after an interactive prompt.
+or multi-step prompts.
 An invalid pattern or a search with no matches stops the remaining steps.
 
 ```yaml
@@ -1576,9 +1620,11 @@ specialized buffer types. Selection, text, mode, presentation, pane and other sy
 effects can continue. A character operand pauses the list; after it arrives,
 the next step runs. Escape cancels the remaining steps.
 
-Prompt and background effects must end the list. A supplied argument that
-replaces a prompt removes that prompt requirement, but does not remove background
-work. For example, `{ action: terminal-rename, arg: build }` can continue;
+Background effects must end the list, and so must prompts other than the ones
+[listed above](#action-sequences): pickers, confirmations, the command palette,
+workspace search, and the Git, rename, settings and file prompts. A supplied
+argument that replaces a prompt removes that prompt requirement, but does not
+remove background work. For example, `{ action: terminal-rename, arg: build }` can continue;
 `file-picker-path` still starts a scan and `pipe` still starts a worker, even
 with arguments. Plugin commands and queued macro replay must be last. The `goto-word` label
 chooser also owns input and remains last-only.
@@ -1592,8 +1638,8 @@ last-only because their path-taking forms can prompt or start background work.
 Each step must be admitted in every mode that can reach it. Use explicit
 `mode-enter` steps to establish the mode required by later actions.
 
-Nothing resumes a list after a prompt, confirmation, or background operation.
-If an earlier step opens a list or popup, a subsequent character-operand action
+Nothing resumes a list after any other prompt, a confirmation, or a background
+operation. If an earlier step opens a list or popup, a subsequent character-operand action
 is unavailable while that surface owns input; the program stops without leaving
 a pending operand behind.
 

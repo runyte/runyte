@@ -450,3 +450,74 @@ fn merge_review_owners_reject_programs_instead_of_flattening_them() {
         }
     }
 }
+
+#[test]
+fn steps_after_an_accepted_prompt_start_in_the_mode_it_leaves() {
+    // Both searches end in Select, from Normal and from Select.
+    for search in ["search", "search-regex", "{action: search, arg: x}"] {
+        accepts(&format!(
+            "[{search}, {{if: {{mode: select}}, then: [yank], else: [insert-newline]}}]"
+        ));
+        rejects(
+            &format!("[{search}, {{if: {{mode: normal}}, then: [yank], else: [insert-newline]}}]"),
+            "step 2.else.1",
+        );
+        rejects(&format!("[{search}, insert-newline]"), "step 2");
+    }
+    for prompt in [
+        "selections-keep-matching",
+        "selections-remove-matching",
+        "join-selections",
+        "search-cursor-forward",
+    ] {
+        accepts(&format!(
+            "[{{action: mode-enter, arg: normal}}, {prompt}, {{if: {{mode: normal}}, then: [yank], else: [insert-newline]}}]"
+        ));
+        accepts(&format!(
+            "[{{action: mode-enter, arg: select}}, {prompt}, {{if: {{mode: select}}, then: [yank], else: [insert-newline]}}]"
+        ));
+        rejects(&format!("[{prompt}, insert-newline]"), "step 2");
+        // A temporary mode is left before the prompt opens.
+        accepts(&format!(
+            "[{{action: mode-enter, arg: normal}}, {{action: mode-enter, arg: select, temporary: true}}, {prompt}, {{if: {{mode: normal}}, then: [yank], else: [insert-newline]}}]"
+        ));
+    }
+}
+
+#[test]
+fn a_hook_is_checked_after_the_prompts_it_follows() {
+    for (action, reaches_hook) in [
+        ("selections-keep-matching", true),
+        ("join-selections", true),
+        // Select is another mode, so the hook does not run there.
+        ("search", false),
+        ("search-workspace", false),
+        ("open-command-palette", false),
+    ] {
+        let result = compile(&format!(
+            "modes:\n  pending: {{after-each: [insert-newline]}}\nkeys:\n  bind:\n    normal:\n      F5: {{action: mode-enter, arg: pending}}\n    pending:\n      F6: {action}\n"
+        ));
+        assert_eq!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains("after-each.1")),
+            reaches_hook,
+            "{action}: {:?}",
+            result.errors
+        );
+        assert_eq!(result.errors.is_empty(), !reaches_hook, "{action}");
+    }
+}
+
+#[test]
+fn a_buffer_type_without_select_keeps_its_search_binding() {
+    let source = include_str!("fixtures/keymap/no-select-acceptance.yaml");
+    for binding in ["search", "[search, yank]"] {
+        let mut config: serde_yaml::Value = serde_yaml::from_str(source).unwrap();
+        config["modes"]["kak-normal"]["after-each"] = serde_yaml::from_str("[yank]").unwrap();
+        config["keys"]["bind"]["kak-normal"]["s"] = serde_yaml::from_str(binding).unwrap();
+        let result = compile(&serde_yaml::to_string(&config).unwrap());
+        assert!(result.errors.is_empty(), "{binding}: {:?}", result.errors);
+    }
+}

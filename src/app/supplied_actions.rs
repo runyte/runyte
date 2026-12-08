@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Synchronous supplied prompt values. Interactive prompts still own completion.
+//! Prompt values supplied by a binding, or typed into a prompt its program waits for.
 use super::*;
 
 impl App {
@@ -45,8 +45,12 @@ impl App {
                         SearchMode::Insensitive
                     },
                     region: self.scoping_region(),
+                    whole_word: None,
                 };
-                if !self.commit_search(query) {
+                let found = self.commit_search(query);
+                let preview = self.accepted_search_preview.take();
+                self.finish_search_preview(preview, found);
+                if !found {
                     self.sequence_halted = true;
                 } else {
                     self.line_select = None;

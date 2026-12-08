@@ -64,28 +64,24 @@ Failures remain dismissible diagnostics. This is not an OS security sandbox.
 
 ## Isolated Linux acceptance diagnostics
 
-The mux fixture automatically detects the debug witness selector in the exact
-executable being tested and waits for a painted Normal-mode host,
-then the requested active file and its preview capture before checking pixels.
-Paint acknowledgements must match both publication frame and attachment.
-Every workspace return also requires a new attachment identity, so an old painted
-snapshot cannot satisfy it. `--debug-readiness` explicitly requires the witness;
-a missing or late witness never silently falls back.
-Release binaries omit the selector and retain the prior fixed-pause acceptance
-path. The fixture reports that limitation: session-list attachment and context
-endpoint publication precede client paint, and the window title is constant.
-A production-safe attachment/input-readiness signal is tracked after 0.5 in
-[#184](https://github.com/runyte/runyte/issues/184).
+In release and debug builds alike, the mux fixture polls `runyte --session-list
+--json` after the first launch, every workspace switch and a reattachment, and
+sends no input until the expected session reports a window whose attachment id
+is new and whose `drawn` is true. The host accepts a drawn frame only
+from the attachment it was sent to, and the window has switched its input to
+that attachment before it reports the frame, so neither an earlier attachment
+nor the window's "Opening workspace…" placeholder can satisfy the wait. The
+first attachment has 30 seconds and later ones 15; a failure names the wait and
+the last observation. A binary without the command fails before the window
+starts, and nothing falls back to a pause. Preview checks wait for the
+preview's own pixels.
 Clipboard checks clear the isolated X11 selection before each copy, wait up to
 five seconds for fresh ownership, and request conversion once. Existing exact
 payload assertions remain in place.
-The fixture does not retry commands. `RUNYTE_NATIVE_TEST_STATE` is an opt-in debug-only
-directory for bounded, atomically replaced host metadata; it excludes document
-and terminal contents and raw status text. Diagnostic write errors do not affect
-input handling. `RUNYTE_INPUT_TRACE` accepts `{pid}` in a UTF-8 path so the
+The fixture does not retry commands. In debug builds `RUNYTE_INPUT_TRACE` accepts `{pid}` in a UTF-8 path so the
 fixture's client and hosts do not truncate each other's trace.
 
-`tests/native_window.py --output PATH` retains a failure screenshot, host state,
+`tests/native_window.py --output PATH` retains a failure screenshot, the session list,
 readiness observations and bounded fixture log tails. Package acceptance forwards
 this option and Linux CI uploads the isolated artifacts on failure. The ARM job
 also prints ten fresh-process preset initialization samples after one warm-up,

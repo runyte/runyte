@@ -21,8 +21,9 @@ The `extend` column describes ordinary text buffers. Bindings under
 only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
-`keep-count` and `keep-register` apply only to `mode-enter`, and
-`continue-on-failure` to any action. See
+`keep-count` applies only to `mode-enter` and `register-select`,
+`keep-register` only to `mode-enter`, and `continue-on-failure` to any action.
+See
 [Per-step count, register and motion selection](custom-key-bindings.md#per-step-count-register-and-motion-selection)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
@@ -216,7 +217,8 @@ U+2029, U+202F, U+205F and U+3000: a carriage return inside a row, a vertical
 tab, a form feed and a next-line character (U+0085) are punctuation, and a
 zero-width space is blank. The default preset's word motions and the word
 objects keep Runyte's reading, where those four characters are whitespace and
-a zero-width space is punctuation.
+a zero-width space is punctuation. Both readings tell apart the same
+[kinds of word](key-bindings.md#text-objects).
 
 Counted caret edits are opt-in actions. `cut-characters`,
 `cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
@@ -425,7 +427,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `hard-wrap` | normal, select | — | — | — | — | any | Hard-wrap the selection |
 | `reflow` | normal, select | — | — | — | — | any | Reflow paragraphs in the selection |
 | `insert-text` | normal, select, insert, replace | — | — | — | required text | any | Insert literal text at each caret |
-| `join-selections` | normal, select | — | — | — | delimiter | last unless `arg` | Join the selected lines with a typed delimiter |
+| `join-selections` | normal, select | — | — | — | delimiter | any | Join the selected lines with a typed delimiter |
 | `join-lines` | normal, select | — | — | — | — | any | Join the selected lines, or the line below, with a space |
 | `join-lines-down` | normal, select | address or extent | — | — | — | any | Join the selected lines, or the counted lines, with a space |
 | `format-table` | normal, select | — | — | — | — | any | Align the columns of the selected table |
@@ -564,8 +566,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `selection-rotate-backward` | normal, select | — | — | — | — | any | Make the previous selection primary |
 | `selection-rotate-contents-forward` | normal, select | — | — | — | — | any | Rotate selected text forward |
 | `selection-rotate-contents-backward` | normal, select | — | — | — | — | any | Rotate selected text backward |
-| `selections-keep-matching` | normal, select | — | — | — | pattern | last unless `arg` | Keep selections matching a regular expression |
-| `selections-remove-matching` | normal, select | — | — | — | pattern | last unless `arg` | Remove selections matching a regular expression |
+| `selections-keep-matching` | normal, select | — | — | — | pattern | any | Keep selections matching a regular expression |
+| `selections-remove-matching` | normal, select | — | — | — | pattern | any | Remove selections matching a regular expression |
 | `selections-align` | normal, select | — | — | — | — | any | Pad with spaces so every cursor shares the rightmost column |
 | `selections-trim` | normal, select | — | — | — | — | any | Trim whitespace from every selection |
 
@@ -600,8 +602,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `search` | normal, select | — | — | — | pattern | last unless `arg` | Search for text, ignoring case |
-| `search-regex` | normal, select | — | — | — | pattern | last unless `arg` | Search with a regular expression |
+| `search` | normal, select | — | — | — | pattern | any | Search for text, ignoring case |
+| `search-regex` | normal, select | — | — | — | pattern | any | Search with a regular expression |
 | `search-cursor-forward` | normal, select | address or extent | — | yes | pattern | any | Move to the next regular-expression match |
 | `search-cursor-backward` | normal, select | address or extent | — | yes | pattern | any | Move to the previous regular-expression match |
 | `search-cursor-word-forward` | normal, select | address or extent | — | yes | — | any | Search forward for the word at the primary caret |

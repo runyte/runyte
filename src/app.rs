@@ -327,6 +327,7 @@ pub(crate) mod plugin_workflows;
 mod presentation;
 mod program_history;
 mod prompt_cancel;
+mod prompt_continuation;
 mod prompt_editing;
 mod search_history;
 mod search_preview;
@@ -1277,6 +1278,35 @@ struct SearchQuery {
     /// Scoping is what keeps a search that started inside a selection from
     /// wandering out of it when `n` wraps.
     region: Option<SearchRegion>,
+    /// The word a search for whole words finds. `pattern` is then only how the
+    /// search is spelled: a regular expression's `\b` knows no word classes, so
+    /// `\b日本\b` would not find the word in `日本は`.
+    whole_word: Option<String>,
+}
+
+impl SearchQuery {
+    /// Every match in `buffer`, confined to `region` as [`buffer_matches`] is.
+    fn matches(
+        &self,
+        buffer: &Buffer,
+        region: Option<&[(Offset, Offset)]>,
+    ) -> Result<Vec<Range>, regex::Error> {
+        let Some(word) = &self.whole_word else {
+            return buffer_matches(buffer, &self.pattern, self.mode, region);
+        };
+        // Most matches of a short word are inside a longer one. The bytes around
+        // a match show that without a lookup in the rope, so only the rest have
+        // their word classes read.
+        let text = buffer.to_string();
+        let mut matches =
+            text_matches_where(&text, word, SearchMode::Sensitive, region, |from, to| {
+                !inside_ascii_word(&text, from) && !inside_ascii_word(&text, to)
+            })?;
+        // Matches include their last character. A word is one run of one class,
+        // so a rejected match never hides a whole word that overlaps it.
+        matches.retain(|found| is_whole_word(buffer, found.from(), found.to() + 1));
+        Ok(matches)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -3496,7 +3526,9 @@ pub struct App {
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
     cursor_search_backward: bool,
-    prompt_operand: Option<cursor_search::PromptOperand>,
+    prompt_continuation: Option<prompt_continuation::PromptContinuation>,
+    /// The preview of an accepted search prompt, until its search has run.
+    accepted_search_preview: Option<search_preview::SearchPreview>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -4277,7 +4309,8 @@ impl App {
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
             cursor_search_backward: false,
-            prompt_operand: None,
+            prompt_continuation: None,
+            accepted_search_preview: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,
@@ -5070,6 +5103,35 @@ fn text_matches(
     mode: SearchMode,
     region: Option<&[(Offset, Offset)]>,
 ) -> Result<Vec<Range>, regex::Error> {
+    text_matches_where(text, pattern, mode, region, |_, _| true)
+}
+
+/// Whether the byte offset `at` certainly falls inside a word, judged from the
+/// ASCII around it alone. False when anything else is near enough to matter: a
+/// mark after a digit may make it a keycap, and a character such as U+0600 takes
+/// the letter after it into its own cluster.
+fn inside_ascii_word(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let in_word = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+    };
+    at > 0
+        && in_word(at - 1)
+        && in_word(at)
+        && (at == 1 || bytes[at - 2].is_ascii())
+        && bytes.get(at + 1).is_none_or(u8::is_ascii)
+}
+
+/// [`text_matches`], of those matches whose half-open byte span `keep` accepts.
+fn text_matches_where(
+    text: &str,
+    pattern: &str,
+    mode: SearchMode,
+    region: Option<&[(Offset, Offset)]>,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Result<Vec<Range>, regex::Error> {
     if pattern.is_empty() {
         return Ok(Vec::new());
     }
@@ -5087,6 +5149,9 @@ fn text_matches(
     let mut byte_cursor = 0;
     let mut char_cursor = 0;
     for found in matcher.find_iter(text) {
+        if !keep(found.start(), found.end()) {
+            continue;
+        }
         char_cursor += text[byte_cursor..found.start()].chars().count();
         byte_cursor = found.start();
         let start = char_cursor;

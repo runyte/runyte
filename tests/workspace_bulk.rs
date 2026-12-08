@@ -8,16 +8,53 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
 use runyte::{test_support::TestRuntimeRoot, workspace::transport::LocalEndpoint};
 
-const EVENTUALLY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a fixture waits for what must happen. It bounds a hang, not how
+/// fast a loaded machine has to be: publishing a host syncs several files, and
+/// a busy CI disk has held every process in this suite up for over ten seconds.
+const EVENTUALLY_TIMEOUT: Duration = Duration::from_secs(60);
 const EVENTUALLY_INTERVAL: Duration = Duration::from_millis(25);
 
 struct ChildGuard(Option<Child>);
+
+/// A workspace host and the file its stderr goes to. A file rather than a
+/// pipe, so that it can be read while the host runs.
+struct TestHost {
+    child: ChildGuard,
+    project: PathBuf,
+    stderr: PathBuf,
+}
+
+impl TestHost {
+    fn id(&self) -> u32 {
+        self.child.0.as_ref().unwrap().id()
+    }
+
+    fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.child.0.as_mut().unwrap().try_wait().unwrap()
+    }
+
+    fn stopped_successfully(mut self) -> bool {
+        self.child.0.take().unwrap().wait().unwrap().success()
+    }
+
+    /// What a failed wait reports about this host.
+    fn seen(&mut self) -> String {
+        let exited = self.exited();
+        format!(
+            "host {} for {}: exit {exited:?}, stderr {:?}",
+            self.id(),
+            self.project.display(),
+            fs::read_to_string(&self.stderr)
+        )
+    }
+}
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
@@ -108,69 +145,98 @@ fn run_cli(directory: &Path, runtime: &Path, cache: &Path, args: &[&str]) -> Out
         .unwrap()
 }
 
-fn spawn_host(project: &Path, runtime: &Path, cache: &Path) -> ChildGuard {
-    ChildGuard(Some(
-        cli_command(project, runtime, cache, &["--serve"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    ))
+fn spawn_host(project: &Path, runtime: &Path, cache: &Path) -> TestHost {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let stderr = cache.parent().unwrap().join(format!(
+        "host-{}.stderr",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let child = cli_command(project, runtime, cache, &["--serve"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .spawn()
+        .unwrap();
+    TestHost {
+        child: ChildGuard(Some(child)),
+        project: project.to_path_buf(),
+        stderr,
+    }
 }
 
+/// Waits until `hosts` are listed as running in their namespace and returns
+/// that listing, or `None` where sockets cannot be created. A host that exits
+/// instead fails at once, with what it wrote.
+fn wait_until_running(
+    directory: &Path,
+    runtime: &Path,
+    cache: &Path,
+    hosts: &mut [&mut TestHost],
+) -> Option<String> {
+    let projects = hosts
+        .iter()
+        .map(|host| host.project.canonicalize().unwrap().display().to_string())
+        .collect::<Vec<_>>();
+    let listed = wait_for_listing(directory, runtime, cache, |output| {
+        projects.iter().all(|project| {
+            output
+                .lines()
+                .any(|row| row.contains(project) && row.contains("running"))
+        }) || hosts.iter_mut().any(|host| host.exited().is_some())
+    });
+    if hosts
+        .iter_mut()
+        .any(|host| socket_creation_is_unavailable(host))
+    {
+        return None;
+    }
+    Some(listed.unwrap_or_else(|seen| {
+        let hosts = hosts.iter_mut().map(|host| host.seen()).collect::<Vec<_>>();
+        panic!("workspace hosts did not become running; {seen}; {hosts:#?}")
+    }))
+}
+
+/// Lists sessions until `ready` accepts what was printed. Otherwise returns
+/// what the last listing said and how long the listings took.
 fn wait_for_listing(
     directory: &Path,
     runtime: &Path,
     cache: &Path,
-    needles: &[&str],
-) -> Option<String> {
-    wait_for_listing_with_running_count(directory, runtime, cache, needles, 0)
-}
-
-fn wait_for_listing_with_running_count(
-    directory: &Path,
-    runtime: &Path,
-    cache: &Path,
-    needles: &[&str],
-    running_count: usize,
-) -> Option<String> {
-    let deadline = Instant::now() + EVENTUALLY_TIMEOUT;
+    mut ready: impl FnMut(&str) -> bool,
+) -> Result<String, String> {
+    let started = Instant::now();
+    let mut listings = 0;
+    let mut slowest = Duration::ZERO;
     loop {
+        let listing_started = Instant::now();
         let listing = run_cli(directory, runtime, cache, &["--session-list"]);
-        if listing.status.success() {
-            let output = String::from_utf8(listing.stdout).unwrap();
-            if needles.iter().all(|needle| output.contains(needle))
-                && output.matches("running").count() >= running_count
-            {
-                return Some(output);
-            }
+        listings += 1;
+        slowest = slowest.max(listing_started.elapsed());
+        let output = String::from_utf8_lossy(&listing.stdout);
+        if ready(&output) && listing.status.success() {
+            return Ok(output.into_owned());
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return None;
+        if started.elapsed() >= EVENTUALLY_TIMEOUT {
+            return Err(format!(
+                "{listings} listings in {:?}, the slowest {slowest:?}; the last: {}, stdout {output:?}, stderr {:?}",
+                started.elapsed(),
+                listing.status,
+                String::from_utf8_lossy(&listing.stderr)
+            ));
         }
-        thread::sleep(EVENTUALLY_INTERVAL.min(remaining));
+        thread::sleep(EVENTUALLY_INTERVAL);
     }
 }
 
-fn socket_creation_is_unavailable(child: &mut ChildGuard) -> bool {
-    let Some(child) = child.0.as_mut() else {
+fn socket_creation_is_unavailable(host: &mut TestHost) -> bool {
+    if host.exited().is_none() {
         return false;
-    };
-    let Ok(Some(_)) = child.try_wait() else {
-        return false;
-    };
-    let mut stderr = String::new();
-    child
-        .stderr
-        .as_mut()
-        .unwrap()
-        .read_to_string(&mut stderr)
-        .unwrap();
+    }
+    let stderr = fs::read_to_string(&host.stderr).unwrap();
     assert!(
         stderr.contains("Operation not permitted"),
-        "workspace host exited unexpectedly: {stderr}"
+        "workspace host exited unexpectedly: {}",
+        host.seen()
     );
     true
 }
@@ -264,6 +330,7 @@ fn detached_host_exits_and_unpublishes_when_its_test_runner_is_killed() {
     ));
     let project_display = project.canonicalize().unwrap().display().to_string();
     let deadline = Instant::now() + EVENTUALLY_TIMEOUT;
+    let mut last_listing = None;
     let running = loop {
         let listing = run_cli(&root, &runtime, &cache, &["--session-list"]);
         let running = listing.status.success()
@@ -272,6 +339,7 @@ fn detached_host_exits_and_unpublishes_when_its_test_runner_is_killed() {
         if running {
             break true;
         }
+        last_listing = Some(listing);
         if helper.0.as_mut().unwrap().try_wait().unwrap().is_some() {
             let mut stderr = String::new();
             helper
@@ -312,7 +380,10 @@ fn detached_host_exits_and_unpublishes_when_its_test_runner_is_killed() {
             let _ = helper.0.take().unwrap().wait();
             return;
         }
-        panic!("supervised host did not publish its endpoint: {status:?}: {stderr}");
+        panic!(
+            "supervised host did not publish its endpoint: {status:?}: {stderr}; \
+             last listing: {last_listing:?}"
+        );
     }
 
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
@@ -413,18 +484,14 @@ fn child_guard_reaps_a_test_host_during_panic_unwinding() {
     fs::create_dir_all(&runtime).unwrap();
     fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
     let mut host = spawn_host(&project, &runtime, &cache);
-    let display = project.canonicalize().unwrap().display().to_string();
-    let Some(_) = wait_for_listing(&root, &runtime, &cache, &[&display, "running"]) else {
-        if socket_creation_is_unavailable(&mut host) {
-            return;
-        }
-        panic!("workspace host did not become running");
-    };
-    let pid = host.0.as_ref().unwrap().id();
+    if wait_until_running(&root, &runtime, &cache, &mut [&mut host]).is_none() {
+        return;
+    }
+    let pid = host.id();
     let inventory_registration = sole_inventory_registration(&root);
 
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = host;
+        let _guard = host.child;
         panic!("exercise ChildGuard during unwinding");
     }));
     assert!(unwound.is_err());
@@ -457,26 +524,15 @@ fn stop_all_then_clean_manages_the_complete_workspace_inventory() {
 
     let mut first_host = spawn_host(&first, &runtime, &cache);
     let mut second_host = spawn_host(&second, &runtime, &cache);
-    if socket_creation_is_unavailable(&mut first_host)
-        || socket_creation_is_unavailable(&mut second_host)
-    {
-        return;
-    }
     let first_display = first.canonicalize().unwrap().display().to_string();
     let second_display = second.canonicalize().unwrap().display().to_string();
-    let Some(listing) = wait_for_listing_with_running_count(
+    let Some(listing) = wait_until_running(
         &root,
         &runtime,
         &cache,
-        &[&first_display, &second_display, "running"],
-        2,
+        &mut [&mut first_host, &mut second_host],
     ) else {
-        if socket_creation_is_unavailable(&mut first_host)
-            || socket_creation_is_unavailable(&mut second_host)
-        {
-            return;
-        }
-        panic!("workspace hosts did not become running");
+        return;
     };
     assert_eq!(listing.matches("running").count(), 2, "{listing}");
 
@@ -491,15 +547,16 @@ fn stop_all_then_clean_manages_the_complete_workspace_inventory() {
             .unwrap()
             .contains("stopped 2 sessions")
     );
-    assert!(first_host.0.take().unwrap().wait().unwrap().success());
-    assert!(second_host.0.take().unwrap().wait().unwrap().success());
+    assert!(first_host.stopped_successfully());
+    assert!(second_host.stopped_successfully());
 
-    let listing = wait_for_listing(
-        &root,
-        &runtime,
-        &cache,
-        &[&first_display, &second_display, "stopped"],
-    )
+    let listing = wait_for_listing(&root, &runtime, &cache, |output| {
+        [&first_display, &second_display].iter().all(|project| {
+            output
+                .lines()
+                .any(|row| row.contains(*project) && row.contains("stopped"))
+        })
+    })
     .expect("stopped sessions remained in recent history");
     assert_eq!(listing.matches("stopped").count(), 2, "{listing}");
 
@@ -542,32 +599,14 @@ fn include_hidden_lists_and_stops_hosts_outside_the_current_environment() {
     let mut second_host = spawn_host(&second, &second_runtime, &second_cache);
     let first_display = first.canonicalize().unwrap().display().to_string();
     let second_display = second.canonicalize().unwrap().display().to_string();
-    let Some(_) = wait_for_listing(
-        &root,
-        &first_runtime,
-        &first_cache,
-        &[&first_display, "running"],
-    ) else {
-        if socket_creation_is_unavailable(&mut first_host)
-            || socket_creation_is_unavailable(&mut second_host)
-        {
+    for (runtime, cache, host) in [
+        (&first_runtime, &first_cache, &mut first_host),
+        (&second_runtime, &second_cache, &mut second_host),
+    ] {
+        if wait_until_running(&root, runtime, cache, &mut [host]).is_none() {
             return;
         }
-        panic!("workspace hosts did not become running");
-    };
-    let Some(_) = wait_for_listing(
-        &root,
-        &second_runtime,
-        &second_cache,
-        &[&second_display, "running"],
-    ) else {
-        if socket_creation_is_unavailable(&mut first_host)
-            || socket_creation_is_unavailable(&mut second_host)
-        {
-            return;
-        }
-        panic!("second workspace host did not become running");
-    };
+    }
 
     let local = run_cli(&root, &first_runtime, &first_cache, &["--session-list"]);
     let local = String::from_utf8(local.stdout).unwrap();
@@ -595,15 +634,9 @@ fn include_hidden_lists_and_stops_hosts_outside_the_current_environment() {
         "{}",
         String::from_utf8_lossy(&stopped_local.stderr)
     );
-    assert!(first_host.0.take().unwrap().wait().unwrap().success());
+    assert!(first_host.stopped_successfully());
     assert!(
-        second_host
-            .0
-            .as_mut()
-            .unwrap()
-            .try_wait()
-            .unwrap()
-            .is_none(),
+        second_host.exited().is_none(),
         "current-namespace stop reached the other namespace"
     );
 
@@ -618,7 +651,7 @@ fn include_hidden_lists_and_stops_hosts_outside_the_current_environment() {
         "{}",
         String::from_utf8_lossy(&stopped.stderr)
     );
-    assert!(second_host.0.take().unwrap().wait().unwrap().success());
+    assert!(second_host.stopped_successfully());
 }
 
 #[test]
@@ -642,11 +675,8 @@ fn identical_workspace_hosts_remain_isolated_until_an_explicit_owner_wide_stop()
         (&first_runtime, &first_cache, &mut first_host),
         (&second_runtime, &second_cache, &mut second_host),
     ] {
-        if wait_for_listing(&root, runtime, cache, &[&display, "running"]).is_none() {
-            if socket_creation_is_unavailable(host) {
-                return;
-            }
-            panic!("same-workspace host did not become running");
+        if wait_until_running(&root, runtime, cache, &mut [host]).is_none() {
+            return;
         }
     }
 
@@ -694,6 +724,6 @@ fn identical_workspace_hosts_remain_isolated_until_an_explicit_owner_wide_stop()
         "{}",
         String::from_utf8_lossy(&stopped.stderr)
     );
-    assert!(first_host.0.take().unwrap().wait().unwrap().success());
-    assert!(second_host.0.take().unwrap().wait().unwrap().success());
+    assert!(first_host.stopped_successfully());
+    assert!(second_host.stopped_successfully());
 }

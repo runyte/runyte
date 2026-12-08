@@ -354,8 +354,9 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
     // running, which takes longer when a whole suite starts hosts at once on
     // a small macOS runner. The client's own wait in `workspace::lifecycle`
     // allows 200 polls 25 ms apart, each of which may itself wait for Welcome,
-    // so a shorter budget here fails hosts the product accepts.
-    let deadline = Instant::now() + HOST_RESPONSE_TIMEOUT;
+    // so a shorter budget here fails hosts the product accepts. This one only
+    // bounds a hang: a busy CI disk can hold up publication for ten seconds.
+    let deadline = Instant::now() + EDITOR_STATE_TIMEOUT;
     loop {
         if endpoint.metadata().exists() {
             let handshake = tokio::time::timeout(Duration::from_millis(100), async {
@@ -384,7 +385,8 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
         }
         assert!(
             Instant::now() < deadline,
-            "host endpoint was published but did not complete a readiness handshake"
+            "host did not complete a readiness handshake; endpoint published: {}",
+            endpoint.metadata().exists()
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -1696,6 +1698,86 @@ async fn only_an_unexplained_loss_is_retained_for_the_next_attachment() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn detach_reattach_keeps_a_binding_waiting_for_its_prompt() {
+    let sandbox = TestSandbox::new();
+    fs::write(
+        sandbox.cache_dir().join("runyte/config.yaml"),
+        "lsp:\n  enable: false\nkeys:\n  bind:\n    normal:\n      F6: [{action: insert-text, arg: '<'}, search, cut-selection, {action: mode-enter, arg: normal}]\n      F7: [search, yank]\n",
+    )
+    .unwrap();
+    let Some((root, mut child, endpoint)) = serve_note(&sandbox, Some("one two one\n")).await
+    else {
+        return;
+    };
+
+    let (mut first, _welcome) = connect_interactive_when_available(&endpoint, geometry()).await;
+    next_idle_frame(&mut first).await;
+    let _ = send_input(&mut first, KeyStroke::plain(KeyCode::Function(6))).await;
+    let typed = send_input(&mut first, KeyStroke::plain(KeyCode::Char('o'))).await;
+    wait_for_editor_frame(&mut first, typed, "opening the prompt", |frame| {
+        editor_frame_text(frame).contains("<one two one")
+    })
+    .await;
+    assert_eq!(detach(&mut first, "detaching at the prompt").await, None);
+
+    // Another size, and then a client that is lost rather than detached.
+    let mut narrow = geometry();
+    for area in [
+        &mut narrow.screen,
+        &mut narrow.editor,
+        &mut narrow.status,
+        &mut narrow.message,
+    ] {
+        area.width = 50;
+    }
+    let (mut second, _welcome) = connect_interactive_when_available(&endpoint, narrow).await;
+    next_idle_frame(&mut second).await;
+    let typed = send_input(&mut second, KeyStroke::plain(KeyCode::Char('n'))).await;
+    wait_for_editor_frame(&mut second, typed, "typing after a reattach", |frame| {
+        frame.editor.status.interaction_line.ends_with("search: on")
+    })
+    .await;
+    drop(second);
+
+    let (mut third, _welcome) = connect_interactive_when_available(&endpoint, geometry()).await;
+    next_idle_frame(&mut third).await;
+    let _ = send_input(&mut third, KeyStroke::plain(KeyCode::Char('e'))).await;
+    let accepted = send_input(&mut third, KeyStroke::plain(KeyCode::Enter)).await;
+    wait_for_editor_frame(&mut third, accepted, "accepting the prompt", |frame| {
+        editor_frame_text(frame).contains("< two ")
+    })
+    .await;
+    let undone = send_input(&mut third, KeyStroke::plain(KeyCode::Char('u'))).await;
+    wait_for_editor_frame(&mut third, undone, "undoing the binding", |frame| {
+        let text = editor_frame_text(frame);
+        text.contains("one two one") && !text.contains('<')
+    })
+    .await;
+
+    // A binding waiting for its prompt does not hold up the host either.
+    let _ = send_input(&mut third, KeyStroke::plain(KeyCode::Function(7))).await;
+    let typed = send_input(&mut third, KeyStroke::plain(KeyCode::Char('o'))).await;
+    wait_for_editor_frame(&mut third, typed, "waiting as the host stops", |frame| {
+        frame.editor.status.interaction_line.ends_with("search: o")
+    })
+    .await;
+    let mut control = LocalClient::connect(&endpoint, geometry(), false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut control).await,
+        HostResponse::Welcome { .. }
+    ));
+    shutdown(&mut control, ClientRequest::Shutdown).await;
+    let status = tokio::task::spawn_blocking(move || child.0.take().unwrap().wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(status.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// The framed handshake a bundled interactive client sends, for fixtures that
 /// have to misbehave at the socket in a way `LocalClient` will not.
 fn interactive_hello(endpoint: &LocalEndpoint, geometry: FrameGeometry) -> Vec<u8> {
@@ -2423,6 +2505,149 @@ async fn an_unusable_cache_registry_falls_back_to_the_runtime_registry() {
         .output()
         .unwrap();
     assert_cli_success(&shutdown);
+    assert!(host.0.take().unwrap().wait().unwrap().success());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn session_list_json_reports_a_drawn_window_and_hosts_it_cannot_ask() {
+    let sandbox = TestSandbox::new();
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(sandbox.runtime_dir()),
+    )
+    .unwrap();
+    let mut host = ChildGuard(Some(
+        sandbox
+            .bundled_runyte()
+            .arg("--serve")
+            .current_dir(&root)
+            .env("XDG_RUNTIME_DIR", sandbox.runtime_dir())
+            .env("XDG_CACHE_HOME", sandbox.cache_dir())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    if !wait_for_endpoint(&mut host, &endpoint).await {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    }
+    assert_cli_success(&sandbox.run_cli(&root, &["--session-rename", endpoint.id(), "listed"]));
+    let history = || fs::read(sandbox.cache_dir().join("runyte/workspaces.json")).ok();
+    let before = history();
+    let listed = |state: &str, attachment: serde_json::Value| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let document = loop {
+            let output = sandbox.run_cli(&root, &["--session-list", "--json"]);
+            assert_cli_success(&output);
+            assert_eq!(
+                output.stdout.iter().filter(|byte| **byte == b'\n').count(),
+                1
+            );
+            let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            // A running host may miss the listing's short limit on a busy
+            // machine; only a host that stays silent is a failure.
+            if state == "running"
+                && document["sessions"][0]["state"] == "unresponsive"
+                && Instant::now() < deadline
+            {
+                continue;
+            }
+            break document;
+        };
+        assert_eq!(
+            document,
+            serde_json::json!({
+                "version": 1,
+                "sessions": [{
+                    "id": endpoint.id(),
+                    "name": "listed",
+                    "directory": root.canonicalize().unwrap(),
+                    "state": state,
+                    "attachment": attachment,
+                }],
+            })
+        );
+    };
+    listed("running", serde_json::Value::Null);
+
+    let mut window = LocalClient::connect_with_media(&endpoint, geometry(), true, false, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut window).await,
+        HostResponse::Welcome { .. }
+    ));
+    let frame = next_idle_frame(&mut window).await.id;
+    window.send(&ClientRequest::Health).await.unwrap();
+    let HostResponse::Health {
+        attachment: Some(attachment),
+        ..
+    } = semantic_response_after(&mut window, None, "reading the attachment").await
+    else {
+        panic!("expected an attachment")
+    };
+    let attached =
+        |drawn: bool| serde_json::json!({"id": attachment.id, "window": true, "drawn": drawn});
+    listed("running", attached(false));
+
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    // The reply on this connection proves the confirmation was handled.
+    window.send(&ClientRequest::Health).await.unwrap();
+    assert!(matches!(
+        semantic_response_after(&mut window, None, "confirming the drawn frame").await,
+        HostResponse::Health { .. }
+    ));
+    listed("running", attached(true));
+
+    // A paused host accepts connections, through the kernel, and answers none.
+    let signal = |signal| {
+        let pid = host.0.as_ref().unwrap().id() as libc::pid_t;
+        // SAFETY: the fixture owns this unreaped child.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    };
+    signal(libc::SIGSTOP);
+    listed("unresponsive", serde_json::Value::Null);
+    signal(libc::SIGCONT);
+    listed("running", attached(true));
+
+    // The same host, published as if it spoke another protocol.
+    let records = [
+        endpoint.metadata().to_path_buf(),
+        sandbox
+            .runtime_dir()
+            .join(format!("runyte/hosts/{}.json", endpoint.id())),
+        sandbox
+            .cache_dir()
+            .join(format!("runyte/hosts/{}.json", endpoint.id())),
+    ]
+    .into_iter()
+    .filter_map(|path| fs::read(&path).ok().map(|bytes| (path, bytes)))
+    .collect::<Vec<_>>();
+    for (path, bytes) in &records {
+        let mut record: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        record["protocol"] = (runyte::protocol::VERSION - 1).into();
+        fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    }
+    listed("incompatible", serde_json::Value::Null);
+    for (path, bytes) in &records {
+        fs::write(path, bytes).unwrap();
+    }
+    listed("running", attached(true));
+    assert_eq!(
+        history(),
+        before,
+        "listing for a program changed the history"
+    );
+
+    assert_cli_success(&sandbox.run_cli(&root, &["--session-stop", "listed"]));
     assert!(host.0.take().unwrap().wait().unwrap().success());
     fs::remove_dir_all(root).unwrap();
 }
@@ -3417,6 +3642,7 @@ async fn delayed_stop_host_helper() {
                         terminal_line_activity_unix_seconds: None,
                         unread_terminals: 0,
                         terminal_bell: false,
+                        attachment: None,
                     })
                     .await
                     .unwrap();

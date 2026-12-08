@@ -477,7 +477,7 @@ fn conditional_program_bounds_scope_and_continuation_cover_every_branch() {
         }])
         .is_err()
     );
-    for stop in [C::Search, C::ReplayDefaultMacro] {
+    for stop in [C::GlobalSearch, C::ReplayDefaultMacro] {
         let branch =
             Program::conditional(Cnd::RecordingMacro, Program::single(stop.into()), leaf());
         assert!(branch.validate(S::Global).is_ok());

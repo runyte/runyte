@@ -5,7 +5,7 @@
 //! the platform host loop. Merely compiling this module enables no CLI mode.
 
 use crate::{
-    protocol::{ClientRequest, HostResponse, TransportChange, decode_path},
+    protocol::{AttachmentHealth, ClientRequest, HostResponse, TransportChange, decode_path},
     workspace::WorkspaceHost,
 };
 use std::io;
@@ -62,7 +62,7 @@ pub(super) fn bounded_destination_label(value: &str) -> String {
 pub(super) fn handle_workspace_request(
     host: &mut WorkspaceHost,
     request: ClientRequest,
-    interactive_attached: bool,
+    attachment: Option<AttachmentHealth>,
     allow_invoke: bool,
 ) -> Option<WorkspaceReply> {
     use crate::{
@@ -71,6 +71,7 @@ pub(super) fn handle_workspace_request(
         workspace::BufferRequestError,
     };
 
+    let interactive_attached = attachment.is_some();
     let result = match request {
         ClientRequest::Health => Ok(HostResponse::Health {
             plugin_jobs: host.protected_state().plugin_jobs,
@@ -97,6 +98,7 @@ pub(super) fn handle_workspace_request(
                 .filter(|terminal| terminal.unread_activity())
                 .count(),
             terminal_bell: host.app().terminals.iter().any(|terminal| terminal.bell()),
+            attachment: attachment.map(Box::new),
         }),
         ClientRequest::DestinationInventory => {
             let entries = host.app().open_destination_inventory();

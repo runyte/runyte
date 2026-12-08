@@ -85,7 +85,7 @@ impl App {
             || self.directory_tree.focused
             || matches!(self.key_binding_scope(), crate::keymap::BindingScope::Media)
             || self.has_input_overlay()
-            || (self.mode == Mode::Command && self.prompt_operand.is_none())
+            || (self.mode == Mode::Command && self.prompt_continuation.is_none())
         {
             self.exclude_change_unit();
         }
@@ -99,7 +99,7 @@ impl App {
             self.change_unit = Some(ChangeUnit {
                 change: Change {
                     inputs: Vec::new(),
-                    count: self.grammar.pending_count(),
+                    count: self.grammar.next_count(),
                     register: self.selected_register,
                     submode_count_keys: Vec::new(),
                     selected: false,
@@ -142,7 +142,7 @@ impl App {
             unit.ran_edit |= typing;
             unit.change.selected |= self.mode == Mode::Select;
         }
-        if self.prompt_operand.is_some() {
+        if self.prompt_continuation.is_some() {
             return;
         }
         if self.has_input_overlay() || self.mode == Mode::Command {
@@ -196,7 +196,7 @@ impl App {
     /// left has failed, and those would run as Normal commands: the text typed
     /// after a `cc` that could not run, for example.
     fn end_settled_repeat(&mut self) {
-        if self.prompt_operand.is_some()
+        if self.prompt_continuation.is_some()
             || self.has_input_overlay()
             || self.mode == Mode::Command
             || !self.change_settled()

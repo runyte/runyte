@@ -6994,3 +6994,132 @@ async fn mux_session_with_disabled_monitor_rediscovers_via_git_refresh() {
     let _ = host.0.take();
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The attachment this host reports to `client`.
+async fn reported_attachment(
+    client: &mut LocalClient,
+) -> Option<runyte::protocol::AttachmentHealth> {
+    client.send(&ClientRequest::Health).await.unwrap();
+    let HostResponse::Health {
+        interactive_attached,
+        attachment,
+        ..
+    } = semantic_response(client).await
+    else {
+        panic!("expected host health")
+    };
+    assert_eq!(interactive_attached, attachment.is_some());
+    attachment.map(|attachment| *attachment)
+}
+
+#[tokio::test]
+async fn health_reports_only_a_frame_the_current_attachment_drew() {
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        return;
+    };
+    async fn attach(
+        endpoint: &LocalEndpoint,
+        window: bool,
+    ) -> (LocalClient, runyte::protocol::FrameId) {
+        let mut client =
+            LocalClient::connect_with_media(endpoint, tui_geometry(), true, false, window)
+                .await
+                .unwrap();
+        assert!(matches!(
+            response(&mut client).await,
+            HostResponse::Welcome { .. }
+        ));
+        let frame = next_idle_frame(&mut client).await.id;
+        (client, frame)
+    }
+    async fn detach(mut client: LocalClient) {
+        client.send(&ClientRequest::Detach).await.unwrap();
+        assert!(matches!(
+            semantic_response(&mut client).await,
+            HostResponse::Detached { .. }
+        ));
+    }
+    let mut control = connect_control(&endpoint).await;
+    assert_eq!(reported_attachment(&mut control).await, None);
+
+    let (mut window, frame) = attach(&endpoint, true).await;
+    let first = reported_attachment(&mut window).await.unwrap();
+    assert!(first.window);
+    assert_eq!(first.drawn, Some(false), "published, but not drawn yet");
+
+    control
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    assert!(
+        matches!(semantic_response(&mut control).await, HostResponse::Error { message } if message.contains("connection role"))
+    );
+    window
+        .send(&ClientRequest::FrameDrawn {
+            frame: runyte::protocol::FrameId::from_raw(frame.get() + 1_000),
+        })
+        .await
+        .unwrap();
+    assert_eq!(reported_attachment(&mut window).await, Some(first));
+
+    // Requests on one connection are answered in order, so the window's own
+    // reply proves that its confirmation has been handled.
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    let drawn = runyte::protocol::AttachmentHealth {
+        drawn: Some(true),
+        ..first
+    };
+    assert_eq!(reported_attachment(&mut window).await, Some(drawn));
+    assert_eq!(reported_attachment(&mut control).await, Some(drawn));
+    detach(window).await;
+    assert_eq!(reported_attachment(&mut control).await, None);
+
+    // Reattaching starts over, and the earlier attachment's frame is no
+    // evidence about this one.
+    let (mut window, next) = attach(&endpoint, true).await;
+    let second = reported_attachment(&mut window).await.unwrap();
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.drawn, Some(false));
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    assert_eq!(reported_attachment(&mut window).await, Some(second));
+    window
+        .send(&ClientRequest::FrameDrawn { frame: next })
+        .await
+        .unwrap();
+    assert_eq!(
+        reported_attachment(&mut window).await.unwrap().drawn,
+        Some(true)
+    );
+    detach(window).await;
+
+    let (mut terminal, frame) = attach(&endpoint, false).await;
+    terminal
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    let terminal_attachment = reported_attachment(&mut terminal).await.unwrap();
+    assert!(!terminal_attachment.window);
+    assert_eq!(terminal_attachment.drawn, None, "not a window");
+    detach(terminal).await;
+
+    control.send(&ClientRequest::ForceShutdown).await.unwrap();
+    assert!(matches!(
+        response(&mut control).await,
+        HostResponse::ShuttingDown
+    ));
+    wait_child(host.0.as_mut().unwrap()).await;
+    fs::remove_dir_all(root).unwrap();
+}

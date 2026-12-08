@@ -527,6 +527,22 @@ impl ActiveGrammar {
             .is_some_and(|program| std::mem::take(&mut program.hook_ready))
     }
 
+    /// Whether the running program has steps after the current one, including
+    /// those of the hook that would follow it.
+    pub(crate) fn steps_remain(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar.program.as_ref().is_some_and(|program| {
+            if program.framed {
+                program
+                    .frames
+                    .iter()
+                    .any(|(body, next)| *next < body.steps().len())
+            } else {
+                program.next < program.program.steps().len()
+            }
+        })
+    }
+
     pub(crate) fn has_pending_hook(&self) -> bool {
         let Self::Runyte(grammar) = self;
         grammar
@@ -580,6 +596,16 @@ impl ActiveGrammar {
             || grammar.awaiting_character.is_some()
             || grammar.program.is_some()
             || grammar.awaiting_reprocess.is_some()
+    }
+
+    /// The count the next binding receives: the one typed so far multiplied
+    /// by one carried from the binding before it.
+    pub(crate) fn next_count(&self) -> Option<usize> {
+        let Self::Runyte(grammar) = self;
+        match (grammar.carried_count, grammar.count) {
+            (Some(carried), Some(count)) => Some(carried.saturating_mul(count)),
+            (carried, count) => carried.or(count),
+        }
     }
 
     pub(crate) fn clear_carried_prefixes(&mut self) {
@@ -939,8 +965,11 @@ impl RunyteGrammar {
                 (action, options)
             }
         };
-        if options.keep_count {
-            self.carried_count = program.count.take();
+        // An earlier step of this program may already have kept the count.
+        if options.keep_count
+            && let Some(count) = program.count.take()
+        {
+            self.carried_count = Some(count);
         }
         if options.keep_register {
             self.carried_register = Some((

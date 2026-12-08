@@ -653,6 +653,28 @@ pub async fn known_workspaces_all_namespaces(state: &Path) -> Result<Vec<Workspa
     refresh_with_name_persistence(&roots, recent_file().as_deref(), state, None, false).await
 }
 
+/// Enumerates the same workspaces for a program that may poll.
+///
+/// Unlike a listing for people, it reads no Git details and leaves the visited
+/// history as it is, so asking costs little and changes nothing.
+pub async fn observed_workspaces(state: &Path, all_namespaces: bool) -> Result<Vec<WorkspaceRow>> {
+    let roots = if all_namespaces {
+        all_registry_roots()?
+    } else {
+        registry_roots()
+    };
+    refresh_options(
+        &roots,
+        recent_file().as_deref(),
+        state,
+        None,
+        false,
+        false,
+        true,
+    )
+    .await
+}
+
 /// Removes every stopped session from the visited history and returns the
 /// number of history entries removed. Running sessions remain discoverable
 /// through their endpoint registry even when they have no recent entry.
@@ -873,6 +895,7 @@ async fn refresh_options(
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         });
     }
@@ -958,6 +981,7 @@ async fn published_row(
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         });
     }
@@ -984,6 +1008,7 @@ async fn published_row(
         interactive_attached: inspection.interactive_attached,
         open_buffers: inspection.open_buffers,
         git: None,
+        attachment: inspection.attachment,
         missing_directory: false,
     })
 }
@@ -1050,6 +1075,7 @@ async fn inspect_workspace_target(
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }));
     }
@@ -1076,6 +1102,7 @@ async fn inspect_workspace_target(
         interactive_attached: Some(inspection.interactive_attached),
         open_buffers: Some(inspection.open_buffers),
         git: None,
+        attachment: inspection.attachment,
         missing_directory: false,
     }))
 }
@@ -1156,6 +1183,7 @@ async fn inspect_host_with_attention(host: RegisteredHost, attention: bool) -> W
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         };
     }
@@ -1186,6 +1214,7 @@ async fn inspect_host_with_attention(host: RegisteredHost, attention: bool) -> W
         interactive_attached: inspection.interactive_attached,
         open_buffers: inspection.open_buffers,
         git: None,
+        attachment: inspection.attachment,
         missing_directory: false,
     }
 }
@@ -1210,6 +1239,7 @@ struct HostInspection {
     terminal_sessions: Option<usize>,
     terminal_line_activity_unix_seconds: Option<u64>,
     interactive_attached: Option<bool>,
+    attachment: Option<super::WorkspaceAttachment>,
 }
 
 struct StrictHostInspection {
@@ -1223,6 +1253,7 @@ struct StrictHostInspection {
     terminal_sessions: usize,
     terminal_line_activity_unix_seconds: Option<u64>,
     interactive_attached: bool,
+    attachment: Option<super::WorkspaceAttachment>,
 }
 
 async fn inspect_endpoint_strict(endpoint: &LocalEndpoint) -> Result<StrictHostInspection> {
@@ -1232,6 +1263,7 @@ async fn inspect_endpoint_strict(endpoint: &LocalEndpoint) -> Result<StrictHostI
         match client.recv().await? {
             Some(HostResponse::Health {
                 interactive_attached,
+                attachment,
                 unsaved_buffers,
                 open_buffers,
                 pending_wait_requests,
@@ -1253,6 +1285,7 @@ async fn inspect_endpoint_strict(endpoint: &LocalEndpoint) -> Result<StrictHostI
                 terminal_sessions,
                 terminal_line_activity_unix_seconds,
                 interactive_attached,
+                attachment: attachment.map(|attachment| (*attachment).into()),
             }),
             Some(HostResponse::Refused { message } | HostResponse::Error { message }) => {
                 anyhow::bail!(message)
@@ -1273,6 +1306,7 @@ async fn inspect_endpoint(endpoint: &LocalEndpoint) -> HostInspection {
         if let Some(HostResponse::Health {
             unread_terminals,
             terminal_bell,
+            attachment,
             interactive_attached: attached,
             unsaved_buffers: unsaved,
             open_buffers,
@@ -1289,6 +1323,7 @@ async fn inspect_endpoint(endpoint: &LocalEndpoint) -> HostInspection {
             result.unread_terminals = Some(unread_terminals);
             result.terminal_bell = Some(terminal_bell);
             result.interactive_attached = Some(attached);
+            result.attachment = attachment.map(|attachment| (*attachment).into());
             result.unsaved_buffers = Some(unsaved);
             result.open_buffers = Some(open_buffers);
             result.pending_wait_requests = Some(pending_wait_requests);
@@ -1678,6 +1713,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             })
             .collect::<Vec<_>>();
@@ -1780,6 +1816,7 @@ mod tests {
                                 .send(HostResponse::Health {
                                     unread_terminals: 0,
                                     terminal_bell: false,
+                                    attachment: None,
                                     protocol: PROTOCOL_VERSION,
                                     pid: std::process::id(),
                                     interactive_attached: false,
@@ -1963,6 +2000,7 @@ mod tests {
                                 .send(HostResponse::Health {
                                     unread_terminals: 0,
                                     terminal_bell: false,
+                                    attachment: None,
                                     protocol: PROTOCOL_VERSION,
                                     pid: std::process::id(),
                                     interactive_attached: false,
@@ -2797,6 +2835,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2821,6 +2860,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2845,6 +2885,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ];
@@ -2914,6 +2955,7 @@ mod tests {
             interactive_attached: Some(false),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }];
 
@@ -2966,6 +3008,7 @@ mod tests {
             interactive_attached: Some(false),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }];
 
@@ -3249,6 +3292,7 @@ mod tests {
             terminal_line_activity_unix_seconds: None,
             interactive_attached: None,
             git: None,
+            attachment: None,
             missing_directory: true,
         }];
         assign_running_workspace_numbers(&mut rows, &entries);
@@ -3319,6 +3363,7 @@ mod tests {
             terminal_line_activity_unix_seconds: None,
             interactive_attached: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }
     }

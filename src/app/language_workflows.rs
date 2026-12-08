@@ -16,9 +16,9 @@ use super::{
     Transaction, WORD_COMPLETION_ITEM_LIMIT, WorkspaceMatch, WorkspaceSearchEvent,
     WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
     buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
-    from_lsp_range, inside_server_ending, is_word_completion_character,
+    from_lsp_range, identifier_bounds, inside_server_ending, is_word_completion_character,
     language_completion_prefix_start, open_or_new, path_token_before, push_matching_words,
-    response_name, row_is_not_before, to_lsp_position, word_bounds, word_token_before,
+    response_name, row_is_not_before, to_lsp_position, word_token_before,
     workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
@@ -1132,7 +1132,7 @@ impl App {
         );
     }
 
-    /// Opens the rename prompt, seeded with the word under the caret so the
+    /// Opens the rename prompt, seeded with the name under the caret so the
     /// common case is one keystroke away from a name that already exists.
     pub(super) fn lsp_rename_prompt(&mut self) {
         if !self.has_language_server() {
@@ -1140,7 +1140,7 @@ impl App {
             return;
         }
         let buffer = self.active_buffer();
-        let (from, to) = word_bounds(buffer, self.active().head());
+        let (from, to) = identifier_bounds(buffer, self.active().head());
         let current = buffer.slice(from, to);
         self.open_prompt(PromptKind::Rename);
         self.command = current;

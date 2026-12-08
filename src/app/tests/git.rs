@@ -28,6 +28,7 @@ fn reviewed_worktree_row(path: &Path) -> crate::workspace::WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }

@@ -66,7 +66,7 @@ impl App {
     }
 
     pub(super) fn reset_program_input(&mut self) {
-        self.discard_prompt_operand();
+        self.discard_prompt_continuation();
         self.change_register_prefix = None;
         self.finish_program_undo(false);
         self.grammar.reset();
@@ -118,10 +118,17 @@ impl App {
             .as_ref()
             .is_some_and(|owner| owner.contains(buffer))
         {
-            self.reset_program_input();
+            if let Some(continuation) = self.prompt_continuation.as_mut() {
+                // The prompt stays open and refuses to be accepted. Closed, it
+                // would leave the rest of the pattern to run as commands.
+                continuation.interrupted = true;
+                self.finish_program_undo(false);
+            } else {
+                self.reset_program_input();
+                self.status("binding cancelled: its buffer changed while waiting for a character");
+            }
             self.active_mut().program_selection_origin = None;
             self.active_mut().program_owner = None;
-            self.status("binding cancelled: its buffer changed while waiting for a character");
         }
         if self.macro_replay.as_ref().is_some_and(|replay| {
             replay.commands.iter().any(|command| {

@@ -124,7 +124,7 @@ impl App {
                     .toggle_hidden(self.config.editor.show_hidden_files);
             }
             Command::DirectoryTreeSearch if self.directory_tree.focused => {
-                self.open_prompt(PromptKind::DirectoryTreeSearch);
+                self.open_step_prompt(command, PromptKind::DirectoryTreeSearch);
             }
             Command::DirectoryTreeSearchNext | Command::DirectoryTreeSearchPrevious
                 if self.directory_tree.focused =>

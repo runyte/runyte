@@ -455,6 +455,19 @@ impl Analysis<'_> {
                 ));
             }
         }
+        // An accepted search prompt ends in Select, as a supplied pattern does.
+        // Cancelling it, or finding nothing, ends the program: no tail runs.
+        if follow
+            && matches!(id, CommandId::Editor(C::Search | C::SearchRegex))
+            && !matches!(action, Action::Invocation(invocation)
+                if matches!(invocation.parameters(), P::OptionalText(Some(_))))
+        {
+            let selects = self.graph().entry_mode(self.kinds[s.kind], "select");
+            return match selects {
+                Some(_) => Ok(vec![self.enter(s, "select", false)?]),
+                None => Ok(Vec::new()),
+            };
+        }
         let fixed = match id {
             CommandId::Editor(C::SelectInsideTag | C::SelectAroundTag) if mode == Mode::Select => {
                 Some("select")

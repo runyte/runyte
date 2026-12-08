@@ -232,6 +232,17 @@ host launchers clear inherited values and pass their captured origin. It is
 read only by a dedicated detached host and is stripped from terminal child
 environments. Matching protocol versions are required.
 
+Private protocol version 103 adds an optional `attachment` to `Health`: the
+interactive attachment's connection id, whether it is a window, and for a window
+whether it has confirmed a frame with `FrameDrawn`. The host accepts a
+confirmation only for a frame it sent to that attachment; attaching again
+starts over, and detaching removes the value. Roles are unchanged: any client
+may ask for `Health`, and only the interactive one may confirm a frame. The
+value carries no path, mode or text, and no frame number, which would tell
+anyone polling how active the session is. `runyte --session-list --json` is the
+public form; its fields are documented in the user guide, and the wire behind
+it stays private.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

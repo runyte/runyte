@@ -321,6 +321,7 @@ fn stopped(entry: &RecentEntry) -> WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }

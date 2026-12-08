@@ -19,6 +19,8 @@ keys:
   bind:
     normal:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+      F5: {action: register-select, keep-count: true}
+      F4: [{action: register-select, keep-count: true}, {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]
     delete-pending:
       d: select-line
       w: move-word-forward
@@ -194,14 +196,21 @@ fn hooked_binding_is_one_undo_group_and_replay_runs_each_inner_hook() {
 
 #[test]
 fn carry_is_cleared_by_unbound_input_reload_and_focus() {
-    for boundary in [0, 1, 2] {
+    for (carry, rest, boundary) in [
+        ("3 d", "d", 0),
+        ("3 d", "d", 1),
+        ("3 d", "d", 2),
+        ("3 F5 a", "d d", 0),
+        ("3 F5 a", "d d", 1),
+        ("3 F5 a", "d d", 2),
+    ] {
         let mut app = app();
         let source = app.active_pane;
         if boundary == 2 {
             app.split(crate::layout::Axis::Vertical, None).unwrap();
             app.activate_pane(source);
         }
-        press(&mut app, "3 d");
+        press(&mut app, carry);
         match boundary {
             0 => press(&mut app, "F12"),
             1 => app.set_keymap(app.keymap.clone()),
@@ -211,14 +220,54 @@ fn carry_is_cleared_by_unbound_input_reload_and_focus() {
                 app.activate_pane(source);
             }
         }
-        press(&mut app, "d");
+        press(&mut app, rest);
         assert_eq!(
             app.active_buffer().text().to_string(),
             "second\nthird\nfourth\n",
-            "boundary {boundary}: {}",
+            "{carry}, boundary {boundary}: {}",
             app.status
         );
     }
+}
+
+#[test]
+fn register_select_keeps_a_count_for_the_next_binding() {
+    for (keys, expected) in [
+        ("3 F5 a d d", "fourth\n"),
+        ("F5 a 3 d d", "fourth\n"),
+        (
+            "2 F5 a 2 d w",
+            "five six seven eight\nsecond\nthird\nfourth\n",
+        ),
+        (
+            "2 F5 a F5 b d w",
+            "three four five six seven eight\nsecond\nthird\nfourth\n",
+        ),
+        // Two steps of one binding may both keep it.
+        ("3 F4 a d", "fourth\n"),
+        // Another binding in between takes the count.
+        (
+            "3 F5 a Home d w",
+            "two three four five six seven eight\nsecond\nthird\nfourth\n",
+        ),
+        // Without the option the count ends with the binding.
+        ("3 \" a d d", "second\nthird\nfourth\n"),
+    ] {
+        let mut app = app();
+        press(&mut app, keys);
+        assert_eq!(
+            app.active_buffer().text().to_string(),
+            expected,
+            "{keys}: {}",
+            app.status
+        );
+    }
+
+    let mut app = app();
+    let before = app.active_buffer().text().to_string();
+    press(&mut app, "9 9 9 9 9 9 F5 a 2 d");
+    assert_eq!(app.active_buffer().text().to_string(), before);
+    assert_eq!(app.status, "count product exceeds 999999");
 }
 
 #[test]

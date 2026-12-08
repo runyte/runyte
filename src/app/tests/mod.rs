@@ -232,6 +232,7 @@ mod plugin_view_queries;
 mod presentation_and_settings;
 #[cfg(unix)]
 mod prompt_cancel;
+mod prompt_continuation;
 mod prompt_input;
 mod provider_documents;
 mod search_and_pickers;
@@ -482,3 +483,4 @@ fn startup_constructor_refusals_name_the_configured_mode_and_search_directory() 
 }
 
 mod action_discovery;
+mod word_classes;

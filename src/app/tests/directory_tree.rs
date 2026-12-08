@@ -2060,6 +2060,80 @@ fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
 }
 
 #[test]
+fn a_typed_tree_search_runs_the_steps_after_it() {
+    let (mut app, root) = isolated("typed-tree-search");
+    fs::create_dir(root.join("folder")).unwrap();
+    for name in ["alpha.txt", "beta.txt"] {
+        fs::write(root.join(name), "unchanged").unwrap();
+    }
+    app.config.merge_keys_source("bind: {directory-tree: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &app.config,
+        crate::keymap::default_keymap(),
+    );
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.set_keymap(compiled.keymap);
+    app.open_file(root.join("alpha.txt")).unwrap();
+    chord(&mut app, 'd');
+    wait_tree(&mut app);
+    let (alpha, beta) = (root.join("alpha.txt"), root.join("beta.txt"));
+    for (key_number, typed, end, expected, message) in [
+        (
+            6,
+            "",
+            KeyCode::Enter,
+            &alpha,
+            "tree search pattern is empty",
+        ),
+        (6, "beta", KeyCode::Enter, &root, ""),
+        (
+            6,
+            "absent",
+            KeyCode::Enter,
+            &alpha,
+            "no matching tree entry",
+        ),
+        (6, "[", KeyCode::Enter, &alpha, "regex parse error"),
+        (6, "beta", KeyCode::Escape, &alpha, ""),
+        // Once over each file, so back where it started.
+        (7, "txt", KeyCode::Enter, &alpha, ""),
+        // Nothing typed repeats the last search, and then the steps run.
+        (7, "", KeyCode::Enter, &alpha, ""),
+        (6, "", KeyCode::Enter, &root, ""),
+    ] {
+        let label = format!("F{key_number} {typed:?} {end:?}");
+        app.directory_tree.selected = alpha.clone();
+        key(&mut app, KeyCode::Function(key_number), Modifiers::NONE);
+        assert!(app.prompt_continuation.is_some(), "{label}");
+        // The buffer behind the tree does not own its prompt.
+        let buffer = app.active().buffer;
+        app.apply_to_buffer(buffer, &Transaction::insert(0, "x"));
+        app.handle_input(InputEvent::Text(typed.into())).unwrap();
+        key(&mut app, end, Modifiers::NONE);
+        assert_eq!(&app.directory_tree.selected, expected, "{label}");
+        assert_eq!(app.status_error, !message.is_empty(), "{label}");
+        assert!(app.status.contains(message), "{label}: {}", app.status);
+        assert!(app.prompt_continuation.is_none(), "{label}");
+        assert!(app.directory_tree.focused, "{label}");
+        assert_eq!(app.mode, Mode::Normal, "{label}");
+    }
+
+    // An entry selected since then is another owner.
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    app.handle_input(InputEvent::Text("alpha".into())).unwrap();
+    app.directory_tree.selected = beta.clone();
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(app.directory_tree.selected, beta);
+    assert!(app.status_error);
+    assert!(app.prompt_continuation.is_none());
+
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
+    assert!(app.prompt_continuation.is_none());
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn counted_text_edits_do_not_mutate_the_buffer_behind_the_tree() {
     let (mut app, root) = isolated("tree-counted-edit-admission");
     seed(&mut app, "abcdef\n");

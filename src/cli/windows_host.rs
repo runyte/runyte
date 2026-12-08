@@ -210,7 +210,7 @@ fn visit_current_destination(
             incarnation: visit.incarnation,
             destination: visit.destination,
         },
-        true,
+        clients.attachment(),
         true,
     )
     .expect("destination visit is a workspace request");

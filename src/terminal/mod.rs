@@ -65,6 +65,7 @@ use tokio::sync::Notify;
 use crate::input::KeyStroke;
 use crate::jump_labels::{JumpLabels, LabelPart};
 use crate::selection::{Range, Selection};
+use crate::word_class::{self, WordClass};
 
 use emulator::Emulator;
 pub use grid::{Attributes, COMBINING_CAPACITY, Cell, Color, TerminalLineId};
@@ -463,12 +464,7 @@ impl TerminalReview {
         if offset < line.text_start || offset >= line.text_end {
             return offset;
         }
-        let column = line.char_columns[offset - line.text_start];
-        let mut start = offset;
-        while start > line.text_start && line.char_columns[start - 1 - line.text_start] == column {
-            start -= 1;
-        }
-        start
+        line.text_start + line.cell_start(offset - line.text_start)
     }
 
     /// The offset just past the cell holding `offset`.
@@ -489,6 +485,16 @@ impl TerminalReview {
 }
 
 impl ReviewLine {
+    /// The first character of the cell holding the row's character `relative`.
+    fn cell_start(&self, relative: usize) -> usize {
+        let column = self.char_columns[relative];
+        let mut start = relative;
+        while start > 0 && self.char_columns[start - 1] == column {
+            start -= 1;
+        }
+        start
+    }
+
     fn characters<'a>(&self, text: &'a [char]) -> &'a [char] {
         // Blank rows at the end of the snapshot are trimmed from its text.
         text.get(self.text_start..self.text_end).unwrap_or_default()
@@ -1496,39 +1502,35 @@ impl TerminalSession {
         let mut candidates = Vec::new();
         for row in start..end {
             let line = &review.lines[row];
-            let mut word_start = None;
-            let line_length = line.text_end.saturating_sub(line.text_start);
-            for relative in 0..=line_length {
-                let is_word = relative < line_length
-                    && characters
-                        .get(line.text_start + relative)
-                        .is_some_and(|character| character.is_alphanumeric() || *character == '_');
-                match (is_word, word_start) {
-                    (true, None) => word_start = Some(relative),
-                    (false, Some(begin)) => {
-                        let first_column = line.char_columns[begin];
-                        let second_column = line.char_columns.get(begin + 1).copied();
-                        let two_single_cells = relative - begin >= 2
-                            && line
-                                .cells
-                                .get(first_column)
-                                .is_some_and(|cell| cell.width == 1)
-                            && second_column == Some(first_column + 1)
-                            && second_column
-                                .and_then(|column| line.cells.get(column))
-                                .is_some_and(|cell| cell.width == 1);
-                        if two_single_cells && first_column < columns {
-                            candidates.push(Candidate {
-                                offset: line.text_start + begin,
-                                screen_row: padding + row - start,
-                                screen_column: first_column,
-                                visible_label_cells: columns.saturating_sub(first_column).min(2),
-                                order: candidates.len(),
-                            });
-                        }
-                        word_start = None;
-                    }
-                    _ => {}
+            // Finding a cell's start from its offset alone would look for this
+            // row among all the retained ones, once per character.
+            let classes = (0..line.text_end - line.text_start)
+                .map(|relative| {
+                    let cell = line.text_start + line.cell_start(relative);
+                    word_class::classify(cell, |at| characters.get(at).copied())
+                        .unwrap_or(WordClass::Blank)
+                })
+                .collect::<Vec<_>>();
+            for (begin, end) in word_class::words(&classes) {
+                let first_column = line.char_columns[begin];
+                let second_column = line.char_columns.get(begin + 1).copied();
+                let two_single_cells = end - begin >= 2
+                    && line
+                        .cells
+                        .get(first_column)
+                        .is_some_and(|cell| cell.width == 1)
+                    && second_column == Some(first_column + 1)
+                    && second_column
+                        .and_then(|column| line.cells.get(column))
+                        .is_some_and(|cell| cell.width == 1);
+                if two_single_cells && first_column < columns {
+                    candidates.push(Candidate {
+                        offset: line.text_start + begin,
+                        screen_row: padding + row - start,
+                        screen_column: first_column,
+                        visible_label_cells: columns.saturating_sub(first_column).min(2),
+                        order: candidates.len(),
+                    });
                 }
             }
         }
@@ -2478,14 +2480,22 @@ fn review_offset_at_column(line: &ReviewLine, column: usize) -> Option<usize> {
         })
 }
 
-fn review_word_class(character: char, long: bool) -> u8 {
-    if character.is_whitespace() {
-        0
-    } else if long || character.is_alphanumeric() || character == '_' {
-        1
+/// The class of the character in the cell holding `offset`: the marks and the
+/// rest of an emoji sequence in a cell take the class of the one they continue.
+fn review_word_class(
+    review: &TerminalReview,
+    characters: &[char],
+    offset: usize,
+    long: bool,
+) -> Option<WordClass> {
+    // Nothing continues into an ASCII character, so finding its cell's start
+    // is saved for the rest.
+    let start = if characters.get(offset)?.is_ascii() {
+        offset
     } else {
-        2
-    }
+        review.cell_start(offset)
+    };
+    word_class::classify(start, |at| characters.get(at).copied()).map(|class| class.long(long))
 }
 
 fn review_document_end(review: &TerminalReview) -> usize {
@@ -2499,31 +2509,28 @@ fn review_document_end(review: &TerminalReview) -> usize {
 
 fn review_word_forward(review: &TerminalReview, head: usize, long: bool) -> usize {
     let characters = review.text.chars().collect::<Vec<_>>();
-    let mut previous_class = characters
-        .get(head)
-        .copied()
-        .map(|character| review_word_class(character, long));
+    let class_at = |offset| review_word_class(review, &characters, offset, long);
+    let mut previous_class = class_at(head);
     let mut candidate = head;
     while candidate + 1 < characters.len() {
         candidate += 1;
-        let class = review_word_class(characters[candidate], long);
-        if class != 0 && previous_class != Some(class) {
+        let class = class_at(candidate);
+        if class.is_some_and(|class| !class.is_blank()) && previous_class != class {
             return candidate;
         }
-        previous_class = Some(class);
+        previous_class = class;
     }
     review_document_end(review)
 }
 
 fn review_word_backward(review: &TerminalReview, head: usize, long: bool) -> usize {
     let characters = review.text.chars().collect::<Vec<_>>();
+    let class_at = |offset| review_word_class(review, &characters, offset, long);
     let mut candidate = head.min(characters.len());
     while let Some(previous) = candidate.checked_sub(1) {
-        let class = review_word_class(characters[previous], long);
-        let preceding = previous
-            .checked_sub(1)
-            .map(|offset| review_word_class(characters[offset], long));
-        if class != 0 && preceding != Some(class) {
+        let class = class_at(previous);
+        let preceding = previous.checked_sub(1).and_then(class_at);
+        if class.is_some_and(|class| !class.is_blank()) && preceding != class {
             return previous;
         }
         candidate = previous;
@@ -2533,17 +2540,18 @@ fn review_word_backward(review: &TerminalReview, head: usize, long: bool) -> usi
 
 fn review_word_end(review: &TerminalReview, head: usize, long: bool) -> usize {
     let characters = review.text.chars().collect::<Vec<_>>();
+    let class_at = |offset| review_word_class(review, &characters, offset, long);
+    // The end found must lie past the whole character under the caret, not on
+    // a mark of its own.
+    let past = review.cell_end(head);
     let mut candidate = head.min(characters.len());
     while candidate < characters.len() {
-        let class = review_word_class(characters[candidate], long);
-        if class != 0 && candidate != head {
-            let next_class = characters
-                .get(candidate + 1)
-                .copied()
-                .map(|character| review_word_class(character, long));
-            if next_class != Some(class) {
-                return candidate;
-            }
+        let class = class_at(candidate);
+        if class.is_some_and(|class| !class.is_blank())
+            && candidate >= past
+            && class_at(candidate + 1) != class
+        {
+            return candidate;
         }
         candidate += 1;
     }
@@ -2628,7 +2636,8 @@ fn review_motion_target(
             review_word_backward(review, head, motion == ReviewMotion::LongWordBackward)
         }
         ReviewMotion::WordEnd | ReviewMotion::LongWordEnd => {
-            review_word_end(review, head, motion == ReviewMotion::LongWordEnd)
+            let long = motion == ReviewMotion::LongWordEnd;
+            review.cell_start(review_word_end(review, head, long))
         }
         ReviewMotion::NextParagraph | ReviewMotion::PreviousParagraph => {
             let down = motion == ReviewMotion::NextParagraph;
@@ -4057,6 +4066,77 @@ mod tests {
         assert_eq!(pages.cursor_row(), 4);
         assert!(pages.move_review(ReviewMotion::PageUp, false));
         assert_eq!(pages.cursor_row(), 0);
+    }
+
+    #[test]
+    fn review_word_motions_read_word_classes_by_the_cell() {
+        let mut words = session(48, 3);
+        words.feed("日本語はtextです👩\u{200D}💻cafe\u{301}s。 x".as_bytes());
+        let mut walk = |motion, presses| {
+            (0..presses)
+                .map(|_| {
+                    words.move_review(motion, false);
+                    words.review_selection_text()
+                })
+                .collect::<Vec<_>>()
+        };
+        walk(ReviewMotion::FileStart, 1);
+        assert_eq!(
+            walk(ReviewMotion::WordForward, 7),
+            ["は", "t", "で", "👩\u{200D}💻", "c", "。", "x"]
+        );
+        assert_eq!(
+            walk(ReviewMotion::WordBackward, 7),
+            ["。", "c", "👩\u{200D}💻", "で", "t", "は", "日"]
+        );
+        assert_eq!(
+            walk(ReviewMotion::WordEnd, 8),
+            ["語", "は", "t", "す", "👩\u{200D}💻", "s", "。", "x"]
+        );
+        assert_eq!(walk(ReviewMotion::LongWordBackward, 2), ["日", "日"]);
+        assert_eq!(walk(ReviewMotion::LongWordEnd, 1), ["。"]);
+
+        // A word end on a letter with a mark rests on the letter's cell.
+        let mut accent = session(12, 2);
+        accent.feed("cafe\u{301} x".as_bytes());
+        accent.move_review(ReviewMotion::FileStart, false);
+        accent.move_review(ReviewMotion::WordEnd, false);
+        assert_eq!(accent.review_selection_text(), "e\u{301}");
+        accent.move_review(ReviewMotion::WordEnd, false);
+        assert_eq!(accent.review_selection_text(), "x");
+    }
+
+    #[test]
+    fn review_goto_word_finds_the_narrow_words_among_wide_ones() {
+        let mut session = session(24, 2);
+        session.feed("日本語text ｶﾅab の".as_bytes());
+        session.move_review(ReviewMotion::FileStart, false);
+        let mut targets = session.visible_review_word_targets(2);
+        targets.sort_unstable();
+        assert_eq!(targets, [(3, 2), (8, 2), (10, 2)]);
+    }
+
+    #[test]
+    fn review_goto_word_reads_a_non_ascii_screen_by_the_cell_below_history() {
+        let mut session = session(24, 2);
+        // Marks, joined emoji and wide characters, above and on the screen, so
+        // that a character's offset, its cell and its column all differ.
+        session.feed("e\u{301}te\u{301} 日本\r\n👩\u{200D}💻 x\r\n".as_bytes());
+        let rows = [
+            "日本ne\u{301}ant ete\u{301}s",
+            "👩\u{200D}💻ab cafe\u{301}s1\u{FE0F}\u{20E3}xy",
+        ];
+        session.feed(rows.join("\r\n").as_bytes());
+        session.move_review(ReviewMotion::FileEnd, false);
+        let targets = session.visible_review_word_targets(2);
+        let text = session.review.as_ref().unwrap().text.clone();
+        let offset_of = |needle: &str| text[..text.find(needle).unwrap()].chars().count();
+        let mut offsets = targets.iter().map(|target| target.0).collect::<Vec<_>>();
+        offsets.sort_unstable();
+        assert_eq!(
+            offsets,
+            ["ne\u{301}ant", "ete\u{301}s", "ab", "cafe", "xy"].map(offset_of)
+        );
     }
 
     #[test]

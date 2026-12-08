@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use crate::command::EditorCommand;
 use crate::selection::SelectionExtent;
 use crate::text::LineEnding;
+use crate::word_class::{self, WordClass};
 
 // Application-module dependencies:
 use super::{
@@ -17,11 +18,11 @@ use super::{
     SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform, TerminalId,
     TextObjectPart, Transaction, TransferMode, WordMotionEnd, WordTarget, buffer_language,
     column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
-    is_single_cell, is_word, merged_line_spans, move_offset, move_offset_projected,
-    navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
-    select_delimiter, select_text_object, select_word_motion, syntax_object_label,
-    syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
-    visual_column, without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
+    is_single_cell, merged_line_spans, move_offset, move_offset_projected, navigate_text_object,
+    outline_item_detail, outline_status, project_visible_rows, select_delimiter,
+    select_text_object, select_word_motion, syntax_object_label, syntax_object_part_label,
+    text_object, trailing_whitespace_changes, transform_selection, visual_column,
+    without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
     word_or_empty_row_forward,
 };
 
@@ -1160,73 +1161,69 @@ impl App {
             let line: Vec<char> = line_string.chars().collect();
             // A label replaces the two characters it covers, so neither may
             // carry a mark or joiner that would be left behind.
-            let starts = crate::grapheme::clusters(line.iter().copied())
-                .flat_map(|cluster| {
-                    std::iter::once(true).chain(std::iter::repeat_n(false, cluster.chars - 1))
-                })
-                .collect::<Vec<_>>();
-            let mut word_start = None;
-            // One past the end closes a word that runs to the end of the row.
-            for column in 0..=line.len() {
-                match (line.get(column).copied().is_some_and(is_word), word_start) {
-                    (true, None) => word_start = Some(column),
-                    (false, Some(begin)) => {
-                        if column - begin >= 2
-                            && columns.contains(&begin)
-                            && visual.segment.is_none_or(|segment| {
-                                crate::wrap::segment_contains(
-                                    buffer, row, segment, begin, wrap_width, tab_width,
-                                )
-                            })
-                            && line[begin..begin + 2].iter().copied().all(is_single_cell)
-                            && starts[begin + 1]
-                            && starts.get(begin + 2).is_none_or(|start| *start)
-                        {
-                            let screen_col = visual.segment.map_or_else(
-                                || {
-                                    crate::wrap::cells_from_column(
-                                        &line_string,
-                                        scroll_col,
-                                        begin,
-                                        tab_width,
-                                    )
-                                },
-                                |_| {
-                                    crate::wrap::visible_screen_column(
-                                        buffer, row, begin, wrap_width, tab_width, scroll_col,
-                                    )
-                                    .unwrap_or(usize::MAX)
-                                },
+            let mut starts = Vec::with_capacity(line.len());
+            let mut classes = Vec::with_capacity(line.len());
+            for cluster in crate::grapheme::clusters(line.iter().copied()) {
+                let class = word_class::classify(starts.len(), |at| line.get(at).copied())
+                    .unwrap_or(WordClass::Blank);
+                for part in 0..cluster.chars {
+                    starts.push(part == 0);
+                    classes.push(class);
+                }
+            }
+            for (begin, column) in word_class::words(&classes) {
+                if column - begin >= 2
+                    && columns.contains(&begin)
+                    && visual.segment.is_none_or(|segment| {
+                        crate::wrap::segment_contains(
+                            buffer, row, segment, begin, wrap_width, tab_width,
+                        )
+                    })
+                    && line[begin..begin + 2].iter().copied().all(is_single_cell)
+                    && starts[begin + 1]
+                    && starts.get(begin + 2).is_none_or(|start| *start)
+                {
+                    let screen_col = visual.segment.map_or_else(
+                        || {
+                            crate::wrap::cells_from_column(
+                                &line_string,
+                                scroll_col,
+                                begin,
+                                tab_width,
+                            )
+                        },
+                        |_| {
+                            crate::wrap::visible_screen_column(
+                                buffer, row, begin, wrap_width, tab_width, scroll_col,
+                            )
+                            .unwrap_or(usize::MAX)
+                        },
+                    );
+                    let visible_label_cells = visual.segment.map_or_else(
+                        || wrap_width.saturating_sub(screen_col).min(2),
+                        |segment| {
+                            let second = crate::wrap::segment_contains(
+                                buffer,
+                                row,
+                                segment,
+                                begin + 1,
+                                wrap_width,
+                                tab_width,
                             );
-                            let visible_label_cells = visual.segment.map_or_else(
-                                || wrap_width.saturating_sub(screen_col).min(2),
-                                |segment| {
-                                    let second = crate::wrap::segment_contains(
-                                        buffer,
-                                        row,
-                                        segment,
-                                        begin + 1,
-                                        wrap_width,
-                                        tab_width,
-                                    );
-                                    usize::from(second) + 1
-                                },
-                            );
-                            let visible_label_cells =
-                                visible_label_cells.min(wrap_width.saturating_sub(screen_col));
-                            if visible_label_cells > 0 && screen_col < wrap_width {
-                                candidates.push(Candidate {
-                                    offset: start + begin,
-                                    screen_row,
-                                    screen_col,
-                                    visible_label_cells,
-                                    order: candidates.len(),
-                                });
-                            }
-                        }
-                        word_start = None;
+                            usize::from(second) + 1
+                        },
+                    );
+                    let visible_label_cells =
+                        visible_label_cells.min(wrap_width.saturating_sub(screen_col));
+                    if visible_label_cells > 0 && screen_col < wrap_width {
+                        candidates.push(Candidate {
+                            offset: start + begin,
+                            screen_row,
+                            screen_col,
+                            visible_label_cells,
+                            order: candidates.len(),
+                        });
                     }
-                    _ => {}
                 }
             }
         }
@@ -5290,6 +5287,8 @@ impl App {
         }
         self.selected_register = name;
         self.change_register_prefix = Some(name);
+        // A count kept with the register belongs to this pane and buffer.
+        self.carried_prefix_owner = Some(self.temporary_mode_origin());
         self.grammar.set_pending_register(name);
         self.status(format!("register {name} selected"));
     }

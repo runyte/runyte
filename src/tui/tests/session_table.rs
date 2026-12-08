@@ -25,6 +25,7 @@ fn session_table_escapes_control_characters_without_changing_workspace_identity(
         terminal_line_activity_unix_seconds: None,
         interactive_attached: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     };
     let table = super::format_session_table([&row]);

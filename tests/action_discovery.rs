@@ -302,6 +302,11 @@ fn discovery_explains_effect_and_argument_continuation() {
             C::RenameTerminal,
             "last unless an argument supplies the prompt input",
         ),
+        (
+            C::Search,
+            "can be followed by another action, which waits for the prompt",
+        ),
+        (C::GlobalSearch, "must be the last action"),
         (C::ReplayDefaultMacro, "must be the last action"),
     ] {
         let details = discovery::details(

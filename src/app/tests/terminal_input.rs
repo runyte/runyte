@@ -1019,6 +1019,89 @@ fn supplied_terminal_search_continues_only_after_a_match() {
 }
 
 #[test]
+fn a_typed_terminal_search_runs_the_steps_after_it() {
+    let (mut app, terminal) = terminal_app(
+        "bind: {terminal: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}",
+    );
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"foo bar foo".to_vec(),
+    });
+    app.search.pattern = "document query".into();
+    app.set_editing_role(Mode::Normal);
+    for (opener, typed, yanked, message) in [
+        ("F6", "BAR", Some("bar"), "yanked"),
+        ("F7", "b.r", Some("bar"), "yanked"),
+        ("F6", "absent", None, "no terminal review matches"),
+        ("F7", "[", None, "invalid terminal search"),
+        ("F6", "", None, "terminal search pattern is empty"),
+    ] {
+        for live in [false, true] {
+            let label = format!("{opener} {typed:?} {live}");
+            app.registers.clear();
+            app.terminals.get_mut(terminal).unwrap().scroll_to_live();
+            if !live {
+                app.terminals.get_mut(terminal).unwrap().begin_review();
+            }
+            send(&mut app, opener);
+            assert!(app.prompt_continuation.is_some(), "{label}");
+            // Neither the program's output nor the buffer behind the terminal
+            // belongs to the prompt.
+            app.apply_terminal_output(TerminalOutput::Bytes {
+                id: terminal,
+                bytes: b".".to_vec(),
+            });
+            let buffer = app.active().buffer;
+            app.apply_to_buffer(buffer, &Transaction::insert(0, "x"));
+            assert!(app.prompt_continuation.is_some(), "{label}");
+            app.handle_input(InputEvent::Text(typed.into())).unwrap();
+            send(&mut app, "Enter");
+            assert!(app.status.contains(message), "{label}: {}", app.status);
+            assert_eq!(
+                app.registers
+                    .get(&'"')
+                    .map(|register| register.text.as_str()),
+                yanked,
+                "{label}"
+            );
+            assert_eq!(app.mode, Mode::Normal, "{label}");
+            assert!(app.prompt_continuation.is_none(), "{label}");
+            assert_eq!(app.search.pattern, "document query");
+        }
+    }
+    send(&mut app, "F8");
+    assert!(app.prompt_continuation.is_none());
+    send(&mut app, "Esc");
+}
+
+#[test]
+fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
+    for change in ["cancel", "review", "left"] {
+        let (mut app, terminal) =
+            terminal_app("bind: {terminal: {F6: [terminal-search, toggle-zen]}}");
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"foo bar foo".to_vec(),
+        });
+        app.set_editing_role(Mode::Normal);
+        app.terminals.get_mut(terminal).unwrap().begin_review();
+        send(&mut app, "F6");
+        app.handle_input(InputEvent::Text("foo".into())).unwrap();
+        match change {
+            "review" => app.terminals.get_mut(terminal).unwrap().select_all_review(),
+            "left" => app.panes.get_mut(&app.active_pane).unwrap().terminal = None,
+            _ => {}
+        }
+        send(&mut app, if change == "cancel" { "Esc" } else { "Enter" });
+        assert!(app.maximized.is_none(), "{change}: {}", app.status);
+        assert_eq!(app.status_error, change != "cancel", "{change}");
+        assert_eq!(app.mode, Mode::Normal, "{change}");
+        assert!(app.prompt_continuation.is_none(), "{change}");
+        assert!(app.grammar.program_description().is_none(), "{change}");
+    }
+}
+
+#[test]
 fn step_extension_and_register_overrides_apply_to_terminal_review() {
     let (mut app, terminal) = terminal_app(
         "bind: {terminal: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}",

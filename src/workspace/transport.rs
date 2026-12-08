@@ -4136,6 +4136,7 @@ mod tests {
                 terminal_line_activity_unix_seconds: None,
                 unread_terminals: 0,
                 terminal_bell: false,
+                attachment: None,
             })
             .await
             .unwrap();
