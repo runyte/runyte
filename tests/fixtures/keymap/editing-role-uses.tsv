@@ -95,6 +95,7 @@ src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, adm
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	contexts	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admission or mode-flow validation
+src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	bindings	4	role adapter: registry construction, admission or mode-flow validation

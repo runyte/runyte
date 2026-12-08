@@ -1191,8 +1191,28 @@ keys:
           - media-copy-selection
         platforms: [macos]
       Ctrl-c: media-copy-selection
-      Esc: media-back
-      q: media-back
+      Esc:
+        steps:
+          - {action: mode-enter, arg: normal}
+          - if: media-at-fit
+            then:
+              - if: media-has-selection
+                then: [media-selection-clear]
+                else: [media-leave]
+            else: [media-fit]
+        description: Fit media, clear selection, or leave preview
+        target: media-leave
+      q:
+        steps:
+          - {action: mode-enter, arg: normal}
+          - if: media-at-fit
+            then:
+              - if: media-has-selection
+                then: [media-selection-clear]
+                else: [media-leave]
+            else: [media-fit]
+        description: Fit media, clear selection, or leave preview
+        target: media-leave
       '%': media-select-all
     pdf-pages:
       Esc: media-back

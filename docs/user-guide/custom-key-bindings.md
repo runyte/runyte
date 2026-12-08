@@ -925,9 +925,10 @@ dismissal behavior.
 Native document previews use part of your `keys.bind.media` bindings:
 movement and scrolling, pages and half-pages, document start/end, zoom, reset
 zoom, copy, and return to source. Only a single implemented semantic action
-executes locally. Action chains, plugin commands, and other commands continue
-through the source buffer's actual mode and scope. A Media-only unsupported
-command has no local preview meaning and is omitted from preview hints.
+executes locally, or the default Media Escape program on any key. Other action
+chains, plugin commands, and other commands continue through the source
+buffer's actual mode and scope. A Media-only unsupported command has no local
+preview meaning and is omitted from preview hints.
 
 `ui.native-preview` exposes `back`, `copy`, `keep-open-and-continue`, and
 `forward-pane`. Back defaults to Escape. Copy also accepts the existing
@@ -1535,8 +1536,10 @@ migration advice. Directory file-opening actions no longer toggle directories.
 Image and PDF panes have the conditions `media-at-fit` and
 `media-has-selection`, and the actions `media-selection-clear` and
 `media-leave`. `media-leave` shows a PDF's page buffer, or opens the directory
-holding an image, so a step after it has to work in both places. This key
-leaves a fitted page without clearing its selection first:
+holding an image, so a step after it has to work in both places. The default
+Escape and `q` are a program built from them, which does what the single action
+`media-back` does. This key leaves a fitted page without clearing its selection
+first:
 
 ```yaml
 keys:

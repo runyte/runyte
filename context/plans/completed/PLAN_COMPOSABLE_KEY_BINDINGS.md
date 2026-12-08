@@ -269,6 +269,11 @@ decision revises an earlier one, the earlier entry says so.
     `media-back`, `media-move-up` and `media-move-down` remain documented
     decision actions. Their fit, page and native-selection conditions belong
     to the frontend; splitting them requires an authoritative state design.
+    Amended after 0.5 by
+    [#178](https://github.com/runyte/runyte/issues/178): the editor keeps the
+    view the window reports, and Escape and `q` run a program that tests it.
+    `j`, `k` and the vertical arrows keep the actions, because macro replay
+    refuses a program step repeated more than 128 times.
 
 32. **Separate atomic cuts (2026-11-27, delegated by the maintainer).**
     `cut-selection` uses delete's whole-row, linewise-register behavior after

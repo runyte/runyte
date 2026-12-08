@@ -38,6 +38,7 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
                         | C::DirectoryTreeOpen
                         | C::DirectoryTreeVertical
                         | C::DirectoryTreeHorizontal
+                        | C::MediaLeave
                 )
             ));
             assert!(!binding.is_plain_action());

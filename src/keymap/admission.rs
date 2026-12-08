@@ -102,11 +102,10 @@ fn addresses_text(command: C) -> bool {
     )
 }
 
-/// Actions keys may name in a buffer type although no default key need run
-/// them there.
-pub(crate) fn keyless(scope: BindingScope) -> &'static [C] {
+/// Actions keys may name in a buffer type though no default key there does.
+pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
     match scope {
-        BindingScope::Media => &[C::MediaSelectionClear, C::MediaLeave],
+        BindingScope::Media => &[C::MediaBack],
         _ => &[],
     }
 }

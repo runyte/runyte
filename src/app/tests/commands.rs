@@ -1076,9 +1076,6 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             // the global editor-mode action inventory. Its admission is tested
             // by list_close_remaps_and_filter_clearing_is_opt_in.
             || *command == EditorCommand::ListClearFilter
-            // As these belong to media. Their admission is tested by
-            // only_media_buffer_types_accept_the_media_programs.
-            || crate::keymap::admission::keyless(BindingScope::Media).contains(command)
         {
             CommandExposure::ConfigurableOnly
         } else {
@@ -1114,14 +1111,14 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             .iter()
             .filter(|exposure| **exposure == CommandExposure::ConfigurableOnly)
             .count(),
-        91
+        89
     );
     assert_eq!(
         exposures
             .iter()
             .filter(|exposure| **exposure == CommandExposure::Bound)
             .count(),
-        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 162
+        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 160
     );
 
     for spec in COMMANDS {

@@ -279,3 +279,114 @@ fn only_media_buffer_types_accept_the_media_programs() {
     );
     assert!(errors.is_empty(), "{errors:?}");
 }
+
+/// Escape and `q` run a program that spells out `media-back`, which configured
+/// keys may still name.
+#[test]
+fn media_back_keys_do_what_media_back_does() {
+    let root = TestRuntimeRoot::new("media-parity").unwrap();
+    let state = |app: &mut App| {
+        let requests = taken(app);
+        let mode = app.binding_mode_name();
+        format!(
+            "{:?} {mode:?} {:?} {:?} {:?} {:?} {:?} {requests:?}",
+            app.mode,
+            app.key_binding_scope(),
+            app.active().selection,
+            app.media_view(),
+            app.status,
+            app.status_error,
+        )
+    };
+    let spelled = |token| match token {
+        "q" | "Esc" => "F7",
+        other => other,
+    };
+    for preset in ["runyte", "vim"] {
+        let source = format!(
+            "modes:
+  hooked: {{inherits: media, after-each: [media-zoom-in]}}
+keys:
+  preset: {preset}
+  bind:
+    media:
+      F7: media-back
+      F8: {{action: mode-enter, arg: hooked}}
+"
+        );
+        for name in ["pages.pdf", "photo.png"] {
+            for native in [true, false] {
+                for setup in ["", "v", "+", "v +", "% +", "F8", "F8 +"] {
+                    for script in [
+                        "q Esc q",
+                        "2 q",
+                        "v j q j q",
+                        "% j q Esc",
+                        "Space m m + q Space m m 9 Space m r",
+                    ] {
+                        let mut key = media_app(&root, name, &source);
+                        let mut action = media_app(&root, name, &source);
+                        key.native_media = native;
+                        action.native_media = native;
+                        for token in setup.split_whitespace().chain(script.split_whitespace()) {
+                            type_keys(&mut key, token);
+                            type_keys(&mut action, spelled(token));
+                            assert_eq!(
+                                state(&mut key),
+                                state(&mut action),
+                                "{preset} {name} native={native} [{setup}] {script}: {token}"
+                            );
+                            if key.key_binding_scope() != BindingScope::Media
+                                && key.mode != Mode::Command
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn media_keys_keep_their_descriptions_in_help_and_hints() {
+    use crate::keymap::Lookup;
+    let root = TestRuntimeRoot::new("media-descriptions").unwrap();
+    for preset in ["runyte", "vim"] {
+        let mut app = media_app(&root, "pages.pdf", &format!("keys:\n  preset: {preset}\n"));
+        let down = EditorCommand::MediaMoveDown.metadata().description;
+        let up = EditorCommand::MediaMoveUp.metadata().description;
+        let back = EditorCommand::MediaBack.metadata().description;
+        let keys = [
+            ("j", down),
+            ("Down", down),
+            ("k", up),
+            ("Up", up),
+            ("Esc", back),
+            ("q", back),
+        ];
+        for mode in [Mode::Normal, Mode::Select] {
+            for (key, description) in keys {
+                let sequence = KeySequence::parse(key).unwrap();
+                let Lookup::Exact(binding) =
+                    app.keymap().lookup_in(mode, BindingScope::Media, &sequence)
+                else {
+                    panic!("{preset} {mode:?} {key}");
+                };
+                assert_eq!(binding.discovery_description(), description);
+                assert!(binding.admitted_in(BindingScope::Media));
+            }
+        }
+        app.open_help();
+        let help = app.active_buffer().to_string();
+        for (key, description) in keys {
+            assert!(
+                help.lines().any(|line| {
+                    line.trim_start().starts_with(key) && line.contains(description)
+                }),
+                "{preset} {key}: {help}"
+            );
+        }
+    }
+}

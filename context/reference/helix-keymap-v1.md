@@ -826,9 +826,10 @@ directory. In Select mode, either key first clears the selection and returns
 to Normal mode.
 Images follow the same fit-then-clear sequence and open their source directory;
 they have no page buffer.
-`q` aliases `media-back` in the Media and PdfPages scopes in Normal and Select
-mode, following the same back action as Escape. It does not change bindings in
-overlays or pending sequences.
+`q` follows the same steps as Escape in the Media and PdfPages scopes in Normal
+and Select mode. In Media both run one program that tests `media-at-fit` and
+`media-has-selection`; in PdfPages both run `media-back`. Neither changes
+bindings in overlays or pending sequences.
 `Space e` opens the media source directory directly and selects the source file.
 `Space E` continues to open the editor working directory.
 
