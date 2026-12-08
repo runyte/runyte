@@ -16,8 +16,8 @@ anyrender = "0.14"
 anyrender_vello_cpu = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-pulldown-cmark = "0.13"
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
 roxmltree = "0.20"
 markup5ever = "0.40"
 taffy = { git = "https://github.com/DioxusLabs/taffy", rev = "2d936b7701f64b0fe95e50f1bfdcfc65a9f88f6f", default-features = false }
