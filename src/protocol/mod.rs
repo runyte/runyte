@@ -231,7 +231,8 @@ use crate::workspace::{
 // Version 102 carries directional cursor-search prompt identity.
 // Version 103 reports the interactive attachment in Health.
 // Version 104 reports media view state, replacing the window's own back step.
-pub const VERSION: u32 = 104;
+// Version 105 sends an edit's changed rows, revision and titles as editor damage.
+pub const VERSION: u32 = 105;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -1680,7 +1681,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 104);
+        assert_eq!(VERSION, 105);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

@@ -661,6 +661,152 @@ async fn persistent_cursor_movement_sends_rows_only_and_reattach_starts_with_ful
     }
 }
 
+/// Typing is the most frequent edit, and a key changes one row. Sending only
+/// that row keeps an attached editor close to a standalone one.
+#[tokio::test]
+async fn persistent_typing_sends_rows_only_and_matches_a_complete_frame() {
+    let root = project();
+    let lines = (0..120)
+        .map(|n| format!("{n:03} {}\n", "visible document text ".repeat(5)))
+        .collect::<String>();
+    fs::write(root.join("other.txt"), lines).unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut client = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut client).await,
+        HostResponse::Welcome { .. }
+    ));
+    let initial = resynchronized_frame(&mut client, "starting the typing test").await;
+    invoke_when_current(&mut client, "vsplit", initial).await;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: None,
+            event: InputEvent::Key(KeyStroke::char('i')).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    let mut frame = wait_for_frame(&mut client, "entering Insert mode", |frame| {
+        format!("{:?}", frame.editor.mode) == "Insert"
+    })
+    .await;
+    assert_eq!(frame.editor.panes.len(), 2);
+    assert!(!frame.editor.status.dirty);
+
+    let mut typed_as_damage = 0;
+    for character in ['x', 'y', 'z'] {
+        let (next, damage) =
+            type_until_edited(&mut client, frame, KeyStroke::char(character)).await;
+        frame = next;
+        assert!(frame.editor.status.dirty);
+        assert!(frame.editor.panes.iter().all(|pane| pane.title.dirty));
+        let Some(damage) = damage else { continue };
+        typed_as_damage += 1;
+        assert_eq!(
+            damage.panes.iter().all(|pane| pane.title.is_some()),
+            character == 'x',
+            "only the first edit changes the panes' unsaved marker"
+        );
+        let bytes = serde_json::to_vec(&HostResponse::EditorDamage { damage })
+            .unwrap()
+            .len();
+        let full_bytes = serde_json::to_vec(&HostResponse::Frame {
+            frame: Box::new(frame.clone()),
+        })
+        .unwrap()
+        .len();
+        assert!(
+            bytes * 2 < full_bytes,
+            "typed damage {bytes} bytes, full frame {full_bytes} bytes"
+        );
+    }
+    // A background publication still in the visual slot turns one key's update
+    // into a complete frame, so not every key is required to use damage.
+    assert!(typed_as_damage > 0, "typing never produced editor damage");
+
+    // A new line at the top moves every row below it.
+    let (next, damage) =
+        type_until_edited(&mut client, frame, KeyStroke::plain(KeyCode::Enter)).await;
+    frame = next;
+    assert!(
+        damage.is_none(),
+        "a broad repaint must use a complete frame"
+    );
+    let (next, _) = type_until_edited(&mut client, frame, KeyStroke::char('w')).await;
+    frame = next;
+
+    while let Ok(Ok(Some(visual))) =
+        tokio::time::timeout(Duration::from_millis(100), client.recv()).await
+    {
+        match visual {
+            HostResponse::Frame { frame: next } => frame = *next,
+            HostResponse::EditorDamage { damage } => assert!(damage.apply(&mut frame)),
+            other => panic!("unexpected response after typing: {other:?}"),
+        }
+    }
+    let complete = resynchronized_frame(&mut client, "checking the typed document").await;
+    assert_eq!(complete.active_buffer, frame.active_buffer);
+    assert_eq!(complete.active_revision, frame.active_revision);
+    assert_eq!(complete.editor.panes, frame.editor.panes);
+
+    client.send(&ClientRequest::ForceShutdown).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut client).await,
+        HostResponse::ShuttingDown
+    ));
+    let _ = host.0.take().unwrap().wait();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Sends one key and applies visual updates until the document revision moves,
+/// returning that frame and the damage that carried it, if it was not complete.
+async fn type_until_edited(
+    client: &mut LocalClient,
+    mut frame: runyte::protocol::HostFrame,
+    key: KeyStroke,
+) -> (
+    runyte::protocol::HostFrame,
+    Option<Box<runyte::protocol::EditorDamageFrame>>,
+) {
+    let before = frame.active_revision;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: Some(frame.id),
+            event: InputEvent::Key(key).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    for _ in 0..16 {
+        let damage = match receive_response(client, "typing in an attached editor").await {
+            HostResponse::Frame { frame: next } => {
+                frame = *next;
+                None
+            }
+            HostResponse::EditorDamage { damage } => {
+                assert!(damage.apply(&mut frame));
+                Some(damage)
+            }
+            other => panic!("unexpected response while typing: {other:?}"),
+        };
+        if frame.active_revision != before {
+            return (frame, damage);
+        }
+    }
+    panic!("typing did not edit the document after 16 visual updates");
+}
+
 async fn persistent_cursor_case(width: u16, height: u16) {
     let root = project();
     let lines = (0..120)

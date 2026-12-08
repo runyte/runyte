@@ -255,6 +255,13 @@ window sends changed reports before the input that follows them. Every
 attachment starts from fitted, unselected pages. `MediaBack` and the `MoveUp`,
 `MoveDown` and `Back` actions are gone; `ClearSelection` is new.
 
+Private protocol version 105 lets `EditorDamage` carry an edit. Besides the
+changed rows and status, it holds the active buffer's revision, a pane's title
+when that changed, and every overlay when any of them changed. It still applies
+only to the exact frame it names. A change to the active buffer, mode, layout,
+viewport, a terminal, media or preview pane, or more than half of the rows is
+sent as a complete frame, as is anything replacing an undelivered one.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who
