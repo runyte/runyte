@@ -49,16 +49,17 @@ impl<'a> ListInputAction<'a> {
     }
 }
 
-/// The list actions that act on the selected row, so that a row the selection
-/// fell back to must not receive them.
-fn acts_on_list_selection(binding: &Binding) -> bool {
-    [
-        EditorCommand::ListAccept,
-        EditorCommand::ListOpenActions,
-        EditorCommand::ListCloseTarget,
-    ]
-    .into_iter()
-    .any(|command| binding.runs(command))
+/// Whether a list action acts on the selected row, so that a row the selection
+/// fell back to must not receive it.
+fn acts_on_list_selection(target: BindingTarget) -> bool {
+    matches!(
+        target,
+        BindingTarget::Editor(
+            EditorCommand::ListAccept
+                | EditorCommand::ListOpenActions
+                | EditorCommand::ListCloseTarget
+        )
+    )
 }
 
 /// Whether a list binding only moves the selection.
@@ -2111,6 +2112,18 @@ impl App {
     /// An action may carry its edit inline, need a `codeAction/resolve` round
     /// trip first, or be a command the server runs itself and then asks the
     /// editor to apply. All three paths end at `apply_document_edits`.
+    /// Whether choosing this action applies it at once, rather than asking its
+    /// language server first.
+    pub(super) fn code_action_is_immediate(&self, index: usize) -> bool {
+        self.lsp_actions.get(index).is_some_and(|entry| {
+            matches!(
+                entry.action(),
+                crate::lsp::CodeActionOrCommand::CodeAction(action)
+                    if action.edit.is_some() && action.command.is_none()
+            )
+        })
+    }
+
     pub(super) fn run_code_action(&mut self, index: usize) {
         let Some(source) = self.lsp_action_source.clone() else {
             self.action_warning(
@@ -2701,14 +2714,15 @@ impl App {
                 Some(crate::keymap::ui::Action::Accept | crate::keymap::ui::Action::Back)
             )
         } else {
-            bound.as_ref().is_some_and(acts_on_list_selection)
+            bound.as_ref().is_some_and(|binding| {
+                binding
+                    .program
+                    .iter()
+                    .any(|action| acts_on_list_selection(action.target()))
+            })
         };
-        if self.navigator_open() && self.navigator_selection_lost {
-            if activating {
-                self.action_failed("selected destination closed; select a destination again");
-                return Ok(());
-            }
-            self.navigator_selection_lost = false;
+        if self.refuse_lost_destination(activating) {
+            return Ok(());
         }
         if self.terminal_action_menu.is_some() {
             return self.handle_terminal_action_key(key);
@@ -2718,25 +2732,14 @@ impl App {
             return self.handle_session_action_key(key);
         }
         #[cfg(windows)]
-        if self.session_manager_selection_lost && self.session_manager_open() {
-            if activating {
-                self.action_failed("selected session changed; select a session again");
-                return Ok(());
-            }
-            if bound.as_ref().is_some_and(|binding| {
-                binding
-                    .program
-                    .iter()
-                    .any(|step| is_list_movement(step.target()))
-            }) {
-                self.session_manager_selection_lost = false;
-            }
+        if self.refuse_lost_session(activating, false) {
+            return Ok(());
         }
         if self.buffer_action_menu.is_some() {
             return self.handle_buffer_action_key(key);
         }
         if let Some(binding) = bound {
-            return self.run_list_binding(binding.target);
+            return self.run_list_program(&binding);
         }
         if consumed {
             return Ok(());
@@ -2777,6 +2780,45 @@ impl App {
             self.list_selection_changed();
         }
         Ok(())
+    }
+
+    /// Refuses to act on a destination the selection fell back to when the one
+    /// chosen before closed. Anything else is a fresh choice.
+    fn refuse_lost_destination(&mut self, acting: bool) -> bool {
+        if !self.navigator_open() || !self.navigator_selection_lost {
+            return false;
+        }
+        if acting {
+            self.action_failed("selected destination closed; select a destination again");
+        } else {
+            self.navigator_selection_lost = false;
+        }
+        acting
+    }
+
+    /// Like [`Self::refuse_lost_destination`], but only moving the selection
+    /// chooses again.
+    #[cfg(windows)]
+    fn refuse_lost_session(&mut self, acting: bool, moving: bool) -> bool {
+        if !self.session_manager_selection_lost || !self.session_manager_open() {
+            return false;
+        }
+        if acting {
+            self.action_failed("selected session changed; select a session again");
+        } else if moving {
+            self.session_manager_selection_lost = false;
+        }
+        acting
+    }
+
+    /// The same refusals for one step of a list binding.
+    pub(super) fn refuse_lost_list_selection(&mut self, target: BindingTarget) -> bool {
+        let acting = acts_on_list_selection(target);
+        #[cfg(windows)]
+        if self.refuse_lost_session(acting, is_list_movement(target)) {
+            return true;
+        }
+        self.refuse_lost_destination(acting)
     }
 
     pub(super) fn list_menu_ui_owner(&self) -> Option<crate::keymap::ui::Owner> {
@@ -2915,7 +2957,7 @@ impl App {
             .filter(|keys| keys != "unbound")
     }
 
-    fn run_list_binding(&mut self, target: BindingTarget) -> Result<()> {
+    pub(super) fn run_list_binding(&mut self, target: BindingTarget, count: usize) -> Result<()> {
         // Refused before anything moves, so a chord that cannot act here
         // leaves the list where it was rather than closing it on the way to
         // an error.
@@ -2941,7 +2983,7 @@ impl App {
                 | EditorCommand::ListCloseTarget
                 | EditorCommand::ListBackspace),
             ) => self.run_list_owned_action(command),
-            BindingTarget::Editor(command) => self.execute_editor_command(command),
+            BindingTarget::Editor(command) => self.execute_counted_editor_command(command, count),
             #[cfg(any(unix, windows))]
             BindingTarget::Colon(ColonCommand::GitWorktrees) => {
                 // The worktree view is a buffer, not a layer over the
@@ -2956,16 +2998,16 @@ impl App {
 
     /// Runs one of the generic list commands against the open list. Without
     /// one, the command has nothing to act on and does nothing.
-    pub(super) fn run_list_command(&mut self, command: EditorCommand) {
+    pub(super) fn run_list_command(&mut self, command: EditorCommand, count: usize) {
         let Some(picker) = self.list.as_mut() else {
             return;
         };
-        let page = 10;
+        let page = count.saturating_mul(10);
         if picker.purpose == ListPurpose::Report {
             match command {
                 EditorCommand::ListClose => self.list = None,
-                EditorCommand::ListNext => picker.report_down(),
-                EditorCommand::ListPrevious => picker.report_up(),
+                EditorCommand::ListNext => picker.report_page_down(count),
+                EditorCommand::ListPrevious => picker.report_page_up(count),
                 EditorCommand::ListPageDown => picker.report_page_down(page),
                 EditorCommand::ListPageUp => picker.report_page_up(page),
                 EditorCommand::ListFirst => picker.report_first(),
@@ -2989,8 +3031,8 @@ impl App {
                 }
                 return;
             }
-            EditorCommand::ListNext => picker.down(),
-            EditorCommand::ListPrevious => picker.up(),
+            EditorCommand::ListNext => picker.down_by(count),
+            EditorCommand::ListPrevious => picker.up_by(count),
             EditorCommand::ListPageDown => picker.page_down(page),
             EditorCommand::ListPageUp => picker.page_up(page),
             EditorCommand::ListFirst => picker.first(),
@@ -3132,7 +3174,7 @@ impl App {
                     .and_then(SessionAction::manager_target)
                 {
                     self.session_action_menu = None;
-                    return self.run_list_binding(target);
+                    return self.run_list_binding(target, 1);
                 }
                 let chosen = self.session_action_menu.as_ref().and_then(|menu| {
                     let action = menu.selected_action()?;

@@ -363,27 +363,21 @@ fn buffer_guard_follows_a_programs_focus_destination() {
 }
 
 #[test]
-fn list_owners_reject_program_syntax_with_the_migration_diagnostic() {
+fn list_owners_accept_programs_of_their_own_actions() {
     for owner in ["list", "session-manager"] {
         for value in [
+            "list-next",
+            "{action: list-next}",
+            "null",
             "[list-next]",
             "[list-next, list-previous]",
-            "{steps: [list-next], description: next}",
-            "{if: register-empty, then: [list-next], else: [list-previous]}",
-            "{action: list-next, arg: x}",
+            "[list-accept, list-next]",
+            "{steps: [list-next], description: Next row}",
             "{action: list-next, count: 2}",
-            "{action: list-next, register: none}",
-            "{action: list-next, extend: false}",
+            "{action: list-page-up, count: 2, continue-on-failure: true}",
+            "{if: register-empty, then: [list-next], else: [list-previous]}",
+            "[{if: recording-macro, then: [], else: [list-next]}, list-accept]",
         ] {
-            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
-            assert!(
-                result.errors.iter().any(|error| error
-                    .contains(&format!("bindings in {owner} take a single action in 0.5"))),
-                "{owner}: {value}: {:?}",
-                result.errors
-            );
-        }
-        for value in ["list-next", "{action: list-next}", "null"] {
             let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
             assert!(
                 result.errors.is_empty(),
@@ -391,6 +385,83 @@ fn list_owners_reject_program_syntax_with_the_migration_diagnostic() {
                 result.errors
             );
         }
+        let too_deep = (0..5).fold("list-next".to_owned(), |body, _| {
+            format!("{{if: recording-macro, then: [{body}], else: []}}")
+        });
+        for (value, reason) in [
+            (
+                "{macro: hello}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{macro-keys: jj}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{if: selection-has-text, then: [list-next], else: []}",
+                format!("selection-has-text is unavailable in {owner}"),
+            ),
+            (
+                "[list-next, {if: read-only, then: [list-next], else: []}]",
+                format!("read-only is unavailable in {owner}"),
+            ),
+            (
+                "{if: {mode: normal}, then: [list-next], else: []}",
+                format!("mode: normal is unavailable in {owner}"),
+            ),
+            (
+                "{if: {buffer-type: text}, then: [list-next], else: []}",
+                format!("buffer-type: text is unavailable in {owner}"),
+            ),
+            (
+                "{if: tree-entry-is-root, then: [list-next], else: []}",
+                format!("tree-entry-is-root is unavailable in {owner}"),
+            ),
+            (
+                "[list-next, yank]",
+                format!("step 2: yank is unavailable in {owner}"),
+            ),
+            (
+                "{action: mode-enter, arg: normal}",
+                "UI list modes cannot enter editor modes".into(),
+            ),
+            ("{action: list-next, extend: false}", "extend".into()),
+            ("{action: list-next, register: none}", "register".into()),
+            ("{action: list-accept, count: 2}", "count".into()),
+            (
+                "{action: list-next, arg: x}",
+                "does not take an argument".into(),
+            ),
+            (&too_deep, "bounds".into()),
+            ("[]", "null".into()),
+        ] {
+            let result = compile(&format!(
+                "keys:\n  macros: {{hello: x}}\n  bind: {{{owner}: {{F6: {value}}}}}\n"
+            ));
+            assert!(
+                result.errors.iter().any(|error| error.contains(&reason)),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+    }
+}
+
+#[test]
+fn session_manager_actions_take_no_argument() {
+    for action in [
+        "session-open-directory",
+        "session-open-destinations",
+        "git-worktrees",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{session-manager: {{F6: {{action: {action}, arg: x}}}}}}}}"
+        ));
+        assert!(
+            result.errors.iter().any(|error| error.contains("argument")),
+            "{action}: {:?}",
+            result.errors
+        );
     }
 }
 
@@ -405,18 +476,23 @@ fn builtin_list_owners_only_contain_single_plain_actions() {
 }
 
 #[test]
-fn shared_list_ancestors_cannot_bypass_single_action_validation() {
-    let result = compile(
-        "modes:\n  shared: {inherits: normal}\n  custom-normal: {inherits: shared}\n  list: {inherits: shared}\nbuffer-types:\n  text: {normal: custom-normal, select: select, insert: insert, replace: replace}\nkeys:\n  bind:\n    custom-normal:\n      Space p: open-command-palette\n    shared:\n      F6: {if: {mode: normal}, then: [yank], else: [list-next]}\n",
-    );
-    assert!(
-        result
-            .errors
-            .iter()
-            .any(|error| error.contains("bindings in list take a single action in 0.5")),
-        "{:?}",
-        result.errors
-    );
+fn a_table_shared_with_the_list_is_checked_there_too() {
+    for (binding, reason) in [
+        (
+            "{if: {mode: normal}, then: [yank], else: [list-next]}",
+            "mode: normal is unavailable in list",
+        ),
+        ("{macro-keys: jj}", "bindings in list cannot run macros"),
+    ] {
+        let errors = compile(&format!(
+            "modes:\n  shared: {{inherits: normal}}\n  custom-normal: {{inherits: shared}}\n  list: {{inherits: shared}}\nbuffer-types:\n  text: {{normal: custom-normal, select: select, insert: insert, replace: replace}}\nkeys:\n  bind:\n    custom-normal:\n      Space p: open-command-palette\n    shared:\n      F6: {binding}\n"
+        ))
+        .errors;
+        assert!(
+            errors.iter().any(|error| error.contains(reason)),
+            "{binding}: {errors:?}"
+        );
+    }
 }
 
 #[test]

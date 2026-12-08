@@ -304,6 +304,7 @@ mod mouse_autoscroll;
 mod movement;
 mod native_input;
 mod navigation_workflows;
+mod owner_program;
 mod pane_drag;
 mod pane_move;
 mod pane_resize;

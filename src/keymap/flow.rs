@@ -447,13 +447,25 @@ impl Analysis<'_> {
                 .get(&(scope, mode))
                 .is_some_and(|targets| targets.contains(&target));
             if !policy.global_binding_modes.contains(&mode) && !scoped {
-                return Err(format!(
-                    "{} is unavailable in {} {}",
-                    target.name(),
-                    scope.name(),
-                    actions::mode_name(mode)
-                ));
+                return Err(if mode == Mode::List {
+                    format!(
+                        "{} is unavailable in {}",
+                        target.name(),
+                        actions::list_name(scope)
+                    )
+                } else {
+                    format!(
+                        "{} is unavailable in {} {}",
+                        target.name(),
+                        scope.name(),
+                        actions::mode_name(mode)
+                    )
+                });
             }
+        }
+        if mode == Mode::List {
+            // Nothing a list action does changes the pane under the list.
+            return Ok(vec![s]);
         }
         // An accepted search prompt ends in Select, as a supplied pattern does.
         // Cancelling it, or finding nothing, ends the program: no tail runs.
@@ -870,10 +882,18 @@ impl Analysis<'_> {
                             state = self.restore_temporary(state);
                         }
                         if !condition.applicable_to(self.scope(state), self.role(state)) {
-                            return Err(format!(
-                                "step {path}: condition is unavailable in {}",
-                                self.kinds[state.kind]
-                            ));
+                            return Err(if self.role(state) == Mode::List {
+                                format!(
+                                    "step {path}: {} is unavailable in {}",
+                                    condition.label(),
+                                    actions::list_name(self.scope(state))
+                                )
+                            } else {
+                                format!(
+                                    "step {path}: condition is unavailable in {}",
+                                    self.kinds[state.kind]
+                                )
+                            });
                         }
                         let matches = match condition {
                             Condition::BufferType(kind) => Some(self.kinds[state.kind] == kind),

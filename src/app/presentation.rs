@@ -897,13 +897,29 @@ impl App {
         let target = BindingTarget::Editor(command);
         let reaches = |key| {
             self.list_binding_for(key)
-                .is_some_and(|binding| binding.target == target)
+                .is_some_and(|binding| self.list_binding_action(binding) == Some(target))
         };
-        let bindings = self
-            .keymap
-            .bindings_for_scope(Mode::List, self.list_binding_scope())
-            .filter(|binding| binding.target == target && reaches(binding.sequence.as_slice()[0]))
+        let in_list = || {
+            self.keymap
+                .bindings_for_scope(Mode::List, self.list_binding_scope())
+        };
+        let mut bindings = in_list()
+            .filter(|binding| {
+                self.list_binding_action(binding) == Some(target)
+                    && reaches(binding.sequence.as_slice()[0])
+            })
             .collect::<Vec<_>>();
+        if bindings.is_empty() {
+            // Better a key that does more besides, or does it at other times.
+            bindings = in_list()
+                .filter(|binding| {
+                    binding.can_start_with(command)
+                        && self
+                            .list_binding_for(binding.sequence.as_slice()[0])
+                            .is_some_and(|found| found.can_start_with(command))
+                })
+                .collect();
+        }
         let mut primary = bindings
             .iter()
             .filter(|binding| binding.role == BindingRole::Primary)
@@ -946,7 +962,9 @@ impl App {
         .map(|(key, action, label)| {
             if self
                 .list_binding_for(KeyStroke::plain(key))
-                .is_some_and(|binding| binding.target == BindingTarget::Editor(action))
+                .is_some_and(|binding| {
+                    self.list_binding_action(binding) == Some(BindingTarget::Editor(action))
+                })
             {
                 label.to_owned()
             } else {
@@ -1035,13 +1053,17 @@ impl App {
             legend.push(("1-9".to_owned(), "attach"));
         }
         for binding in self.keymap.bindings_for_scope(Mode::List, scope) {
+            let Some(target) = self.list_binding_action(binding) else {
+                continue;
+            };
             if self
                 .list_binding_for(binding.sequence.as_slice()[0])
-                .is_none_or(|found| found.target != binding.target)
+                .and_then(|found| self.list_binding_action(found))
+                != Some(target)
                 || binding.role != BindingRole::Primary
                 || binding.availability != BindingAvailability::Implemented
-                || binding.target.id().platform_unavailable().is_some()
-                || binding.target.id().capability().is_some_and(|capability| {
+                || target.id().platform_unavailable().is_some()
+                || target.id().capability().is_some_and(|capability| {
                     !capabilities
                         .capability_availability(capability)
                         .is_available()
@@ -1049,7 +1071,7 @@ impl App {
             {
                 continue;
             }
-            let label = match binding.target {
+            let label = match target {
                 BindingTarget::Editor(EditorCommand::ListNext | EditorCommand::ListPrevious) => {
                     "move"
                 }
@@ -2987,7 +3009,7 @@ impl App {
                     if let Some(binding) = self
                         .keymap
                         .bindings_for_scope(Mode::List, BindingScope::SessionManager)
-                        .find(|binding| binding.target == target)
+                        .find(|binding| self.list_binding_action(binding) == Some(target))
                     {
                         result.trailing_detail = binding.sequence.to_string();
                     }

@@ -128,12 +128,12 @@ Replace. See [action sequences](custom-key-bindings.md#action-sequences).
 
 ### Lists and UI owners
 
-0.5 deliberately does not run general programs in `keys.bind.list`,
-`keys.bind.session-manager`, or the Git merge-review owner tables. Replace even
-a one-element list such as `F6: [list-next]` with `F6: list-next` (or
-`F6: {action: list-next}`). `null` still removes a binding. Arguments, macros,
-conditionals and multi-step lists are rejected with
-`bindings in <owner> take a single action in 0.5`.
+0.5.0 does not run programs in `keys.bind.list`, `keys.bind.session-manager` or
+the Git merge-review tables. It takes a plain action, such as `F6: list-next` or
+`F6: {action: list-next}`, or `null` to remove a binding, and rejects anything
+else with `bindings in <owner> take a single action in 0.5`. Later releases
+[run programs in lists](custom-key-bindings.md#programs-in-lists); a configuration
+that 0.5.0 accepts keeps its meaning.
 
 The separate `keys.ui.<owner>.<action>` surface still takes **a list of key
 spellings**, for example `accept: [Enter]`; `[]` unbinds it. Do not convert those

@@ -440,6 +440,39 @@ and conditional branches.
 Prefixes have at most eight keys. Prompt, menu, overlay and native controls
 remain under `keys.ui`; they are not named editor modes.
 
+### Programs in lists
+
+A binding in `keys.bind.list` or `keys.bind.session-manager` can run several list
+actions, with options, conditions and a description:
+
+```yaml
+keys:
+  bind:
+    list:
+      F6: { action: list-next, count: 5 }
+      F7: { steps: [list-first, list-accept], description: Open the first result }
+      F8: { if: recording-macro, then: [list-close], else: [list-last] }
+```
+
+Digits filter a list, so a binding takes no typed count; `count` repeats
+`list-next`, `list-previous`, `list-page-down` and `list-page-up`. The conditions
+a list can test are `recording-macro` and `register-empty`; the others ask about
+the pane under the list and are rejected, as are macros and `mode-enter`. The
+limits on editor programs apply: 16 steps and four levels of conditions.
+
+The steps run in the list the binding started in. A step that closes that list,
+or that opens another list, a menu or a confirmation, is the last one to run. So
+is one that fails, unless it sets `continue-on-failure`; the steps before it
+stay applied. They change nothing in the pane under the list, so there is nothing
+to undo and nothing for `repeat-last-change` to repeat. A macro records the key
+and replays its steps.
+
+A step that approves something has to be the binding's first action, because the
+question must have been on screen when the key was pressed. In the language
+server permission list, `[list-next, list-accept]` moves to the next choice and
+then stops with `list-accept approves this choice and must be the binding's first
+step`.
+
 ### Upgrading to 0.5
 
 `keys.scopes` has been removed and produces a diagnostic. Move each buffer-type table
@@ -1203,11 +1236,10 @@ rather than a no-op, so a submode's hook runs on it: a cut deletes nothing, a
 change still enters Insert, and an indent shifts the caret's row. Cuts and
 yanks of it preserve the register.
 
-UI owners (`list`, `session-manager`, `git-merge-review`,
-`git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,
-as a name or `{action: <name>}`. They reject step lists, conditionals, arguments
-and step options; `null` still removes a binding. Conditions below apply only
-where editor programs execute.
+The `list` and `session-manager` tables run [programs of their
+own](#programs-in-lists). The `git-merge-review`, `git-merge-detail` and
+`git-merge-input` tables accept a single plain action, as a name or
+`{action: <name>}`; `null` removes a binding.
 
 ### Removed bundled mode actions
 
@@ -1833,8 +1865,8 @@ keys:
 `{ macro: name }` always refers to a defined name; an unknown name is an error.
 Use `{ macro-keys: "keys" }` for an inline recording. Macro bindings work in
 all modes and buffer types that execute programs, including terminal Insert,
-where ordinary replayed keys reach the child process. UI/list owners still take
-one action in 0.5. A macro cannot be a program step, though a program may end
+where ordinary replayed keys reach the child process. Lists and merge reviews
+cannot run them. A macro cannot be a program step, though a program may end
 with the existing `macro-replay` action to replay a recorded register.
 
 Plain characters are keys. Angle brackets name special keys: `<Esc>`, `<Enter>`,

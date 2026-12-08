@@ -1295,6 +1295,24 @@ apply everywhere programs execute, not to UI owners. This preserves decision
 Post-0.5: decide a general list program executor together with the `keys.ui`
 revisit; do not introduce a partial conditional resolver in 0.5.
 
+Amendment (after 0.5, [#176](https://github.com/runyte/runyte/issues/176)):
+bindings in `list` and `session-manager` run programs. `keys.ui` and
+`keys.pointer`, including the file finder, stay as they are until 0.6.0 (#181).
+
+- The editor's program engine is not entered: it owns the undo group, submode
+  and repeat state of the pane under the list. `src/app/owner_program.rs` runs
+  the steps through the list's own dispatch and, after each, asks who reads the
+  keys. The program goes on only while it is the same list. Both engines walk a
+  program with `src/keymap/cursor.rs`.
+- The editor requires a question to have been drawn before the key that approves
+  it counts, and an earlier step changes what was drawn. A step that approves
+  must therefore be the binding's first action, whatever the program's shape.
+  The authority a fresh key carries for a plugin handoff likewise ends with the
+  first action.
+- Conditions are limited to the ones that do not ask about the pane under the
+  list. Macros, plugin commands and `mode-enter` stay rejected. Digits filter,
+  so there are no typed counts.
+
 ### Decision 56 — Effective keymap export (2026-11-28)
 
 `:keymap-export [path]` writes the full effective named keymap: `modes`,

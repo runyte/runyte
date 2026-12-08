@@ -17,6 +17,7 @@ use crate::{
 pub mod actions;
 pub mod admission;
 pub mod configured;
+pub(crate) mod cursor;
 mod effective;
 pub mod export;
 mod flow;

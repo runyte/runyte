@@ -730,8 +730,12 @@ impl App {
     }
 
     pub(super) fn list_layer_input_active(&self) -> bool {
+        self.macro_replay.is_none() && self.list_layer_reads_keys()
+    }
+
+    /// Whether the next key, typed or replayed, reaches the list layer.
+    pub(super) fn list_layer_reads_keys(&self) -> bool {
         self.list.is_some()
-            && self.macro_replay.is_none()
             && !self.context_overlay_active()
             && self.plugins.input.is_none()
             && self.plugins.provider_reload.is_none()
@@ -3011,6 +3015,16 @@ impl App {
         }
     }
 
+    pub(super) fn register_is_empty(&self, register: char) -> bool {
+        self.registers.get(&register).is_none_or(|register| {
+            register.text.is_empty()
+                && register
+                    .directory
+                    .as_ref()
+                    .is_none_or(|directory| directory.entries.is_empty())
+        })
+    }
+
     fn apply_editor_intent(
         &mut self,
         intent: EditorIntent,
@@ -3033,16 +3047,7 @@ impl App {
                     self.binding_mode_name().as_deref() == Some(name.as_str())
                 }
                 Condition::BufferType(_) => condition.matches_buffer_type(self.key_binding_scope()),
-                Condition::RegisterEmpty => self
-                    .registers
-                    .get(&self.grammar.pending_register())
-                    .is_none_or(|register| {
-                        register.text.is_empty()
-                            && register
-                                .directory
-                                .as_ref()
-                                .is_none_or(|directory| directory.entries.is_empty())
-                    }),
+                Condition::RegisterEmpty => self.register_is_empty(self.grammar.pending_register()),
                 Condition::SelectionHasText | Condition::MultipleSelections => {
                     let selection = if let Some(id) = self.active_terminal() {
                         self.terminals
@@ -4763,6 +4768,14 @@ impl App {
         self.with_selection_action(|app| app.execute_editor_command_action(command))
     }
 
+    pub(super) fn execute_counted_editor_command(
+        &mut self,
+        command: EditorCommand,
+        count: usize,
+    ) -> Result<()> {
+        self.with_selection_action(|app| app.execute_editor_command_count(command, count))
+    }
+
     fn is_line_selection_action(command: EditorCommand) -> bool {
         matches!(
             command,
@@ -5601,7 +5614,7 @@ impl App {
             | Command::ListLast
             | Command::ListTogglePreview
             | Command::ListClearFilter
-            | Command::ListClose => self.run_list_command(command),
+            | Command::ListClose => self.run_list_command(command, count),
             Command::OpenSessionDestinations =>
             {
                 #[cfg(any(unix, windows))]

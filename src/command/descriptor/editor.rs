@@ -879,15 +879,19 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MergeReviewPrevious
         | C::MergeReviewLeft
         | C::MergeReviewRight
-        | C::ListNext
-        | C::ListPrevious
-        | C::ListPageDown
-        | C::ListPageUp
         | C::ListFirst
         | C::ListLast => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[Selection],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::ListNext | C::ListPrevious | C::ListPageDown | C::ListPageUp => ActionPolicy {
+            global_binding_modes: NONE,
+            effects: &[Selection],
+            count: CountBehavior::Repeat,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,

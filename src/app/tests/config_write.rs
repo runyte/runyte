@@ -339,7 +339,7 @@ fn macro_list_shows_live_definitions_and_offers_copy_and_save() {
             .iter()
             .any(|i| i.label == "Save recording")
     );
-    app.run_list_command(EditorCommand::ListNext);
+    app.run_list_command(EditorCommand::ListNext, 1);
     app.run_list_owned_action(EditorCommand::ListAccept)
         .unwrap();
     assert!(app.command.contains("macro-save macro-a @a"));

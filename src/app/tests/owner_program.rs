@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Programs bound in lists (#176).
+
+use super::*;
+
+/// An editor with these bindings and an open list of `rows` rows.
+fn list(bindings: &str, rows: usize) -> App {
+    let mut app = editor(bindings);
+    open(&mut app, rows);
+    app
+}
+
+/// An editor with these bindings in its lists.
+fn editor(bindings: &str) -> App {
+    let mut config: Config =
+        serde_yaml::from_str(&format!("keys:\n  bind:\n    list:\n{bindings}")).unwrap();
+    config.editor.scratch_markdown = false;
+    let app = App::new(config, None).unwrap();
+    assert!(
+        app.key_configuration_errors().is_empty(),
+        "{:?}",
+        app.key_configuration_errors()
+    );
+    app
+}
+
+fn open(app: &mut App, rows: usize) {
+    app.list = Some(ListPicker::new(
+        "Results",
+        (0..rows)
+            .map(|row| PickerItem::new(format!("row {row}"), "", row))
+            .collect(),
+    ));
+    app.list_actions = Vec::new();
+}
+
+fn keys(app: &mut App, source: &str) {
+    for key in crate::keymap::KeySequence::parse(source)
+        .unwrap()
+        .as_slice()
+    {
+        app.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+
+fn stroke(key: &str) -> InputEvent {
+    InputEvent::Key(KeyStroke::parse(key).unwrap())
+}
+
+fn selected(app: &App) -> usize {
+    app.list.as_ref().unwrap().selected
+}
+
+fn replay(app: &mut App, register: char, count: usize) {
+    app.replay_macro(register, count).unwrap();
+    while app.macro_replay_pending() {
+        app.advance_macro_replay().unwrap();
+    }
+}
+
+#[test]
+fn every_step_of_a_list_binding_runs_in_order() {
+    let mut app = list(
+        "      F6: [list-last, list-previous, list-previous]\n      F7: {steps: [list-first], description: Top}\n",
+        9,
+    );
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 6);
+    keys(&mut app, "F7");
+    assert_eq!(selected(&app), 0);
+}
+
+#[test]
+fn a_fixed_count_repeats_a_list_motion() {
+    let mut app = list(
+        "      F6: {action: list-next, count: 5}\n      F7: {action: list-previous, count: 3}\n      F8: {action: list-page-down, count: 2}\n      F9: {action: list-page-up, count: 2}\n      F10: {action: list-next, count: 999999}\n      F11: {action: list-next, count: none}\n",
+        100,
+    );
+    for (key, row) in [
+        ("F6", 5),
+        ("F7", 2),
+        ("F7", 99),
+        ("F6", 4),
+        ("F8", 24),
+        ("F9", 4),
+        ("F11", 5),
+        // Wraps as that many presses would.
+        ("F10", (5 + 999_999) % 100),
+    ] {
+        keys(&mut app, key);
+        assert_eq!(selected(&app), row, "{key}");
+    }
+
+    open(&mut app, 100);
+    app.list = app.list.take().map(ListPicker::as_report);
+    keys(&mut app, "F6");
+    assert_eq!(app.list.as_ref().unwrap().report_offset, 5);
+}
+
+#[test]
+fn digits_filter_instead_of_counting() {
+    let mut app = list("      F6: [list-next, list-next]\n", 30);
+    keys(&mut app, "2 F6");
+    assert_eq!(app.list.as_ref().unwrap().filter, "2");
+    assert_eq!(selected(&app), 2);
+}
+
+#[test]
+fn conditions_choose_the_steps_of_a_list_binding() {
+    let mut app = list(
+        "      F6: [{if: recording-macro, then: [list-last], else: [{if: register-empty, then: [list-next], else: []}]}, list-next]\n",
+        9,
+    );
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 2);
+    app.registers.insert(
+        '"',
+        Register {
+            text: "text".into(),
+            ..Default::default()
+        },
+    );
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 3);
+    app.start_macro_recording('a');
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 0);
+}
+
+#[test]
+fn a_list_binding_ends_where_another_list_opens() {
+    let mut app = editor("      F6: [list-accept, list-next]\n      F7: [list-next, list-next]\n");
+    app.update_plugin_manager(vec![
+        super::plugin_manager::entry(0, "alpha", crate::plugin::manager::Phase::Running, Some(1)),
+        super::plugin_manager::entry(1, "beta", crate::plugin::manager::Phase::Running, Some(2)),
+    ]);
+    app.execute_command("plugins").unwrap();
+    keys(&mut app, "F6");
+    assert_eq!(app.list.as_ref().unwrap().title, "Plugin actions");
+    assert_eq!(selected(&app), 0);
+}
+
+#[test]
+fn a_list_binding_ends_where_a_confirmation_opens() {
+    let mut app = editor(
+        "      F6: [list-close-target, list-accept]\n      F7: [list-close-target, list-next]\n",
+    );
+    app.insert_text("unsaved");
+    app.open_scratch_buffer();
+    for key in ["F6", "F7"] {
+        app.open_buffer_picker();
+        let before = selected(&app);
+        keys(&mut app, key);
+        assert!(app.list_close.is_some(), "{key}");
+        assert_eq!(selected(&app), before, "{key}");
+        // The key that asked cannot answer.
+        keys(&mut app, key);
+        assert!(app.closed_buffers.is_empty(), "{key}");
+        app.list_close = None;
+        app.list = None;
+    }
+}
+
+fn ask_for_lsp(app: &mut App) {
+    app.list = Some(ListPicker::new(
+        "LSP permission",
+        vec![
+            PickerItem::new("Keep off", "", 0),
+            PickerItem::new("Allow", "", 1),
+        ],
+    ));
+    app.list_actions = [false, true]
+        .map(|allowed| ListAction::LspTrust {
+            allowed,
+            remember: false,
+        })
+        .into();
+    app.lsp_workspace_allowed = false;
+}
+
+#[test]
+fn only_a_first_step_gives_a_language_server_permission() {
+    let mut app = editor(
+        "      F6: [list-next, list-accept, list-previous]\n      F7: [list-accept, list-next]\n      F8: {if: recording-macro, then: [], else: [list-accept]}\n      F9: [list-next, list-next]\n",
+    );
+    ask_for_lsp(&mut app);
+    for (key, asks) in [("F6", true), ("F7", true), ("F8", true), ("F9", false)] {
+        assert_eq!(
+            app.input_requires_presented_approval(&stroke(key)),
+            asks,
+            "{key}"
+        );
+    }
+    keys(&mut app, "F6");
+    assert!(!app.lsp_workspace_allowed);
+    assert_eq!(selected(&app), 1);
+    assert!(app.status_error);
+    assert_eq!(
+        app.status,
+        "list-accept approves this choice and must be the binding's first step"
+    );
+    // A key that accepts first does, once the choice is selected.
+    for key in ["F7", "F8"] {
+        ask_for_lsp(&mut app);
+        keys(&mut app, &format!("Down {key}"));
+        assert!(app.lsp_workspace_allowed, "{key}");
+        assert!(app.list.is_none(), "{key}");
+    }
+}
+
+#[test]
+fn a_failed_step_that_may_continue_is_reported_at_the_end() {
+    let mut app = editor(
+        "      F6: [list-next, {action: list-accept, continue-on-failure: true}, list-previous]\n",
+    );
+    ask_for_lsp(&mut app);
+    keys(&mut app, "F6");
+    assert!(!app.lsp_workspace_allowed);
+    assert_eq!(selected(&app), 0);
+    assert!(app.status_error);
+    assert!(app.status.contains("must be the binding's first step"));
+}
+
+#[test]
+fn only_a_first_step_carries_the_authority_of_its_key() {
+    let mut app = list(
+        "      F6: [list-next, list-accept]\n      F7: [list-accept, list-accept]\n      F8: {if: recording-macro, then: [list-next], else: [list-accept]}\n",
+        3,
+    );
+    for (key, fresh) in [("F6", false), ("F7", true), ("F8", true)] {
+        assert_eq!(
+            app.fresh_physical_approval_key(&stroke(key)),
+            fresh,
+            "{key}"
+        );
+    }
+    app.plugin_physical_input = true;
+    let binding = app
+        .list_binding_for(KeyStroke::parse("F6").unwrap())
+        .cloned()
+        .unwrap();
+    app.run_list_program(&binding).unwrap();
+    assert!(!app.plugin_physical_input);
+}
+
+#[test]
+fn a_binding_never_acts_on_a_row_its_selection_fell_back_to() {
+    let mut app = editor("      F6: [list-next, list-accept]\n      F7: [list-next, list-next]\n");
+    app.open_scratch_buffer();
+    app.open_navigator();
+    app.navigator_selection_lost = true;
+    keys(&mut app, "F6");
+    assert!(app.status.contains("selected destination closed"));
+    assert!(app.list.is_some());
+    assert!(app.navigator_selection_lost);
+    keys(&mut app, "F7");
+    assert!(!app.navigator_selection_lost);
+}
+
+#[test]
+fn list_steps_leave_the_pane_under_the_list_alone() {
+    let mut app = editor("      F6: [list-next, list-next]\n");
+    app.insert_text("text");
+    let revision = app.active_buffer().revision();
+    let selection = app.active().selection.clone();
+    let change = app.last_change.as_ref().map(Arc::as_ptr);
+    open(&mut app, 5);
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 2);
+    assert!(app.program_undo.is_none());
+    assert!(app.grammar.program_description().is_none());
+    assert_eq!(app.active_buffer().revision(), revision);
+    assert_eq!(app.active().selection, selection);
+    assert_eq!(app.last_change.as_ref().map(Arc::as_ptr), change);
+}
+
+#[test]
+fn a_macro_records_the_key_of_a_list_binding_and_replays_its_steps() {
+    let mut app = list("      F6: [list-next, list-next]\n", 30);
+    app.start_macro_recording('a');
+    keys(&mut app, "F6");
+    app.recording_macro = None;
+    assert_eq!(app.macros[&'a'], [stroke("F6")]);
+    replay(&mut app, 'a', 3);
+    assert_eq!(selected(&app), 8);
+}
+
+#[test]
+fn a_replayed_count_is_bounded_like_any_other() {
+    let mut app = list(
+        "      F6: [{action: list-next, count: 999999, continue-on-failure: true}, list-next]\n",
+        30,
+    );
+    app.macros.insert('a', vec![stroke("F6")]);
+    replay(&mut app, 'a', 1);
+    assert_eq!(selected(&app), 0);
+    assert!(app.status.contains("limit"), "{}", app.status);
+}
+
+#[test]
+fn hints_name_the_one_action_a_key_would_run() {
+    let mut app = list(
+        "      F6: [list-next, list-accept]\n      F7: [list-accept]\n      F8: {steps: [list-accept, list-next], description: Both}\n      F9: {action: list-next, count: 5}\n      F10: {if: recording-macro, then: [list-page-up], else: [list-first]}\n",
+        3,
+    );
+    app.list = app.list.take().map(ListPicker::with_key_legend);
+    let accept = app.list_action_keys(EditorCommand::ListAccept);
+    assert!(
+        accept.contains("F7") && !accept.contains("F6") && !accept.contains("F8"),
+        "{accept}"
+    );
+    let legend = format!("{:?}", app.list_legend());
+    assert!(
+        legend.contains("F9") && !legend.contains("F6") && !legend.contains("F8"),
+        "{legend}"
+    );
+    assert!(
+        app.list_action_keys(EditorCommand::ListFirst)
+            .contains("F10")
+    );
+    app.start_macro_recording('a');
+    assert!(
+        !app.list_action_keys(EditorCommand::ListFirst)
+            .contains("F10")
+    );
+
+    // A key that does more is still better than none.
+    let app = list(
+        "      Enter: [list-accept, list-next]\n      F6: [list-next, list-accept]\n",
+        3,
+    );
+    assert!(
+        app.list_action_keys(EditorCommand::ListAccept)
+            .contains("Enter")
+    );
+}

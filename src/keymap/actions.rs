@@ -949,9 +949,16 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
     parse_rule_in(mode, source, value, base, None)
 }
 
-pub(super) fn validate_list_binding(value: &Value, owner: &str) -> Result<(), String> {
-    if !value.is_null() {
-        let plain = value.is_string()
+/// Refuses what a list or merge review reads no keys for: a macro would replay
+/// its keys into the list itself. Merge reviews still run one plain action.
+pub(super) fn validate_owner_binding(
+    value: &Value,
+    mode: Mode,
+    scope: BindingScope,
+) -> Result<(), String> {
+    if scope.is_merge_review() {
+        let plain = value.is_null()
+            || value.is_string()
             || value.as_mapping().is_some_and(|fields| {
                 fields.len() == 1
                     && fields
@@ -959,10 +966,29 @@ pub(super) fn validate_list_binding(value: &Value, owner: &str) -> Result<(), St
                         .is_some_and(Value::is_string)
             });
         if !plain {
-            return Err(format!("bindings in {owner} take a single action in 0.5"));
+            return Err(format!(
+                "bindings in {} take a single action in 0.5",
+                scope.name()
+            ));
         }
+    } else if mode == Mode::List
+        && (value.get("macro").is_some() || value.get("macro-keys").is_some())
+    {
+        return Err(format!(
+            "bindings in {} cannot run macros",
+            list_name(scope)
+        ));
     }
     Ok(())
+}
+
+/// The table a list of `scope` reads its bindings from.
+pub(super) fn list_name(scope: BindingScope) -> &'static str {
+    if scope == BindingScope::SessionManager {
+        scope.name()
+    } else {
+        "list"
+    }
 }
 
 pub(super) fn parse_rule_in(
@@ -972,14 +998,7 @@ pub(super) fn parse_rule_in(
     base: &Keymap,
     scope: Option<BindingScope>,
 ) -> Result<Rule, String> {
-    if mode == Mode::List || scope.is_some_and(BindingScope::is_merge_review) {
-        validate_list_binding(
-            value,
-            scope
-                .filter(|scope| scope.is_merge_review() || *scope == BindingScope::SessionManager)
-                .map_or("list", BindingScope::name),
-        )?;
-    }
+    validate_owner_binding(value, mode, scope.unwrap_or(BindingScope::Global))?;
     let tokens: Vec<_> = source.split_whitespace().collect();
     if tokens.is_empty() || tokens.len() > 8 {
         return Err("expected 1 through 8 keys".into());

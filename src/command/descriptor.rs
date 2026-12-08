@@ -204,6 +204,9 @@ impl ActionDescriptor {
     /// Continue only when no input owner or deferred work remains. Supplying
     /// prompt input removes that prompt, never independent background work.
     pub fn can_continue(self, parameters: &super::InvocationParameters) -> bool {
+        if self.continues_by_outcome() {
+            return true;
+        }
         let supplies_prompt = matches!(self.id, CommandId::Editor(command)
             if command.supplied_argument().is_some_and(|arg| arg.replaces_prompt()))
             && matches!(
@@ -223,6 +226,20 @@ impl ActionDescriptor {
             ActionEffect::Prompt => !supplies_prompt && !self.resumable_prompt(),
             _ => false,
         })
+    }
+
+    /// What these list actions do depends on the selected row. A binding goes
+    /// on after them unless something other than its list or the editor then
+    /// reads the keys.
+    fn continues_by_outcome(self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Editor(
+                EditorCommand::ListAccept
+                    | EditorCommand::ListOpenActions
+                    | EditorCommand::ListCloseTarget
+            )
+        )
     }
 
     /// Accepting one of these prompts resumes the program that opened it, with

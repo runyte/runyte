@@ -3,7 +3,7 @@
 use super::*;
 use crate::plugin::manager::{Action, Entry, Intent, Phase};
 
-fn entry(index: usize, id: &str, phase: Phase, owner: Option<usize>) -> Entry {
+pub(super) fn entry(index: usize, id: &str, phase: Phase, owner: Option<usize>) -> Entry {
     Entry {
         config_index: index,
         configured_id: id.into(),

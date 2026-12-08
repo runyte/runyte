@@ -1550,10 +1550,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `list-accept` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-open-actions` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-backspace` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-down` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-up` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-down` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-up` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-first` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-last` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-toggle-preview` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

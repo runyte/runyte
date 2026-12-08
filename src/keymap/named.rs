@@ -547,18 +547,9 @@ fn apply_candidate(
                 ));
                 continue;
             };
-            if let Some((_, scope)) = contexts
-                .iter()
-                .find(|(mode, scope)| *mode == Mode::List || scope.is_merge_review())
-                && let Err(reason) = actions::validate_list_binding(
-                    value,
-                    if scope.is_merge_review() || *scope == BindingScope::SessionManager {
-                        scope.name()
-                    } else {
-                        "list"
-                    },
-                )
-            {
+            if let Some(reason) = contexts.iter().find_map(|&(mode, scope)| {
+                actions::validate_owner_binding(value, mode, scope).err()
+            }) {
                 errors.push(format!("bind.{name}.{source}: {reason}"));
                 continue;
             }

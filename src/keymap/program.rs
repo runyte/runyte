@@ -48,10 +48,13 @@ impl Condition {
         }
     }
 
+    /// Whether the condition can be asked in `mode`. In a list, what the pane
+    /// under it shows and how it is being edited is no answer.
     pub fn applicable_to(&self, scope: BindingScope, mode: Mode) -> bool {
+        if mode == Mode::List {
+            return matches!(self, Self::RegisterEmpty | Self::RecordingMacro);
+        }
         self.applicable_in(scope)
-            && !(mode == Mode::List
-                && matches!(self, Self::SelectionHasText | Self::MultipleSelections))
     }
 
     pub fn label(&self) -> String {
