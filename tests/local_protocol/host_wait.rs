@@ -3,10 +3,12 @@
 //! Waiting for a session host that takes long to start, from the command line
 //! and from an attached client.
 //!
-//! Each test holds the lock a host takes before it publishes its endpoint, so
-//! that the host starts, but cannot finish until the test lets it.
+//! A test holds the lock a host takes before it publishes its endpoint, so that
+//! the host starts, but cannot finish until the test lets it. Or it suspends a
+//! host that has published, so that this accepts connections and answers none.
 
 use super::*;
+use runyte::workspace::transport::{FeatureGroup, LocalServer, PROTOCOL_VERSION, ServerEvent};
 use std::{
     io::Write as _,
     os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
@@ -15,6 +17,11 @@ use std::{
 const COMMAND_LINE_NOTICE: &str = "waiting for the session host; press Ctrl-C to stop waiting";
 const CLIENT_NOTICE: &str = "Waiting for the session host of";
 const CLIENT_HINT: &str = "Press Esc or Ctrl-C to stop waiting.";
+/// Ctrl-w a, which visits running sessions only.
+const PREVIOUS_SESSION: &[u8] = b"\x17a";
+/// Beside the limit, a client has five seconds to attach, and a last chance.
+const PAST_A_LIMIT_OF_ONE_SECOND: Duration = Duration::from_secs(9);
+const START_LIMIT: &str = "RUNYTE_TEST_HOST_START_LIMIT";
 const ENTER_ALTERNATE_SCREEN: &str = "\u{1b}[?1049h";
 
 fn endpoint(root: &Path) -> LocalEndpoint {
@@ -61,13 +68,70 @@ impl Drop for HeldHost {
     }
 }
 
-/// A `runyte` command in one project, with fixture-owned storage.
+/// Keeps a process from running until this is dropped.
+struct Suspended(u32);
+
+impl Suspended {
+    fn new(pid: u32) -> Self {
+        // SAFETY: `pid` names a process this test started and has not reaped.
+        assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) }, 0);
+        Self(pid)
+    }
+}
+
+impl Drop for Suspended {
+    fn drop(&mut self) {
+        // SAFETY: as above.
+        unsafe { libc::kill(self.0 as libc::pid_t, libc::SIGCONT) };
+    }
+}
+
+/// A host that is already running.
+async fn running_host(root: &Path) -> ChildGuard {
+    start_host_opening(root, &endpoint(root), None)
+        .await
+        .expect("this test needs sockets, which the others here need too")
+}
+
+/// Whether the host of one project answers with or without a terminal. `false`
+/// also when it does not answer: one that was suspended first refuses more
+/// connections than it can serve at once, and other tests' hosts have asked too.
+async fn is_attached(root: &Path, expected: bool) -> bool {
+    let Ok(mut control) = try_connect_control(&endpoint(root)).await else {
+        return false;
+    };
+    if control.send(&ClientRequest::Health).await.is_err() {
+        return false;
+    }
+    let health = tokio::time::timeout(HOST_RESPONSE_TIMEOUT, control.recv()).await;
+    matches!(
+        health,
+        Ok(Ok(Some(HostResponse::Health { interactive_attached, .. })))
+            if interactive_attached == expected
+    )
+}
+
+async fn wait_for_attachment(root: &Path, expected: bool) {
+    let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+    while !is_attached(root, expected).await {
+        assert!(
+            Instant::now() < deadline,
+            "{} never had an attachment: {expected}",
+            root.display()
+        );
+        tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+    }
+}
+
+/// A `runyte` command in one project, with fixture-owned storage, and with more
+/// time for its host than any disk should need.
 fn runyte_in(root: &Path) -> Command {
     let mut command = bundled_runyte();
     command
         .current_dir(root)
         .env("XDG_RUNTIME_DIR", test_runtime_dir())
-        .env("XDG_CACHE_HOME", test_cache_dir());
+        .env("XDG_CACHE_HOME", test_cache_dir())
+        .env(START_LIMIT, "120");
     command
 }
 
@@ -206,12 +270,12 @@ async fn a_slow_wait_keeps_its_notice_out_of_standard_output_and_obeys_a_signal(
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A client attached to one project, about to switch to another whose host
-/// cannot finish starting.
+/// A client attached to one project, about to switch to another.
 struct Switching {
     root: PathBuf,
     destination: PathBuf,
-    held: HeldHost,
+    /// Keeps the destination's host from finishing its start.
+    held: Option<HeldHost>,
     client: ChildGuard,
     terminal: File,
     initial: libc::termios,
@@ -220,11 +284,20 @@ struct Switching {
 
 impl Switching {
     async fn new() -> Self {
-        let root = project();
-        let destination = project();
+        let (root, destination) = (project(), project());
         let held = HeldHost::new(&destination);
-        let (client, terminal, initial) =
-            spawn_in_pty_with_initial_termios(runyte_in(&root).arg("--mux"));
+        let mut client = runyte_in(&root);
+        client.arg("--mux");
+        Self::with(root, destination, Some(held), client).await
+    }
+
+    async fn with(
+        root: PathBuf,
+        destination: PathBuf,
+        held: Option<HeldHost>,
+        mut client: Command,
+    ) -> Self {
+        let (client, terminal, initial) = spawn_in_pty_with_initial_termios(&mut client);
         let output = capture_terminal_output(&terminal);
         wait_for_terminal_screen(&output, "(Git root)").await;
         Self {
@@ -238,12 +311,22 @@ impl Switching {
         }
     }
 
-    /// Switches, and returns the destination's host.
-    async fn switch(&mut self) -> u32 {
+    /// Waits until the client is attached to one project, and to no other.
+    async fn arrives_at(&mut self, root: &Path) {
+        wait_for_attachment(root, true).await;
+        self.see("R U N Y T E").await;
+    }
+
+    fn ask_for_destination(&mut self) {
         type_colon_command(
             &mut self.terminal,
             &format!("session-attach {}", self.destination.display()),
         );
+    }
+
+    /// Switches, and returns the host this starts for the destination.
+    async fn switch(&mut self) -> u32 {
+        self.ask_for_destination();
         self.host().await
     }
 
@@ -321,7 +404,7 @@ async fn a_slow_switch_arrives_without_the_keys_typed_while_it_was_shown() {
         output,
         ..
     } = switching;
-    held.release();
+    held.unwrap().release();
     wait_for_terminal_screen(&output, "R U N Y T E").await;
     let mut control = connect_control(&endpoint(&destination)).await;
     wait_for_interactive_attachment(
@@ -388,5 +471,220 @@ async fn interrupting_a_slow_handoff_tells_the_shell_that_asked_for_it() {
     host_ended(host).await;
     switching.client.0.as_mut().unwrap().kill().unwrap();
     wait_child(switching.client.0.as_mut().unwrap()).await;
+    switching.clean_up();
+}
+
+/// A busy host is no reason to fail a launch, which would abort the commit of a
+/// Git that has Runyte as its editor, for example.
+#[tokio::test]
+async fn a_launch_for_a_busy_host_waits_past_the_limit_until_it_is_interrupted() {
+    let root = project();
+    let mut host = running_host(&root).await;
+    let suspended = Suspended::new(host.0.as_ref().unwrap().id());
+    let launch = |arguments: &[&str]| {
+        let (client, terminal) =
+            spawn_in_pty(runyte_in(&root).args(arguments).env(START_LIMIT, "1"));
+        let output = capture_terminal_output(&terminal);
+        (ChildGuard(Some(client)), terminal, output)
+    };
+    let (mut interrupted, mut terminal, output) = launch(&["--mux"]);
+    wait_for_terminal_screen(&output, COMMAND_LINE_NOTICE).await;
+    press(&mut terminal, b"\x03");
+    let status = wait_child(interrupted.0.as_mut().unwrap()).await;
+    assert_eq!(status.code(), Some(128 + libc::SIGINT));
+
+    let (mut client, mut terminal, output) = launch(&["--mux"]);
+    wait_for_terminal_screen(&output, COMMAND_LINE_NOTICE).await;
+    tokio::time::sleep(PAST_A_LIMIT_OF_ONE_SECOND).await;
+    assert_eq!(client.0.as_mut().unwrap().try_wait().unwrap(), None);
+    drop(suspended);
+    wait_for_terminal_screen(&output, "(Git root)").await;
+    type_colon_command(&mut terminal, "detach");
+    assert!(wait_child(client.0.as_mut().unwrap()).await.success());
+    wait_for_attachment(&root, false).await;
+
+    let suspended = Suspended::new(host.0.as_ref().unwrap().id());
+    let (mut client, mut terminal, output) = launch(&["--wait", "note.txt"]);
+    wait_for_terminal_screen(&output, COMMAND_LINE_NOTICE).await;
+    tokio::time::sleep(PAST_A_LIMIT_OF_ONE_SECOND).await;
+    assert_eq!(client.0.as_mut().unwrap().try_wait().unwrap(), None);
+    drop(suspended);
+    wait_for_terminal_screen(&output, "note.txt").await;
+    wait_for_attachment(&root, true).await;
+    type_colon_command(&mut terminal, "wbc");
+    assert!(wait_child(client.0.as_mut().unwrap()).await.success());
+    stop_session(&root);
+    wait_child(host.0.as_mut().unwrap()).await;
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The same host, when it becomes busy only after it was found running.
+#[tokio::test]
+async fn attaching_at_launch_waits_past_the_limit_until_it_is_interrupted() {
+    let root = project();
+    let mut server = LocalServer::bind(&endpoint(&root)).await.unwrap();
+    let serving = tokio::spawn(async move {
+        let mut connections = Vec::new();
+        while let Some(event) = server.recv().await {
+            let ServerEvent::Connected {
+                interactive,
+                responses,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if !interactive {
+                let welcome = HostResponse::Welcome {
+                    protocol: PROTOCOL_VERSION,
+                    pid: std::process::id(),
+                    features: vec![
+                        FeatureGroup::Control,
+                        FeatureGroup::Buffers,
+                        FeatureGroup::Wait,
+                    ],
+                    host_version: env!("CARGO_PKG_VERSION").to_owned(),
+                };
+                let _ = responses.send(welcome).await;
+            }
+            connections.push(responses);
+        }
+    });
+    let (client, mut terminal) = spawn_in_pty(runyte_in(&root).arg("--mux").env(START_LIMIT, "1"));
+    let mut client = ChildGuard(Some(client));
+    let output = capture_terminal_output(&terminal);
+    wait_for_terminal_screen(&output, CLIENT_HINT).await;
+    tokio::time::sleep(PAST_A_LIMIT_OF_ONE_SECOND).await;
+    assert_eq!(client.0.as_mut().unwrap().try_wait().unwrap(), None);
+    press(&mut terminal, b"\x1b");
+    let status = wait_child(client.0.as_mut().unwrap()).await;
+    assert_eq!(status.code(), Some(1));
+    let raw = terminal_output_at_exit(&output).await;
+    assert!(
+        raw.contains("stopped waiting for the session host"),
+        "{raw:?}"
+    );
+    serving.abort();
+    let _ = serving.await;
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_switch_to_a_host_that_does_not_answer_can_be_interrupted_and_tried_again() {
+    let (root, destination) = (project(), project());
+    let mut host = running_host(&destination).await;
+    let pid = host.0.as_ref().unwrap().id();
+    let mut client = runyte_in(&root);
+    client.arg("--mux");
+    let mut switching = Switching::with(root.clone(), destination.clone(), None, client).await;
+    // Both sessions have been visited, so that each is the other's previous one.
+    switching.ask_for_destination();
+    switching.arrives_at(&destination).await;
+    press(&mut switching.terminal, PREVIOUS_SESSION);
+    switching.arrives_at(&root).await;
+
+    let suspended = Suspended::new(pid);
+    for running_only in [false, true] {
+        if running_only {
+            press(&mut switching.terminal, PREVIOUS_SESSION);
+        } else {
+            switching.ask_for_destination();
+        }
+        switching.see(CLIENT_NOTICE).await;
+        switching.see(CLIENT_HINT).await;
+        press(&mut switching.terminal, b"\x1b");
+        switching.see("stopped waiting for the session host").await;
+        wait_for_attachment(&root, true).await;
+    }
+    // While it deals with the clients that have gone, it refuses another.
+    drop(suspended);
+    switching.ask_for_destination();
+    let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+    while !is_attached(&root, false).await {
+        assert!(
+            Instant::now() < deadline,
+            "the client never left the source"
+        );
+        if switching.output.screen_text().contains("already attached") {
+            switching.ask_for_destination();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    switching.arrives_at(&destination).await;
+
+    press(&mut switching.terminal, PREVIOUS_SESSION);
+    switching.arrives_at(&root).await;
+    let suspended = Suspended::new(pid);
+    switching.ask_for_destination();
+    switching.see(CLIENT_NOTICE).await;
+    host.0.as_mut().unwrap().kill().unwrap();
+    wait_child(host.0.as_mut().unwrap()).await;
+    std::mem::forget(suspended);
+    switching.see("cannot attach to the session of").await;
+    switching.detach().await;
+    switching.clean_up();
+}
+
+/// Once the shell has been told that its switch failed, it must not happen.
+#[tokio::test]
+async fn a_handoff_to_a_host_that_does_not_answer_fails_and_stays_where_it_was() {
+    let (root, destination) = (project(), project());
+    let mut source = running_host(&root).await;
+    let mut host = running_host(&destination).await;
+    let mut client = runyte_in(&root);
+    client.arg("--mux").env(START_LIMIT, "5");
+    let mut switching = Switching::with(root.clone(), destination.clone(), None, client).await;
+    let suspended = Suspended::new(host.0.as_ref().unwrap().id());
+    let result = root.join("attach-result");
+    let error = root.join("attach-error");
+    let script = format!(
+        "{} -a {} 2> {}; printf %s $? > {}; exec /bin/cat",
+        parent_shell_quote(Path::new(env!("CARGO_BIN_EXE_runyte"))),
+        parent_shell_quote(&destination),
+        parent_shell_quote(&error),
+        parent_shell_quote(&result),
+    );
+    type_colon_command(
+        &mut switching.terminal,
+        &format!(
+            "terminal /bin/sh -c {}",
+            parent_shell_quote(Path::new(&script))
+        ),
+    );
+    switching.see(CLIENT_NOTICE).await;
+    assert_eq!(parent_shell_result(&result).await, "1");
+    let error = fs::read_to_string(error).unwrap();
+    assert!(error.contains("gave no answer within 5 seconds"), "{error}");
+    wait_for_attachment(&root, true).await;
+    drop(suspended);
+    // It may first take the client that has gone for an attached one.
+    wait_for_attachment(&destination, false).await;
+    wait_for_attachment(&root, true).await;
+    switching.client.0.as_mut().unwrap().kill().unwrap();
+    wait_child(switching.client.0.as_mut().unwrap()).await;
+    stop_session(&destination);
+    wait_child(host.0.as_mut().unwrap()).await;
+    switching.clean_up();
+    wait_child(source.0.as_mut().unwrap()).await;
+}
+
+/// The notice about it goes to the source's host, which limits its length.
+#[tokio::test]
+async fn a_switch_that_fails_with_a_lot_to_say_returns_to_the_source() {
+    let (root, destination) = (project(), project());
+    // A configuration reserves the directory it is in.
+    let directory = test_cache_dir().join("a-lot-to-say");
+    fs::create_dir(&directory).unwrap();
+    let config = directory.join("config.yaml");
+    fs::write(&config, "lsp:\n  enable: false\n").unwrap();
+    let mut client = runyte_in(&root);
+    client.arg("--mux").arg("--config").arg(&config);
+    let mut switching = Switching::with(root, destination, None, client).await;
+    // The destination's host reads this, and quotes all of it in its error.
+    fs::write(&config, "x".repeat(60_000)).unwrap();
+    switching.ask_for_destination();
+    switching.see("workspace host exited with").await;
+    switching.detach().await;
+    fs::remove_dir_all(directory).unwrap();
     switching.clean_up();
 }

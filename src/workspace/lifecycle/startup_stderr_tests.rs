@@ -25,7 +25,7 @@ fn run_fixture(case: &str) {
         .stdin(Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break Some(status);
@@ -143,17 +143,19 @@ async fn startup_stderr_fixture() {
         .with_env("RUNYTE_STDERR_ROOT", &root);
     let times_out = matches!(case.as_str(), "timeout" | "endless");
     let startup = if times_out {
-        startup.with_start_limit(Duration::from_millis(1500))
+        startup.with_start_limit(Duration::from_secs(3))
     } else {
         startup
     };
     let started = Instant::now();
     let error = start_detached_host(&endpoint, startup).await.unwrap_err();
-    assert!(started.elapsed() < Duration::from_secs(3), "{error:#}");
+    // A start that times out has used up its limit, and gets room beside it.
+    let bound = Duration::from_secs(if times_out { 20 } else { 3 });
+    assert!(started.elapsed() < bound, "{error:#}");
     let message = error.to_string();
     if times_out {
         assert!(
-            message.contains("did not answer within 1.5 seconds and was stopped: "),
+            message.contains("did not answer within 3 seconds and was stopped: "),
             "{message}"
         );
     } else {

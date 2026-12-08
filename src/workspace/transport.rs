@@ -829,6 +829,13 @@ impl LocalEndpoint {
         }))
     }
 
+    /// The process listening at this endpoint, as the kernel names it. Metadata
+    /// in a directory shared with a container can name another one.
+    pub(crate) async fn listening_process(&self) -> Option<u32> {
+        let stream = UnixStream::connect(&self.socket).await.ok()?;
+        socket_peer_process(&stream).filter(|pid| *pid > 0)
+    }
+
     /// Removes the endpoint left behind by `pid`, which must be the process
     /// this endpoint still records. Anything published by another process is
     /// left alone, so a replacement host that bound between the caller's

@@ -20,7 +20,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use tokio::time::{Instant, error::Elapsed, sleep_until, timeout_at};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
 #[path = "lifecycle/stderr.rs"]
 mod stderr;
@@ -58,14 +58,28 @@ impl std::error::Error for UnavailableStartupExecutable {
     }
 }
 
-/// How long a freshly started host may take to answer, as wall-clock time from
-/// the request to start it. Publishing an endpoint syncs several files, so a
+/// How long a host may take to answer a client that starts it or switches to it,
+/// as wall-clock time from the request. Publishing an endpoint syncs several files, so a
 /// stalled disk can hold up a healthy host for many seconds.
 ///
 /// An integrated terminal gives the outer client 30 seconds to switch to the
-/// session its `runyte -a` asked for. A start must fail well within that, or the
-/// shell would report a failure for a switch that still succeeds.
+/// session its `runyte -a` asked for. The whole switch must fail well within
+/// that, or the shell would report a failure for a switch that still succeeds.
 pub const HOST_START_LIMIT: Duration = Duration::from_secs(15);
+
+/// [`HOST_START_LIMIT`], which a fixture may replace with a number of seconds.
+/// Release builds do not consult it.
+pub(crate) fn host_start_limit() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(seconds) = std::env::var("RUNYTE_TEST_HOST_START_LIMIT")
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+    {
+        return Duration::from_secs(seconds);
+    }
+    HOST_START_LIMIT
+}
+
 /// How many times to look whether a host has stopped before giving up.
 const STOP_ATTEMPTS: u32 = 200;
 /// How often to look whether a host has started or stopped.
@@ -76,7 +90,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(25);
 #[cfg(not(test))]
 const LIFECYCLE_IO_TIMEOUT: Duration = Duration::from_secs(2);
 #[cfg(test)]
-const LIFECYCLE_IO_TIMEOUT: Duration = Duration::from_millis(200);
+const LIFECYCLE_IO_TIMEOUT: Duration = Duration::from_secs(1);
+/// What an attachment to a host that has just been started gets at least, also
+/// when the start took up the limit.
+const MINIMUM_ATTACH_TIME: Duration = Duration::from_secs(5);
 
 /// Opens a non-interactive control connection and completes its handshake.
 ///
@@ -93,28 +110,99 @@ pub async fn connect_control(endpoint: &LocalEndpoint) -> Result<LocalClient> {
 pub(crate) async fn connect_control_process(
     endpoint: &LocalEndpoint,
 ) -> Result<(LocalClient, u32)> {
-    tokio::time::timeout(LIFECYCLE_IO_TIMEOUT, async {
-        let mut client = LocalClient::connect(endpoint, FrameGeometry::default(), false).await?;
-        match client.recv().await? {
-            Some(response @ HostResponse::Welcome { pid, .. }) => {
-                validate_welcome(&response, false).map_err(anyhow::Error::msg)?;
-                anyhow::ensure!(
-                    pid > 0 && pid <= libc::pid_t::MAX as u32,
-                    "workspace host welcome has an invalid PID"
-                );
-                Ok((client, pid))
-            }
-            Some(HostResponse::Refused { message } | HostResponse::Error { message }) => {
-                anyhow::bail!(message)
-            }
-            Some(response) => {
-                anyhow::bail!("unexpected workspace handshake response: {response:?}")
-            }
-            None => anyhow::bail!("workspace host disconnected during handshake"),
+    timeout(LIFECYCLE_IO_TIMEOUT, handshake(endpoint))
+        .await
+        .context("workspace host handshake timed out")?
+}
+
+/// Like [`connect_control`], but waits for as long as a running host takes: a
+/// busy one is no reason to fail a client that has nothing to fall back on. The
+/// caller offers a way to interrupt this.
+pub(crate) async fn connect_control_unhurried(endpoint: &LocalEndpoint) -> Result<LocalClient> {
+    handshake(endpoint).await.map(|(client, _)| client)
+}
+
+async fn handshake(endpoint: &LocalEndpoint) -> Result<(LocalClient, u32)> {
+    let mut client = LocalClient::connect(endpoint, FrameGeometry::default(), false).await?;
+    match client.recv().await? {
+        Some(response @ HostResponse::Welcome { pid, .. }) => {
+            validate_welcome(&response, false).map_err(anyhow::Error::msg)?;
+            anyhow::ensure!(
+                pid > 0 && pid <= libc::pid_t::MAX as u32,
+                "workspace host welcome has an invalid PID"
+            );
+            Ok((client, pid))
         }
-    })
-    .await
-    .context("workspace host handshake timed out")?
+        Some(HostResponse::Refused { message } | HostResponse::Error { message }) => {
+            anyhow::bail!(message)
+        }
+        Some(response) => {
+            anyhow::bail!("unexpected workspace handshake response: {response:?}")
+        }
+        None => anyhow::bail!("workspace host disconnected during handshake"),
+    }
+}
+
+/// Waits for a host that is already published to answer a client that asked at
+/// `asked`. The host is left running whatever happens: other clients may use it.
+pub(crate) async fn answer_in_time<T>(
+    endpoint: &LocalEndpoint,
+    asked: Instant,
+    answer: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    answer_within(endpoint, asked, host_start_limit(), answer).await
+}
+
+async fn answer_within<T>(
+    endpoint: &LocalEndpoint,
+    asked: Instant,
+    limit: Duration,
+    answer: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::pin!(answer);
+    // The last chance below counts towards the minimum.
+    let minimum = Instant::now() + MINIMUM_ATTACH_TIME.saturating_sub(LIFECYCLE_IO_TIMEOUT);
+    if let Ok(answer) = timeout_at(minimum.max(asked + limit), &mut answer).await {
+        return answer;
+    }
+    // A client that was suspended past its limit has not had the chance to
+    // read an answer that is already there.
+    match timeout(LIFECYCLE_IO_TIMEOUT, answer).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            let pid = endpoint.listening_process().await;
+            Err(unanswered(endpoint, pid, limit, ""))
+        }
+    }
+}
+
+/// The error for a host that runs without answering. Nothing can ask it to stop,
+/// so this names its process, ahead of a path that may not fit a status line.
+fn unanswered(
+    endpoint: &LocalEndpoint,
+    pid: Option<u32>,
+    limit: Duration,
+    detail: &str,
+) -> anyhow::Error {
+    let (process, remedy) = match pid {
+        Some(pid) => (
+            format!(" (process {pid})"),
+            "; end it if it does not recover",
+        ),
+        None => (String::new(), ""),
+    };
+    anyhow::anyhow!(
+        "session host{process} gave no answer within {} seconds{remedy} (left running: {}){}",
+        limit.as_secs_f32(),
+        endpoint.project_root().display(),
+        stderr_suffix(detail)
+    )
+}
+
+/// The process of a live host that this build can speak to.
+fn running_host(endpoint: &LocalEndpoint) -> Option<u32> {
+    let host = endpoint.published_host().ok().flatten()?;
+    host.speaks_current_protocol().then_some(host.pid)
 }
 
 /// Resolves a running host by full ID, unambiguous ID prefix, exact name, or
@@ -326,14 +414,15 @@ pub async fn await_free_endpoint(endpoint: &LocalEndpoint) -> Result<()> {
 pub async fn restart_host(endpoint: &LocalEndpoint, startup: HostStartup) -> Result<()> {
     shutdown_host(endpoint).await?;
     await_free_endpoint(endpoint).await?;
-    start_detached_host(endpoint, startup).await
+    start_replacement_host(endpoint, startup).await
 }
 
-/// Replaces a host after an explicit acknowledgement that protected state is
-/// discarded.
-pub async fn force_restart_host(endpoint: &LocalEndpoint, startup: HostStartup) -> Result<()> {
-    force_shutdown_host(endpoint).await?;
-    await_free_endpoint(endpoint).await?;
+/// Starts the host that replaces one which has stopped. Unlike another start, an interrupt does not stop it: the session was running before.
+pub(crate) async fn start_replacement_host(
+    endpoint: &LocalEndpoint,
+    mut startup: HostStartup,
+) -> Result<()> {
+    startup.outlives_interrupt = true;
     start_detached_host(endpoint, startup).await
 }
 
@@ -449,6 +538,9 @@ pub struct HostStartup {
     pub log: Option<PathBuf>,
     workspace_origin: Option<crate::project_root::WorkspaceOrigin>,
     start_limit: Duration,
+    /// When the wait for this host began, if before its start.
+    asked: Option<Instant>,
+    outlives_interrupt: bool,
 }
 
 impl HostStartup {
@@ -463,13 +555,22 @@ impl HostStartup {
             verbosity: 0,
             log: None,
             workspace_origin: None,
-            start_limit: HOST_START_LIMIT,
+            start_limit: host_start_limit(),
+            asked: None,
+            outlives_interrupt: false,
         }
     }
 
     /// Replaces [`HOST_START_LIMIT`], so a test need not wait it out.
     pub fn with_start_limit(mut self, limit: Duration) -> Self {
         self.start_limit = limit;
+        self
+    }
+
+    /// Counts the limit from when the person asked for the session, which may
+    /// have been looked for first.
+    pub(crate) fn asked_at(mut self, asked: Instant) -> Self {
+        self.asked = Some(asked);
         self
     }
 
@@ -544,7 +645,7 @@ fn absolute(path: &Path) -> PathBuf {
 /// published its endpoint is stopped. One that has is an ordinary session, to
 /// which another client may already be attached, and is left running.
 pub async fn start_detached_host(endpoint: &LocalEndpoint, startup: HostStartup) -> Result<()> {
-    let deadline = Instant::now() + startup.start_limit;
+    let deadline = startup.asked.unwrap_or_else(Instant::now) + startup.start_limit;
     let project_root = endpoint.project_root().to_path_buf();
     let working_directory = startup
         .working_directory
@@ -648,7 +749,6 @@ pub async fn start_detached_host(endpoint: &LocalEndpoint, startup: HostStartup)
     // Reserve the wait owner before launch. Thread exhaustion must not leave a
     // successfully spawned persistent host without anyone to reap it.
     let reaper = ChildReaper::new().with_context(spawn_context)?;
-    let previous = published_pid(endpoint);
     let child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -671,9 +771,8 @@ pub async fn start_detached_host(endpoint: &LocalEndpoint, startup: HostStartup)
     let mut host = StartingHost {
         child: ReapedChild::new(child, reaper)?,
         endpoint,
-        previous,
-        unanswered: false,
         settled: false,
+        outlives_interrupt: startup.outlives_interrupt,
     };
     let description = startup.description;
     loop {
@@ -681,35 +780,40 @@ pub async fn start_detached_host(endpoint: &LocalEndpoint, startup: HostStartup)
         // loser's child exits immediately because the winner already holds the
         // endpoint. Checking the child before connecting would report that race
         // as a failure even though a host is up.
-        if host.answers(deadline).await {
+        if timeout_at(deadline, host.answers()).await == Ok(true) {
             return Ok(());
         }
         let expired = Instant::now() >= deadline;
-        if let Some(status) = host.child.exited()? {
-            // The race's winner can have published without answering yet.
-            if expired || !host.lost_to_another() {
-                // One last attempt: the winner may have answered just now.
-                if host.answers(deadline).await {
-                    return Ok(());
-                }
-                let detail = host.child.stderr_detail().await;
-                anyhow::bail!(
-                    "{description} workspace host exited with {status}{}",
-                    stderr_suffix(&detail)
-                );
+        let exited = host.child.exited()?;
+        // A child also exits because another host has the endpoint. That host
+        // may be one that published without answering yet.
+        if expired || (exited.is_some() && running_host(endpoint).is_none()) {
+            // One last attempt, as long as any other. A host may have answered
+            // just now, or long ago if this client was suspended meanwhile.
+            if host.answers().await {
+                return Ok(());
             }
-        } else if expired {
-            let outcome = if host.expire() {
-                "was stopped"
-            } else {
-                "is still starting"
-            };
+            let stopped = host.stop_unless_published();
+            let child_runs = !stopped && exited.is_none();
             let detail = host.child.stderr_detail().await;
-            anyhow::bail!(
-                "{description} workspace host did not answer within {} seconds and {outcome}{}",
-                startup.start_limit.as_secs_f32(),
-                stderr_suffix(&detail)
-            );
+            if expired && (child_runs || running_host(endpoint).is_some()) {
+                let (pid, detail) = if child_runs {
+                    (host.child.id(), detail.as_str())
+                } else {
+                    (endpoint.listening_process().await, "")
+                };
+                return Err(unanswered(endpoint, pid, startup.start_limit, detail));
+            }
+            let detail = stderr_suffix(&detail);
+            match exited {
+                Some(status) => {
+                    anyhow::bail!("{description} workspace host exited with {status}{detail}")
+                }
+                None => anyhow::bail!(
+                    "{description} workspace host did not answer within {} seconds and was stopped{detail}",
+                    startup.start_limit.as_secs_f32(),
+                ),
+            }
         }
         sleep_until(deadline.min(Instant::now() + POLL_INTERVAL)).await;
     }
@@ -723,73 +827,41 @@ fn stderr_suffix(detail: &str) -> String {
     }
 }
 
-/// The process ID an endpoint's metadata names, if it names one at all.
-fn published_pid(endpoint: &LocalEndpoint) -> Option<u32> {
-    endpoint
-        .verify_for_connect()
-        .ok()
-        .map(|metadata| metadata.pid)
-}
-
 /// A spawned host that has not answered yet, and what becomes of it if its
 /// caller stops waiting.
 struct StartingHost<'a> {
     child: ReapedChild,
     endpoint: &'a LocalEndpoint,
-    /// What the endpoint named before the child was spawned: normally nothing,
-    /// or else a host that did not answer its caller.
-    previous: Option<u32>,
-    /// The child published its endpoint, but left a whole handshake unanswered.
-    unanswered: bool,
     /// The child needs nothing further on drop.
     settled: bool,
+    outlives_interrupt: bool,
 }
 
 impl StartingHost<'_> {
     /// Whether a host answers at the endpoint, be it the child or another one.
-    async fn answers(&mut self, deadline: Instant) -> bool {
-        match timeout_at(deadline, connect_control(self.endpoint)).await {
-            Ok(Ok(_)) => {
-                self.settled = true;
-                true
-            }
-            Ok(Err(error)) => {
-                // An attempt that the deadline cuts short proves nothing.
-                self.unanswered |= error.is::<Elapsed>() && self.published();
-                false
-            }
-            Err(_) => false,
+    async fn answers(&mut self) -> bool {
+        let answers = connect_control(self.endpoint).await.is_ok();
+        self.settled |= answers;
+        answers
+    }
+
+    /// Whether the child may have published its endpoint. From then on it is a
+    /// session that other clients can use, and answering none of them for a
+    /// while does not change that, so it must not be stopped from here.
+    fn may_have_published(&self) -> bool {
+        match self.endpoint.verify_for_connect() {
+            Ok(metadata) => self.child.id() == Some(metadata.pid),
+            Err(_) => self.endpoint.metadata().exists(),
         }
     }
 
-    fn published(&self) -> bool {
-        self.child
-            .id()
-            .is_some_and(|child| published_pid(self.endpoint) == Some(child))
-    }
-
-    /// Whether another client's host took the endpoint during this start.
-    fn lost_to_another(&self) -> bool {
-        self.endpoint
-            .published_host()
-            .ok()
-            .flatten()
-            .is_some_and(|host| {
-                host.speaks_current_protocol()
-                    && self.child.id() != Some(host.pid)
-                    && self.previous != Some(host.pid)
-            })
-    }
-
-    /// Ends a start that ran out of time, returning whether that stopped the
-    /// child. A published child is stopped only if it had a fair chance to
-    /// answer: a host that answers nobody is not one a client is attached to.
-    fn expire(&mut self) -> bool {
-        let stop = self.unanswered || !self.published();
+    /// Returns whether the child was stopped.
+    fn stop_unless_published(&mut self) -> bool {
+        self.settled = true;
+        let stop = !self.may_have_published();
         if stop {
             self.child.kill();
         }
-        self.settled = true;
         stop
     }
 }
@@ -797,8 +869,8 @@ impl StartingHost<'_> {
 impl Drop for StartingHost<'_> {
     fn drop(&mut self) {
         // Interrupted, or failed unexpectedly.
-        if !self.settled && !self.published() {
-            self.child.kill();
+        if !self.settled && !self.outlives_interrupt {
+            self.stop_unless_published();
         }
     }
 }

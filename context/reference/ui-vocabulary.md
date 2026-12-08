@@ -11,9 +11,9 @@ them, regardless of which extensibility direction is chosen.
   it never previews unhighlighted document text or changes layout while work is
   pending.
 - **Session host wait** — the Runyte screen of a Unix client that has waited two
-  seconds for a session host and is attached to none, usually while switching
-  sessions. It names the destination, and Esc or Ctrl-C stops the wait. The
-  client draws it itself, without a theme or an editor.
+  seconds for a session host to start or to answer, and is attached to none,
+  usually while switching sessions. It names the destination, and Esc or Ctrl-C
+  stops the wait. The client draws it itself, without a theme or an editor.
 - **Startup refusal** — a diagnostic retained in the native window until close
   when startup cannot continue. It is presentation only, with no replacement
   editor or workspace services. Invalid configuration uses default presentation

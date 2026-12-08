@@ -2,9 +2,9 @@
 
 //! Waiting for a session host where a person can see it and interrupt it.
 //!
-//! Starting a host normally takes a moment, and nothing is shown for that. A
-//! stalled disk can make it take up to the limit in [`crate::workspace::lifecycle`],
-//! so after [`NOTICE_DELAY`] the person is told what Runyte is doing.
+//! Starting a host and attaching to it normally take a moment, and nothing is
+//! shown for that. A stalled disk or a busy host can make them take long, so
+//! after [`NOTICE_DELAY`] the person is told what Runyte is doing.
 //!
 //! Interrupting drops the future being waited for, which is what stops a host
 //! that has not published its endpoint.
@@ -16,11 +16,9 @@ use std::{
 };
 
 use anyhow::Result;
+use tokio::time::Instant;
 
-use super::{
-    AttachedTerminalEvents, TerminationSignals,
-    window::{Surface, WindowFrontend},
-};
+use super::{AttachedSurface, AttachedTerminalEvents, TerminationSignals, window::WindowFrontend};
 use crate::{app::FrameGeometry, ui};
 
 const NOTICE_DELAY: Duration = Duration::from_secs(2);
@@ -66,9 +64,9 @@ async fn until_interrupted<T>(
 }
 
 /// The interactive client that waits between two attachments.
-pub(super) struct Client<'a> {
+pub(super) struct Client<'a, S> {
     pub(super) window: Option<&'static dyn WindowFrontend>,
-    pub(super) terminal: &'a mut Surface,
+    pub(super) terminal: &'a mut S,
     pub(super) events: &'a mut AttachedTerminalEvents,
     pub(super) geometry: &'a mut FrameGeometry,
 }
@@ -95,11 +93,14 @@ pub(super) enum Waited<T> {
 /// they do when a start is quick. From then on they answer what is on screen:
 /// Esc and Ctrl-C stop the wait, and anything else, including what was typed
 /// before, is discarded.
+///
+/// The person asked for the session at `asked`, and `terminated` ends the client.
 pub(super) async fn in_client<T>(
     start: impl Future<Output = T>,
+    asked: Instant,
     destination: &str,
-    client: Client<'_>,
-    termination: &mut TerminationSignals,
+    client: Client<'_, impl AttachedSurface>,
+    terminated: impl Future<Output = anyhow::Error>,
 ) -> Result<Waited<T>> {
     let Client {
         window,
@@ -107,14 +108,14 @@ pub(super) async fn in_client<T>(
         events,
         geometry,
     } = client;
-    tokio::pin!(start);
-    let notice_due = tokio::time::sleep(NOTICE_DELAY);
+    tokio::pin!(start, terminated);
+    let notice_due = tokio::time::sleep_until(asked + NOTICE_DELAY);
     tokio::pin!(notice_due);
     let mut showing = false;
     loop {
         let event = tokio::select! {
             biased;
-            signal = termination.recv() => return Err(super::terminated(signal)),
+            error = &mut terminated => return Err(error),
             outcome = &mut start => return Ok(Waited::Finished(outcome)),
             () = &mut notice_due, if !showing => {
                 showing = true;
@@ -122,7 +123,7 @@ pub(super) async fn in_client<T>(
                     window.begin_attachment();
                 }
                 // Clears the previous session's screen, as attaching does.
-                terminal.resize(ratatui::layout::Rect::new(
+                terminal.resize_surface(ratatui::layout::Rect::new(
                     0,
                     0,
                     geometry.screen.width,
@@ -148,7 +149,7 @@ pub(super) async fn in_client<T>(
             Input::Other => {}
         }
         // A window also takes this as the answer to the key it just sent.
-        terminal.draw(|frame| ui::render_session_host_wait(frame, destination))?;
+        terminal.draw_host_wait(destination)?;
     }
 }
 
