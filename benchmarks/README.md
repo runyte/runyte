@@ -123,6 +123,19 @@ across the measured loop; its samples are not synchronized to terminal refreshes
 The PDF fixture must visibly render before timing begins.
 Whole-file saves verify the edit and restored document outside timing.
 
+For a terminal companion, `--refresh-before 0,4,8,12,16,20` replaces the 1 Hz
+refresh with ones the harness triggers that many milliseconds before the keys of
+every other pair. The pairs between them have no refresh, and each sample
+records its own value, so a refresh's effect on a key can be read directly. The
+offset counts from the trigger; drawing the refresh takes a few milliseconds
+more.
+
+Compare two builds with many short processes rather than a few long ones. Which
+cores the scheduler gives a process moves its median by up to two milliseconds
+for as long as it lives, so 20 alternating passes of 15 pairs separate builds
+that four passes of 40 cannot, and a difference smaller than the one between
+identical passes is not a result.
+
 Native timing ends when `XGetImage` observes a calibrated glyph shape beyond
 the caret. PTY timing ends at exact decoded cells in a completed synchronized
 frame, including Python decoding overhead. Neither measures physical display
