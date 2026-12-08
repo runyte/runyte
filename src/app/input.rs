@@ -3083,6 +3083,8 @@ impl App {
                     self.directory_tree.kind(&self.directory_tree.selected)
                         == Some(crate::fs_plan::EntryKind::Directory)
                 }
+                // Only a list's own bindings can ask.
+                Condition::ListFilterEmpty => false,
                 Condition::TreeEntryIsRoot => {
                     self.directory_tree.selected == self.directory_tree.root
                 }

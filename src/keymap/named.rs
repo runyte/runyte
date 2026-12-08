@@ -344,14 +344,12 @@ pub(super) fn configure_graph(
     let tables = candidate.overrides.1.as_ref().unwrap();
     for (id, mode) in tables.graph.modes() {
         if tables.graph.after_each(id).is_some()
-            && (matches!(mode.name(), "list" | "session-manager")
-                || tables.contexts(id).iter().any(|(mode, scope)| {
-                    (*mode == Mode::List || scope.is_merge_review())
-                        && tables.mode_for(*mode, *scope) == Some(id)
-                }))
+            && tables.contexts(id).iter().any(|(mode, scope)| {
+                scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
+            })
         {
             return Err(format!(
-                "modes.{}.after-each is unavailable for UI-owned lists",
+                "modes.{}.after-each is unavailable for merge reviews",
                 mode.name()
             ));
         }

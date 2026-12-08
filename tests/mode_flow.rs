@@ -377,6 +377,7 @@ fn list_owners_accept_programs_of_their_own_actions() {
             "{action: list-page-up, count: 2, continue-on-failure: true}",
             "{if: register-empty, then: [list-next], else: [list-previous]}",
             "[{if: recording-macro, then: [], else: [list-next]}, list-accept]",
+            "{if: list-filter-empty, then: [list-close], else: [list-clear-filter]}",
         ] {
             let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
             assert!(
@@ -462,6 +463,46 @@ fn session_manager_actions_take_no_argument() {
             "{action}: {:?}",
             result.errors
         );
+    }
+}
+
+#[test]
+fn only_lists_can_ask_about_their_filter() {
+    for owner in ["normal", "insert", "terminal", "directory-tree", "media"] {
+        let result = compile(&format!(
+            "keys: {{bind: {{{owner}: {{F6: {{if: list-filter-empty, then: [], else: []}}}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{owner}");
+    }
+}
+
+#[test]
+fn a_lists_completion_program_is_checked_after_each_of_its_bindings() {
+    for mode in ["list", "session-manager"] {
+        for hook in [
+            "[list-next]",
+            "[{if: list-filter-empty, then: [list-first], else: []}]",
+        ] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: {hook}}}}}"));
+            assert!(
+                result.errors.is_empty(),
+                "{mode}: {hook}: {:?}",
+                result.errors
+            );
+        }
+        for hook in [
+            "[move-right]",
+            "[{action: mode-enter, arg: normal}]",
+            "[{if: read-only, then: [list-first], else: []}]",
+        ] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: {hook}}}}}"));
+            assert!(!result.errors.is_empty(), "{mode}: {hook}");
+        }
+        let steps = vec!["list-next"; 16].join(", ");
+        let result = compile(&format!(
+            "modes: {{{mode}: {{after-each: [list-next]}}}}\nkeys: {{bind: {{{mode}: {{F6: [{steps}]}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{mode}");
     }
 }
 

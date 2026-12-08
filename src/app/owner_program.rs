@@ -19,12 +19,18 @@ impl App {
         let Some(list) = self.list.as_ref().map(ListPicker::id) else {
             return Ok(());
         };
-        let mut cursor = ProgramCursor::new(&binding.program);
+        let hook = self
+            .keymap
+            .named_mode_for(Mode::List, self.list_binding_scope())
+            .and_then(|mode| self.keymap.mode_graph()?.after_each(mode));
+        let mut cursor = ProgramCursor::with_hook(&binding.program, hook);
         let mut follows = false;
         // The first failure of a step that lets the program go on.
         let mut failure = None;
         while let Some(progress) = cursor.advance() {
             match progress {
+                // Reached only while the list the binding started in is open.
+                Progress::BodyDone if follows && !cursor.failed() && cursor.begin_hook() => {}
                 Progress::BodyDone => break,
                 Progress::Condition(condition) => match self.list_condition(&condition) {
                     Some(value) => cursor.resolve_condition(value),
@@ -182,6 +188,7 @@ impl App {
         match condition {
             Condition::RecordingMacro => Some(self.recording_macro.is_some()),
             Condition::RegisterEmpty => Some(self.register_is_empty('"')),
+            Condition::ListFilterEmpty => self.list.as_ref().map(|list| list.filter.is_empty()),
             _ => None,
         }
     }

@@ -451,14 +451,15 @@ keys:
     list:
       F6: { action: list-next, count: 5 }
       F7: { steps: [list-first, list-accept], description: Open the first result }
-      F8: { if: recording-macro, then: [list-close], else: [list-last] }
+      Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
 ```
 
 Digits filter a list, so a binding takes no typed count; `count` repeats
 `list-next`, `list-previous`, `list-page-down` and `list-page-up`. The conditions
-a list can test are `recording-macro` and `register-empty`; the others ask about
-the pane under the list and are rejected, as are macros and `mode-enter`. The
-limits on editor programs apply: 16 steps and four levels of conditions.
+a list can test are `list-filter-empty`, `recording-macro` and `register-empty`;
+the others ask about the pane under the list and are rejected, as are macros and
+`mode-enter`. The limits on editor programs apply: 16 steps and four levels of
+conditions.
 
 The steps run in the list the binding started in. A step that closes that list,
 or that opens another list, a menu or a confirmation, is the last one to run. So
@@ -466,6 +467,11 @@ is one that fails, unless it sets `continue-on-failure`; the steps before it
 stay applied. They change nothing in the pane under the list, so there is nothing
 to undo and nothing for `repeat-last-change` to repeat. A macro records the key
 and replays its steps.
+
+`modes.list.after-each` sets a [completion
+program](#submodes-and-completion-programs). It runs after a binding whose steps
+succeeded, if the same list is still open, and never after typing a filter.
+`session-manager` inherits it.
 
 A step that approves something has to be the binding's first action, because the
 question must have been on screen when the key was pressed. In the language

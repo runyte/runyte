@@ -1310,8 +1310,10 @@ bindings in `list` and `session-manager` run programs. `keys.ui` and
   The authority a fresh key carries for a plugin handoff likewise ends with the
   first action.
 - Conditions are limited to the ones that do not ask about the pane under the
-  list. Macros, plugin commands and `mode-enter` stay rejected. Digits filter,
-  so there are no typed counts.
+  list, and `list-filter-empty`. Macros, plugin commands and `mode-enter` stay
+  rejected. Digits filter, so there are no typed counts.
+- `after-each` runs under decision 63's rules while the same list is open.
+  Typing a filter is not a binding.
 
 ### Decision 56 — Effective keymap export (2026-11-28)
 

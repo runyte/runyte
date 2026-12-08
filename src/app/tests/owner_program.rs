@@ -13,8 +13,11 @@ fn list(bindings: &str, rows: usize) -> App {
 
 /// An editor with these bindings in its lists.
 fn editor(bindings: &str) -> App {
-    let mut config: Config =
-        serde_yaml::from_str(&format!("keys:\n  bind:\n    list:\n{bindings}")).unwrap();
+    configured(&format!("keys:\n  bind:\n    list:\n{bindings}"))
+}
+
+fn configured(yaml: &str) -> App {
+    let mut config: Config = serde_yaml::from_str(yaml).unwrap();
     config.editor.scratch_markdown = false;
     let app = App::new(config, None).unwrap();
     assert!(
@@ -334,4 +337,75 @@ fn hints_name_the_one_action_a_key_would_run() {
         app.list_action_keys(EditorCommand::ListAccept)
             .contains("Enter")
     );
+}
+
+#[test]
+fn a_binding_can_ask_whether_the_list_is_filtered() {
+    let mut app = list(
+        "      Esc: {if: list-filter-empty, then: [list-close], else: [list-clear-filter]}\n",
+        9,
+    );
+    app.list = app.list.take().map(ListPicker::with_key_legend);
+    let close = app.list_action_keys(EditorCommand::ListClose);
+    assert!(close.contains("Esc"), "{close}");
+    keys(&mut app, "r o w");
+    let close = app.list_action_keys(EditorCommand::ListClose);
+    assert!(!close.contains("Esc"), "{close}");
+    assert!(format!("{:?}", app.list_legend()).contains("clear filter"));
+    keys(&mut app, "Esc");
+    assert_eq!(app.list.as_ref().unwrap().filter, "");
+    keys(&mut app, "Esc");
+    assert!(app.list.is_none());
+}
+
+#[test]
+fn a_lists_completion_program_follows_its_bindings() {
+    let mut app = configured(
+        "modes: {list: {after-each: [list-next]}}\nkeys:\n  bind:\n    list:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n",
+    );
+    open(&mut app, 9);
+    for (keys_, row) in [
+        ("Down", 2),
+        ("F6", 2),
+        // It ran no action.
+        ("F7", 2),
+        // Typing is not a binding.
+        ("r", 0),
+        ("o", 0),
+    ] {
+        keys(&mut app, keys_);
+        assert_eq!(selected(&app), row, "{keys_}");
+    }
+    keys(&mut app, "Esc");
+    assert!(app.list.is_none());
+    assert!(!app.status_error, "{}", app.status);
+
+    // Nor does it follow a step that failed, or approve anything.
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down");
+    assert_eq!(selected(&app), 0);
+    let mut app = configured("modes: {list: {after-each: [list-accept]}}\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down");
+    assert!(!app.lsp_workspace_allowed);
+    assert!(app.list.is_some());
+    assert!(app.status.contains("must be the binding's first step"));
+}
+
+#[test]
+fn the_session_manager_inherits_or_replaces_the_lists_completion_program() {
+    for (modes, row) in [
+        ("list: {after-each: [list-next]}", 2),
+        (
+            "list: {after-each: [list-next]}, session-manager: {after-each: null}",
+            1,
+        ),
+        ("session-manager: {after-each: [list-last]}", 8),
+    ] {
+        let mut app = configured(&format!("modes: {{{modes}}}\n"));
+        open(&mut app, 9);
+        app.list.as_mut().unwrap().title = "Sessions".into();
+        keys(&mut app, "Down");
+        assert_eq!(selected(&app), row, "{modes}");
+    }
 }

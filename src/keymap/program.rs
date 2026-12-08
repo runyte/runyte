@@ -19,6 +19,7 @@ pub enum Condition {
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
+    ListFilterEmpty,
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
@@ -44,6 +45,7 @@ impl Condition {
                 BindingScope::Media | BindingScope::DirectoryTree | BindingScope::SessionManager
             ),
             Self::MediaAtFit | Self::MediaHasSelection => scope == BindingScope::Media,
+            Self::ListFilterEmpty => false,
             _ => scope == BindingScope::DirectoryTree,
         }
     }
@@ -52,7 +54,10 @@ impl Condition {
     /// under it shows and how it is being edited is no answer.
     pub fn applicable_to(&self, scope: BindingScope, mode: Mode) -> bool {
         if mode == Mode::List {
-            return matches!(self, Self::RegisterEmpty | Self::RecordingMacro);
+            return matches!(
+                self,
+                Self::RegisterEmpty | Self::RecordingMacro | Self::ListFilterEmpty
+            );
         }
         self.applicable_in(scope)
     }
@@ -67,6 +72,7 @@ impl Condition {
             Self::RegisterEmpty => "register-empty".into(),
             Self::ReadOnly => "read-only".into(),
             Self::RecordingMacro => "recording-macro".into(),
+            Self::ListFilterEmpty => "list-filter-empty".into(),
             Self::TreeEntryExpanded => "tree-entry-expanded".into(),
             Self::TreeEntryIsDirectory => "tree-entry-is-directory".into(),
             Self::TreeEntryIsRoot => "tree-entry-is-root".into(),
@@ -425,7 +431,7 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "register-empty",
         "Pending selected register has no text or directory entries; after consumption, tests the unnamed register",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute; lists test the unnamed register",
     ),
     (
         "read-only",
@@ -445,7 +451,12 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "recording-macro",
         "A macro is currently being recorded",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute",
+    ),
+    (
+        "list-filter-empty",
+        "Nothing has been typed to filter the list",
+        "list and session-manager",
     ),
     (
         "tree-entry-expanded",
