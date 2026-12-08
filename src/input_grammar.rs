@@ -297,6 +297,10 @@ struct ProgramExecution {
     empty_operand: bool,
     hook_ready: bool,
     preflight_count: Option<usize>,
+    /// Its binding belongs to a list or merge review that has closed, so each
+    /// step is checked against what that left open.
+    continued: bool,
+    step_target: Option<BindingTarget>,
 }
 
 /// The active, owned input interpreter. Unsupported grammar names are
@@ -349,6 +353,27 @@ impl ActiveGrammar {
                 grammar.next_program_intent()
             }
         }
+    }
+
+    /// Runs the rest of a list or merge review binding in the editor.
+    pub(crate) fn continue_program(
+        &mut self,
+        program: &crate::keymap::program::Program,
+        description: std::borrow::Cow<'static, str>,
+    ) -> Result<Option<EditorIntent>, CommandInvocationError> {
+        let Self::Runyte(grammar) = self;
+        grammar.continue_program(program, description)
+    }
+
+    /// The action being run, when its program continued from a list or merge
+    /// review.
+    pub(crate) fn continued_step(&self) -> Option<BindingTarget> {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .filter(|program| program.continued)?
+            .step_target
     }
 
     pub(crate) fn pending_register(&self) -> char {
@@ -829,8 +854,43 @@ impl RunyteGrammar {
             empty_operand: false,
             hook_ready: false,
             preflight_count,
+            continued: false,
+            step_target: None,
         });
         Ok(self.next_program_intent()?.into_iter().collect())
+    }
+
+    /// Starts on what is left of a program whose first steps ran elsewhere.
+    fn continue_program(
+        &mut self,
+        program: &crate::keymap::program::Program,
+        description: std::borrow::Cow<'static, str>,
+    ) -> Result<Option<EditorIntent>, CommandInvocationError> {
+        self.program = Some(ProgramExecution {
+            cursor: ProgramCursor::new(program),
+            count: None,
+            original_count: None,
+            original_register: '"',
+            pending_register: '"',
+            original_register_explicit: false,
+            pending_register_explicit: false,
+            step_register_explicit: false,
+            step_register: None,
+            step_extend: None,
+            step_exclusive: None,
+            hook_mode: None,
+            hook_mode_active: false,
+            availability: BindingAvailability::Implemented,
+            description,
+            replay_reservation: None,
+            body_succeeded: false,
+            empty_operand: false,
+            hook_ready: false,
+            preflight_count: None,
+            continued: true,
+            step_target: None,
+        });
+        self.next_program_intent()
     }
 
     pub fn resolve_condition(&mut self, value: bool) {
@@ -883,6 +943,7 @@ impl RunyteGrammar {
                 }
             }
         };
+        program.step_target = Some(action.target());
         // An earlier step of this program may already have kept the count.
         if options.keep_count
             && let Some(count) = program.count.take()

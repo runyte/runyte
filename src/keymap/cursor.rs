@@ -173,6 +173,27 @@ impl ProgramCursor {
         }
     }
 
+    /// The steps left to run, without a hook the binding has not reached.
+    pub fn rest(&self) -> Option<Program> {
+        if !self.step_continues {
+            return None;
+        }
+        let mut steps = Vec::new();
+        if self.framed {
+            for (depth, (body, next)) in self.frames.iter().enumerate().rev() {
+                let end = self
+                    .hook_start
+                    .filter(|_| depth == 0)
+                    .unwrap_or(body.steps().len());
+                steps.extend_from_slice(&body.steps()[*next..end]);
+            }
+        } else {
+            steps.extend_from_slice(&self.program.steps()[self.taken..]);
+        }
+        (!steps.is_empty())
+            .then(|| Program::from_steps(steps).expect("part of a validated program"))
+    }
+
     pub fn program(&self) -> &Program {
         &self.program
     }

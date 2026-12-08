@@ -5,13 +5,14 @@
 //! pane's undo group, its submode and what `.` repeats. A binding of a list or
 //! a review touches none of those, so its steps run here instead, each through
 //! its owner's dispatch, and after each step this asks who reads the keys now.
+//! Once that is the editor, it runs the rest.
 
 use super::*;
 use crate::keymap::{
     Binding, BindingTarget,
     cursor::{ProgramCursor, Progress, step_count},
     mode_graph::ModeId,
-    program::Condition,
+    program::{Condition, Program, Step},
 };
 
 /// Whose binding runs. The parts of a merge review are one owner.
@@ -70,17 +71,79 @@ impl App {
                     // A key press approves only what its first action asks.
                     self.plugin_physical_input = false;
                     follows = true;
-                    if !goes_on || !self.owner_reads_keys(owner, list) {
-                        break;
+                    if goes_on && self.owner_reads_keys(owner, list) {
+                        continue;
                     }
+                    if goes_on
+                        && self.editor_reads_keys()
+                        && let Some(rest) = cursor.rest()
+                    {
+                        self.continue_in_editor(&rest, binding)?;
+                    }
+                    break;
                 }
             }
         }
-        if let Some(status) = failure {
+        if let Some(status) = failure
+            && self.prompt_continuation.is_none()
+            && self.grammar.awaiting_character().is_none()
+        {
             self.status = status;
             self.status_error = true;
         }
         Ok(())
+    }
+
+    /// Runs the steps left of a binding whose list or review has closed.
+    fn continue_in_editor(&mut self, rest: &Program, binding: &Binding) -> Result<()> {
+        // Nothing an earlier binding left pending resumes here.
+        self.reset_program_input();
+        let intent = self
+            .grammar
+            .continue_program(rest, binding.description.clone())?;
+        let output = GrammarOutput {
+            intents: intent.into_iter().collect(),
+            ..Default::default()
+        };
+        self.run_editor_program(output, None, Some(&binding.description), false)
+            .map(|_| ())
+    }
+
+    /// The action about to run, if it continues a list or review binding and
+    /// is impossible in what that opened. Loading could only check it against
+    /// an ordinary text buffer.
+    pub(super) fn refused_continued_step(&self, intent: &EditorIntent) -> Option<BindingTarget> {
+        if matches!(intent, EditorIntent::EvaluateCondition(_)) {
+            return None;
+        }
+        let target = self.grammar.continued_step()?;
+        let scope = self.key_binding_scope();
+        let modes = match target.id() {
+            CommandId::Editor(EditorCommand::ModeEnter) => return None,
+            CommandId::Editor(command) => command.action_policy().global_binding_modes,
+            CommandId::Colon(command) => command.action_policy().global_binding_modes,
+            CommandId::Plugin(_) => return Some(target),
+        };
+        let admitted = |mode: Mode| {
+            modes.contains(&mode)
+                || crate::keymap::admits_scoped_action(scope, mode, target.name()) == Some(target)
+        };
+        // A temporary mode ends before the action does.
+        let returns = self.line_select.as_ref().map(|origin| origin.mode);
+        (!crate::keymap::admission::admits(scope, target)
+            || !(admitted(self.mode) || returns.is_some_and(admitted)))
+        .then_some(target)
+    }
+
+    /// Whether the next key goes to the editor.
+    fn editor_reads_keys(&self) -> bool {
+        !self.should_quit
+            && self.workspace_switch.is_none()
+            && !self.has_input_overlay()
+            && self.jump.is_none()
+            && !self.session_inventory_open()
+            && !self.session_directory_chooser_open()
+            && !matches!(self.mode, Mode::Command | Mode::List)
     }
 
     /// The table the next key of `owner` is looked up in.
@@ -229,6 +292,12 @@ impl App {
     }
 
     fn owner_binding_action(&self, owner: Owner, binding: &Binding) -> Option<BindingTarget> {
+        // Nearly every binding, and this is asked for each of them to draw a list.
+        if let [Step::Action(action) | Step::ActionWithOptions { action, .. }] =
+            binding.program.steps()
+        {
+            return Some(action.target());
+        }
         let mut cursor = ProgramCursor::new(&binding.program);
         let mut found = None;
         while let Some(progress) = cursor.advance() {

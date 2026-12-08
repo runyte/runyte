@@ -539,3 +539,222 @@ fn review_hints_name_the_one_action_a_key_would_run() {
         assert_eq!(snapshot.actions[0].key_hint, hint, "{binding}");
     }
 }
+
+/// A list whose only row opens a file of `text` with this name.
+fn results(app: &mut App, root: &Path, name: &str, text: &str) {
+    let path = root.join(name);
+    fs::write(&path, text).unwrap();
+    open(app, 1);
+    app.list_actions = vec![ListAction::OpenPath(path)];
+}
+
+fn document(app: &App) -> String {
+    app.active_buffer().text().to_string()
+}
+
+fn assert_idle(app: &App) {
+    assert!(app.list.is_none());
+    assert!(app.program_undo.is_none());
+    assert!(app.prompt_continuation.is_none());
+    assert!(app.grammar.program_description().is_none());
+    assert!(app.grammar.awaiting_character().is_none());
+}
+
+#[test]
+fn steps_after_a_list_closes_run_in_the_editor() {
+    let root = crate::test_support::TestRuntimeRoot::new("owner-program-editor").unwrap();
+    let mut app = editor(
+        "      F6: [list-accept, {action: move-line-end, continue-on-failure: true}, {action: insert-text, arg: '1'}, {action: insert-text, arg: '2'}]\n      F7: [list-close, {if: {mode: normal}, then: [select-all], else: []}]\n      F8: {if: list-filter-empty, then: [list-close, select-all, yank], else: []}\n",
+    );
+    results(&mut app, &root, "a.txt", "one\ntwo\n");
+    keys(&mut app, "F6");
+    assert!(!app.status_error, "{}", app.status);
+    assert_idle(&app);
+    let edited = document(&app);
+    assert!(edited.contains('1') && edited.contains('2'), "{edited:?}");
+    // One undo step.
+    keys(&mut app, "u");
+    assert_eq!(document(&app), "one\ntwo\n");
+
+    open(&mut app, 3);
+    keys(&mut app, "F7");
+    assert_idle(&app);
+    assert_eq!(app.active().selection.primary().to(), 8);
+    keys(&mut app, ";");
+    open(&mut app, 3);
+    keys(&mut app, "F8");
+    assert_idle(&app);
+    assert_eq!(app.registers[&'"'].text, "one\ntwo\n");
+}
+
+#[test]
+fn a_continued_step_impossible_in_what_opened_ends_the_binding() {
+    let root = crate::test_support::TestRuntimeRoot::new("owner-program-media").unwrap();
+    let mut app = editor(
+        "      F6: [list-accept, {action: select-all, continue-on-failure: true}, {action: insert-text, arg: x}]\n      F7: [list-accept, {action: mode-enter, arg: insert}]\n",
+    );
+    app.native_media = true;
+    results(&mut app, &root, "image.png", "");
+    keys(&mut app, "F6");
+    assert_idle(&app);
+    assert!(app.status_error);
+    assert_eq!(app.status, "select-all is unavailable here");
+    assert_eq!(app.key_binding_scope(), crate::keymap::BindingScope::Media);
+    // The editor's own refusals still apply.
+    results(&mut app, &root, "other.png", "");
+    keys(&mut app, "F7");
+    assert_idle(&app);
+    assert!(app.status_error, "{}", app.status);
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn a_continued_step_is_checked_in_the_mode_the_editor_is_in() {
+    let mut app = editor("      F6: [list-close, yank]\n");
+    app.insert_text("text");
+    app.set_editing_role(Mode::Insert);
+    open(&mut app, 3);
+    keys(&mut app, "F6");
+    assert_idle(&app);
+    assert_eq!(app.status, "yank is unavailable here");
+    assert!(app.registers.is_empty());
+    assert_eq!(app.mode, Mode::Insert);
+}
+
+#[test]
+fn continued_steps_can_wait_for_a_prompt_or_a_character() {
+    let mut app = editor(
+        "      F6: [list-close, search, search-select-all-matches]\n      F7: [list-close, find-next-char, {action: insert-text, arg: '!'}]\n",
+    );
+    app.insert_text("one two one");
+    app.active_mut().replace_selection(Selection::point(0));
+    app.prepare_view(prompt_continuation::preview_geometry());
+    open(&mut app, 3);
+    keys(&mut app, "F6 o n e");
+    assert_eq!(app.mode, Mode::Command);
+    keys(&mut app, "Enter");
+    assert_idle(&app);
+    assert_eq!(app.active().selection.len(), 2);
+
+    keys(&mut app, "Esc Esc");
+    app.active_mut().replace_selection(Selection::point(0));
+    open(&mut app, 3);
+    keys(&mut app, "F7");
+    assert!(app.list.is_none());
+    assert_eq!(
+        app.grammar.awaiting_character(),
+        Some(EditorCommand::FindNextChar)
+    );
+    keys(&mut app, "t");
+    assert_idle(&app);
+    assert!(document(&app).contains('!'));
+    // Cancelling either ends the binding.
+    keys(&mut app, "u");
+    let before = document(&app);
+    open(&mut app, 3);
+    keys(&mut app, "F7 Esc");
+    assert_idle(&app);
+    open(&mut app, 3);
+    keys(&mut app, "F6 o Esc");
+    assert_idle(&app);
+    assert_eq!(document(&app), before);
+}
+
+#[test]
+fn a_continued_step_that_opens_a_list_is_the_last_one() {
+    let mut app =
+        editor("      F6: [list-close, open-buffer-picker, {action: insert-text, arg: a}]\n");
+    open(&mut app, 3);
+    keys(&mut app, "F6");
+    assert!(app.has_input_overlay(), "{}", app.status);
+    assert!(!app.status_error, "{}", app.status);
+    assert!(app.program_undo.is_none());
+    assert!(app.grammar.program_description().is_none());
+    assert_eq!(document(&app), "");
+}
+
+#[test]
+fn continued_steps_are_no_change_to_repeat() {
+    let mut app = editor("      F6: [list-close, select-all, delete-selection]\n");
+    app.insert_text("abcdef");
+    app.active_mut().replace_selection(Selection::point(0));
+    keys(&mut app, "d");
+    assert_eq!(document(&app), "bcdef");
+    open(&mut app, 3);
+    keys(&mut app, "F6");
+    assert_eq!(document(&app), "");
+    keys(&mut app, "u");
+    app.active_mut().replace_selection(Selection::point(0));
+    keys(&mut app, ".");
+    finish_macro_replay(&mut app);
+    assert_eq!(document(&app), "cdef");
+}
+
+#[test]
+fn a_macro_replays_the_steps_that_continue() {
+    let mut app = editor(
+        "      F6: [list-close, {action: insert-text, arg: a}, {action: insert-text, arg: b}]\n",
+    );
+    open(&mut app, 3);
+    app.start_macro_recording('a');
+    keys(&mut app, "F6");
+    app.recording_macro = None;
+    // Each insertion leaves the caret where it was.
+    assert_eq!(document(&app), "ba");
+    assert_eq!(app.macros[&'a'], [stroke("F6")]);
+    open(&mut app, 3);
+    replay(&mut app, 'a', 1);
+    assert_eq!(document(&app), "baba");
+    assert_idle(&app);
+}
+
+#[test]
+fn no_completion_program_follows_steps_that_continue() {
+    let mut app = configured(
+        "modes: {list: {after-each: [list-next]}, normal: {after-each: [{action: insert-text, arg: '!'}]}}\nkeys: {bind: {list: {F6: [list-close, {action: insert-text, arg: a}]}}}\n",
+    );
+    open(&mut app, 3);
+    keys(&mut app, "F6");
+    assert_eq!(document(&app), "a");
+    assert!(!app.status_error, "{}", app.status);
+
+    // A step of one can close the list too.
+    let mut app =
+        configured("modes: {list: {after-each: [list-close, {action: insert-text, arg: a}]}}\n");
+    open(&mut app, 3);
+    keys(&mut app, "Down");
+    assert_idle(&app);
+    assert_eq!(document(&app), "a");
+}
+
+#[test]
+fn a_binding_that_gives_permission_goes_on_in_the_editor() {
+    let mut app = editor("      F6: [list-accept, {action: insert-text, arg: a}]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down F6");
+    assert!(app.lsp_workspace_allowed);
+    assert_eq!(document(&app), "a");
+}
+
+#[test]
+fn steps_after_a_review_closes_run_in_the_editor() {
+    let (_fixture, mut app, operations) = review(
+        "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
+    );
+    app.merge_ui.review.as_mut().unwrap().focus = 2;
+    // Approving ends the binding.
+    let before = app.active().selection.clone();
+    keys(&mut app, "F7");
+    assert!(app.merge_ui.review.is_none());
+    assert_eq!(app.active().selection, before);
+    assert!(operations.recv_timeout(Duration::from_secs(1)).is_ok());
+
+    let (_fixture, mut app, _operations) = review(
+        "keys: {bind: {git-merge-review: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
+    );
+    let before = app.active().selection.clone();
+    keys(&mut app, "F7");
+    assert!(app.merge_ui.review.is_none());
+    assert_ne!(app.active().selection, before);
+    assert_idle(&app);
+}

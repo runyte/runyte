@@ -2843,6 +2843,11 @@ impl App {
                     break;
                 }
                 self.sequence_halted = false;
+                if let Some(target) = self.refused_continued_step(&intent) {
+                    self.action_failed(format!("{} is unavailable here", target.name()));
+                    self.end_program(true);
+                    break;
+                }
                 command_outcome = self
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
@@ -2867,7 +2872,9 @@ impl App {
                                 | CommandOutcome::Prompt(_)
                                 | CommandOutcome::AsynchronousRequest(_)
                         )
-                    );
+                    )
+                    // A list binding ends with a step that opens another list.
+                    || (self.grammar.continued_step().is_some() && self.has_input_overlay());
                 if failed && !ended && self.grammar.continue_after_failure() {
                     let outcome = command_outcome.take();
                     failure.get_or_insert((

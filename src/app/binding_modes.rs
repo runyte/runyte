@@ -20,7 +20,7 @@ pub(super) struct ActiveMode {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct TemporaryMode {
-    mode: Mode,
+    pub(super) mode: Mode,
     name: Option<String>,
     pane: usize,
     destination: super::OpenDestination,

@@ -467,6 +467,77 @@ fn session_manager_actions_take_no_argument() {
 }
 
 #[test]
+fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
+    for owner in ["list", "session-manager"] {
+        for value in [
+            "[list-accept, view-align-center]",
+            "[list-accept, list-next]",
+            "[list-next, list-accept, select-all, yank]",
+            "[list-close, {if: {mode: normal}, then: [select-all], else: []}]",
+            "[list-close, {if: {buffer-type: text}, then: [select-all], else: []}]",
+            "[list-accept, {action: mode-enter, arg: insert}, insert-newline]",
+            "[list-close, search, search-select-all-matches]",
+            "{if: list-filter-empty, then: [list-close, select-all], else: [list-clear-filter]}",
+            "[{if: list-filter-empty, then: [list-close], else: [list-accept]}, view-align-center]",
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.is_empty(),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+        for (value, reason) in [
+            // The list is still open.
+            ("[list-next, view-align-center]", "view-align-center"),
+            // It no longer is.
+            ("[list-close, list-next]", "list-next"),
+            (
+                "[list-close, {if: list-filter-empty, then: [], else: []}]",
+                "step 2",
+            ),
+            ("[list-accept, select-all, list-next]", "list-next"),
+            // Neither a list nor a text buffer in Normal.
+            ("[list-accept, insert-newline]", "insert-newline"),
+            ("[list-accept, media-zoom-in]", "media-zoom-in"),
+            (
+                "[list-accept, directory-tree-expand]",
+                "directory-tree-expand",
+            ),
+            ("[list-accept, {macro-keys: jj}]", "macro"),
+            ("[list-close, {action: select-all, extend: true}]", "extend"),
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.iter().any(|error| error.contains(reason)),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+    }
+    for value in [
+        "[git-review-cancel, select-all]",
+        "[git-review-enter, git-review-next]",
+        "[git-review-enter, view-align-center]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
+    }
+    for value in [
+        "[git-review-next, select-all]",
+        "[git-review-cancel, git-review-next]",
+        "[git-review-cancel, media-zoom-in]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{value}");
+    }
+}
+
+#[test]
 fn only_lists_can_ask_about_their_filter() {
     for owner in ["normal", "insert", "terminal", "directory-tree", "media"] {
         let result = compile(&format!(

@@ -450,7 +450,7 @@ keys:
   bind:
     list:
       F6: { action: list-next, count: 5 }
-      F7: { steps: [list-first, list-accept], description: Open the first result }
+      F7: { steps: [list-accept, view-align-center], description: Open and center }
       Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
 ```
 
@@ -461,16 +461,27 @@ the others ask about the pane under the list and are rejected, as are macros and
 `mode-enter`. The limits on editor programs apply: 16 steps and four levels of
 conditions.
 
-The steps run in the list the binding started in. A step that closes that list,
-or that opens another list, a menu or a confirmation, is the last one to run. So
-is one that fails, unless it sets `continue-on-failure`; the steps before it
-stay applied. They change nothing in the pane under the list, so there is nothing
-to undo and nothing for `repeat-last-change` to repeat. A macro records the key
-and replays its steps.
+The steps run in the list the binding started in. Once one of them closes it, the
+rest run in the editor, as `F7` does above. Loading the configuration checks
+those steps against an ordinary text buffer in Normal, and they are checked again
+when they run: what opened may be an image or a terminal. One that is impossible
+there ends the binding with a message such as `view-align-center is unavailable
+here`.
+
+A step that opens another list, a menu or a confirmation is the last one to run.
+So is accepting a row that only begins something, such as a macro, a Git
+operation or a switch to another session. So is a step that fails, unless it sets
+`continue-on-failure`; the steps before it stay applied.
+
+Steps in a list change nothing in the pane under it, so there is nothing to undo.
+Those that run in the editor are one undo step, and can wait for [a
+prompt](#action-sequences) or a character. `repeat-last-change` does not repeat
+either kind. A macro records the key and replays its steps.
 
 `modes.list.after-each` sets a [completion
 program](#submodes-and-completion-programs). It runs after a binding whose steps
-succeeded, if the same list is still open, and never after typing a filter.
+succeeded, if the same list is still open, and never after typing a filter. Nor
+does the editor's own `after-each` run after steps that continue there.
 `session-manager` inherits it.
 
 A step that approves something has to be the binding's first action, because the

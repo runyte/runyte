@@ -1201,6 +1201,13 @@ is a load error identifying the buffer type, active mode, key and step; bind
 such programs in their specific mode. Read-only state, terminal readiness and
 language-server availability remain runtime capability checks.
 
+Amendment (after 0.5, [#176](https://github.com/runyte/runyte/issues/176)): when
+a list or merge review binding closes its owner, its remaining steps run in the
+editor. What then opens is not known at load, so they are admitted against an
+ordinary text buffer in Normal, rather than on every reachable path. Each is
+checked again when it runs, and one that is impossible in what opened ends the
+binding with a message.
+
 History-restoring steps, including syntax shrink and selection undo/redo,
 join every named mode they can restore. A mode-specific tail therefore needs
 an explicit `mode-enter` to narrow those possibilities first.
@@ -1302,8 +1309,10 @@ bindings in lists and merge reviews run programs. `keys.ui` and
 - The editor's program engine is not entered: it owns the undo group, submode
   and repeat state of the pane under the list. `src/app/owner_program.rs` runs
   the steps through the list's own dispatch and, after each, asks who reads the
-  keys. The program goes on only while it is the same list, or the merge review,
-  whose three tables are one owner. Both engines walk a program with
+  keys. The program goes on there while it is the same list, or the merge review,
+  whose three tables are one owner. Once its owner has closed and the editor reads
+  the keys, the rest runs as an editor program (decision 49's amendment), with one
+  undo step and no hook. Anything else ends it. Both engines walk a program with
   `src/keymap/cursor.rs`.
 - The editor requires a question to have been drawn before the key that approves
   it counts, and an earlier step changes what was drawn. A step that approves
