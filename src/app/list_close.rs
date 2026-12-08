@@ -23,6 +23,8 @@ pub(super) struct CloseTarget {
     target: Target,
     pub selected: usize,
     pub message: String,
+    /// The list key that asked, which its list's `after-each` can have done.
+    pub opened_by: Option<KeyStroke>,
 }
 impl CloseTarget {
     pub fn title(&self) -> &'static str {
@@ -156,6 +158,7 @@ impl App {
             target,
             selected: 0,
             message,
+            opened_by: None,
         });
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
     }
@@ -179,6 +182,8 @@ impl App {
                 let count = close.labels().len();
                 close.selected = (close.selected + if backwards { count - 1 } else { 1 }) % count;
             }
+            Some(Action::Accept)
+                if self.list_close.as_ref().and_then(|close| close.opened_by) == Some(key) => {}
             Some(Action::Accept) => {
                 let close = self.list_close.take().unwrap();
                 if close.selected == 0 {

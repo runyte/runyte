@@ -491,10 +491,13 @@ fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
             // The list is still open.
             ("[list-next, view-align-center]", "view-align-center"),
             // It no longer is.
-            ("[list-close, list-next]", "list-next"),
+            (
+                "[list-close, list-next]",
+                "step 2: list-next is unavailable in an ordinary text buffer in Normal",
+            ),
             (
                 "[list-close, {if: list-filter-empty, then: [], else: []}]",
-                "step 2",
+                "step 2: list-filter-empty is unavailable in an ordinary text buffer in Normal",
             ),
             ("[list-accept, select-all, list-next]", "list-next"),
             // Neither a list nor a text buffer in Normal.

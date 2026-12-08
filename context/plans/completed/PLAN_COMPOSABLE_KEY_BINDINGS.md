@@ -1323,7 +1323,7 @@ bindings in lists and merge reviews run programs. `keys.ui` and
   list, and `list-filter-empty`. Macros, plugin commands and `mode-enter` stay
   rejected. Digits filter, so there are no typed counts.
 - `after-each` runs under decision 63's rules while the same list, or the same
-  part of a review, is open. Typing a filter is not a binding.
+  part of a review, is open, except after editing the filter, typed or bound.
 - A step must be possible in some part of its owner that the steps before it can
   lead to, rather than in all of them: what accepting a row or entering a review
   leads to depends on the row.

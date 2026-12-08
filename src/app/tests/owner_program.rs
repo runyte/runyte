@@ -333,10 +333,24 @@ fn hints_name_the_one_action_a_key_would_run() {
         "      Enter: [list-accept, list-next]\n      F6: [list-next, list-accept]\n",
         3,
     );
-    assert!(
-        app.list_action_keys(EditorCommand::ListAccept)
-            .contains("Enter")
-    );
+    assert_eq!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
+
+    // And better than an alias that does nothing else.
+    let mut app = editor("      Delete: [list-close-target, list-first]\n");
+    app.open_buffer_picker();
+    let close = |app: &App| {
+        app.list_legend()
+            .into_iter()
+            .filter(|action| action.label == "close buffer…")
+            .map(|action| action.key_hint)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(close(&app), ["Delete"]);
+    // But not than a key that does it alone.
+    let mut app =
+        editor("      Delete: [list-close-target, list-first]\n      F8: list-close-target\n");
+    app.open_buffer_picker();
+    assert_eq!(close(&app), ["F8"]);
 }
 
 #[test]
@@ -361,7 +375,7 @@ fn a_binding_can_ask_whether_the_list_is_filtered() {
 #[test]
 fn a_lists_completion_program_follows_its_bindings() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-next]}}\nkeys:\n  bind:\n    list:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n",
+        "modes: {list: {after-each: [list-next]}}\nkeys:\n  bind:\n    list:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n      F9: list-clear-filter\n      F10: [list-clear-filter, list-first]\n",
     );
     open(&mut app, 9);
     for (keys_, row) in [
@@ -369,9 +383,12 @@ fn a_lists_completion_program_follows_its_bindings() {
         ("F6", 2),
         // It ran no action.
         ("F7", 2),
-        // Typing is not a binding.
+        // Editing the filter is not followed, with a binding or without.
         ("r", 0),
         ("o", 0),
+        ("Backspace", 0),
+        ("F9", 0),
+        ("F10", 1),
     ] {
         keys(&mut app, keys_);
         assert_eq!(selected(&app), row, "{keys_}");
@@ -390,6 +407,27 @@ fn a_lists_completion_program_follows_its_bindings() {
     assert!(!app.lsp_workspace_allowed);
     assert!(app.list.is_some());
     assert!(app.status.contains("must be the binding's first step"));
+}
+
+#[test]
+fn a_key_whose_completion_program_asks_to_close_cannot_answer() {
+    let mut app = configured(
+        "modes: {list: {after-each: [list-close-target]}}\nkeys:\n  bind: {list: {F6: list-first}}\n  ui: {list-close: {accept: [F6, F7], next: [F8], cancel: [Esc]}}\n",
+    );
+    app.open_scratch_buffer();
+    app.open_buffer_picker();
+    keys(&mut app, "F6");
+    let closed = app.closed_buffers.len();
+    keys(&mut app, "F8 F6");
+    assert!(app.list_close.is_some());
+    assert_eq!(app.closed_buffers.len(), closed);
+    // Another key can, and this one when it did not ask.
+    keys(&mut app, "F7");
+    assert!(app.list_close.is_none());
+    assert_eq!(app.closed_buffers.len(), closed + 1);
+    app.request_buffer_close(app.active().buffer);
+    keys(&mut app, "F8 F6");
+    assert_eq!(app.closed_buffers.len(), closed + 2);
 }
 
 #[test]

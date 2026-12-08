@@ -480,8 +480,10 @@ either kind. A macro records the key and replays its steps.
 
 `modes.list.after-each` sets a [completion
 program](#submodes-and-completion-programs). It runs after a binding whose steps
-succeeded, if the same list is still open, and never after typing a filter. Nor
-does the editor's own `after-each` run after steps that continue there.
+succeeded, if the same list is still open. Editing the filter does not run it,
+whether by typing or with a binding of `list-backspace` and `list-clear-filter`
+alone, and the editor's own `after-each` does not run after steps that continue
+there.
 `session-manager` inherits it.
 
 A step that approves something has to be the binding's first action, because the
@@ -497,7 +499,9 @@ go from one to another, and each step has to be possible where it then is.
 `count` repeats `git-review-next` and `git-review-previous`, the conditions are
 `recording-macro` and `register-empty`, and an `after-each` program runs after a
 binding that stays in its part. `git-review-approve` must be the first step, and
-`git-review-enter` approves a merge only as the first one.
+`git-review-enter` approves a merge only as the first one. A review runs no
+bindings of the tables it inherits from, such as `common`; bind its keys in its
+own tables.
 
 ### Upgrading to 0.5
 
@@ -1865,6 +1869,10 @@ The export refuses a result above 65,536 assignments before writing a file.
 Generated descriptions use canonical action names and arguments, escape control
 characters, and are limited to 1024 UTF-8 bytes; explicit descriptions are
 preserved.
+
+Do not load an export made by a later release into 0.5.0. It reports an error for
+each binding of a list, a merge review or a table they inherit from, such as
+`common`, and leaves it out.
 
 ### Configured macros
 

@@ -2739,7 +2739,12 @@ impl App {
             return self.handle_buffer_action_key(key);
         }
         if let Some(binding) = bound {
-            return self.run_list_program(&binding);
+            let closing = self.list_close.is_some();
+            self.run_list_program(&binding)?;
+            if !closing && let Some(close) = self.list_close.as_mut() {
+                close.opened_by = Some(key);
+            }
+            return Ok(());
         }
         if consumed {
             return Ok(());

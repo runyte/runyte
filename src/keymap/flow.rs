@@ -171,6 +171,22 @@ impl Analysis<'_> {
             self.scope(s).name()
         }
     }
+    /// Where a step was impossible. A list or review binding that may have
+    /// closed its owner is checked in a text buffer, whatever opens.
+    fn place(&self, s: State, otherwise: &str) -> String {
+        if self.owned(s) {
+            self.owner_name(s).into()
+        } else if self.owned_start && self.kinds[s.kind] == "text" {
+            let mode = actions::mode_name(self.role(s));
+            let (first, rest) = mode.split_at(1);
+            format!(
+                "an ordinary text buffer in {}{rest}",
+                first.to_ascii_uppercase()
+            )
+        } else {
+            otherwise.into()
+        }
+    }
     fn plain_state(&self, buffer_type: &str) -> Option<State> {
         Some(State {
             kind: self.kinds.iter().position(|kind| *kind == buffer_type)?,
@@ -480,7 +496,7 @@ impl Analysis<'_> {
                 Err(format!(
                     "{} is unavailable in {}",
                     target.name(),
-                    scope.name()
+                    self.place(s, scope.name())
                 ))
             } else {
                 Ok(Vec::new())
@@ -508,16 +524,12 @@ impl Analysis<'_> {
                 .get(&(scope, mode))
                 .is_some_and(|targets| targets.contains(&target));
             if !policy.global_binding_modes.contains(&mode) && !scoped {
-                return Err(if self.owned(s) {
-                    format!("{} is unavailable in {}", target.name(), self.owner_name(s))
-                } else {
-                    format!(
-                        "{} is unavailable in {} {}",
-                        target.name(),
-                        scope.name(),
-                        actions::mode_name(mode)
-                    )
-                });
+                let otherwise = format!("{} {}", scope.name(), actions::mode_name(mode));
+                return Err(format!(
+                    "{} is unavailable in {}",
+                    target.name(),
+                    self.place(s, &otherwise)
+                ));
             }
         }
         if mode == Mode::List {
@@ -879,7 +891,7 @@ impl Analysis<'_> {
         if self.owned_start || (self.configured && self.scope(state) == self.owner) {
             Err(format!(
                 "{refused} is unavailable in {}",
-                self.kinds[state.kind]
+                self.place(state, self.kinds[state.kind])
             ))
         } else {
             Ok(false)
@@ -1001,18 +1013,15 @@ impl Analysis<'_> {
                             condition.applicable_to(self.scope(state), self.role(state))
                         };
                         if !applicable {
-                            let reason = if self.owned(state) {
-                                format!(
-                                    "step {path}: {} is unavailable in {}",
-                                    condition.label(),
-                                    self.owner_name(state)
-                                )
+                            let label = if self.owned_start {
+                                condition.label()
                             } else {
-                                format!(
-                                    "step {path}: condition is unavailable in {}",
-                                    self.kinds[state.kind]
-                                )
+                                "condition".into()
                             };
+                            let reason = format!(
+                                "step {path}: {label} is unavailable in {}",
+                                self.place(state, self.kinds[state.kind])
+                            );
                             if !lenient {
                                 return Err(reason);
                             }

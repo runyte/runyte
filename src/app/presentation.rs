@@ -899,26 +899,35 @@ impl App {
             self.list_binding_for(key)
                 .is_some_and(|binding| self.list_binding_action(binding) == Some(target))
         };
-        let in_list = || {
+        // Both a key's own row and the one it resolves to, such as its
+        // leader's, have to do it.
+        let rows = |does: &dyn Fn(&crate::keymap::Binding) -> bool| {
             self.keymap
                 .bindings_for_scope(Mode::List, self.list_binding_scope())
-        };
-        let mut bindings = in_list()
-            .filter(|binding| {
-                self.list_binding_action(binding) == Some(target)
-                    && reaches(binding.sequence.as_slice()[0])
-            })
-            .collect::<Vec<_>>();
-        if bindings.is_empty() {
-            // Better a key that does more besides, or does it at other times.
-            bindings = in_list()
                 .filter(|binding| {
-                    binding.can_start_with(command)
+                    does(binding)
                         && self
                             .list_binding_for(binding.sequence.as_slice()[0])
-                            .is_some_and(|found| found.can_start_with(command))
+                            .is_some_and(does)
                 })
-                .collect();
+                .collect::<Vec<_>>()
+        };
+        let mut bindings = rows(&|binding| self.list_binding_action(binding) == Some(target));
+        if !bindings
+            .iter()
+            .any(|binding| binding.role == BindingRole::Primary)
+        {
+            // Better a key that does more besides than an alias.
+            let more = rows(&|binding| {
+                binding.role == BindingRole::Primary
+                    && self.list_binding_first_action(binding) == Some(target)
+            });
+            if !more.is_empty() {
+                bindings = more;
+            } else if bindings.is_empty() {
+                // And one that does it at other times than none.
+                bindings = rows(&|binding| binding.can_start_with(command));
+            }
         }
         let mut primary = bindings
             .iter()
@@ -1052,13 +1061,27 @@ impl App {
         if self.persistent_session && self.session_number_shortcut_is_armed() {
             legend.push(("1-9".to_owned(), "attach"));
         }
+        // A key that does more besides is named for its first action, unless a
+        // key does only that.
+        let alone = self
+            .keymap
+            .bindings_for_scope(Mode::List, scope)
+            .filter(|binding| binding.role == BindingRole::Primary)
+            .filter_map(|binding| self.list_binding_action(binding))
+            .collect::<std::collections::HashSet<_>>();
+        let named = |binding: &crate::keymap::Binding| {
+            self.list_binding_action(binding).or_else(|| {
+                self.list_binding_first_action(binding)
+                    .filter(|target| !alone.contains(target))
+            })
+        };
         for binding in self.keymap.bindings_for_scope(Mode::List, scope) {
-            let Some(target) = self.list_binding_action(binding) else {
+            let Some(target) = named(binding) else {
                 continue;
             };
             if self
                 .list_binding_for(binding.sequence.as_slice()[0])
-                .and_then(|found| self.list_binding_action(found))
+                .and_then(named)
                 != Some(target)
                 || binding.role != BindingRole::Primary
                 || binding.availability != BindingAvailability::Implemented

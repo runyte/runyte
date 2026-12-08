@@ -39,13 +39,15 @@ impl App {
         let hook = mode.and_then(|mode| self.keymap.mode_graph()?.after_each(mode));
         let mut cursor = ProgramCursor::with_hook(&binding.program, hook);
         let mut follows = false;
+        // An action ran that is not part of typing a filter.
+        let mut acted = false;
         // The first failure of a step that lets the program go on.
         let mut failure = None;
         while let Some(progress) = cursor.advance() {
             match progress {
                 // Reached only while what the binding started in is open.
                 Progress::BodyDone
-                    if follows
+                    if acted
                         && !cursor.failed()
                         && self.owner_mode(owner) == mode
                         && cursor.begin_hook() => {}
@@ -71,6 +73,12 @@ impl App {
                     // A key press approves only what its first action asks.
                     self.plugin_physical_input = false;
                     follows = true;
+                    acted |= !matches!(
+                        target,
+                        BindingTarget::Editor(
+                            EditorCommand::ListBackspace | EditorCommand::ListClearFilter
+                        )
+                    );
                     if goes_on && self.owner_reads_keys(owner, list) {
                         continue;
                     }
@@ -286,7 +294,21 @@ impl App {
         self.owner_binding_action(Owner::List, binding)
     }
 
-    /// The same for a merge review binding's key.
+    /// The first action it would run now, whatever follows.
+    pub(super) fn list_binding_first_action(&self, binding: &Binding) -> Option<BindingTarget> {
+        let mut cursor = ProgramCursor::new(&binding.program);
+        loop {
+            match cursor.advance()? {
+                Progress::BodyDone => return None,
+                Progress::Condition(condition) => {
+                    cursor.resolve_condition(self.owner_condition(Owner::List, &condition)?);
+                }
+                Progress::Action(action, _) => return Some(action.target()),
+            }
+        }
+    }
+
+    /// The one action pressing a merge review binding's key would run now.
     pub(super) fn merge_binding_action(&self, binding: &Binding) -> Option<BindingTarget> {
         self.owner_binding_action(Owner::Review, binding)
     }
