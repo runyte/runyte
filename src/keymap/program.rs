@@ -22,6 +22,8 @@ pub enum Condition {
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
+    MediaAtFit,
+    MediaHasSelection,
 }
 
 impl Condition {
@@ -41,6 +43,7 @@ impl Condition {
                 scope,
                 BindingScope::Media | BindingScope::DirectoryTree | BindingScope::SessionManager
             ),
+            Self::MediaAtFit | Self::MediaHasSelection => scope == BindingScope::Media,
             _ => scope == BindingScope::DirectoryTree,
         }
     }
@@ -64,6 +67,8 @@ impl Condition {
             Self::TreeEntryExpanded => "tree-entry-expanded".into(),
             Self::TreeEntryIsDirectory => "tree-entry-is-directory".into(),
             Self::TreeEntryIsRoot => "tree-entry-is-root".into(),
+            Self::MediaAtFit => "media-at-fit".into(),
+            Self::MediaHasSelection => "media-has-selection".into(),
         }
     }
 }
@@ -426,5 +431,15 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "tree-entry-is-root",
         "The selected tree entry is the tree root",
         "directory-tree",
+    ),
+    (
+        "media-at-fit",
+        "The image or PDF page is not zoomed beyond fitting its pane",
+        "media",
+    ),
+    (
+        "media-has-selection",
+        "PDF text or an image region is selected",
+        "media",
     ),
 ];

@@ -891,11 +891,13 @@ indicated buffer owner; raw UI input remains under `keys.ui`.
 - `media-back`: normal, select
 - `media-copy-selection`: normal, select
 - `media-fit`: normal, select
+- `media-leave`: normal, select
 - `media-move-down`: normal, select
 - `media-move-up`: normal, select
 - `media-pan-left`: normal, select
 - `media-pan-right`: normal, select
 - `media-select-all`: normal, select
+- `media-selection-clear`: normal, select
 - `media-zoom-in`: normal, select
 - `media-zoom-out`: normal, select
 
@@ -1340,6 +1342,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `media-copy-selection` | register | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; the zoom and selection the window reports decide (decision 31). |
 | `media-select-all` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-selection-clear` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-leave` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-center` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
 | `view-align-top` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-bottom` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1686,6 +1690,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `tree-entry-expanded` | The selected tree entry is expanded | directory-tree |
 | `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree |
 | `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree |
+| `media-at-fit` | The image or PDF page is not zoomed beyond fitting its pane | media |
+| `media-has-selection` | PDF text or an image region is selected | media |
 <!-- action-reference:end -->
 
 <!-- navigation -->

@@ -592,6 +592,23 @@ impl Analysis<'_> {
                 })
                 .collect());
         }
+        // Leaving media shows a PDF's page list or the file's directory.
+        if id == CommandId::Editor(C::MediaLeave) {
+            return Ok(["pdf-pages", "directory"]
+                .into_iter()
+                .flat_map(|name| {
+                    let kind = self
+                        .kinds
+                        .iter()
+                        .position(|candidate| *candidate == name)
+                        .unwrap();
+                    [EditingRole::Normal, EditingRole::Select]
+                        .into_iter()
+                        .filter_map(move |role| self.graph().role_mode(name, role))
+                        .flat_map(move |mode| self.destination(s, kind, mode, false))
+                })
+                .collect());
+        }
         if id == CommandId::Editor(C::NewBuffer) {
             let role = EditingRole::ALL
                 .into_iter()
@@ -929,6 +946,11 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
                 .collect();
             if matches!(mode, Mode::Normal | Mode::Select) {
                 targets.extend(admission.context_actions(scope).map(|a| a.target));
+                targets.extend(
+                    super::admission::keyless(scope)
+                        .iter()
+                        .map(|&c| BindingTarget::Editor(c)),
+                );
             }
             if mode == Mode::List {
                 targets.insert(C::ListClearFilter.into());

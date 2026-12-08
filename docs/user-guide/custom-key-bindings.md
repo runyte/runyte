@@ -1257,9 +1257,10 @@ applicable buffer types. `selection-has-text` tests for a nonempty range, not
 the grapheme a caret would yank. `register-empty` tests the pending register
 until consumed, then the unnamed register. `{buffer-type: text}` tests an exact
 buffer-type key; like mode guards, it narrows reachable branches during load
-validation. A tree condition must only be reached in the directory tree.
-Programs contain at most 16 steps in total and four levels of conditional
-nesting. A program must contain an action, even when some branches are empty.
+validation. A tree condition must only be reached in the directory tree, and a
+media condition only in an image or PDF pane. Programs contain at most 16
+steps in total and four levels of conditional nesting. A program must contain
+an action, even when some branches are empty.
 
 `{action: mode-enter, arg: select, temporary: true}` saves the current mode as
 the return mode for a temporary selection gesture. Ordinary non-selection
@@ -1530,6 +1531,22 @@ Directory-tree `h`/Left, `l`/Right, Enter, `v` and `s` use tree conditions with
 `directory-tree-expand`, `directory-tree-select-first-child` and file-opening
 actions. The old `directory-tree-left` and `directory-tree-right` names report
 migration advice. Directory file-opening actions no longer toggle directories.
+
+Image and PDF panes have the conditions `media-at-fit` and
+`media-has-selection`, and the actions `media-selection-clear` and
+`media-leave`. `media-leave` shows a PDF's page buffer, or opens the directory
+holding an image, so a step after it has to work in both places. This key
+leaves a fitted page without clearing its selection first:
+
+```yaml
+keys:
+  bind:
+    media:
+      F6: {if: media-at-fit, then: [media-leave], else: [media-fit]}
+```
+
+While a persistent session has no desktop window attached, its media panes
+count as fitted and unselected.
 
 Conditional and pure mode steps use the public syntax described above and can
 be copied as configuration. `defaults: false` removes their default keys.

@@ -39,6 +39,9 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
     ) {
         return scope == BindingScope::Terminal;
     }
+    if matches!(command, C::MediaSelectionClear | C::MediaLeave) {
+        return scope == BindingScope::Media;
+    }
     if command == C::DirectoryPaste {
         return scope == BindingScope::Directory;
     }
@@ -97,6 +100,15 @@ fn addresses_text(command: C) -> bool {
             | CommandCategory::Register
             | CommandCategory::Clipboard
     )
+}
+
+/// Actions keys may name in a buffer type although no default key need run
+/// them there.
+pub(crate) fn keyless(scope: BindingScope) -> &'static [C] {
+    match scope {
+        BindingScope::Media => &[C::MediaSelectionClear, C::MediaLeave],
+        _ => &[],
+    }
 }
 
 /// Text commands an image or PDF answers to. The media handler owns most of

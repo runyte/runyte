@@ -456,6 +456,13 @@ fn conditional_program_bounds_scope_and_continuation_cover_every_branch() {
         assert!(program.validate(S::Global).is_err());
         assert!(program.validate(S::DirectoryTree).is_ok());
     }
+    for condition in [Cnd::MediaAtFit, Cnd::MediaHasSelection] {
+        let program = Program::conditional(condition, leaf(), empty());
+        assert!(program.validate(S::Media).is_ok());
+        for scope in [S::Global, S::PdfPages, S::DirectoryTree] {
+            assert!(program.validate(scope).is_err());
+        }
+    }
     let mut nested = leaf();
     for _ in 0..MAX_DEPTH {
         nested = Program::conditional(Cnd::RecordingMacro, nested, empty());

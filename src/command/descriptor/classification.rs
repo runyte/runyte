@@ -141,6 +141,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MediaPanRight
         | C::MediaCopySelection
         | C::MediaSelectAll
+        | C::MediaSelectionClear
+        | C::MediaLeave
         | C::AlignViewCenter
         | C::AlignViewTop
         | C::AlignViewBottom

@@ -77,6 +77,11 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                             .context_actions(scope)
                             .map(|action| (action.target.name(), action.target)),
                     );
+                    actions.extend(
+                        super::admission::keyless(scope)
+                            .iter()
+                            .map(|&command| (command.metadata().name, command.into())),
+                    );
                 }
                 if !scope.owns_modal_input()
                     && mode != Mode::List
@@ -144,6 +149,11 @@ pub(super) fn reference() -> String {
                         .chain(binding.program.iter().map(|action| action.target()))
                 })
                 .chain(defaults.context_actions(scope).map(|action| action.target))
+                .chain(
+                    super::admission::keyless(scope)
+                        .iter()
+                        .map(|&command| command.into()),
+                )
                 .chain((mode == Mode::List).then_some(BindingTarget::Editor(
                     crate::command::EditorCommand::ListClearFilter,
                 )));

@@ -3625,6 +3625,11 @@ impl App {
                 }
             }
             C::MediaSelectAll => A::SelectAll,
+            C::MediaSelectionClear => A::ClearSelection,
+            C::MediaLeave => {
+                self.leave_media_page();
+                return true;
+            }
             _ => return false,
         };
         self.request_media_view(action);

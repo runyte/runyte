@@ -828,6 +828,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MediaActualSize
         | C::MediaPanLeft
         | C::MediaPanRight
+        | C::MediaLeave
         | C::DirectoryTreeLegend
         | C::MergeReviewCancel
         | C::MergeReviewBack
@@ -867,6 +868,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MediaSelectAll
+        | C::MediaSelectionClear
         | C::DirectoryTreeUp
         | C::DirectoryTreeDown
         | C::DirectoryTreeFirst

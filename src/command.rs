@@ -944,6 +944,8 @@ editor_commands! {
     MediaCopySelection => ("media-copy-selection", "Copy selected PDF text or image region"),
     MediaBack => ("media-back", "Fit media, clear selection, or leave preview"),
     MediaSelectAll => ("media-select-all", "Select all PDF text or the whole image"),
+    MediaSelectionClear => ("media-selection-clear", "Clear the selected PDF text or image region"),
+    MediaLeave => ("media-leave", "Leave the image or PDF for its page list or directory"),
 
     AlignViewCenter => ("view-align-center", "Center the cursor line in the view"),
     AlignViewTop => ("view-align-top", "Align the cursor line at the top"),
@@ -1621,6 +1623,8 @@ impl EditorCommand {
             | Self::MediaCopySelection
             | Self::MediaBack
             | Self::MediaSelectAll
+            | Self::MediaSelectionClear
+            | Self::MediaLeave
             | Self::AlignViewCenter
             | Self::AlignViewTop
             | Self::AlignViewBottom

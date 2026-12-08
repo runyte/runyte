@@ -438,6 +438,7 @@ mod finder_disk_budget;
 
 mod pasted_completion;
 
+mod media_programs;
 mod native_media;
 mod pointer_links;
 

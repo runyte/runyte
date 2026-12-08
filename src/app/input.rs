@@ -3071,6 +3071,8 @@ impl App {
                         || self.active_buffer().is_read_only()
                 }
                 Condition::RecordingMacro => self.recording_macro.is_some(),
+                Condition::MediaAtFit => self.media_view().at_fit(),
+                Condition::MediaHasSelection => self.media_view().selected,
                 Condition::TreeEntryExpanded => self.directory_tree.selected_expanded(),
                 Condition::TreeEntryIsDirectory => {
                     self.directory_tree.kind(&self.directory_tree.selected)
@@ -4932,6 +4934,9 @@ impl App {
             | Command::MediaBack
             | Command::MediaSelectAll => {
                 self.status("media commands require an image or PDF pane");
+            }
+            Command::MediaSelectionClear | Command::MediaLeave => {
+                self.action_failed("media commands require an image or PDF pane");
             }
             Command::ToggleDirectoryTree
             | Command::FocusDirectoryTree
