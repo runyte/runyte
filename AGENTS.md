@@ -396,6 +396,10 @@ registry.
   under whatever name the test needs and put the behavior beside the link in a
   `<program>.behavior` data file, which it sources.
 - Keep source files MPL-2.0 compatible and retain existing SPDX headers.
+- Keep the list of dependencies as short as possible. Adding one, including a
+  development or build dependency, requires the maintainer's approval first.
+  When a task gives the opportunity, look for dependencies that could be
+  removed and propose them.
 
 Before handing off a Rust change, run:
 
