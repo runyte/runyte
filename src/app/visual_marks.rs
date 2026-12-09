@@ -8,7 +8,7 @@ use crate::jumplist::SelectionSemantics;
 use crate::selection::{Range, Selection};
 
 impl App {
-    fn text_selection_surface(&self) -> bool {
+    pub(super) fn text_selection_surface(&self) -> bool {
         self.active_terminal().is_none()
             && !self.directory_tree.focused
             && !matches!(

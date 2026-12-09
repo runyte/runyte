@@ -104,7 +104,6 @@ fn a_register_goes_with_the_command_it_was_chosen_for() {
         ("\" a g F12", false),
         // Refused or failed.
         ("\" a f q", false),
-        ("9 9 9 9 9 9 \" a 2 h", false),
         // Another command ran.
         ("\" a l", false),
         ("\" a 2 l", false),

@@ -185,6 +185,12 @@ of pasted lines, the last character of text pasted within a line, and the first
 character of other text. They supply the Vim preset's cursor positions after
 `dd`, `>>` and `p`.
 
+`extend-by-count` extends each selection to as many characters as the count, or in
+a linewise mode to as many lines, and stops at the line's or the text's end.
+`goto-counted-line` goes to the line the count names, in the same column. Neither
+does anything without a count. They supply the count of the Vim preset's `v`, `V`
+and `Ctrl-v`, and of `zz`, `zt` and `zb`.
+
 `move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
 and `l` do, stopping at the row's first and last character; a count that goes
 further stops there too. An exclusive `move-right-on-line` step can end just
@@ -422,7 +428,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `yank-line` | normal, select | — | yes | — | — | any | Yank the lines the selection touches |
 | `paste-after-or-replace` | normal, select | address or extent | yes | — | — | any | Replace the selection, or paste after the caret |
 | `paste-after` | normal, select | address or extent | yes | — | — | any | Paste after the selection or caret |
-| `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
+| `replace-with-register` | normal, select | address or extent | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
 | `paste-before-or-replace` | normal, select | address or extent | yes | — | — | any | Replace the selection, or paste before the caret |
 | `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
@@ -468,6 +474,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-line-end-down` | normal, select | address or extent | — | yes | — | any | Move to line end, or with a count to the end of a line below |
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
 | `move-first-non-blank` | normal, select | — | — | yes | — | any | Move to the line's first non-blank character, or its last character |
+| `goto-counted-line` | normal, select | address or extent | — | yes | — | any | Go to the line the count names, in the same column |
+| `extend-by-count` | normal, select | address or extent | — | yes | — | any | Extend to as many characters or lines as the count |
 | `move-to-pasted-text` | normal, select | — | — | — | — | any | Move to the text the last paste put in |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
@@ -559,10 +567,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-lines-down-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines below it for an operator |
 | `select-lines-up-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines above it for an operator |
 | `select-lines-for-delete` | normal, select | — | — | — | — | any | Take whole lines for a delete over several that leaves only blanks on them |
-| `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
-| `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
-| `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
-| `select-around-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor and the space beside it |
+| `select-inside-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor |
+| `select-around-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor and the space beside it |
+| `select-inside-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor |
+| `select-around-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor and the space beside it |
 | `select-inside-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines |
 | `select-around-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines and the blank lines beside them |
 | `select-around-closest-delimiter` | normal, select | — | — | — | — | any | Select around the closest delimiter pair |
@@ -1148,6 +1156,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-line-end-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-blank` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `extend-by-count` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `move-to-pasted-text` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
@@ -1231,7 +1241,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `yank-line` | register | not accepted | true | false | none | none | palette argument, if any | terminal: Copy whole review rows to the selected register, preserving selection and mode; directory: Copy selected entry lines and record a directory copy payload | atomic operation |
 | `paste-after-or-replace` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | decision: Chooses insertion or replacement independently for each selection range. |
 | `paste-after` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
-| `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
+| `replace-with-register` | text | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
 | `paste-before-or-replace` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | decision: Chooses insertion or replacement independently for each selection range. |
 | `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1290,10 +1300,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-lines-down-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-lines-up-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-lines-for-delete` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-around-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-closest-delimiter` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

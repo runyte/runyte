@@ -98,16 +98,8 @@ fn delete_pending_lines_and_register() {
     );
 }
 #[test]
-fn submode_noop_prefix_cancel_and_overflow() {
-    for keys in [
-        "d h",
-        "d F7",
-        "d Ctrl-r",
-        "d F8",
-        "d F9",
-        "d F10",
-        "9 9 9 9 9 9 d 2 w",
-    ] {
+fn submode_noop_and_prefix_cancel() {
+    for keys in ["d h", "d F7", "d Ctrl-r", "d F8", "d F9", "d F10"] {
         let mut app = app();
         let before = app.active_buffer().text().to_string();
         press(&mut app, keys);
@@ -262,12 +254,6 @@ fn register_select_keeps_a_count_for_the_next_binding() {
             app.status
         );
     }
-
-    let mut app = app();
-    let before = app.active_buffer().text().to_string();
-    press(&mut app, "9 9 9 9 9 9 F5 a 2 d");
-    assert_eq!(app.active_buffer().text().to_string(), before);
-    assert_eq!(app.status, "count product exceeds 999999");
 }
 
 #[test]
@@ -748,15 +734,7 @@ fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
 #[test]
 fn opted_in_submodes_cancel_failed_input_and_preserve_pending_input() {
     for keys in [
-        "d h",
-        "d F7",
-        "d F8",
-        "d F9",
-        "d F10",
-        "d f z",
-        "d F12",
-        "d F11",
-        "9 9 9 9 9 9 d 2 w",
+        "d h", "d F7", "d F8", "d F9", "d F10", "d f z", "d F12", "d F11",
     ] {
         let mut app = configured_app(true);
         let before = app.active_buffer().text().to_string();

@@ -11928,6 +11928,450 @@ const CURSOR_CASES: &[CursorCase] = &[
     ("abcdef\na\nabcdef\n", 4, "v $ j j d", "abcd\n", (0, 3)),
 ];
 
+/// Vim's results for counts (#254). The first Visual of a Vim session.
+const COUNT_CASES: &[CursorCase] = &[
+    // Words.
+    (
+        "one two three four\nfive\n",
+        0,
+        "1 d i w",
+        " two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 1 i w",
+        "onetwo three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d i w",
+        "  one two  . four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d i W",
+        "  one two   four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "1 d a w",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 1 a w",
+        "one three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d a w",
+        "  one two. four\nx\n",
+        (0, 9),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d a W",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 2 i w",
+        "one three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d i w",
+        "  one two   four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d i W",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d a w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 2 a w",
+        "one four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d a w",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d a W",
+        "  one two\nx\n",
+        (0, 8),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "3 d i w",
+        " three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 3 i w",
+        "onethree four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d i w",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d i W",
+        "  one two  \nx\n",
+        (0, 10),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "3 d a w",
+        "four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 3 a w",
+        "one\nfive\n",
+        (0, 2),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d a w",
+        "  one two\nx\n",
+        (0, 8),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "4 d i w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 4 i w",
+        "one four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "4 d i w",
+        "  one two  \nx\n",
+        (0, 10),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "4 d a w",
+        "\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        8,
+        "2 d a w",
+        "one two\nfive\n",
+        (0, 6),
+    ),
+    (
+        "one two three four\nfive\n",
+        4,
+        "3 d a w",
+        "one\nfive\n",
+        (0, 2),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "7 d i w",
+        "\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        4,
+        "5 d i w",
+        "one \nfive\n",
+        (0, 3),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 c i w X Esc",
+        "Xtwo three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 y i w P",
+        "one one two three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "g U 2 i w",
+        "ONE two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 g U a w",
+        "ONE TWO three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w .",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w 3 .",
+        " four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d 2 i w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "v 2 i w d",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "v 2 a w d",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "\" a 2 d a w \" a P",
+        "one two three four\nfive\n",
+        (0, 7),
+    ),
+    (
+        "日本 語 e\u{301}a b\n",
+        0,
+        "2 d i w",
+        "語 e\u{301}a b\n",
+        (0, 0),
+    ),
+    (
+        "日本 語 e\u{301}a b\n",
+        0,
+        "2 d a w",
+        "e\u{301}a b\n",
+        (0, 0),
+    ),
+    ("日本 語 e\u{301}a b\n", 3, "3 d i w", "日本  b\n", (0, 3)),
+    // Visual paste.
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v 2 p",
+        "one one one wo three four\nfive\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v e 3 p",
+        "one one one one  three four\nfive\n",
+        (0, 15),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w V 2 p",
+        "one \none \nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y V 2 p",
+        "one two three four\none two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y j V 2 p",
+        "one two three four\none two three four\none two three four\n",
+        (1, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v 2 P",
+        "one one one wo three four\nfive\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y l V 3 P",
+        "o\no\no\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y V 2 p u",
+        "one two three four\nfive\n",
+        (0, 0),
+    ),
+    ("a\nb", 2, "k y y j V 2 p", "a\na\na", (1, 0)),
+    ("a\nb", 2, "y l V 2 p", "a\nb\nb", (1, 0)),
+    // Visual counts.
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v d",
+        "def\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "2 V d",
+        "  jkl\nmnop\n",
+        (0, 2),
+    ),
+    ("abcdef\nghi\n  jkl\nmnop\n", 0, "3 V d", "mnop\n", (0, 0)),
+    ("abcdef\nghi\n  jkl\nmnop\n", 0, "9 V d", "", (0, 0)),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v l d",
+        "ef\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 V k d",
+        "  jkl\nmnop\n",
+        (0, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "2 V y P",
+        "abcdef\nghi\nabcdef\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v y P",
+        "abcabcdef\nghi\n  jkl\nmnop\n",
+        (0, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        8,
+        "2 v d",
+        "abcdef\ng\n  jkl\nmnop\n",
+        (1, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        8,
+        "2 V d",
+        "abcdef\nmnop\n",
+        (1, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        20,
+        "3 V d",
+        "abcdef\nghi\n  jkl\n",
+        (2, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        20,
+        "2 v d",
+        "abcdef\nghi\n  jkl\nmno\n",
+        (3, 2),
+    ),
+    // Products.
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 \" a 2 d d", "", (0, 0)),
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 d 2 d", "", (0, 0)),
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 d 9 9 9 j x", "", (0, 0)),
+    ("abc\nd\n", 0, "9 9 9 9 9 9 \" a 2 x x", "\nd\n", (0, 0)),
+];
+
 fn check_cursor_cases(cases: &[CursorCase]) {
     let mut failures = Vec::new();
     for &(text, start, keys, expected, cursor) in cases {
@@ -11955,6 +12399,103 @@ fn check_cursor_cases(cases: &[CursorCase]) {
 #[test]
 fn the_cursor_ends_where_vim_leaves_it() {
     check_cursor_cases(CURSOR_CASES);
+}
+
+#[test]
+fn counts_do_what_vims_do() {
+    check_cursor_cases(COUNT_CASES);
+}
+
+#[test]
+fn counts_accepted_as_differing_from_vims() {
+    check_cursor_cases(&[
+        // A word object stays in its row. Vim goes on to the next, or fails.
+        ("a b\nc d\n", 2, "2 d i w", "a \nc d\n", (0, 1)),
+        ("a b\nc d\n", 2, "9 d a w", "a\nc d\n", (0, 0)),
+        // Other objects ignore a count.
+        ("((a))\n", 2, "2 d i (", "(())\n", (0, 2)),
+        // Vim takes the line break too, as with `v $`.
+        ("ab\ncd\n", 0, "9 v d", "\ncd\n", (0, 0)),
+        // The second Visual is three characters, not three times two.
+        ("abcdefgh\n", 0, "2 v y 3 v d", "defgh\n", (0, 0)),
+    ]);
+    // In Visual, Escape drops a count first.
+    let (_root, mut editor) = editor("abc\n", 0);
+    press(&mut editor, "v 3 Esc");
+    assert_eq!(editor.mode_display_name(), "VISUAL");
+    press(&mut editor, "Esc");
+    assert_eq!(editor.mode_display_name(), N);
+}
+
+#[test]
+fn a_count_on_visual_block_is_its_width() {
+    let (_root, mut editor) = editor("abcd\nefgh\n", 0);
+    press(&mut editor, "3 Ctrl-v j d");
+    assert_eq!(editor.active_text(), "d\nh\n");
+}
+
+/// With a count these go to that row first, in the same column.
+#[test]
+fn a_count_on_a_view_alignment_is_a_row() {
+    let text: String = (1..=60).map(|row| format!("  row {row}\n")).collect();
+    for (keys, row, column) in [
+        ("2 0 z z", 19, 4),
+        ("5 z t", 4, 4),
+        ("9 9 z b", 59, 4),
+        ("z z", 0, 4),
+        ("2 0 z z z t", 19, 4),
+        ("2 0 z z Ctrl-o", 0, 4),
+    ] {
+        let (_root, mut editor) = editor(&text, 4);
+        press(&mut editor, keys);
+        let head = carets(&editor)[0];
+        let start: usize = text.split_inclusive('\n').take(row).map(str::len).sum();
+        assert_eq!(head, start + column, "{keys}");
+    }
+    let (_root, mut editor) = editor(&text, 4);
+    press(&mut editor, "v 2 z z d");
+    assert!(editor.active_text().starts_with("  ro 2\n"));
+}
+
+/// A closed fold is one row to a counted `$`.
+#[test]
+fn a_counted_line_end_takes_a_closed_fold_as_one_row() {
+    let (root, mut editor) = editor("", 0);
+    let path = root.path().join("fold.rs");
+    let text = "fn outer() {\n    let value = 1;\n}\nlast\nend\n";
+    std::fs::write(&path, text).unwrap();
+    editor
+        .execute(runyte::command::parse_colon_command("open fold.rs").unwrap())
+        .unwrap();
+    editor.snapshot(100, 30);
+    press(&mut editor, "Space x f j");
+    let below = carets(&editor)[0];
+    press(&mut editor, "g g 2 $");
+    let row = text[..below].matches('\n').count();
+    let end = text
+        .split_inclusive('\n')
+        .take(row + 1)
+        .map(str::len)
+        .sum::<usize>();
+    assert!(row > 1, "nothing was folded");
+    assert_eq!(carets(&editor), [end - 2]);
+}
+
+#[test]
+fn default_preset_word_objects_still_ignore_a_count() {
+    let run = |keys: &str| {
+        let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let (_root, mut editor) = editor_with(config, "one two three\n", 0);
+        press(&mut editor, keys);
+        editor.active_selection()
+    };
+    for object in ["i w", "i W", "a w", "a W"] {
+        assert_eq!(
+            run(&format!("2 m {object}")),
+            run(&format!("m {object}")),
+            "{object}"
+        );
+    }
 }
 
 fn carets(editor: &HeadlessEditor) -> Vec<usize> {

@@ -40,6 +40,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveFirstNonWhitespace
         | C::MoveFirstNonBlank
         | C::MoveToPastedText
+        | C::GotoCountedLine
+        | C::ExtendByCount
         | C::MoveFileStart
         | C::MoveLastLine
         | C::MoveFileEnd

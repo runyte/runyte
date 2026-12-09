@@ -668,6 +668,8 @@ editor_commands! {
         "Move to first non-whitespace character"
     ),
     MoveFirstNonBlank => ("move-first-non-blank", "Move to the line's first non-blank character, or its last character"),
+    GotoCountedLine => ("goto-counted-line", "Go to the line the count names, in the same column"),
+    ExtendByCount => ("extend-by-count", "Extend to as many characters or lines as the count"),
     MoveToPastedText => ("move-to-pasted-text", "Move to the text the last paste put in"),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
@@ -1392,6 +1394,8 @@ impl EditorCommand {
             | Self::MoveFirstNonWhitespace
             | Self::MoveFirstNonBlank
             | Self::MoveToPastedText
+            | Self::GotoCountedLine
+            | Self::ExtendByCount
             | Self::MoveFileStart
             | Self::MoveFileEnd
             | Self::MoveLastLine

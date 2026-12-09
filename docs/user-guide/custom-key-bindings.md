@@ -306,10 +306,10 @@ The boolean `keep-count` and `keep-register` options belong on `mode-enter`;
 three lines into `a`. They reserve still-pending prefixes for the very next
 binding, including its hook; later steps in the current binding cannot consume
 them. The next binding consumes the carried prefixes even when unused. A carried
-count multiplies a newly typed count; a product above 999999 fails before any
-action. Escape, failed or unbound input, focus or buffer changes, and reload
-clear the carry, and a register chosen with `register-select`. Without these
-options, prefixes expire at the binding boundary.
+count multiplies a newly typed count, up to 999999. Escape, failed or unbound
+input, focus or buffer changes, and reload clear the carry, and a register chosen
+with `register-select`. Without these options, prefixes expire at the binding
+boundary.
 
 ### Named modes and buffer types
 

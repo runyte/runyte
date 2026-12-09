@@ -3389,9 +3389,6 @@ impl App {
                         self.note_change_count_key();
                         self.status(format!("{count} …"));
                     }
-                    GrammarNotice::CountOverflow => {
-                        self.action_failed("count product exceeds 999999")
-                    }
                     GrammarNotice::SequenceCancelled => {
                         self.note_change_sequence_cancelled();
                         self.status("key sequence cancelled");
@@ -5044,6 +5041,8 @@ impl App {
             Command::MoveFirstNonWhitespace => self.motion(Motion::FirstNonWhitespace),
             Command::MoveFirstNonBlank => self.motion(Motion::FirstNonBlank),
             Command::MoveToPastedText => self.move_to_pasted_text(),
+            Command::GotoCountedLine => self.goto_counted_line(address),
+            Command::ExtendByCount => self.extend_by_count(count),
             // The file boundaries are the two motions that can cross an
             // arbitrary distance, so they are the two that record a jump.
             Command::MoveFileStart => {
@@ -5195,7 +5194,7 @@ impl App {
                 self.paste_count(super::editing::Paste::After, linewise_extent, count)
             }
             Command::ReplaceWithRegister => {
-                self.paste(super::editing::Paste::Replace, linewise_extent)
+                self.paste_count(super::editing::Paste::Replace, linewise_extent, count)
             }
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
@@ -5329,10 +5328,18 @@ impl App {
             }
             Command::SelectInsideTag => self.select_tag_object(TextObjectPart::Inside, count),
             Command::SelectAroundTag => self.select_tag_object(TextObjectPart::Around, count),
-            Command::SelectInsideWord => self.select_word_object(false, TextObjectPart::Inside),
-            Command::SelectAroundWord => self.select_word_object(false, TextObjectPart::Around),
-            Command::SelectInsideLongWord => self.select_word_object(true, TextObjectPart::Inside),
-            Command::SelectAroundLongWord => self.select_word_object(true, TextObjectPart::Around),
+            Command::SelectInsideWord => {
+                self.select_word_object(false, TextObjectPart::Inside, count)
+            }
+            Command::SelectAroundWord => {
+                self.select_word_object(false, TextObjectPart::Around, count)
+            }
+            Command::SelectInsideLongWord => {
+                self.select_word_object(true, TextObjectPart::Inside, count)
+            }
+            Command::SelectAroundLongWord => {
+                self.select_word_object(true, TextObjectPart::Around, count)
+            }
             Command::SelectInsideParagraph => self.select_paragraph(TextObjectPart::Inside),
             Command::SelectAroundParagraph => self.select_paragraph(TextObjectPart::Around),
             Command::SelectAroundClosestDelimiter => {
@@ -7125,7 +7132,10 @@ impl App {
             return Ok(());
         }
 
-        if command == EditorCommand::MoveLastLine {
+        if matches!(
+            command,
+            EditorCommand::MoveLastLine | EditorCommand::GotoCountedLine
+        ) {
             return self.with_selection_action(|app| {
                 app.execute_editor_command_with_address(command, 1, execution.count())
             });
@@ -7207,10 +7217,16 @@ impl App {
                 | EditorCommand::TerminalPaste
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
+                | EditorCommand::ReplaceWithRegister
                 | EditorCommand::PasteAfterOrReplace
                 | EditorCommand::PasteBeforeOrReplace
                 | EditorCommand::PasteBefore
                 | EditorCommand::PasteAfter
+                | EditorCommand::SelectInsideWord
+                | EditorCommand::SelectAroundWord
+                | EditorCommand::SelectInsideLongWord
+                | EditorCommand::SelectAroundLongWord
+                | EditorCommand::ExtendByCount
                 | EditorCommand::ClipboardPasteAfter
                 | EditorCommand::ClipboardPasteBefore
         ) {

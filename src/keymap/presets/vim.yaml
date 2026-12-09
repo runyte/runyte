@@ -233,6 +233,11 @@ keys:
       "a '": select-around-single-quotes
       i `: select-inside-backticks
       a `: select-around-backticks
+    # ── Normal and Visual mode. A count is the row to go to.
+    vim-nav:
+      z z: [goto-counted-line, view-align-center]
+      z t: [goto-counted-line, view-align-top]
+      z b: [goto-counted-line, view-align-bottom]
     vim-visual-base:
       i: null # Runyte's i and a would block the i- and a-prefixes
       a: null
@@ -303,9 +308,9 @@ keys:
       Ctrl-x: number-decrement
 
       # Visual
-      v: {action: mode-enter, arg: select}
-      V: {action: mode-enter, arg: visual-line}
-      Ctrl-v: {action: mode-enter, arg: visual-block}
+      v: [{action: mode-enter, arg: select}, extend-by-count]
+      V: [{action: mode-enter, arg: visual-line}, extend-by-count]
+      Ctrl-v: [{action: mode-enter, arg: visual-block}, extend-by-count]
       g v: select-last-visual
       g i: insert-at-last-insert
 
@@ -327,9 +332,6 @@ keys:
       # Scrolling and jumps
       Ctrl-e: view-scroll-down
       Ctrl-y: view-scroll-up
-      z z: view-align-center
-      z t: view-align-top
-      z b: view-align-bottom
       Ctrl-o: jump-backward
       g d: goto-definition
       g r: goto-references

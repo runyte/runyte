@@ -124,7 +124,11 @@ after `$` they stay at row ends.
 
 A count on `$`, `D` and `C` goes to the end of the row that many rows down,
 counting the cursor's own: `2D` deletes the rest of this row and the next row. On
-the last row it fails. A count on `J` is the number of rows to join.
+the last row it fails. A count on `J` is the number of rows to join. `2diw` and
+`2daw` take two objects, where `iw` counts the space between two words as one.
+Visual `2p` pastes two copies. `3v` selects three characters, `3V` three rows, and
+`20zz` goes to row 20 first, as `zt` and `zb` do. A count stops at 999999, and so
+does the product of two.
 
 `w`, `W`, `b` and `B` stop on empty rows, which Vim counts as words, and
 cross rows that hold only spaces or tabs. In Visual mode they reach the same
@@ -232,6 +236,13 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **Undo leaves the cursor in its text.** After `u` and `Ctrl-r` the cursor stays
   with the text around it, as in Runyte's preset: after `dd` and `u` it is on the
   row below the restored one. Vim goes to the first changed row.
+- **A count on a text object stays small.** On `iw`, `aw`, `iW` and `aW` it stops
+  at the row's end, where Vim goes on to the next row. `it` and `at` take a count as
+  in Vim. The other objects ignore it.
+- **A count on `v`, `V` or `Ctrl-v` is always a number** of characters, rows or
+  columns. Vim multiplies the size of the last Visual area.
+- **Escape in Visual mode drops a count first:** `v3` and Escape stays in Visual
+  mode, where Vim leaves it.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **A count and a register on `.` replace the change's own.** `3"b.` repeats

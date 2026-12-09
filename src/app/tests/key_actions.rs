@@ -293,11 +293,6 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
     assert_eq!(text(&app), "Zbc def");
     assert_eq!(app.mode, Mode::Normal);
 
-    // It takes no count: repeating a replacement would only replace the copy,
-    // so a count would look accepted while doing nothing.
-    assert!(!crate::command::EditorCommand::ReplaceWithRegister.accepts_count());
-    assert!(crate::command::EditorCommand::PasteAfter.accepts_count());
-
     select(&mut app, Range::new(4, 6));
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     assert_eq!(text(&app), "Zbc Z");
@@ -305,6 +300,13 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
     assert_eq!(app.active().selection.primary(), Range::new(4, 4));
     // The register is left alone, so it can replace one range after another.
     assert_eq!(app.registers[&'"'].text, "Z");
+
+    // A count is the number of copies, as in Helix, in one undo step.
+    press(&mut app, '3');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(text(&app), "Zbc ZZZ");
+    press(&mut app, 'u');
+    assert_eq!(text(&app), "Zbc Z");
 }
 
 #[test]

@@ -146,7 +146,6 @@ pub enum GrammarNotice {
     PendingSequence(KeySequence),
     Count(usize),
     SequenceCancelled,
-    CountOverflow,
     NoBinding(KeySequence),
     AwaitingCharacter(EditorCommand),
     /// The first operand of a two-character command has arrived and the
@@ -648,6 +647,9 @@ impl ActiveGrammar {
     }
 }
 
+/// The largest count, typed or multiplied.
+const MAX_COUNT: usize = 999_999;
+
 /// Runyte's compatibility policy for counts that repeat a key-bound command.
 /// This is deliberately separate from semantic count acceptance: for example,
 /// `42gg` addresses line 42 rather than executing `gg` 42 times.
@@ -819,12 +821,9 @@ impl RunyteGrammar {
             .filter(|_| !context.explicit_register)
             .unwrap_or((context.selected_register, context.explicit_register));
         if let Some(carried) = self.carried_count.take() {
-            let count = carried.checked_mul(self.count.unwrap_or(1));
-            if !count.is_some_and(|count| count <= 999_999) {
-                self.reset();
-                return Ok(vec![EditorIntent::Notice(GrammarNotice::CountOverflow)]);
-            }
-            self.count = count;
+            // A product stops where a typed count does.
+            let count = carried.saturating_mul(self.count.unwrap_or(1));
+            self.count = Some(count.min(MAX_COUNT));
         }
         if let Some(mac) = &binding.macro_binding {
             return Ok(vec![EditorIntent::Macro(
@@ -1230,7 +1229,7 @@ impl RunyteGrammar {
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(digit)
-                .min(999_999);
+                .min(MAX_COUNT);
             self.count = Some(count);
             self.count_keys.push(key);
             return Ok(GrammarOutput::one(EditorIntent::Notice(

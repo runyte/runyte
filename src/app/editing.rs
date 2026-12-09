@@ -13,17 +13,17 @@ use crate::word_class::{self, WordClass};
 use super::{
     App, Assoc, BTreeMap, Buffer, Change, DelimiterPair, DirectoryRegister, HashMap, HashSet,
     HistoryReset, Jump, JumpLabels, KeyCode, KeyStroke, LanguageId, ListAction, ListPicker, Mode,
-    Modifiers, Motion, Offset, OperandRows, Outline, Pane, PickerItem, Press, Range, Regex,
-    Register, Result, SearchSelectionPresentation, Selection, SelectionSemantics, ShrinkResult,
-    SyntaxError, SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform,
-    TerminalId, TextObjectPart, Transaction, TransferMode, VerticalGoal, VerticalGoals,
-    WordMotionEnd, WordTarget, buffer_language, column_at_visual_column, fold_degradation_suffix,
-    insert_word_back, insert_word_forward, is_single_cell, merged_line_spans, move_offset,
-    move_offset_projected, navigate_text_object, next_visible_row, outline_item_detail,
-    outline_status, previous_visible_row, project_visible_rows, select_delimiter,
-    select_text_object, select_word_motion, syntax_object_label, syntax_object_part_label,
-    text_object, trailing_whitespace_changes, transform_selection, visual_column,
-    without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
+    Modifiers, Motion, Offset, OperandRows, Outline, Pane, PickerItem, Position, Press, Range,
+    Regex, Register, Result, SearchSelectionPresentation, Selection, SelectionSemantics,
+    ShrinkResult, SyntaxError, SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange,
+    SyntaxSelectionTransform, TerminalId, TextObjectPart, Transaction, TransferMode, VerticalGoal,
+    VerticalGoals, WordMotionEnd, WordTarget, buffer_language, column_at_visual_column,
+    fold_degradation_suffix, insert_word_back, insert_word_forward, is_single_cell,
+    merged_line_spans, move_offset, move_offset_projected, navigate_text_object, next_visible_row,
+    outline_item_detail, outline_status, previous_visible_row, project_visible_rows,
+    select_delimiter, select_text_object, select_word_motion, syntax_object_label,
+    syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
+    visual_column, without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
     word_or_empty_row_forward,
 };
 
@@ -716,6 +716,7 @@ impl App {
         self.counted_insert = None;
         let extend = self.motion_extends();
         let buffer = self.active_buffer();
+        let folds = self.resolved_folds(self.active_pane);
         let last_caret_row = self
             .last_caret_row(buffer)
             .max(self.block_motion_last_row().unwrap_or(0));
@@ -726,8 +727,15 @@ impl App {
         for (index, range) in selection.ranges().iter().enumerate() {
             let last = last_caret_row.max(buffer.offset_to_row(range.to()));
             let row = buffer.offset_to_row(range.head);
-            if row < last {
-                let target = row.saturating_add(count - 1).min(last);
+            if next_visible_row(&folds, row, last) != row {
+                let mut target = row;
+                for _ in 1..count {
+                    let next = next_visible_row(&folds, target, last);
+                    if next == target {
+                        break;
+                    }
+                    target = next;
+                }
                 let head = buffer.row_end_offset(target, false);
                 ranges.push(if extend {
                     range.extend_to(head)
@@ -1076,6 +1084,84 @@ impl App {
             Selection::point(head)
         };
         self.push_jump();
+        self.active_mut().replace_selection(selection);
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// Moves to the row a count names, keeping the column, as a count does
+    /// before Vim's `zz`. Without a count it does nothing.
+    pub(super) fn goto_counted_line(&mut self, one_based: Option<usize>) {
+        let Some(one_based) = one_based.filter(|_| self.text_selection_surface()) else {
+            return;
+        };
+        let buffer = self.active_buffer();
+        let last = self
+            .last_caret_row(buffer)
+            .max(self.last_selected_row(buffer));
+        let row = one_based.saturating_sub(1).min(last);
+        let head_of = |range: &Range| {
+            let column = buffer.position_of(range.head).col;
+            buffer.clamp_offset(
+                buffer.offset_of(Position::new(row, column.min(buffer.line_len(row)))),
+                false,
+            )
+        };
+        let selection = &self.active().selection;
+        let same_row = buffer.offset_to_row(selection.primary().head) == row;
+        let selection = if self.motion_extends() {
+            selection.transform(|range| range.extend_to(head_of(&range)))
+        } else {
+            Selection::point(head_of(&selection.primary()))
+        };
+        if !same_row {
+            self.push_jump();
+        }
+        self.active_mut().replace_selection(selection);
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// The count of Vim's `v` and `V`: extends each selection to as many
+    /// characters, or in a linewise mode rows, stopping at the row's or the
+    /// text's end.
+    pub(super) fn extend_by_count(&mut self, count: usize) {
+        if count <= 1 || !self.text_selection_surface() {
+            return;
+        }
+        let buffer = self.active_buffer();
+        let rows = self.mode_forces_linewise_extent();
+        let extend = self.motion_extends();
+        let folds = self.resolved_folds(self.active_pane);
+        let last_row = self.last_caret_row(buffer);
+        let selection = self.active().selection.transform(|range| {
+            let start = buffer.position_of(range.head);
+            let mut head = range.head;
+            let mut row = start.row;
+            for _ in 1..count {
+                let next = if rows {
+                    row = next_visible_row(&folds, row, last_row.max(start.row));
+                    buffer.clamp_offset(
+                        buffer.offset_of(Position::new(row, start.col.min(buffer.line_len(row)))),
+                        false,
+                    )
+                } else {
+                    let next = buffer.next_grapheme(head);
+                    if next < buffer.row_end_offset(row, true) {
+                        next
+                    } else {
+                        head
+                    }
+                };
+                if next == head {
+                    break;
+                }
+                head = next;
+            }
+            if extend {
+                range.extend_to(head)
+            } else {
+                Range::point(head)
+            }
+        });
         self.active_mut().replace_selection(selection);
         self.reveal_active_selection_from_folds();
     }
@@ -2918,7 +3004,7 @@ impl App {
 
     /// Selects the word under each caret, read from the text alone, so it
     /// works in every buffer whether or not a grammar covers it.
-    pub(super) fn select_word_object(&mut self, long: bool, part: TextObjectPart) {
+    pub(super) fn select_word_object(&mut self, long: bool, part: TextObjectPart, count: usize) {
         let text = self.active_buffer().text();
         let mut found = false;
         // The word is looked up under the caret the person sees, which for a
@@ -2928,7 +3014,7 @@ impl App {
         // with no word under its caret is kept in its half-open reading so it
         // survives the conversion back to Runyte's inclusive ranges.
         let selection = self.active().selection.transform(|range| {
-            match text_object::word(text, range.head, long, part) {
+            match text_object::word(text, range.head, long, part, count) {
                 Some(span) => {
                     found = true;
                     Range::new(span.from, span.to)
@@ -2938,6 +3024,7 @@ impl App {
         });
         if !found {
             self.status("no word under the cursor");
+            self.sequence_halted = true;
             return;
         }
         self.install_inclusive_syntax_selection(selection);
@@ -4975,10 +5062,6 @@ impl App {
         }
     }
 
-    pub(super) fn paste(&mut self, paste: Paste, linewise_extent: bool) {
-        self.paste_count(paste, linewise_extent, 1);
-    }
-
     pub(super) fn paste_count(&mut self, paste: Paste, linewise_extent: bool, count: usize) {
         self.last_paste = None;
         let register = self.read_selected_register();
@@ -5004,6 +5087,17 @@ impl App {
             && self.paste_block(&register, paste.before(), count)
         {
             return;
+        }
+        // Copies of text within a row that replace rows are rows themselves.
+        let mut register = register;
+        if paste == Paste::Replace
+            && linewise_extent
+            && count > 1
+            && !register.linewise
+            && register.directory.is_none()
+        {
+            register.text.push('\n');
+            register.linewise = true;
         }
         let Some(register) = self.counted_register(register, count) else {
             return;
