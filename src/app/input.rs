@@ -7328,10 +7328,11 @@ impl App {
                 | EditorCommand::HalfPageUp
                 | EditorCommand::HalfPageDown
         );
-        let review = self
-            .active_terminal()
-            .and_then(|id| self.terminals.get(id)?.review_selection_state())
-            .map(|(_, selection)| selection.clone());
+        let review = self.active_terminal().and_then(|id| {
+            let session = self.terminals.get(id)?;
+            let (generation, selection) = session.review_selection_state()?;
+            Some((generation, selection.clone(), session.scroll()))
+        });
         if !repeats
             || self.block_corner().is_some()
             || (review.is_none() && !self.text_selection_surface())
@@ -7348,7 +7349,14 @@ impl App {
                 pane.scroll_wrap,
             ),
             self.active_buffer().revision(),
-            pane.selection.clone(),
+            (pane.selection.clone(), pane.selection_semantics()),
+            (
+                self.mode,
+                self.current_binding_mode(),
+                self.line_select.is_some(),
+            ),
+            pane.folds.collapsed.clone(),
+            self.kept_vertical_goals().to_vec(),
         ))
     }
 

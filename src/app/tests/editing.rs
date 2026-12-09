@@ -1105,6 +1105,39 @@ fn select_mode_word_motions_extend_a_half_open_syntax_selection() {
     }
 }
 
+/// A count runs as often as the key typed that often, also when the first run
+/// only makes a syntax selection inclusive.
+#[test]
+fn counted_word_motions_after_syntax_expansion_match_typed_ones() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("count.rs");
+    let source = "fn f() { aa(bb cc dd ee ff); }\n";
+    fs::write(&path, source).unwrap();
+    for mode in [Mode::Normal, Mode::Select] {
+        for motion in ['w', 'e', 'b', 'W', 'E', 'B', 'h', 'l'] {
+            let run = |keys: &str| {
+                let mut app = App::new(Config::default(), Some(path.clone())).unwrap();
+                let caret = source.find("bb").unwrap();
+                app.active_mut().replace_selection(Selection::point(caret));
+                for typed in " xe".chars() {
+                    press(&mut app, typed);
+                }
+                assert_eq!(app.operative_spans(), vec![(caret, caret + 2)]);
+                app.execute(CommandInvocation::mode_entry(mode)).unwrap();
+                for typed in keys.chars() {
+                    press(&mut app, typed);
+                }
+                (
+                    app.active().selection.clone(),
+                    app.active().selection_semantics(),
+                )
+            };
+            let typed = motion.to_string().repeat(3);
+            assert_eq!(run(&format!("3{motion}")), run(&typed), "{mode:?} {motion}");
+        }
+    }
+}
+
 #[test]
 fn join_is_refused_in_a_read_only_buffer() {
     let mut app = App::new(Config::default(), None).unwrap();

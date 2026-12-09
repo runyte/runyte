@@ -1074,7 +1074,7 @@ impl App {
     }
 
     /// The columns recorded for the active pane's carets, by offset.
-    fn kept_vertical_goals(&self) -> &[(Offset, VerticalGoal)] {
+    pub(super) fn kept_vertical_goals(&self) -> &[(Offset, VerticalGoal)] {
         let pane = self.active();
         pane.vertical_goals
             .as_ref()
