@@ -13222,10 +13222,7 @@ fn undo_returns_each_cursor_that_made_the_change() {
         let (_root, mut editor) = editor("a\nb\nc\nd\ne\nf\n", 0);
         editor.set_active_selection(Selection::new(vec![Range::point(0), Range::point(6)], 0));
         press(&mut editor, keys);
-        assert_eq!(carets(&editor).len(), expected.len(), "{keys}");
-        if !keys.contains("Ctrl-r") {
-            assert_eq!(carets(&editor), expected, "{keys}");
-        }
+        assert_eq!(carets(&editor), expected, "{keys}");
     }
 }
 

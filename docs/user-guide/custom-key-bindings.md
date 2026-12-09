@@ -1274,11 +1274,11 @@ buffer's execution path, including any later steps or hook; an explicitly
 invalid scoped binding reports a configuration error. Help and hints omit
 bindings whose first action is unavailable on the current surface.
 
-An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start` or
-`move-first-non-blank` step that cannot move any caret is an empty operand
-rather than a no-op, so a submode's hook runs on it: a cut deletes nothing, a
-change still enters Insert, and an indent shifts the caret's row. Cuts and
-yanks of it preserve the register.
+An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start`,
+`move-first-non-whitespace` or `move-first-non-blank` step that cannot move any
+caret is an empty operand rather than a no-op, so a submode's hook runs on it: a
+cut deletes nothing, a change still enters Insert, and an indent shifts the
+caret's row. Cuts and yanks of it preserve the register.
 
 Lists and merge reviews run [programs of their own](#programs-in-lists-and-merge-reviews).
 

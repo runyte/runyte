@@ -1412,9 +1412,6 @@ impl TerminalSession {
         !missed
     }
 
-    /// Moves every review caret to one one-based retained row. This is the
-    /// terminal-review counterpart of counted `gg`/`G`; it must not address
-    /// the buffer hidden behind the terminal pane.
     /// Extends each review selection by characters of its row, or by rows.
     pub fn extend_review_by(&mut self, count: usize, rows: bool) {
         if count == 0 {
@@ -1451,6 +1448,9 @@ impl TerminalSession {
         self.revision = self.revision.wrapping_add(1);
     }
 
+    /// Moves every review caret to one one-based retained row. This is the
+    /// terminal-review counterpart of counted `gg`/`G`; it must not address
+    /// the buffer hidden behind the terminal pane.
     pub fn goto_review_line(&mut self, one_based: usize, extend: bool) {
         let viewport_rows = self.emulator.grid().rows();
         let review = self.ensure_review();
