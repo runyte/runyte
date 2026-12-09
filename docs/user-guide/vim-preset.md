@@ -241,8 +241,6 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   in Vim. The other objects ignore it.
 - **A count on `v`, `V` or `Ctrl-v` is always a number** of characters, rows or
   columns. Vim multiplies the size of the last Visual area.
-- **Escape in Visual mode drops a count first:** `v3` and Escape stays in Visual
-  mode, where Vim leaves it.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
   or `yl` or `y$` on an empty row, leaves the register alone; Vim empties it.
 - **A count and a register on `.` replace the change's own.** `3"b.` repeats

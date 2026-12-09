@@ -37,7 +37,7 @@ modes:
   # A selection that ends on an empty row takes its line break, as in Vim.
   # Cancelling `:` or another prompt leaves a caret, so the next command cannot
   # act on what was selected.
-  visual: {inherits: vim-visual-objects, motions: extend, include-empty-row-break: true, collapse-on-prompt-cancel: true, display-name: VISUAL}
+  visual: {inherits: vim-visual-objects, motions: extend, include-empty-row-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true, display-name: VISUAL}
   visual-line: {inherits: visual, selection-extent: linewise, display-name: V-LINE}
   visual-block: {inherits: visual, selection-extent: block, display-name: V-BLOCK}
   # Operators do not inherit Runyte's keys: a stray key cannot run inside d,

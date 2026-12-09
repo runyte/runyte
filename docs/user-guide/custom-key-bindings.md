@@ -184,6 +184,7 @@ that supplies an inspected binding.
 | `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op, unbound or cancelled input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
+| `escape-runs-after-count` | true, false; null inherits | inherited value, or false | Escape after a count runs its binding. Otherwise the first Escape only drops the count. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -224,6 +225,11 @@ Normal, where the next command would otherwise act on what was selected. A
 command run from the prompt still gets the selection, and a cursor search
 returns to the mode it was opened in either way. The Vim preset sets it in
 Visual; the Runyte preset leaves it off.
+
+`escape-runs-after-count: true` lets one Escape leave a mode when a count has been
+typed, so the next command cannot act on what was selected. Escape in an
+unfinished key sequence still cancels only that. The Vim preset sets it in Visual;
+the Runyte preset leaves it off.
 
 In 0.5, the live `editor.selecting_motions` setting remains a shorthand for
 preset modes declared with `motions: select`, including Normal and specialized

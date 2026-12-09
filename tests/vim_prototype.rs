@@ -12372,6 +12372,87 @@ const COUNT_CASES: &[CursorCase] = &[
     ("abc\nd\n", 0, "9 9 9 9 9 9 \" a 2 x x", "\nd\n", (0, 0)),
 ];
 
+/// Vim's results. Escape in Visual.
+const ESCAPE_CASES: &[CursorCase] = &[
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 3 Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l i Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l f Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 2 f Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l g Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l \" a Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 3 i Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "V j 3 Esc d d",
+        "abc def\nmno\n",
+        (1, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "V j 3 Esc x",
+        "abc def\nhi jkl\nmno\n",
+        (1, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "Ctrl-v j l 2 Esc x",
+        "abc def\ngi jkl\nmno\n",
+        (1, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "2 v 3 Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+];
+
 fn check_cursor_cases(cases: &[CursorCase]) {
     let mut failures = Vec::new();
     for &(text, start, keys, expected, cursor) in cases {
@@ -12419,12 +12500,6 @@ fn counts_accepted_as_differing_from_vims() {
         // The second Visual is three characters, not three times two.
         ("abcdefgh\n", 0, "2 v y 3 v d", "defgh\n", (0, 0)),
     ]);
-    // In Visual, Escape drops a count first.
-    let (_root, mut editor) = editor("abc\n", 0);
-    press(&mut editor, "v 3 Esc");
-    assert_eq!(editor.mode_display_name(), "VISUAL");
-    press(&mut editor, "Esc");
-    assert_eq!(editor.mode_display_name(), N);
 }
 
 #[test]
@@ -12432,6 +12507,11 @@ fn a_count_on_visual_block_is_its_width() {
     let (_root, mut editor) = editor("abcd\nefgh\n", 0);
     press(&mut editor, "3 Ctrl-v j d");
     assert_eq!(editor.active_text(), "d\nh\n");
+}
+
+#[test]
+fn escape_after_a_count_leaves_visual() {
+    check_cursor_cases(ESCAPE_CASES);
 }
 
 /// With a count these go to that row first, in the same column.

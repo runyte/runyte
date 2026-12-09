@@ -66,6 +66,14 @@ impl<'a> GrammarContext<'a> {
             })
     }
 
+    fn escape_runs_after_count(self) -> bool {
+        self.binding_mode.is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.escape_runs_after_count(id))
+        })
+    }
+
     fn lookup(self, sequence: &KeySequence) -> Lookup<'a> {
         if let Some(mode) = self.binding_mode {
             self.keymap.lookup_named(mode, sequence)
@@ -1199,12 +1207,15 @@ impl RunyteGrammar {
         if prefix_action == Some(crate::keymap::ui::Action::Cancel)
             && (!self.pending.is_empty() || self.count.is_some())
         {
+            let runs = self.pending.is_empty() && context.escape_runs_after_count();
             self.pending.clear();
             self.count = None;
             self.count_keys.clear();
-            return Ok(GrammarOutput::one(EditorIntent::Notice(
-                GrammarNotice::SequenceCancelled,
-            )));
+            if !runs {
+                return Ok(GrammarOutput::one(EditorIntent::Notice(
+                    GrammarNotice::SequenceCancelled,
+                )));
+            }
         }
         if prefix_action == Some(crate::keymap::ui::Action::Back) && !self.pending.is_empty() {
             self.pending.pop();

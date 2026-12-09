@@ -129,8 +129,12 @@ fn a_register_goes_with_the_command_it_was_chosen_for() {
         let mut app = editor(&preset, "");
         let vim = preset.name == "vim";
         let cases = (normal.iter().map(|case| (case, preset.delete)))
-            // `d` deletes a selection in both presets.
-            .chain(selecting.iter().map(|case| (case, "d")))
+            // `d` deletes a selection in both presets. Vim's Escape after a
+            // count leaves Visual.
+            .chain(selecting.iter().map(|case| {
+                let left = case.0 == "v \" a 3 Esc";
+                (case, if left { preset.delete } else { "d" })
+            }))
             .chain(
                 operator
                     .iter()
