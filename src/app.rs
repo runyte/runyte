@@ -766,6 +766,19 @@ impl Pane {
         self.selection_revision = self.selection_revision.wrapping_add(1);
     }
 
+    /// Replaces a selection whose extent alone changes. The carets stay, so
+    /// vertical motions still return to their column.
+    fn replace_selection_extent(&mut self, selection: Selection) {
+        let previous = self.selection_revision;
+        self.replace_selection(selection);
+        let revision = self.selection_revision;
+        if let Some(goals) = self.vertical_goals.as_mut()
+            && goals.selection_revision == previous
+        {
+            goals.selection_revision = revision;
+        }
+    }
+
     /// View coordinate of the primary caret.
     pub fn cursor(&self, buffer: &Buffer) -> Position {
         buffer.position_of(self.head())

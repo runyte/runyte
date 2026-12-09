@@ -191,9 +191,14 @@ impl App {
             return;
         }
         if self.visual_block.is_some() {
-            let restore = self.valid_block().map(|state| (state.anchor, state.head));
+            let restore = self.valid_block().map(|state| {
+                let head = state.rectangle.head.column;
+                let distance = state.desired.saturating_sub(head);
+                let distance = (!state.rectangle.to_end).then_some(distance);
+                (state.anchor, state.head, distance)
+            });
             self.visual_block = None;
-            if let Some((anchor, head)) = restore {
+            if let Some((anchor, head, distance)) = restore {
                 let buffer = self.active_buffer();
                 let text = buffer.text();
                 // A corner on a short row's end becomes that row's last
@@ -212,11 +217,14 @@ impl App {
                     .replace_selection(Selection::single(range));
                 self.active_mut()
                     .mark_selection_semantics(SelectionSemantics::Runyte);
+                let from = head.min(self.active_buffer().len_chars());
+                self.keep_vertical_goal_distance(range.head, from, distance);
             }
         }
     }
 
-    /// A new rectangle from the primary range's inclusive endpoints.
+    /// A new rectangle from the primary range's inclusive endpoints. Vertical
+    /// motions go on to the column they kept, or to row ends after `$`.
     fn begin_block(&mut self) {
         let range = self.active().selection.primary();
         let (anchor, head) =
@@ -243,6 +251,7 @@ impl App {
                 return;
             }
         };
+        let distance = self.vertical_goal_distance(range.head);
         self.install_block(BlockState {
             pane: self.active_pane,
             buffer: self.active().buffer,
@@ -253,9 +262,9 @@ impl App {
             rectangle: Rectangle {
                 anchor: anchor_corner,
                 head: head_corner,
-                to_end: false,
+                to_end: distance.is_none(),
             },
-            desired: head_corner.column,
+            desired: head_corner.column + distance.unwrap_or(0),
         });
     }
 

@@ -1090,14 +1090,43 @@ impl App {
         let kept = self.kept_vertical_goals();
         match kept.binary_search_by_key(&head, |(head, _)| *head) {
             Ok(index) => kept[index].1,
-            Err(_) => VerticalGoal::Column(super::movement::vertical_column(
-                self.active_buffer(),
-                head,
-                self.active().wrap_width.max(1),
-                self.active_indentation().tab_width,
-                self.pane_soft_wrap(self.active_pane),
-            )),
+            Err(_) => VerticalGoal::Column(self.vertical_column(head)),
         }
+    }
+
+    /// The column `head` is in, as vertical motions count it.
+    fn vertical_column(&self, head: Offset) -> usize {
+        super::movement::vertical_column(
+            self.active_buffer(),
+            head,
+            self.active().wrap_width.max(1),
+            self.active_indentation().tab_width,
+            self.pane_soft_wrap(self.active_pane),
+        )
+    }
+
+    /// How far right of `head` a vertical motion from it would go in a longer
+    /// row. `None` is the row's end.
+    pub(super) fn vertical_goal_distance(&self, head: Offset) -> Option<usize> {
+        match self.vertical_goal(head) {
+            VerticalGoal::RowEnd => None,
+            VerticalGoal::Column(column) => Some(column.saturating_sub(self.vertical_column(head))),
+        }
+    }
+
+    /// Makes the next vertical motions from the caret at `head` go that far
+    /// right of `from`.
+    pub(super) fn keep_vertical_goal_distance(
+        &mut self,
+        head: Offset,
+        from: Offset,
+        distance: Option<usize>,
+    ) {
+        let goal = match distance {
+            Some(distance) => VerticalGoal::Column(self.vertical_column(from) + distance),
+            None => VerticalGoal::RowEnd,
+        };
+        self.keep_vertical_goals(vec![(head, goal)]);
     }
 
     /// The column in `row` that the vertical motion goes to from `head`, in
@@ -1188,7 +1217,8 @@ impl App {
 
     /// The count of Vim's `v` and `V`: extends each selection by one less
     /// characters than the count, or in a linewise mode rows, so a caret
-    /// becomes as many as the count. It stops at the row's or the text's end.
+    /// becomes as many as the count. It stops at the row's or the text's end,
+    /// and rows keep the column of the vertical motions.
     pub(super) fn extend_by_count(&mut self, count: usize) {
         if count <= 1 || !self.text_selection_surface() {
             return;
@@ -1197,33 +1227,40 @@ impl App {
         let rows = self.mode_forces_linewise_extent();
         let folds = self.resolved_folds(self.active_pane);
         let last_row = self.last_caret_row(buffer);
+        let mut goals = Vec::new();
         let selection = self.active().selection.transform(|range| {
-            let start = buffer.position_of(range.head);
+            let start = buffer.offset_to_row(range.head);
             let mut head = range.head;
-            let mut row = start.row;
-            for _ in 1..count {
-                let next = if rows {
-                    row = next_visible_row(&folds, row, last_row.max(start.row));
-                    buffer.clamp_offset(
-                        buffer.offset_of(Position::new(row, start.col.min(buffer.line_len(row)))),
-                        false,
-                    )
-                } else {
-                    let next = buffer.next_grapheme(head);
-                    if next < buffer.row_end_offset(row, true) {
-                        next
-                    } else {
-                        head
+            if rows {
+                let mut row = start;
+                for _ in 1..count {
+                    let next = next_visible_row(&folds, row, last_row.max(start));
+                    if next == row {
+                        break;
                     }
-                };
-                if next == head {
-                    break;
+                    row = next;
                 }
-                head = next;
+                let column = self.vertical_goal_column(head, row);
+                head = buffer.clamp_offset(buffer.offset_of(Position::new(row, column)), false);
+                goals.push((head, self.vertical_goal(range.head)));
+            } else {
+                for _ in 1..count {
+                    let next = buffer.next_grapheme(head);
+                    if next == head || next >= buffer.row_end_offset(start, true) {
+                        break;
+                    }
+                    head = next;
+                }
             }
             range.extend_to(head)
         });
         self.active_mut().replace_selection(selection);
+        if rows {
+            self.keep_vertical_goals(goals);
+        } else {
+            // A block takes its column from where the count led.
+            self.visual_block = None;
+        }
         self.reveal_active_selection_from_folds();
     }
 

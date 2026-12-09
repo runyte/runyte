@@ -12969,6 +12969,178 @@ const GOAL_CASES: &[CursorCase] = &[
     ),
 ];
 
+/// Vim's results. Whole rows and a block keep the column too.
+const VISUAL_GOAL_CASES: &[CursorCase] = &[
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ V j j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 9),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "2 j 5 l V k k y",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 9),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V 2 j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l v j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j v j d",
+        "abcdeghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j j Esc k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 2 V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 2 V Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 V Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (3, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j Ctrl-v j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j Ctrl-v j d",
+        "abcdefgh\n\nghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ Ctrl-v j j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 9),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j Ctrl-v j d",
+        "abcdefgh\n\n\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l v j Ctrl-v j d",
+        "abcdegh\na\nabcdeghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j Ctrl-v j d",
+        "abcdegh\na\nabcdeghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j v Ctrl-v j d",
+        "abcdefgh\n\nghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l Ctrl-v j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l Ctrl-v j v j d",
+        "abcdeghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l Ctrl-v j Esc j x",
+        "abcdefgh\na\nbcdefghij\nabcdefghijkl\n",
+        (2, 0),
+    ),
+    (
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        5,
+        "V j j Esc",
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        (2, 3),
+    ),
+    (
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        5,
+        "j Ctrl-v j Esc",
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        (2, 3),
+    ),
+];
+
 fn check_cursor_cases(cases: &[CursorCase]) {
     let mut failures = Vec::new();
     for &(text, start, keys, expected, cursor) in cases {
@@ -13084,6 +13256,7 @@ fn word_objects_keep_indentation() {
 #[test]
 fn vertical_motions_keep_their_column_across_counted_commands() {
     check_cursor_cases(GOAL_CASES);
+    check_cursor_cases(VISUAL_GOAL_CASES);
 }
 
 /// The largest count stops at the text's edge instead of running on there.
