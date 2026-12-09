@@ -12969,7 +12969,7 @@ const GOAL_CASES: &[CursorCase] = &[
     ),
 ];
 
-/// Vim's results. Whole rows and a block keep the column too.
+/// Vim's results. Visual whole rows keep the column too.
 const VISUAL_GOAL_CASES: &[CursorCase] = &[
     (
         "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
@@ -13058,69 +13058,6 @@ const VISUAL_GOAL_CASES: &[CursorCase] = &[
     (
         "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
         0,
-        "5 l j Ctrl-v j Esc",
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        (2, 5),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l j Ctrl-v j d",
-        "abcdefgh\n\nghij\nabcdefghijkl\n",
-        (1, 0),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "$ Ctrl-v j j Esc",
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        (2, 9),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "$ j Ctrl-v j d",
-        "abcdefgh\n\n\nabcdefghijkl\n",
-        (1, 0),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l v j Ctrl-v j d",
-        "abcdegh\na\nabcdeghij\nabcdefghijkl\n",
-        (0, 5),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l V j Ctrl-v j d",
-        "abcdegh\na\nabcdeghij\nabcdefghijkl\n",
-        (0, 5),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l j v Ctrl-v j d",
-        "abcdefgh\n\nghij\nabcdefghijkl\n",
-        (1, 0),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l Ctrl-v j V j Esc",
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        (2, 5),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
-        "5 l Ctrl-v j v j d",
-        "abcdeghij\nabcdefghijkl\n",
-        (0, 5),
-    ),
-    (
-        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
-        0,
         "5 l Ctrl-v j Esc j x",
         "abcdefgh\na\nbcdefghij\nabcdefghijkl\n",
         (2, 0),
@@ -13129,13 +13066,6 @@ const VISUAL_GOAL_CASES: &[CursorCase] = &[
         "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
         5,
         "V j j Esc",
-        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
-        (2, 3),
-    ),
-    (
-        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
-        5,
-        "j Ctrl-v j Esc",
         "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
         (2, 3),
     ),
@@ -13254,6 +13184,75 @@ fn word_objects_keep_indentation() {
 fn vertical_motions_keep_their_column_across_counted_commands() {
     check_cursor_cases(GOAL_CASES);
     check_cursor_cases(VISUAL_GOAL_CASES);
+}
+
+/// `Ctrl-v` starts a block from the cursor's own column, not the one vertical
+/// motions kept or the row ends after `$`. Vim carries those in; a block that
+/// did would take more text than Vim's after `o` and across tabs.
+#[test]
+fn a_block_starts_from_the_cursors_own_column() {
+    let rows = "abcdefgh\na\nabcdefghij\nabcdefghijkl\n";
+    let mut failures = Vec::new();
+    for (text, start, keys, expected) in [
+        (
+            "abcdefgh\nabcd\nabcdefghij\nabcdefghijkl\n",
+            9,
+            "$ Ctrl-v o j x",
+            "abcdefgh\nabc\nabcefghij\nabcdefghijkl\n",
+        ),
+        (
+            "abcdefghijklmnopqrst\n\tx\nabcdefghijklmnopqrst\n",
+            0,
+            "5 l j Ctrl-v j d",
+            "abcdefghijklmnopqrst\n\t\nabcdfghijklmnopqrst\n",
+        ),
+        (
+            rows,
+            0,
+            "5 l j Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (
+            rows,
+            0,
+            "5 l j v Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (rows, 0, "5 l v j Ctrl-v j d", "gh\n\nghij\nabcdefghijkl\n"),
+        (rows, 0, "5 l V j Ctrl-v j d", "gh\n\nghij\nabcdefghijkl\n"),
+        (
+            rows,
+            0,
+            "$ j Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (
+            rows,
+            0,
+            "$ Ctrl-v j j d",
+            "abcdefg\na\nabcdefgij\nabcdefghijkl\n",
+        ),
+        // A `v` or `V` after the block goes on from its cursor too.
+        (
+            rows,
+            0,
+            "5 l Ctrl-v j v j d",
+            "abcdebcdefghij\nabcdefghijkl\n",
+        ),
+    ] {
+        let mut config = config();
+        config.editor.soft_wrap = false;
+        config.editor.tab_width = 4;
+        let (_root, mut editor) = editor_with(config, text, start);
+        press(&mut editor, keys);
+        if editor.active_text() != expected {
+            failures.push(format!(
+                "{keys:?} in {text:?} gave {:?}",
+                editor.active_text()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
 /// The largest count stops at the text's edge instead of running on there.

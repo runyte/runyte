@@ -1090,43 +1090,14 @@ impl App {
         let kept = self.kept_vertical_goals();
         match kept.binary_search_by_key(&head, |(head, _)| *head) {
             Ok(index) => kept[index].1,
-            Err(_) => VerticalGoal::Column(self.vertical_column(head)),
+            Err(_) => VerticalGoal::Column(super::movement::vertical_column(
+                self.active_buffer(),
+                head,
+                self.active().wrap_width.max(1),
+                self.active_indentation().tab_width,
+                self.pane_soft_wrap(self.active_pane),
+            )),
         }
-    }
-
-    /// The column `head` is in, as vertical motions count it.
-    fn vertical_column(&self, head: Offset) -> usize {
-        super::movement::vertical_column(
-            self.active_buffer(),
-            head,
-            self.active().wrap_width.max(1),
-            self.active_indentation().tab_width,
-            self.pane_soft_wrap(self.active_pane),
-        )
-    }
-
-    /// How far right of `head` a vertical motion from it would go in a longer
-    /// row. `None` is the row's end.
-    pub(super) fn vertical_goal_distance(&self, head: Offset) -> Option<usize> {
-        match self.vertical_goal(head) {
-            VerticalGoal::RowEnd => None,
-            VerticalGoal::Column(column) => Some(column.saturating_sub(self.vertical_column(head))),
-        }
-    }
-
-    /// Makes the next vertical motions from the caret at `head` go that far
-    /// right of `from`.
-    pub(super) fn keep_vertical_goal_distance(
-        &mut self,
-        head: Offset,
-        from: Offset,
-        distance: Option<usize>,
-    ) {
-        let goal = match distance {
-            Some(distance) => VerticalGoal::Column(self.vertical_column(from) + distance),
-            None => VerticalGoal::RowEnd,
-        };
-        self.keep_vertical_goals(vec![(head, goal)]);
     }
 
     /// The column in `row` that the vertical motion goes to from `head`, in
@@ -1257,9 +1228,6 @@ impl App {
         self.active_mut().replace_selection(selection);
         if rows {
             self.keep_vertical_goals(goals);
-        } else {
-            // A block takes its column from where the count led.
-            self.visual_block = None;
         }
         self.reveal_active_selection_from_folds();
     }

@@ -240,6 +240,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **A count on a text object stays small.** On `iw`, `aw`, `iW` and `aW` it stops
   at the row's end, where Vim goes on to the next row. `it` and `at` take a count as
   in Vim. The other objects ignore it.
+- **A block starts from the cursor's own column.** `Ctrl-v` does not carry in the
+  column `j` and `k` would return to, or row ends after `$`, so the block does not
+  widen to them on a longer row.
 - **A count on `v`, `V` or `Ctrl-v` is always a number** of characters, rows or
   columns. Vim multiplies the size of the last Visual area.
 - **Yanking nothing keeps the register.** `yh` or `y0` at a row's first column,
