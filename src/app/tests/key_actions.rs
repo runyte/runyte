@@ -3433,3 +3433,26 @@ fn line_character_find_repeat_preserves_legacy_cross_line_till_endpoints() {
     app.repeat_character_find(false, 1);
     assert_eq!(app.active().selection.primary(), Range::point(3));
 }
+
+/// `extend-by-count` extends by one less than its count, in a mode that does
+/// not extend too.
+#[test]
+fn extend_by_count_extends_a_caret_or_a_selection_in_any_mode() {
+    for mode in [Mode::Normal, Mode::Select] {
+        let mut app = configured(
+            "bind:\n  normal:\n    F6: extend-by-count\n  select:\n    F6: extend-by-count\n",
+        );
+        seed(&mut app, "abcdefg\nhi");
+        app.set_editing_role(mode);
+        for expected in [
+            Range::new(0, 2),
+            Range::new(0, 4),
+            Range::new(0, 6),
+            Range::new(0, 6),
+        ] {
+            press(&mut app, '3');
+            key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+            assert_eq!(app.active().selection.primary(), expected, "{mode:?}");
+        }
+    }
+}

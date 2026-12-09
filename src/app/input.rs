@@ -5040,6 +5040,7 @@ impl App {
             Command::MoveLineEndDown => self.move_line_end_down(count),
             Command::MoveFirstNonWhitespace => self.motion(Motion::FirstNonWhitespace),
             Command::MoveFirstNonBlank => self.motion(Motion::FirstNonBlank),
+            Command::MoveFirstNonBlankDown => self.move_first_non_blank_down(count),
             Command::MoveToPastedText => self.move_to_pasted_text(),
             Command::GotoCountedLine => self.goto_counted_line(address),
             Command::ExtendByCount => self.extend_by_count(count),
@@ -5329,16 +5330,22 @@ impl App {
             Command::SelectInsideTag => self.select_tag_object(TextObjectPart::Inside, count),
             Command::SelectAroundTag => self.select_tag_object(TextObjectPart::Around, count),
             Command::SelectInsideWord => {
-                self.select_word_object(false, TextObjectPart::Inside, count)
+                self.select_word_object(false, TextObjectPart::Inside, count, false)
             }
             Command::SelectAroundWord => {
-                self.select_word_object(false, TextObjectPart::Around, count)
+                self.select_word_object(false, TextObjectPart::Around, count, false)
+            }
+            Command::SelectAroundWordKeepIndent => {
+                self.select_word_object(false, TextObjectPart::Around, count, true)
             }
             Command::SelectInsideLongWord => {
-                self.select_word_object(true, TextObjectPart::Inside, count)
+                self.select_word_object(true, TextObjectPart::Inside, count, false)
             }
             Command::SelectAroundLongWord => {
-                self.select_word_object(true, TextObjectPart::Around, count)
+                self.select_word_object(true, TextObjectPart::Around, count, false)
+            }
+            Command::SelectAroundLongWordKeepIndent => {
+                self.select_word_object(true, TextObjectPart::Around, count, true)
             }
             Command::SelectInsideParagraph => self.select_paragraph(TextObjectPart::Inside),
             Command::SelectAroundParagraph => self.select_paragraph(TextObjectPart::Around),
@@ -7201,6 +7208,7 @@ impl App {
                 | EditorCommand::SelectLinesDownForOperator
                 | EditorCommand::SelectLinesUpForOperator
                 | EditorCommand::MoveLineEndDown
+                | EditorCommand::MoveFirstNonBlankDown
                 | EditorCommand::JoinLinesDown
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
@@ -7225,6 +7233,8 @@ impl App {
                 | EditorCommand::PasteAfter
                 | EditorCommand::SelectInsideWord
                 | EditorCommand::SelectAroundWord
+                | EditorCommand::SelectAroundWordKeepIndent
+                | EditorCommand::SelectAroundLongWordKeepIndent
                 | EditorCommand::SelectInsideLongWord
                 | EditorCommand::SelectAroundLongWord
                 | EditorCommand::ExtendByCount
@@ -7248,8 +7258,18 @@ impl App {
         } else {
             execution.repetitions()
         };
+        let mut state = (repetitions > 1)
+            .then(|| self.repeated_motion_state(command))
+            .flatten();
         for _ in 0..repetitions {
             self.execute_editor_command(command)?;
+            if state.is_some() {
+                let next = self.repeated_motion_state(command);
+                if state == next {
+                    break;
+                }
+                state = next;
+            }
             if self.atomic_program_replay
                 && (self.status_error
                     || self.sequence_halted
@@ -7269,6 +7289,66 @@ impl App {
             self.defer_macro_command(invocation, deferred);
         }
         Ok(())
+    }
+
+    /// Everything a repeated motion, undo or redo acts on. A repetition that
+    /// leaves it as it was would do so however often it ran.
+    fn repeated_motion_state(&self, command: EditorCommand) -> Option<impl PartialEq + use<>> {
+        let repeats = matches!(
+            command,
+            EditorCommand::Undo
+                | EditorCommand::Redo
+                | EditorCommand::MoveLeft
+                | EditorCommand::MoveRight
+                | EditorCommand::MoveUp
+                | EditorCommand::MoveDown
+                | EditorCommand::MoveLeftOnLine
+                | EditorCommand::MoveRightOnLine
+                | EditorCommand::MoveWordForward
+                | EditorCommand::MoveWordBackward
+                | EditorCommand::MoveWordEnd
+                | EditorCommand::MoveWordEndBackward
+                | EditorCommand::MoveWordEndForward
+                | EditorCommand::MoveLongWordForward
+                | EditorCommand::MoveLongWordBackward
+                | EditorCommand::MoveLongWordEnd
+                | EditorCommand::MoveLongWordEndBackward
+                | EditorCommand::MoveLongWordEndForward
+                | EditorCommand::MoveWordOrEmptyRowForward
+                | EditorCommand::MoveWordOrEmptyRowBackward
+                | EditorCommand::MoveLongWordOrEmptyRowForward
+                | EditorCommand::MoveLongWordOrEmptyRowBackward
+                | EditorCommand::GotoNextParagraph
+                | EditorCommand::GotoPreviousParagraph
+                | EditorCommand::GotoNextParagraphBoundary
+                | EditorCommand::GotoPreviousParagraphBoundary
+                | EditorCommand::PageUp
+                | EditorCommand::PageDown
+                | EditorCommand::HalfPageUp
+                | EditorCommand::HalfPageDown
+        );
+        let review = self
+            .active_terminal()
+            .and_then(|id| self.terminals.get(id)?.review_selection_state())
+            .map(|(_, selection)| selection.clone());
+        if !repeats
+            || self.block_corner().is_some()
+            || (review.is_none() && !self.text_selection_surface())
+        {
+            return None;
+        }
+        let pane = self.active();
+        Some((
+            review,
+            (
+                self.active_pane,
+                pane.buffer,
+                pane.scroll_row,
+                pane.scroll_wrap,
+            ),
+            self.active_buffer().revision(),
+            pane.selection.clone(),
+        ))
     }
 
     fn defer_replayed_character_repetitions(

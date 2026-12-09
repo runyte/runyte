@@ -1113,14 +1113,14 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             .iter()
             .filter(|exposure| **exposure == CommandExposure::ConfigurableOnly)
             .count(),
-        94
+        97
     );
     assert_eq!(
         exposures
             .iter()
             .filter(|exposure| **exposure == CommandExposure::Bound)
             .count(),
-        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 165
+        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 168
     );
 
     for spec in COMMANDS {

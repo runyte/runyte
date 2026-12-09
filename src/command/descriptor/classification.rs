@@ -39,6 +39,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MoveLineEndDown
         | C::MoveFirstNonWhitespace
         | C::MoveFirstNonBlank
+        | C::MoveFirstNonBlankDown
         | C::MoveToPastedText
         | C::GotoCountedLine
         | C::ExtendByCount
@@ -413,6 +414,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::SelectInsideBackticks
         | C::SelectInsideWord
         | C::SelectAroundWord
+        | C::SelectAroundWordKeepIndent
+        | C::SelectAroundLongWordKeepIndent
         | C::SelectInsideLongWord
         | C::SelectAroundLongWord
         | C::SelectAroundClosestDelimiter

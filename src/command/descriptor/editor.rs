@@ -93,7 +93,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
-        C::MoveLineEndDown => ActionPolicy {
+        C::MoveLineEndDown | C::MoveFirstNonBlankDown => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Interpret,
@@ -612,6 +612,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         },
         C::SelectInsideWord
         | C::SelectAroundWord
+        | C::SelectAroundWordKeepIndent
+        | C::SelectAroundLongWordKeepIndent
         | C::SelectInsideLongWord
         | C::SelectAroundLongWord
         | C::ExtendByCount

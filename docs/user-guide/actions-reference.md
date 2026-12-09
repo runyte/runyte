@@ -179,17 +179,26 @@ and the caret goes to where the last line was joined. They supply the Vim
 preset's `$`, `D`, `C` and `J`.
 
 `move-first-non-blank` goes to the line's first character that is not whitespace,
-or to its last character when there is none. `move-to-pasted-text`, right after
-a paste, goes to where Vim's `p` leaves the cursor: the first non-blank character
-of pasted lines, the last character of text pasted within a line, and the first
-character of other text. They supply the Vim preset's cursor positions after
-`dd`, `>>` and `p`.
+or where there is none to the line's last character. `move-first-non-whitespace`
+differs only there: it goes to the line's start. With a count
+`move-first-non-blank-down` goes to a line below, as `move-line-end-down` does.
+`move-to-pasted-text`, right after a paste, goes to where Vim's `p` leaves the
+cursor: the first non-blank character of pasted lines, the last character of text
+pasted within a line, and the first character of other text. They supply the Vim preset's
+`^` and its cursor positions after `dd`, `>>`, `gUU` and `p`.
 
-`extend-by-count` extends each selection to as many characters as the count, or in
-a linewise mode to as many lines, and stops at the line's or the text's end.
-`goto-counted-line` goes to the line the count names, in the same column. Neither
-does anything without a count. They supply the count of the Vim preset's `v`, `V`
-and `Ctrl-v`, and of `zz`, `zt` and `zb`.
+`extend-by-count` moves the head of each selection forward by one less than the
+count: characters of its line, or lines in a linewise mode. A cursor becomes a
+selection as long as the count, a longer selection grows by one less, and the line's
+or the text's end stops it. It extends in every mode. `goto-counted-line` goes to
+the line the count names, in the same column. Unless the mode extends selections,
+it keeps only the primary cursor. Neither does anything without a count. They supply
+the count of the Vim preset's `v`, `V` and `Ctrl-v`, and of `zz`, `zt` and `zb`.
+
+`select-around-word-keep-indent` and `select-around-long-word-keep-indent` select as
+`select-around-word` and `select-around-long-word` do, but leave the whitespace a
+line starts with, unless the cursor is in it. They supply the Vim preset's `aw` and
+`aW`.
 
 `move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
 and `l` do, stopping at the row's first and last character; a count that goes
@@ -473,9 +482,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `move-line-end` | normal, select, insert, replace | — | — | yes | — | any | Move to line end |
 | `move-line-end-down` | normal, select | address or extent | — | yes | — | any | Move to line end, or with a count to the end of a line below |
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
-| `move-first-non-blank` | normal, select | — | — | yes | — | any | Move to the line's first non-blank character, or its last character |
-| `goto-counted-line` | normal, select | address or extent | — | yes | — | any | Go to the line the count names, in the same column |
-| `extend-by-count` | normal, select | address or extent | — | yes | — | any | Extend to as many characters or lines as the count |
+| `move-first-non-blank` | normal, select | — | — | yes | — | any | As move-first-non-whitespace, but on a line of only blanks move to the last one |
+| `move-first-non-blank-down` | normal, select | address or extent | — | yes | — | any | Move as move-first-non-blank, or with a count in a line below |
+| `goto-counted-line` | normal, select | address or extent | — | yes | — | any | Go to the line the count names, in the same column, with one cursor |
+| `extend-by-count` | normal, select | address or extent | — | — | — | any | Extend each selection by one less than the count: characters, or lines in a linewise mode |
 | `move-to-pasted-text` | normal, select | — | — | — | — | any | Move to the text the last paste put in |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
@@ -569,8 +579,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-lines-for-delete` | normal, select | — | — | — | — | any | Take whole lines for a delete over several that leaves only blanks on them |
 | `select-inside-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor |
 | `select-around-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor and the space beside it |
+| `select-around-word-keep-indent` | normal, select | address or extent | — | — | — | any | Select the word under the cursor and the space beside it, but no indentation |
 | `select-inside-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor |
 | `select-around-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor and the space beside it |
+| `select-around-long-word-keep-indent` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor and the space beside it, but no indentation |
 | `select-inside-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines |
 | `select-around-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines and the blank lines beside them |
 | `select-around-closest-delimiter` | normal, select | — | — | — | — | any | Select around the closest delimiter pair |
@@ -1156,8 +1168,9 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-line-end-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-blank` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-first-non-blank-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Go to the start of the captured line the count names; directory-tree: Do nothing | atomic operation |
-| `extend-by-count` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing | atomic operation |
+| `extend-by-count` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing | atomic operation |
 | `move-to-pasted-text` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
@@ -1302,8 +1315,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-lines-for-delete` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-word-keep-indent` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-long-word-keep-indent` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-closest-delimiter` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |

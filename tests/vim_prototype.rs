@@ -12372,6 +12372,94 @@ const COUNT_CASES: &[CursorCase] = &[
     ("abc\nd\n", 0, "9 9 9 9 9 9 \" a 2 x x", "\nd\n", (0, 0)),
 ];
 
+/// Vim's results. A doubled case change, and what comes after one that fails.
+const COUNTED_CASE_CASES: &[CursorCase] = &[
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U d b",
+        "one\n  two ree four\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U d w",
+        "one\n  two thfour\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g u u d b",
+        "one\n  two ree four\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g ~ ~ x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "g U U x",
+        "one\n  WO THREE FOUR\n",
+        (1, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "3 g U g U x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g U U",
+        "ONE\n  TWO THREE FOUR\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g U g U",
+        "ONE\n  TWO THREE FOUR\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g u u x",
+        "on\n  two three four\n",
+        (0, 1),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "9 g ~ ~ x",
+        "ON\n  TWO THREE FOUR\n",
+        (0, 1),
+    ),
+    (
+        "one\n  two three four\n",
+        4,
+        "g U U",
+        "one\n  TWO THREE FOUR\n",
+        (1, 0),
+    ),
+];
+
 /// Vim's results. Escape in Visual.
 const ESCAPE_CASES: &[CursorCase] = &[
     (
@@ -12453,6 +12541,199 @@ const ESCAPE_CASES: &[CursorCase] = &[
     ),
 ];
 
+/// Vim's results. `aw` and `^` in and after indentation.
+const INDENT_CASES: &[CursorCase] = &[
+    ("\tthree four\n", 3, "2 d a w", "\t\n", (0, 0)),
+    ("\tthree four\n", 3, "d a w", "\tfour\n", (0, 1)),
+    ("\tthree four\n", 3, "c 2 a w Z Esc", "\tZ\n", (0, 1)),
+    ("\tthree four\n", 3, "v 2 a w d", "\t\n", (0, 0)),
+    ("\tthree four\n", 3, "2 d a W", "\t\n", (0, 0)),
+    ("x\n  one two\n", 4, "2 d a w", "x\n  \n", (1, 1)),
+    ("x\n  one two\n", 4, "d a w", "x\n  two\n", (1, 2)),
+    ("x\n  one two\n", 4, "c 2 a w Z Esc", "x\n  Z\n", (1, 2)),
+    ("x\n  one two\n", 4, "v 2 a w d", "x\n  \n", (1, 1)),
+    ("x\n  one two\n", 4, "2 d a W", "x\n  \n", (1, 1)),
+    ("  one\n", 3, "d a w", "  \n", (0, 1)),
+    ("  one\n", 3, "c a w Z Esc", "  Z\n", (0, 2)),
+    ("  one\n", 3, "v a w d", "  \n", (0, 1)),
+    ("  one\n", 3, "y a w P", "  oneone\n", (0, 4)),
+    ("  one\n", 3, "d a W", "  \n", (0, 1)),
+    (" one two\n", 0, "d a w", " two\n", (0, 0)),
+    ("x one\n", 3, "d a w", "x\n", (0, 0)),
+    ("a\n   \nb\n", 3, "^", "a\n   \nb\n", (1, 2)),
+    ("a\n   \nb\n", 3, "d ^", "a\n  \nb\n", (1, 1)),
+    ("a\n   \nb\n", 3, "v ^ d", "a\n \nb\n", (1, 0)),
+    ("a\n   \nb\n", 3, "c ^ X Esc", "a\n X \nb\n", (1, 1)),
+    ("  ab\n", 3, "^", "  ab\n", (0, 2)),
+    ("  ab\n", 3, "d ^", "  b\n", (0, 2)),
+    ("  ab\n", 3, "2 ^ x", "  b\n", (0, 2)),
+];
+
+/// Vim's results. The column vertical motions keep, after `zz` and for `yk`.
+const GOAL_CASES: &[CursorCase] = &[
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ 3 z z j x",
+        "abcdefgh\na\nabcdefghij\nabcdefghijk\n",
+        (3, 10),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 2 z z j x",
+        "abcdefgh\na\nabcdeghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ 2 z z",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 z z x",
+        "abcdefgh\na\nbcdefghij\nabcdefghijkl\n",
+        (2, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 z z j x",
+        "abcdefgh\na\nabcdefghij\nabcdeghijkl\n",
+        (3, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j y k x",
+        "abcdefg\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 6),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j y k x",
+        "abcdegh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j j y k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j j y 2 k x",
+        "abcdegh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j j g U k x",
+        "abcdefgh\n\nABCDEFGHIJ\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 3 z t k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "g U k",
+        "\tX\n日本語 DEF\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "g U k",
+        "\tx\n日本語 DEF\nABC\tDEF\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 3),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "g U k",
+        "\tx\n日本語 DEF\nABC\tDEF\n\t\tab\n",
+        (1, 3),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (2, 4),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "g U k",
+        "\tx\n日本語 def\nABC\tDEF\n\t\tAB\n",
+        (2, 4),
+    ),
+];
+
 fn check_cursor_cases(cases: &[CursorCase]) {
     let mut failures = Vec::new();
     for &(text, start, keys, expected, cursor) in cases {
@@ -12510,8 +12791,38 @@ fn a_count_on_visual_block_is_its_width() {
 }
 
 #[test]
+fn a_doubled_case_change_starts_where_vims_does_and_fails_cleanly() {
+    check_cursor_cases(COUNTED_CASE_CASES);
+}
+
+#[test]
 fn escape_after_a_count_leaves_visual() {
     check_cursor_cases(ESCAPE_CASES);
+}
+
+#[test]
+fn word_objects_keep_indentation() {
+    check_cursor_cases(INDENT_CASES);
+}
+
+#[test]
+fn vertical_motions_keep_their_column_across_counted_commands() {
+    check_cursor_cases(GOAL_CASES);
+}
+
+/// The largest count stops at the text's edge instead of running on there.
+#[test]
+fn a_huge_count_on_a_motion_stops_at_the_edge() {
+    let started = std::time::Instant::now();
+    for motion in [
+        "l", "h", "j", "k", "w", "b", "e", "}", "{", "Ctrl-d", "Ctrl-u", "u", "Ctrl-r",
+    ] {
+        for prefix in ["", "d ", "v "] {
+            let (_root, mut editor) = editor("one two\n\nthree four\n", 0);
+            press(&mut editor, &format!("{prefix}9 9 9 9 9 9 {motion}"));
+        }
+    }
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
 
 /// With a count these go to that row first, in the same column.

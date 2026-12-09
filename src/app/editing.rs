@@ -704,15 +704,30 @@ impl App {
 
     /// Moves to the end of the row, or with a count to the end of the row
     /// that many rows down, this one included. Vertical motions after it stay
-    /// at row ends. A caret on the last row cannot go down: it stays, or is
-    /// dropped when the motion would extend it. When no caret can go down, the
-    /// motion fails, as in Vim.
+    /// at row ends.
     pub(super) fn move_line_end_down(&mut self, count: usize) {
         if count <= 1 {
             self.motion(Motion::LineEnd);
-            self.keep_row_ends();
+        } else if !self.move_rows_down(count, |buffer, row| buffer.row_end_offset(row, false)) {
             return;
         }
+        self.keep_row_ends();
+    }
+
+    /// Vim's `_`: as `move_line_end_down`, to the row's first non-blank.
+    pub(super) fn move_first_non_blank_down(&mut self, count: usize) {
+        if count <= 1 {
+            self.motion(Motion::FirstNonBlank);
+        } else {
+            self.move_rows_down(count, super::movement::first_non_blank);
+        }
+    }
+
+    /// Moves to the place `at` names in the row a count of rows down, this one
+    /// included. A caret on the last row cannot go down: it stays, or is
+    /// dropped when the motion would extend it. When no caret can go down, the
+    /// motion fails, as in Vim.
+    fn move_rows_down(&mut self, count: usize, at: impl Fn(&Buffer, usize) -> Offset) -> bool {
         self.counted_insert = None;
         let extend = self.motion_extends();
         let buffer = self.active_buffer();
@@ -736,7 +751,7 @@ impl App {
                     }
                     target = next;
                 }
-                let head = buffer.row_end_offset(target, false);
+                let head = at(buffer, target);
                 ranges.push(if extend {
                     range.extend_to(head)
                 } else {
@@ -752,13 +767,13 @@ impl App {
         }
         if !moved {
             self.fail_without_row(false);
-            return;
+            return false;
         }
         let pane = self.active_mut();
         pane.preserve_scroll = false;
         pane.replace_selection(Selection::new(ranges, primary));
-        self.keep_row_ends();
         self.reveal_active_selection_from_folds();
+        true
     }
 
     /// Vim's rule for a characterwise delete over several rows: when it starts
@@ -967,15 +982,6 @@ impl App {
                 | Motion::HalfPageUp
                 | Motion::HalfPageDown
         );
-        let kept = self.panes[&pane_id]
-            .vertical_goals
-            .as_ref()
-            .filter(|kept| {
-                vertical
-                    && kept.buffer_revision == buffer.revision()
-                    && kept.selection_revision == self.panes[&pane_id].selection_revision
-            })
-            .map_or(&[][..], |kept| &kept.goals);
         let column = |offset| {
             super::movement::vertical_column(buffer, offset, wrap_width, tab_width, soft_wrap)
         };
@@ -999,12 +1005,7 @@ impl App {
         let selection = self.panes[&pane_id].selection.transform(|range| {
             let last_row = last_caret_row.max(buffer.offset_to_row(range.to()));
             let head = if vertical {
-                let goal = kept
-                    .binary_search_by_key(&range.head, |(head, _)| *head)
-                    .map_or_else(
-                        |_| VerticalGoal::Column(column(range.head)),
-                        |index| kept[index].1,
-                    );
+                let goal = self.vertical_goal(range.head);
                 let row = buffer.offset_to_row(range.head);
                 let head = match (goal, motion) {
                     (VerticalGoal::Column(column), _) => projected(range.head, column, last_row),
@@ -1039,30 +1040,83 @@ impl App {
                 Range::point(head)
             }
         });
-        goals.sort_unstable_by_key(|(head, _)| *head);
-        let buffer_revision = buffer.revision();
         let pane = self.panes.get_mut(&pane_id).unwrap();
         pane.replace_selection(selection);
-        pane.vertical_goals = vertical.then_some(VerticalGoals {
-            buffer_revision,
-            selection_revision: pane.selection_revision,
-            goals,
-        });
+        pane.vertical_goals = None;
+        if vertical {
+            self.keep_vertical_goals(goals);
+        }
         self.reveal_active_selection_from_folds();
     }
 
     /// Makes the next vertical motions follow the row ends the carets are on.
     fn keep_row_ends(&mut self) {
+        let ranges = self.active().selection.ranges().iter();
+        let goals = ranges
+            .map(|range| (range.head, VerticalGoal::RowEnd))
+            .collect();
+        self.keep_vertical_goals(goals);
+    }
+
+    /// Records the columns the next vertical motions go to, until the text or
+    /// the selection changes.
+    fn keep_vertical_goals(&mut self, mut goals: Vec<(Offset, VerticalGoal)>) {
+        goals.sort_unstable_by_key(|(head, _)| *head);
         let buffer_revision = self.active_buffer().revision();
         let pane = self.active_mut();
-        let ranges = pane.selection.ranges().iter();
         pane.vertical_goals = Some(VerticalGoals {
             buffer_revision,
             selection_revision: pane.selection_revision,
-            goals: ranges
-                .map(|range| (range.head, VerticalGoal::RowEnd))
-                .collect(),
+            goals,
         });
+    }
+
+    /// The columns recorded for the active pane's carets, by offset.
+    fn kept_vertical_goals(&self) -> &[(Offset, VerticalGoal)] {
+        let pane = self.active();
+        pane.vertical_goals
+            .as_ref()
+            .filter(|kept| {
+                kept.buffer_revision == self.active_buffer().revision()
+                    && kept.selection_revision == pane.selection_revision
+            })
+            .map_or(&[], |kept| &kept.goals)
+    }
+
+    /// Where a vertical motion from the caret at `head` would go in a row.
+    fn vertical_goal(&self, head: Offset) -> VerticalGoal {
+        let kept = self.kept_vertical_goals();
+        match kept.binary_search_by_key(&head, |(head, _)| *head) {
+            Ok(index) => kept[index].1,
+            Err(_) => VerticalGoal::Column(super::movement::vertical_column(
+                self.active_buffer(),
+                head,
+                self.active().wrap_width.max(1),
+                self.active_indentation().tab_width,
+                self.pane_soft_wrap(self.active_pane),
+            )),
+        }
+    }
+
+    /// The column in `row` that the vertical motion goes to from `head`, in
+    /// the same segment of a wrapped row.
+    fn vertical_goal_column(&self, head: Offset, row: usize) -> usize {
+        let buffer = self.active_buffer();
+        let len = buffer.line_len(row);
+        let column = match self.vertical_goal(head) {
+            VerticalGoal::RowEnd => return len,
+            VerticalGoal::Column(column) => column,
+        };
+        if !self.pane_soft_wrap(self.active_pane) {
+            return column.min(len);
+        }
+        let width = self.active().wrap_width.max(1);
+        let tab = self.active_indentation().tab_width;
+        let from = buffer.position_of(head);
+        let segments = crate::wrap::movable_segments(buffer, row, width, tab);
+        let segment = crate::wrap::line_segment_index(buffer, from.row, from.col, width, tab)
+            .min(segments.saturating_sub(1));
+        crate::wrap::line_column_for_screen(buffer, row, segment, column, width, tab)
     }
 
     pub(super) fn goto_document_line(&mut self, one_based: Option<usize>) {
@@ -1089,7 +1143,8 @@ impl App {
     }
 
     /// Moves to the row a count names, keeping the column, as a count does
-    /// before Vim's `zz`. Without a count it does nothing.
+    /// before Vim's `zz`. Vertical motions after it return to the column they
+    /// were in. Without a count it does nothing.
     pub(super) fn goto_counted_line(&mut self, one_based: Option<usize>) {
         let Some(one_based) = one_based.filter(|_| self.text_selection_surface()) else {
             return;
@@ -1099,37 +1154,45 @@ impl App {
             .last_caret_row(buffer)
             .max(self.last_selected_row(buffer));
         let row = one_based.saturating_sub(1).min(last);
-        let head_of = |range: &Range| {
+        let extend = self.motion_extends();
+        let mut goals = Vec::new();
+        let mut target = |range: Range| {
             let column = buffer.position_of(range.head).col;
-            buffer.clamp_offset(
+            let head = buffer.clamp_offset(
                 buffer.offset_of(Position::new(row, column.min(buffer.line_len(row)))),
                 false,
-            )
+            );
+            goals.push((head, self.vertical_goal(range.head)));
+            if extend {
+                range.extend_to(head)
+            } else {
+                Range::point(head)
+            }
         };
         let selection = &self.active().selection;
         let same_row = buffer.offset_to_row(selection.primary().head) == row;
-        let selection = if self.motion_extends() {
-            selection.transform(|range| range.extend_to(head_of(&range)))
+        let selection = if extend {
+            selection.transform(&mut target)
         } else {
-            Selection::point(head_of(&selection.primary()))
+            Selection::single(target(selection.primary()))
         };
         if !same_row {
             self.push_jump();
         }
         self.active_mut().replace_selection(selection);
+        self.keep_vertical_goals(goals);
         self.reveal_active_selection_from_folds();
     }
 
-    /// The count of Vim's `v` and `V`: extends each selection to as many
-    /// characters, or in a linewise mode rows, stopping at the row's or the
-    /// text's end.
+    /// The count of Vim's `v` and `V`: extends each selection by one less
+    /// characters than the count, or in a linewise mode rows, so a caret
+    /// becomes as many as the count. It stops at the row's or the text's end.
     pub(super) fn extend_by_count(&mut self, count: usize) {
         if count <= 1 || !self.text_selection_surface() {
             return;
         }
         let buffer = self.active_buffer();
         let rows = self.mode_forces_linewise_extent();
-        let extend = self.motion_extends();
         let folds = self.resolved_folds(self.active_pane);
         let last_row = self.last_caret_row(buffer);
         let selection = self.active().selection.transform(|range| {
@@ -1156,11 +1219,7 @@ impl App {
                 }
                 head = next;
             }
-            if extend {
-                range.extend_to(head)
-            } else {
-                Range::point(head)
-            }
+            range.extend_to(head)
         });
         self.active_mut().replace_selection(selection);
         self.reveal_active_selection_from_folds();
@@ -2634,14 +2693,19 @@ impl App {
             .iter()
             .map(|rows| {
                 let first = buffer.offset_to_row(rows.from());
-                let starts = original.ranges().iter().map(|range| range.from());
+                let start = original
+                    .ranges()
+                    .iter()
+                    .map(|range| range.from())
+                    .find(|from| buffer.offset_to_row(*from) >= first);
                 OperandRows {
                     first,
                     last: buffer.offset_to_row(rows.to()),
-                    column: starts
-                        .map(|from| buffer.position_of(from))
-                        .find(|start| start.row >= first)
-                        .map_or(0, |start| start.col),
+                    column: match start {
+                        Some(start) if above > 0 => self.vertical_goal_column(start, first),
+                        Some(start) => buffer.position_of(start).col,
+                        None => 0,
+                    },
                 }
             })
             .collect();
@@ -3004,8 +3068,28 @@ impl App {
 
     /// Selects the word under each caret, read from the text alone, so it
     /// works in every buffer whether or not a grammar covers it.
-    pub(super) fn select_word_object(&mut self, long: bool, part: TextObjectPart, count: usize) {
+    ///
+    /// With `keep_indent` it leaves the whitespace a row starts with, unless
+    /// the caret is in it.
+    pub(super) fn select_word_object(
+        &mut self,
+        long: bool,
+        part: TextObjectPart,
+        count: usize,
+        keep_indent: bool,
+    ) {
         let text = self.active_buffer().text();
+        let word = |head: Offset| {
+            let mut span = text_object::word(text, head, long, part, count)?;
+            let row = text.offset_to_row(head);
+            if keep_indent && span.from == text.line_to_offset(row) {
+                let word = super::movement::first_non_blank(self.active_buffer(), row);
+                if head >= word {
+                    span.from = word;
+                }
+            }
+            Some(span)
+        };
         let mut found = false;
         // The word is looked up under the caret the person sees, which for a
         // range holding text is its last character rather than the offset one
@@ -3013,15 +3097,16 @@ impl App {
         // would make asking again step onto the run after the word. A range
         // with no word under its caret is kept in its half-open reading so it
         // survives the conversion back to Runyte's inclusive ranges.
-        let selection = self.active().selection.transform(|range| {
-            match text_object::word(text, range.head, long, part, count) {
+        let selection = self
+            .active()
+            .selection
+            .transform(|range| match word(range.head) {
                 Some(span) => {
                     found = true;
                     Range::new(span.from, span.to)
                 }
                 None => self.half_open_object_range(range),
-            }
-        });
+            });
         if !found {
             self.status("no word under the cursor");
             self.sequence_halted = true;

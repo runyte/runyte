@@ -667,9 +667,10 @@ editor_commands! {
         "move-first-non-whitespace",
         "Move to first non-whitespace character"
     ),
-    MoveFirstNonBlank => ("move-first-non-blank", "Move to the line's first non-blank character, or its last character"),
-    GotoCountedLine => ("goto-counted-line", "Go to the line the count names, in the same column"),
-    ExtendByCount => ("extend-by-count", "Extend to as many characters or lines as the count"),
+    MoveFirstNonBlank => ("move-first-non-blank", "As move-first-non-whitespace, but on a line of only blanks move to the last one"),
+    MoveFirstNonBlankDown => ("move-first-non-blank-down", "Move as move-first-non-blank, or with a count in a line below"),
+    GotoCountedLine => ("goto-counted-line", "Go to the line the count names, in the same column, with one cursor"),
+    ExtendByCount => ("extend-by-count", "Extend each selection by one less than the count: characters, or lines in a linewise mode"),
     MoveToPastedText => ("move-to-pasted-text", "Move to the text the last paste put in"),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
@@ -834,10 +835,18 @@ editor_commands! {
         "select-around-word",
         "Select the word under the cursor and the space beside it"
     ),
+    SelectAroundWordKeepIndent => (
+        "select-around-word-keep-indent",
+        "Select the word under the cursor and the space beside it, but no indentation"
+    ),
     SelectInsideLongWord => ("select-inside-long-word", "Select the WORD under the cursor"),
     SelectAroundLongWord => (
         "select-around-long-word",
         "Select the WORD under the cursor and the space beside it"
+    ),
+    SelectAroundLongWordKeepIndent => (
+        "select-around-long-word-keep-indent",
+        "Select the WORD under the cursor and the space beside it, but no indentation"
     ),
     SelectInsideParagraph => ("select-inside-paragraph", "Select the paragraph's lines"),
     SelectAroundParagraph => (
@@ -1393,6 +1402,7 @@ impl EditorCommand {
             | Self::MoveLineEndDown
             | Self::MoveFirstNonWhitespace
             | Self::MoveFirstNonBlank
+            | Self::MoveFirstNonBlankDown
             | Self::MoveToPastedText
             | Self::GotoCountedLine
             | Self::ExtendByCount
@@ -1567,6 +1577,8 @@ impl EditorCommand {
             | Self::SelectLinesForDelete
             | Self::SelectInsideWord
             | Self::SelectAroundWord
+            | Self::SelectAroundWordKeepIndent
+            | Self::SelectAroundLongWordKeepIndent
             | Self::SelectInsideLongWord
             | Self::SelectAroundLongWord
             | Self::SelectInsideParagraph

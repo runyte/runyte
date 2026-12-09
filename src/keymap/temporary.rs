@@ -46,6 +46,8 @@ pub(crate) fn is_atomic_selection_action(command: C) -> bool {
             | C::SelectLinesUpForOperator
             | C::SelectInsideWord
             | C::SelectAroundWord
+            | C::SelectAroundWordKeepIndent
+            | C::SelectAroundLongWordKeepIndent
             | C::SelectInsideLongWord
             | C::SelectAroundLongWord
             | C::SelectAroundClosestDelimiter

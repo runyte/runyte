@@ -415,7 +415,7 @@ impl EditorCommand {
                     | EditorCommand::MoveFirstNonWhitespace
                     | EditorCommand::MoveFirstNonBlank
                     | EditorCommand::GotoCountedLine
-                    | EditorCommand::ExtendByCount
+                    | EditorCommand::MoveFirstNonBlankDown
                     | EditorCommand::MoveFileStart
                     | EditorCommand::MoveLastLine
                     | EditorCommand::MoveFileEnd

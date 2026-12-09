@@ -174,7 +174,7 @@ keys:
       g E: move-long-word-end-backward
       '0': move-line-start
       Home: move-line-start
-      ^: move-first-non-whitespace
+      ^: move-first-non-blank
       $: move-line-end-down
       End: move-line-end-down
       g g: move-file-start # a count is a line number: 12gg
@@ -202,9 +202,9 @@ keys:
       i t: select-inside-tag
       a t: select-around-tag
       i w: select-inside-word
-      a w: select-around-word
+      a w: select-around-word-keep-indent
       i W: select-inside-long-word
-      a W: select-around-long-word
+      a W: select-around-long-word-keep-indent
       i p: select-inside-paragraph
       a p: select-around-paragraph
       i (: select-inside-parentheses
@@ -456,7 +456,7 @@ keys:
       # row's last character, or nothing on an empty row.
       '0': {action: move-line-start, exclusive: true}
       Home: {action: move-line-start, exclusive: true}
-      ^: {action: move-first-non-whitespace, exclusive: true}
+      ^: {action: move-first-non-blank, exclusive: true}
       $: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
       End: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
       F: {action: find-previous-char-on-line, exclusive: true}
@@ -486,16 +486,17 @@ keys:
       '>': select-lines-for-operator
     unindent-pending:
       '<': select-lines-for-operator
-    # A doubled case change goes back to the row's first non-blank.
+    # A doubled case change starts where Vim's _ motion does. That step fails as
+    # select-lines-for-operator would, before anything is selected.
     lowercase-pending:
-      u: [move-first-non-blank, select-lines-for-operator]
-      g u: [move-first-non-blank, select-lines-for-operator]
+      u: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g u: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
     uppercase-pending:
-      U: [move-first-non-blank, select-lines-for-operator]
-      g U: [move-first-non-blank, select-lines-for-operator]
+      U: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g U: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
     case-pending:
-      '~': [move-first-non-blank, select-lines-for-operator]
-      g ~: [move-first-non-blank, select-lines-for-operator]
+      '~': [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g ~: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
 
     # ── The directory tree keeps its own d, v, hjkl, gg and G. It cannot
     #    extend a selection or run an operator, so these Vim keys are removed.
