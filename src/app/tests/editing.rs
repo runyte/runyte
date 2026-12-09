@@ -3470,3 +3470,60 @@ fn row_spans_grow_to_the_edges_join_and_drop_those_that_cannot() {
     assert_eq!(grow(&[0, 2, 4], 2, 0, 1), Some((vec![(0, 1), (2, 3)], 1)));
     assert_eq!(grow(&[0, 2, 4], 0, 1, 0), Some((vec![(1, 2), (3, 4)], 0)));
 }
+
+/// Vim's results, with nothing to undo in the text as it was opened. A count
+/// past the first or last change still goes to the change, and an undo or redo
+/// of nothing leaves the cursor, whatever was undone before.
+#[test]
+fn vim_preset_undo_past_the_last_change_goes_to_it_and_undoing_nothing_stays() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("undo.txt");
+    fs::write(&path, "one two\nabc def\nxyz uvw\nlast row\n").unwrap();
+    let restored = "one two\nabc def\nxyz uvw\nlast row\n";
+    let deleted = "one two\nxyz uvw\nlast row\n";
+    for (keys, expected, caret) in [
+        ("d d u G 5 Ctrl-r", deleted, 8),
+        (
+            "y y p u G 5 Ctrl-r",
+            "one two\nabc def\nabc def\nxyz uvw\nlast row\n",
+            8,
+        ),
+        ("d d G 9 9 u", restored, 8),
+        ("d d j d d G 9 9 u", restored, 8),
+        ("x G 2 u", restored, 8),
+        ("x j x G 9 u", restored, 8),
+        // Replayed.
+        ("q a 5 Ctrl-r q d d u G @ a", deleted, 8),
+        ("q a 9 u q d d G @ a", restored, 8),
+        // Nothing to undo or redo.
+        ("G u", restored, 24),
+        ("d d u G u", restored, 24),
+        ("d d u G 9 9 u", restored, 24),
+        ("d d G u G u", restored, 24),
+        ("d d G Ctrl-r", deleted, 16),
+        ("d d G 5 Ctrl-r", deleted, 16),
+        ("d d u Ctrl-r G Ctrl-r", deleted, 16),
+        // After an undo or redo that does not move the cursor.
+        ("d d F5 G u", restored, 24),
+        ("d d F5 G 9 u", restored, 24),
+        ("d d u F6 G 2 Ctrl-r", deleted, 16),
+    ] {
+        let mut config: Config =
+            serde_yaml::from_str("keys: {preset: vim, bind: {vim-normal: {F5: undo, F6: redo}}}")
+                .unwrap();
+        config.editor.soft_wrap = false;
+        let mut app = App::new(config, Some(path.clone())).unwrap();
+        app.replace_active_selection(Selection::point(8));
+        for stroke in crate::keymap::KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*stroke)).unwrap();
+            while app.macro_replay.is_some() {
+                app.advance_macro_replay().unwrap();
+            }
+        }
+        assert_eq!(
+            (text(&app).as_str(), app.active().head()),
+            (expected, caret),
+            "{keys}"
+        );
+    }
+}

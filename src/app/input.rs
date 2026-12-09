@@ -7259,6 +7259,10 @@ impl App {
         } else {
             execution.repetitions()
         };
+        // Where an earlier command's undo was made is no longer of interest.
+        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) {
+            self.last_undo = None;
+        }
         let mut state = (repetitions > 1)
             .then(|| self.repeated_motion_state(command))
             .flatten();

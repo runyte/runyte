@@ -857,7 +857,6 @@ impl App {
     }
 
     fn step_history(&mut self, redo: bool) {
-        self.last_undo = None;
         let buffer_id = self.active().buffer;
         self.commit_edit_checkpoint(buffer_id);
         let diff_before = self

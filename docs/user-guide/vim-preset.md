@@ -234,9 +234,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   and the ideographs Vim's table omits are read as their script rather than as
   Latin letters. A keycap such as `1️⃣` is an emoji, and the cursor takes an
   emoji sequence such as `👩‍💻` as one character.
-- **Undo of a doubled operator keeps the column.** After `dd`, `>>` or `==` and `u`
-  the cursor is in the row and column it was in, and after `cc` in the row's first
-  column. Vim's is on the row's first non-blank character.
+- **Undo of a doubled operator keeps the column.** After `dd`, `>>` or `==` and `u`,
+  or a later `Ctrl-r`, the cursor is in the row and column it was in, and after `cc`
+  in the row's first column. Vim's is on the row's first non-blank character.
 - **A count on a text object stays small.** On `iw`, `aw`, `iW` and `aW` it stops
   at the row's end, where Vim goes on to the next row. `it` and `at` take a count as
   in Vim. The other objects ignore it.
