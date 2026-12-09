@@ -745,6 +745,7 @@ impl App {
         let page = rows.max(1);
         let scroll_offset = self.config.editor.scroll_offset;
         let extend = self.motion_extends();
+        let linewise_mode = self.mode_forces_linewise_extent();
         let child_input =
             self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         let Some(session) = self.terminals.get_mut(id) else {
@@ -774,6 +775,13 @@ impl App {
                 let _ = session;
                 true
             }
+            Command::ExtendByCount => {
+                session.extend_review_by(count.saturating_sub(1), linewise_mode);
+                session.focus_review_selection(page, scroll_offset);
+                true
+            }
+            // Its count is resolved before this. Without one it does nothing.
+            Command::GotoCountedLine => true,
             Command::KeepPrimarySelection => {
                 session.keep_primary_review_selection();
                 session.focus_review_selection(page, scroll_offset);

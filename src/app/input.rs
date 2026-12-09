@@ -7132,10 +7132,9 @@ impl App {
             return Ok(());
         }
 
-        if matches!(
-            command,
-            EditorCommand::MoveLastLine | EditorCommand::GotoCountedLine
-        ) {
+        if command == EditorCommand::MoveLastLine
+            || (command == EditorCommand::GotoCountedLine && self.active_terminal().is_none())
+        {
             return self.with_selection_action(|app| {
                 app.execute_editor_command_with_address(command, 1, execution.count())
             });
@@ -7144,7 +7143,9 @@ impl App {
         if let Some(line) = execution.count()
             && matches!(
                 command,
-                EditorCommand::MoveFileStart | EditorCommand::MoveFileEnd
+                EditorCommand::MoveFileStart
+                    | EditorCommand::MoveFileEnd
+                    | EditorCommand::GotoCountedLine
             )
         {
             if let Some(id) = self.active_terminal() {

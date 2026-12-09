@@ -1415,6 +1415,42 @@ impl TerminalSession {
     /// Moves every review caret to one one-based retained row. This is the
     /// terminal-review counterpart of counted `gg`/`G`; it must not address
     /// the buffer hidden behind the terminal pane.
+    /// Extends each review selection by characters of its row, or by rows.
+    pub fn extend_review_by(&mut self, count: usize, rows: bool) {
+        if count == 0 {
+            return;
+        }
+        let viewport_rows = self.emulator.grid().rows();
+        let review = self.ensure_review();
+        let selection = review.selection.clone();
+        review.selection = selection.transform(|range| {
+            let row = review_line_for_offset(review, range.head);
+            let Some(line) = review.lines.get(row) else {
+                return range;
+            };
+            let head = if rows {
+                let column = review_column_for_offset(line, range.head);
+                let last = review.lines.len() - 1;
+                review_offset_for_column(&review.lines[row.saturating_add(count).min(last)], column)
+            } else {
+                let mut head = range.head;
+                for _ in 0..count {
+                    let next = review.cell_end(head);
+                    if next <= head || next >= line.text_end {
+                        break;
+                    }
+                    head = next;
+                }
+                head
+            };
+            range.extend_to(review.cell_start(head))
+        });
+        review.matches.clear();
+        review.active_match = None;
+        focus_review_range(review, review.selection.primary(), viewport_rows);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub fn goto_review_line(&mut self, one_based: usize, extend: bool) {
         let viewport_rows = self.emulator.grid().rows();
         let review = self.ensure_review();
@@ -2456,6 +2492,21 @@ fn review_line_last_offset(line: &ReviewLine) -> usize {
     line.text_end.saturating_sub(1).max(line.text_start)
 }
 
+fn review_offset_for_column(line: &ReviewLine, column: usize) -> usize {
+    let relative = line
+        .char_columns
+        .iter()
+        .position(|candidate| {
+            let width = line
+                .cells
+                .get(*candidate)
+                .map_or(1, |cell| usize::from(cell.width.max(1)));
+            *candidate >= column || candidate.saturating_add(width) > column
+        })
+        .unwrap_or(line.char_columns.len());
+    line.text_start + relative
+}
+
 fn review_column_for_offset(line: &ReviewLine, offset: usize) -> usize {
     line.char_columns
         .get(offset.saturating_sub(line.text_start))
@@ -2614,20 +2665,10 @@ fn review_motion_target(
                 line_index.saturating_sub(amount)
             };
             let column = line.map_or(0, |line| review_column_for_offset(line, head));
-            review.lines.get(target_line).map_or(head, |line| {
-                let relative = line
-                    .char_columns
-                    .iter()
-                    .position(|candidate| {
-                        let width = line
-                            .cells
-                            .get(*candidate)
-                            .map_or(1, |cell| usize::from(cell.width.max(1)));
-                        *candidate >= column || candidate.saturating_add(width) > column
-                    })
-                    .unwrap_or(line.char_columns.len());
-                line.text_start + relative
-            })
+            review
+                .lines
+                .get(target_line)
+                .map_or(head, |line| review_offset_for_column(line, column))
         }
         ReviewMotion::WordForward | ReviewMotion::LongWordForward => {
             review_word_forward(review, head, motion == ReviewMotion::LongWordForward)

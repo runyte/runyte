@@ -594,9 +594,11 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::CollapseSelection,
         C::CopySelectionDown,
         C::CopySelectionUp,
+        C::ExtendByCount,
         C::ExtendLineAbove,
         C::ExtendLineBelow,
         C::FitSelectionForNormalMode,
+        C::GotoCountedLine,
         C::GotoFile,
         C::GotoNextParagraph,
         C::GotoPreviousParagraph,
@@ -1297,4 +1299,74 @@ keys:
         "{}",
         app.status
     );
+}
+
+/// In the directory tree these steps leave the rest of their binding to say
+/// what it says without them.
+#[test]
+fn vim_preset_counts_do_nothing_in_the_directory_tree() {
+    for (keys, status) in [
+        ("V", ""),
+        ("Ctrl-v", ""),
+        (
+            "z z",
+            "center the cursor line in the view does not apply to the directory tree",
+        ),
+    ] {
+        let config: Config = serde_yaml::from_str("keys: {preset: vim}").unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.directory_tree.focused = true;
+        app.status.clear();
+        for key in keys.split(' ') {
+            send(&mut app, key);
+        }
+        assert_eq!(app.status, status, "{keys}");
+    }
+}
+
+/// The Vim preset's `v`, `V`, `Ctrl-v`, `zz`, `zt` and `zb` have a step that
+/// only applies their count.
+#[test]
+fn vim_preset_counts_work_in_terminal_review() {
+    let run = |keys: &str| {
+        let config: Config = serde_yaml::from_str("keys: {preset: vim}").unwrap();
+        let mut app = App::new(config, None).unwrap();
+        let terminal = app.terminals.insert_test_session(80, 24);
+        app.panes.get_mut(&app.active_pane).unwrap().terminal = Some(terminal);
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"abcd\r\nefgh\r\nijkl".to_vec(),
+        });
+        app.mode = Mode::Insert;
+        for key in std::iter::once("Ctrl-\\").chain("g g".split(' ')) {
+            send(&mut app, key);
+        }
+        let hidden = app.active().selection.clone();
+        for key in keys.split(' ') {
+            send(&mut app, key);
+        }
+        assert!(!app.status_error, "{keys}: {}", app.status);
+        assert_eq!(app.active().selection, hidden, "{keys}");
+        let mode = app.mode_display_name().to_owned();
+        let session = app.terminals.get_mut(terminal).unwrap();
+        (mode, session.review_selection_text())
+    };
+    for (keys, mode, text) in [
+        ("v", "VISUAL", "a"),
+        ("3 v", "VISUAL", "abc"),
+        ("9 v", "VISUAL", "abcd"),
+        ("l 2 v", "VISUAL", "bc"),
+        ("z z", "NORMAL", "a"),
+        ("z t", "NORMAL", "a"),
+        ("z b", "NORMAL", "a"),
+        ("2 z z", "NORMAL", "e"),
+        ("3 z b", "NORMAL", "i"),
+        ("v 2 z t", "VISUAL", "abcd\ne"),
+    ] {
+        assert_eq!(run(keys), (mode.to_owned(), text.to_owned()), "{keys}");
+    }
+    assert_eq!(run("V").0, "V-LINE");
+    assert!(run("2 V").1.contains("abcd\ne"));
+    assert!(run("2 V").1.len() < 11);
+    run("Ctrl-v");
 }
