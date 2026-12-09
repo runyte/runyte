@@ -5042,6 +5042,7 @@ impl App {
             Command::MoveFirstNonBlank => self.motion(Motion::FirstNonBlank),
             Command::MoveFirstNonBlankDown => self.move_first_non_blank_down(count),
             Command::MoveToPastedText => self.move_to_pasted_text(),
+            Command::MoveToUndoneChange => self.move_to_undone_change(),
             Command::GotoCountedLine => self.goto_counted_line(address),
             Command::ExtendByCount => self.extend_by_count(count),
             // The file boundaries are the two motions that can cross an

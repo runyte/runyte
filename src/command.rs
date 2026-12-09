@@ -672,6 +672,7 @@ editor_commands! {
     GotoCountedLine => ("goto-counted-line", "Go to the line the count names, in the same column, with one cursor"),
     ExtendByCount => ("extend-by-count", "Extend each selection by one less than the count: characters, or lines in a linewise mode"),
     MoveToPastedText => ("move-to-pasted-text", "Move to the text the last paste put in"),
+    MoveToUndoneChange => ("move-to-undone-change", "Right after undo or redo, move to where the change began"),
     MoveFileStart => ("move-file-start", "Move to file start"),
     MoveFileEnd => ("move-file-end", "Move to file end"),
     MoveLastLine => ("move-last-line", "Move to the last document line"),
@@ -1404,6 +1405,7 @@ impl EditorCommand {
             | Self::MoveFirstNonBlank
             | Self::MoveFirstNonBlankDown
             | Self::MoveToPastedText
+            | Self::MoveToUndoneChange
             | Self::GotoCountedLine
             | Self::ExtendByCount
             | Self::MoveFileStart

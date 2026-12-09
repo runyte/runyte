@@ -10,6 +10,8 @@ use crate::text::LineEnding;
 use crate::word_class::{self, WordClass};
 
 // Application-module dependencies:
+use crate::buffer::EditStart;
+
 use super::{
     App, Assoc, BTreeMap, Buffer, Change, DelimiterPair, DirectoryRegister, HashMap, HashSet,
     HistoryReset, Jump, JumpLabels, KeyCode, KeyStroke, LanguageId, ListAction, ListPicker, Mode,
@@ -1594,6 +1596,8 @@ impl App {
                     .get_slice(change.from..change.to)
                     .is_none_or(|before| !before.chars().eq(change.text.chars()))
             });
+        let start = self.edit_start(buffer_id);
+        self.buffers[buffer_id].note_edit_start(start);
         if !self.buffers[buffer_id].apply(transaction) {
             return false;
         }
@@ -1618,6 +1622,45 @@ impl App {
             transaction,
         );
         true
+    }
+
+    /// Where an edit made now to a buffer starts, for a later undo to return
+    /// to: the start of each selection in the active pane.
+    fn edit_start(&self, buffer_id: usize) -> Option<EditStart> {
+        let pane = self.active();
+        if pane.buffer != buffer_id || self.active_terminal().is_some() {
+            return None;
+        }
+        let buffer = &self.buffers[buffer_id];
+        if self.block_extent_mode() {
+            let corner = pane.selection.ranges()[0].from();
+            return Some(EditStart {
+                positions: vec![buffer.position_of(corner)],
+                primary: 0,
+            });
+        }
+        let operand = self.operand_rows(&pane.operand_rows, true);
+        let positions = pane
+            .selection
+            .ranges()
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                let mut start = buffer.position_of(range.from());
+                if let Some(rows) = operand {
+                    start.col = rows[index].column;
+                } else if pane.selection.mode_imposed_linewise()
+                    && buffer.offset_to_row(range.head) >= buffer.offset_to_row(range.anchor)
+                {
+                    start.col = 0;
+                }
+                start
+            })
+            .collect();
+        Some(EditStart {
+            positions,
+            primary: pane.selection.primary_index(),
+        })
     }
 
     pub(super) fn reconcile_applied_transaction(
@@ -2771,22 +2814,32 @@ impl App {
             .replace_selection(Selection::single(Range::new(0, end)));
     }
 
+    /// `operand` if it still describes the selection.
+    fn operand_rows<'a>(
+        &self,
+        operand: &'a [OperandRows],
+        wanted: bool,
+    ) -> Option<&'a [OperandRows]> {
+        let buffer = self.active_buffer();
+        let selection = &self.active().selection;
+        let ranges = selection.ranges();
+        let matches = wanted
+            && selection.is_linewise()
+            && operand.len() == ranges.len()
+            && operand.iter().zip(ranges).all(|(rows, range)| {
+                rows.first == buffer.offset_to_row(range.from())
+                    && rows.last == buffer.offset_to_row(range.to())
+            });
+        matches.then_some(operand)
+    }
+
     pub(super) fn collapse_selection_raw(&mut self, start: bool) {
         self.line_select = None;
         let operand = std::mem::take(&mut self.active_mut().operand_rows);
         let pane = self.active();
         let buffer = self.active_buffer();
-        let ranges = pane.selection.ranges();
-        let operand = operand
-            .iter()
-            .zip(ranges)
-            .all(|(rows, range)| {
-                rows.first == buffer.offset_to_row(range.from())
-                    && rows.last == buffer.offset_to_row(range.to())
-            })
-            .then_some(operand)
-            .filter(|rows| start && pane.selection.is_linewise() && rows.len() == ranges.len());
-        let mut columns = operand.iter().flatten().map(|rows| rows.column);
+        let operand = self.operand_rows(&operand, start);
+        let mut columns = operand.iter().copied().flatten().map(|rows| rows.column);
         let selection = pane.selection.transform(|range| {
             Range::point(match columns.next() {
                 Some(column) => {

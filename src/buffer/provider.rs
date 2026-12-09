@@ -389,11 +389,8 @@ impl Buffer {
             choice == ProviderReloadChoice::ReloadRemote && prepared.transaction.is_some();
         if applied {
             self.commit_undo_group();
-            self.undo
-                .push(vec![prepared.inverse.expect("prepared inverse")]);
-            if self.undo.len() > HISTORY_LIMIT {
-                self.undo.remove(0);
-            }
+            let inverse = prepared.inverse.expect("prepared inverse");
+            self.push_checkpoint(vec![inverse], None);
             self.redo.clear();
             self.text = prepared.replacement;
             self.layout = prepared.layout;

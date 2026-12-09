@@ -3182,6 +3182,7 @@ pub struct App {
     /// A motion is running against the rectangle's corner alone.
     block_motion: bool,
     last_paste: Option<editing::LastPaste>,
+    last_undo: Option<search_history::LastUndo>,
     /// An Insert or Replace session whose end has not set `gi`'s mark yet.
     insert_mark_pending: bool,
     /// Replication owed to a block's other rows when Insert ends.
@@ -4137,6 +4138,7 @@ impl App {
             visual_block: None,
             block_motion: false,
             last_paste: None,
+            last_undo: None,
             insert_mark_pending: false,
             block_insert: None,
             counted_insert_replay: None,

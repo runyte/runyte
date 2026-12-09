@@ -549,16 +549,18 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectAll | C::CollapseSelection | C::SelectLinesForDelete | C::MoveToPastedText => {
-            ActionPolicy {
-                global_binding_modes: NORMAL_SELECT,
-                effects: &[Selection],
-                count: CountBehavior::Reject,
-                operands: OperandArity::Zero,
-                requires_writable_buffer: false,
-                buffer_mutation: BufferMutation::Unchanged,
-            }
-        }
+        C::SelectAll
+        | C::CollapseSelection
+        | C::SelectLinesForDelete
+        | C::MoveToPastedText
+        | C::MoveToUndoneChange => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::FlipSelection | C::SplitSelectionAtLineEnds | C::SplitSelectionAtLineStarts => {
             ActionPolicy {
                 global_binding_modes: NORMAL_SELECT,

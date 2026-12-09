@@ -299,8 +299,8 @@ keys:
       '~': toggle-case-characters
       p: [paste-after, selection-collapse, move-to-pasted-text]
       P: [paste-before, selection-collapse, move-to-pasted-text]
-      u: undo
-      Ctrl-r: redo
+      u: [undo, move-to-undone-change]
+      Ctrl-r: [redo, move-to-undone-change]
       '.': repeat-last-change-command
       '"': {action: register-select, keep-count: true}
       # Numbers: decimal, 0x hexadecimal and 0b binary, as nrformats=bin,hex.

@@ -12460,6 +12460,241 @@ const COUNTED_CASE_CASES: &[CursorCase] = &[
     ),
 ];
 
+/// Vim's results. The cursor after undo and redo.
+const UNDO_CASES: &[CursorCase] = &[
+    ("a\nb\nc\nd\n", 2, "y y p u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "3 J u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "J u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "y y P u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "2 d d u d d", "a\nc\nd\n", (1, 0)),
+    (
+        "a\nb\nc\nd\n",
+        2,
+        "y y p u Ctrl-r d d",
+        "a\nb\nc\nd\n",
+        (1, 0),
+    ),
+    ("a\nb\nc\nd\n", 2, "d d . 2 u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d . u u Ctrl-r d d", "a\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d j d d 2 u x", "a\n\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "o X Esc u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "O X Esc u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "y y 3 p u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "V j d u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d G 9 u x", "", (0, 0)),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "2 d d G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d k G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "y y p G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "o X Esc G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "O X Esc G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "A X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 8),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "a X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 7),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "i X Y Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "X G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 5),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "D u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "C X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d b u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 2),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "J G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "3 J u Ctrl-r",
+        "  one two\n  abc def xyz uvw last row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "> k u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "2 g U U u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "g U k u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 0),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V k d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V > u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 0),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "v k d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "c i w X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d G u Ctrl-r",
+        "  one two\n",
+        (0, 2),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "y w p u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x j x u",
+        "  one two\n  abc ef\nxyz uvw\nlast row\n",
+        (2, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "Ctrl-v k h d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 5),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "R X Y Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x x x G u",
+        "  one two\n  abc f\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        12,
+        "Ctrl-v j l d G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 2),
+    ),
+];
+
 /// Vim's results. Escape in Visual.
 const ESCAPE_CASES: &[CursorCase] = &[
     (
@@ -12769,7 +13004,7 @@ fn counts_do_what_vims_do() {
 }
 
 #[test]
-fn counts_accepted_as_differing_from_vims() {
+fn counts_and_undo_accepted_as_differing_from_vims() {
     check_cursor_cases(&[
         // A word object stays in its row. Vim goes on to the next, or fails.
         ("a b\nc d\n", 2, "2 d i w", "a \nc d\n", (0, 1)),
@@ -12778,6 +13013,9 @@ fn counts_accepted_as_differing_from_vims() {
         ("((a))\n", 2, "2 d i (", "(())\n", (0, 2)),
         // Vim takes the line break too, as with `v $`.
         ("ab\ncd\n", 0, "9 v d", "\ncd\n", (0, 0)),
+        // Undo goes back to the column `dd` was typed in, not to the first
+        // non-blank, where Vim's `dd` goes before it deletes.
+        ("  a b\nc\n", 4, "d d u", "  a b\nc\n", (0, 4)),
         // The second Visual is three characters, not three times two.
         ("abcdefgh\n", 0, "2 v y 3 v d", "defgh\n", (0, 0)),
     ]);
@@ -12793,6 +13031,44 @@ fn a_count_on_visual_block_is_its_width() {
 #[test]
 fn a_doubled_case_change_starts_where_vims_does_and_fails_cleanly() {
     check_cursor_cases(COUNTED_CASE_CASES);
+}
+
+#[test]
+fn undo_and_redo_return_to_where_the_change_began() {
+    check_cursor_cases(UNDO_CASES);
+}
+
+/// Several cursors go back to where each edit began. Extra cursors dropped
+/// since do not come back.
+#[test]
+fn undo_returns_each_cursor_that_made_the_change() {
+    for (keys, expected) in [
+        ("3 J u", vec![0, 6]),
+        ("3 J u Ctrl-r", vec![0, 6]),
+        ("J Esc u", vec![0]),
+    ] {
+        let (_root, mut editor) = editor("a\nb\nc\nd\ne\nf\n", 0);
+        editor.set_active_selection(Selection::new(vec![Range::point(0), Range::point(6)], 0));
+        press(&mut editor, keys);
+        assert_eq!(carets(&editor).len(), expected.len(), "{keys}");
+        if !keys.contains("Ctrl-r") {
+            assert_eq!(carets(&editor), expected, "{keys}");
+        }
+    }
+}
+
+#[test]
+fn default_preset_undo_still_keeps_the_cursor_in_its_text() {
+    for (keys, expected) in [("x d u", 4), ("x y p u", 2), ("J u", 2)] {
+        let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let (_root, mut editor) = editor_with(config, "a\nb\nc\nd\n", 2);
+        press(&mut editor, keys);
+        assert_eq!(
+            editor.active_selection().primary().from(),
+            expected,
+            "{keys}"
+        );
+    }
 }
 
 #[test]
@@ -12962,10 +13238,6 @@ fn a_macro_and_undo_work_from_vims_cursor() {
         press(&mut editor, keys);
         assert_eq!(editor.active_text(), expected, "{keys} in {text:?}");
     }
-    // Vim's cursor goes to the restored row.
-    let (_root, mut editor) = editor("a\n  b\n", 0);
-    press(&mut editor, "d d u");
-    assert_eq!(carets(&editor), [4]);
 }
 
 /// `D` and `X` have no mode to leave, and `C`, `S` and `c` do not reach Insert.

@@ -120,7 +120,8 @@ place, and `>>` and `Vj>` to the first row they shift. `yy` does not move it. `p
 and `P` go to the pasted rows' first non-blank character or to the last character
 of text pasted within a row, and `J` to where the last row was joined. `j` and `k`
 return to the column they started from when they reach a row that has it, and
-after `$` they stay at row ends.
+after `$` they stay at row ends. `u` and `Ctrl-r` go to where the change began, or
+to the first row it changed when that is elsewhere.
 
 A count on `$`, `D` and `C` goes to the end of the row that many rows down,
 counting the cursor's own: `2D` deletes the rest of this row and the next row. On
@@ -233,9 +234,9 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   and the ideographs Vim's table omits are read as their script rather than as
   Latin letters. A keycap such as `1️⃣` is an emoji, and the cursor takes an
   emoji sequence such as `👩‍💻` as one character.
-- **Undo leaves the cursor in its text.** After `u` and `Ctrl-r` the cursor stays
-  with the text around it, as in Runyte's preset: after `dd` and `u` it is on the
-  row below the restored one. Vim goes to the first changed row.
+- **Undo of a doubled operator keeps the column.** After `dd`, `>>` or `==` and `u`
+  the cursor is in the row and column it was in, and after `cc` in the row's first
+  column. Vim's is on the row's first non-blank character.
 - **A count on a text object stays small.** On `iw`, `aw`, `iW` and `aW` it stops
   at the row's end, where Vim goes on to the next row. `it` and `at` take a count as
   in Vim. The other objects ignore it.

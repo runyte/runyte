@@ -184,8 +184,12 @@ differs only there: it goes to the line's start. With a count
 `move-first-non-blank-down` goes to a line below, as `move-line-end-down` does.
 `move-to-pasted-text`, right after a paste, goes to where Vim's `p` leaves the
 cursor: the first non-blank character of pasted lines, the last character of text
-pasted within a line, and the first character of other text. They supply the Vim preset's
-`^` and its cursor positions after `dd`, `>>`, `gUU` and `p`.
+pasted within a line, and the first character of other text. Right after an undo
+or redo, `move-to-undone-change` goes to where that change's first edit began: the
+start of what was selected, or the cursor. When that is not beside what changed, it
+goes to the first line that did. Several cursors move only if the change was made
+with as many. They supply the Vim preset's `^` and its cursor positions after `dd`,
+`>>`, `gUU`, `p` and `u`.
 
 `extend-by-count` moves the head of each selection forward by one less than the
 count: characters of its line, or lines in a linewise mode. A cursor becomes a
@@ -487,6 +491,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `goto-counted-line` | normal, select | address or extent | — | yes | — | any | Go to the line the count names, in the same column, with one cursor |
 | `extend-by-count` | normal, select | address or extent | — | — | — | any | Extend each selection by one less than the count: characters, or lines in a linewise mode |
 | `move-to-pasted-text` | normal, select | — | — | — | — | any | Move to the text the last paste put in |
+| `move-to-undone-change` | normal, select | — | — | — | — | any | Right after undo or redo, move to where the change began |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
 | `move-last-line` | normal, select | address or extent | — | yes | — | any | Move to the last document line |
@@ -1172,6 +1177,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Go to the start of the captured line the count names; directory-tree: Do nothing | atomic operation |
 | `extend-by-count` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing | atomic operation |
 | `move-to-pasted-text` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `move-to-undone-change` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-last-line` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
