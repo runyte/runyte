@@ -17,8 +17,15 @@ Native Windows Phase 1 adds a required MSVC build/lint/test job. Its coverage is
 provisional: no native Windows `cargo llvm-cov --locked --package runyte` baseline has
 been measured. The coverage badge and 89% enforced floor continue to describe
 Linux and macOS. Windows tests do not replace either existing coverage gate.
+The required `Native Windows` check passes only when its parts pass: an
+integration job (formatting, Clippy, binary, integration and documentation
+tests, example builds, and the acceptance steps below) and two shards of the
+library unit tests, split by the complementary filters `app::tests::` and
+`--skip app::tests::`. Together they build and run every default `cargo test`
+target once; [CI scheduling](ci-scheduling.md) records the build settings.
 
-The Windows job separately requires three native clipboard acceptance tests:
+The Windows unit-test shard `rest` separately requires three native clipboard
+acceptance tests:
 text round-trip, image reads, and isolation between concurrent fixtures.
 They are ignored by the ordinary suite because creating named private window
 stations requires administrator privileges. The CI step runs each explicitly
@@ -27,7 +34,7 @@ test fails the job. Pure conversion and worker tests remain in the ordinary
 suite. Fixtures never fall back to a shared window station or user clipboard.
 This privilege requirement belongs to test isolation, not editor clipboard use.
 
-Windows CI also requires exact passing results for
+The Windows integration job also requires exact passing results for
 `restart_success_replaces_host_and_preserves_protected_state` and
 `restart_refuses_detached_policy_without_breakaway_job` in
 `tests/windows_session_cli.rs`. A nested breakaway job provisions successful

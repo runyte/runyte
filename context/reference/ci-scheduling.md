@@ -53,5 +53,42 @@ plugin checkouts and assertions, and do not restore Rust compilation caches.
 This dependency removes six redundant host builds but makes consumers wait for
 both conformance matrix entries. Assess elapsed time together with queue time
 and runner minutes: fewer builds do not necessarily shorten a run whose critical
-path is Native Windows. Windows build/test concurrency remains unchanged pending
-measurements of memory, process limits and fixture isolation.
+path is Native Windows.
+
+## Native Windows
+
+The required `Native Windows` check is a short Ubuntu job that passes only when
+every Windows part passed ([#159](https://github.com/runyte/runyte/issues/159)).
+The parts run in parallel on `windows-latest`, each with a 60-minute limit:
+
+- `Native Windows integration`: formatting, the keymap build identity check,
+  Clippy, the binary, integration and documentation tests, the example builds,
+  and the restart, MCP and language-server acceptance steps.
+- `Native Windows unit tests (app)` and `(rest)`: the library unit tests, split
+  by the complementary libtest filters `app::tests::` and
+  `--skip app::tests::`, so each test runs in exactly one shard. A shard that
+  runs no test fails. The `rest` shard also runs the clipboard acceptance.
+
+Before the split, one job ran all of this in sequence. Successful runs on
+2026-12-08 and 2026-12-09 took 51–67 minutes, of which the library unit-test
+binary took up to 28. Runner speed varied by about 1.8 times for the same
+commit.
+
+Test runs keep the native resource envelope: one Cargo build job and two test
+threads (`CARGO_BUILD_JOBS=1`, `RUST_TEST_THREADS=2`). By the maintainer's
+decision for #159, the Clippy and compile-only (`--no-run`) steps of the
+Windows jobs build with `CARGO_BUILD_JOBS=4`. These steps run no test, and the
+steps that do keep the job-level envelope. The Windows jobs also build with
+`line-tables-only` debug information, as agent builds do. Neither setting has
+been measured on Windows CI yet. Check the first runs for linker memory
+failures and for the compile step times; if linking runs out of memory, fall
+back to two build jobs.
+
+## Rust caches
+
+The repository's Actions cache has a 10 GB budget and evicts the least recently
+used entries beyond it. A pull request's cache is scoped to its merge ref, where
+no other run can restore it, so caches are saved only by runs on `main`: pushes,
+the nightly runs and dispatches. Pull requests into `dev` restore `main`'s
+entries. The Windows jobs share one cache key, saved by the integration job
+only. Development checks never run on `main`, so they save from `dev` pushes.

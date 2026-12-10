@@ -37,6 +37,10 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: development-${{ matrix.os }}
+          # These checks never run on main, so main-only saving would leave
+          # them without a cache. Save from dev, the branch they serve; exp
+          # and dispatched runs restore without adding entries.
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
       - name: Check formatting
         if: runner.os == 'Linux'
         run: cargo fmt --check
