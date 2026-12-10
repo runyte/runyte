@@ -35,6 +35,18 @@ The [command list](#command-list) below has every command, and `:help`
 describes each one. `::` opens a palette with only plugin commands. See
 [Plugins](plugins.md#plugins).
 
+#### Pasting into prompts
+
+Single-line prompts, such as the command line, search, and Finder queries,
+refuse a paste that contains control characters, including a trailing newline
+or tab. Nothing is inserted, and the prompt says
+`Control characters are not allowed; nothing was inserted`. Literal sequences
+such as `\n` are ordinary text.
+
+Buffers and terminals accept multiline paste, including macOS `Cmd-v` in a
+terminal. In a buffer, pasted line breaks take the buffer's
+[line ending](files-and-buffers.md#line-endings).
+
 #### Path arguments
 
 When a command takes a path, the palette lists files and directories as you

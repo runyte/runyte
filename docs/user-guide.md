@@ -73,7 +73,7 @@ Choose a topic below; existing fragment links remain as migration links.
 [the-tutorial](user-guide/the-screen.md#the-tutorial)
 
 <a id="editing-grammar"></a>
-[editing-grammar](user-guide/the-screen.md#editing-grammar)
+[editing-grammar](user-guide/configuration.md#editing-grammar)
 
 <a id="mouse"></a>
 [mouse](user-guide/the-screen.md#mouse)
