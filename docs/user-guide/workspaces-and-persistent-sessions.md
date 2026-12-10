@@ -350,6 +350,14 @@ The same goes for a launch naming a file outside the current directory, such
 as `runyte /etc/hosts` from `~/Downloads`. The message tells you what to do
 instead.
 
+A graphical launcher, such as the macOS app or the Linux application-menu
+entry, starts in your home directory. If it receives files in `ide` or `mux`,
+the first file's directory chooses the workspace, and a directory argument
+chooses that directory. The `editor` run mode opens files without a
+workspace, including new files whose parent directory doesn't exist yet.
+Relative paths start from the directory the launcher was started in. Opening
+files from the macOS Finder is not supported yet.
+
 #### Making a workspace yourself
 
 `runyte --init DIRECTORY` creates `.runyte/` in exactly that directory, even
