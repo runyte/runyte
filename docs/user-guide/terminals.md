@@ -1,102 +1,157 @@
 ## Terminals
 
-A terminal session runs a program inside a pane: a shell, `htop`, `vim`, or a
-coding agent. It is not a buffer, and it keeps running after the pane showing
-it goes away.
+A **terminal session** runs a program in a pane: a shell, `htop`, `vim`, or a
+coding agent. It works like a terminal emulator inside the editor, so you no
+longer need a separate terminal window, or tmux, next to Runyte.
+
+A terminal keeps running when the pane showing it goes away, and you can
+bring it back to any pane. Terminals need the `ide` or `mux` run mode.
+The [`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode) has none.
+
+#### Try it
+
+1. Press `Space t n`. A shell starts in the current pane, and keys go to it.
+2. Run something with a lot of output, for example `ls -la /usr/bin`.
+3. Press `Ctrl-\` twice. The output freezes and turns gray: this is
+   **review**. Move around with the usual motions, search with `/`, select
+   with `v` and copy with `y`.
+4. Press `i` to type in the shell again.
+5. Press `Ctrl-\`, then `Space t q`. The file you had in the pane comes back, and the shell
+   keeps running.
+6. Press `Space t t` to list your terminals, and `Enter` to go back to one.
+7. Press `Ctrl-w t` for a floating terminal above everything. Press it again
+   to hide it.
+
+![Runyte with htop running in a terminal pane, the Git branch list below it, and a directory listing beside them.](https://runyte.com/images/screenshots/terminal-git-explorer.webp)
+
+### Terminal keys
+
+| Key | Action |
+| --- | --- |
+| `Space t n` | Start a shell in this pane (`:terminal`, `:term`, `:t`) |
+| `Space t f` or `Ctrl-w t` | Show or hide the floating terminal |
+| `Space t N` | Open another floating terminal |
+| `Space t c` | Cycle floating terminals, hidden ones included |
+| `Space t t` | List terminals and visit one (`:terminals`) |
+| `Space t q` | Show this pane's buffer again; the program keeps running |
+| `Space t r` | Rename this terminal (`:terminal-rename <name>`) |
+| `Space t y` | Copy the output into a read-only buffer (`:terminal-output`) |
+| `Space t s` | Send the selection, or the whole buffer, to a terminal (`:terminal-send [number\|name]`) |
+| `Ctrl-\` | Leave Insert for live Normal; press again for review |
+| `i` / `a` | Type into the program again |
+
+In review:
+
+| Key | Action |
+| --- | --- |
+| `h/j/k/l`, word, line, paragraph and find motions | Move the review caret; after `v`, extend the selection |
+| `Ctrl-u` / `Ctrl-d`, `Ctrl-b` / `Ctrl-f` | Half / full page |
+| `gg` / `ge` | Oldest / newest rows |
+| `%` | Select all |
+| `x` / `X` | Select the line, then grow down / up on each press |
+| `C` / `Alt-C` | Add a caret below / above in the same column |
+| `s` / `/`, then `n` / `N` | Search as plain text (ignoring case) / regular expression, then next / previous match |
+| `)` / `(` | Next / previous match, like `n` / `N` |
+| `f` / `F` / `t` / `T` | Find a character |
+| `gw` | Label visible words and jump to one |
+| `gf` | Open the file path or web link under the caret or selected |
+| `y` / `Space c y` | Copy to the register / system clipboard |
+| `p` / `P` | Paste the register into the program |
+| `Space c p` / `Space c P` | Paste the system clipboard into the program |
+| `u` | Take back the last paste |
+| `Alt-u` / `Alt-U` | Undo / redo selection changes |
 
 ### Starting a terminal
 
 | Command | Runs |
 | --- | --- |
-| `:terminal` (`:term`, `:t`), `Space t n` | `$SHELL` on Unix, `%COMSPEC%` (else `cmd.exe`) on Windows, in the editor working directory. Not available in [editor mode](workspaces-and-persistent-sessions.md#editor-mode). |
+| `:terminal`, `Space t n` | Your shell: `$SHELL` on Unix, `%COMSPEC%` (else `cmd.exe`) on Windows, in the editor's working directory |
 | `:terminal htop` | That command line |
-| `:terminal-file-directory [command]` | From the active file's parent |
+| `:terminal-file-directory [command]` | In the active file's directory |
 | `:terminal-directory-root [command]` | In the directory the active explorer shows |
-| `:terminal-selected-directory [command]` | From the selected directory entry |
-| `:terminal-session-directory <number\|name>` | A shell in another terminal's last safe directory |
-| `Tab t` in an explorer | A terminal in the directory the explorer shows |
+| `:terminal-selected-directory [command]` | In the directory entry under the cursor |
+| `:terminal-session-directory <number\|name>` | A shell in another terminal's last known directory |
+| `Tab t` in an explorer | In the directory the explorer shows |
 
-- The pane's own buffer stays where it is. Leaving the terminal shows it
-  again.
-- Unix splits command lines shell-style. Windows uses native
-  double-quote/backslash syntax.
-- **Directory reports.** Shells may report their directory with a bounded
-  local OSC 7 `file:` URL. Remote hosts, control characters, non-file schemes,
-  and paths that are not existing absolute directories are rejected.
+The pane's buffer stays behind the terminal, and you see it again when you
+leave. On Unix a command line is split as a shell would split it. Windows uses
+its own double-quote and backslash rules.
+
+Shells can tell Runyte their current directory with OSC 7. Runyte accepts only
+local, existing, absolute directories, and uses the last one for
+`:terminal-session-directory` and for opening relative paths with `gf`.
 
 #### Floating terminals
 
-`Ctrl-w t` or `Space t f` toggles the last floating terminal. From a focused
-floating terminal it hides that pane; otherwise it restores and focuses the last
-one, creating a terminal if none exists. The shell keeps running while hidden.
-`Space t N` creates another floating terminal. `Space t c` cycles floating
-terminals, including hidden ones, in creation order; it never creates a terminal.
+`Ctrl-w t` or `Space t f` shows the last floating terminal, or hides it if you
+are in it. If there is none, it starts one. The program keeps running while
+the pane is hidden. `Space t N` starts another floating terminal, and
+`Space t c` cycles through them in the order they were made, hidden ones
+included. `Space t q` in a floating terminal hides it and returns focus.
 
-Outside Terminal Insert, `Space w w` cycles all visible panes. `Space t q` hides a floating terminal and
-returns focus; in a docked pane it retains its previous behavior of revealing
-the buffer. Escape in terminal Insert still goes to the child program.
+To float a terminal you already have, select it in `Space t t` and choose
+**Float** from the `Tab` menu. A terminal is only ever shown in one pane. If you
+replace a floating terminal with a buffer, the toggle brings the terminal back
+in a new floating pane of the same size. Docking a terminal takes it out of the
+floating cycle. Otherwise it behaves like any
+[floating pane](panes.md#floating-panes).
 
-In `Space t t`, select a terminal and choose Tab → **Float** to show it in a
-floating pane. Enter restores its existing presentation. **Bring into active
-pane** moves the terminal to the invoking pane. A terminal has only one visible
-presentation. Replacing a floating terminal with another buffer preserves that
-buffer; the terminal toggle restores the terminal in another float, reusing its
-last geometry. Explicit docking removes it from floating-terminal cycling.
-
-The ordinary `terminal-open` action, `:terminal`, and `Space t n` still open in
-the current pane. To restore that behavior for `Ctrl-w t`, bind the action in
-the desired modes, including `terminal-insert` if needed:
+`Space t n` and `:terminal` still open a terminal in the current pane. If you
+would rather have `Ctrl-w t` do that too, bind it:
 
 ```yaml
 keys:
   bind:
     normal:
       Ctrl-w t: terminal-open
-    terminal-insert:
-      Ctrl-w t: terminal-open
 ```
+
+This works from Normal mode. `terminal-open` is not available in Terminal
+Insert, so it can't be bound in `terminal-insert`.
 
 #### Terminal environment
 
-A terminal inherits the editor's environment. `:terminal` starts `$SHELL` as an
-interactive shell, not a login shell, because the editor has normally inherited
-the login environment already: from the shell it was started in, or, for
-`Runyte.app` opened from Finder, the Dock or `open`, from the account's login
-shell, which the [application launcher](../../contrib/packaging/README.md#login-shell-environment)
-asks for its environment once at launch. A persistent session host keeps the
-environment it started with. Stop it with `:session-stop` (or run
-`runyte --session-restart`) to pick up changes to your startup files.
+A terminal inherits the editor's environment. `:terminal` starts `$SHELL` as
+an interactive shell, not a login shell, because the editor normally has the
+login environment already: from the shell you started it in, or, for
+`Runyte.app` opened from Finder, the Dock or `open`, from your login shell,
+which the [application launcher](../../contrib/packaging/README.md#login-shell-environment)
+asks once at launch.
+
+A persistent session host keeps the environment it started with. After you
+change your shell startup files, stop it with `:session-stop` (or run
+`runyte --session-restart`) to pick up the changes.
 
 #### Windows terminals
 
 Windows terminals use ConPTY and need no Bash.
 
-- Executables are found on absolute `PATH` entries using `PATHEXT`. The
-  workspace is not searched implicitly.
+- Programs are found on absolute `PATH` entries using `PATHEXT`. The
+  workspace is not searched.
 - Quote paths with spaces:
   `:terminal "C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo`.
 - Operators and batch files need an explicit shell:
   `:terminal cmd.exe /d /c "echo hello"`.
-- For `cmd.exe /c` or `/k`, give exactly one command-string argument. Runyte
-  adds `/s` and keeps that string as shell text, nested quotes included:
-  - `:terminal cmd.exe /d /c "echo \"a b\""` prints `"a b"`;
-  - `:terminal cmd.exe /d /c "\"C:\scripts\my task.cmd\""` runs a batch
-    file whose path has spaces.
-- PowerShell 7 and Git Bash are optional installations.
+- For `cmd.exe /c` or `/k`, give exactly one command string. Runyte adds `/s`
+  and keeps the string as shell text, nested quotes included.
+  `:terminal cmd.exe /d /c "echo \"a b\""` prints `"a b"`, and
+  `:terminal cmd.exe /d /c "\"C:\scripts\my task.cmd\""` runs a batch file
+  whose path has spaces.
 - Each terminal has its own process tree. Closing the terminal or quitting the
-  editor ends that tree.
-- Working directories need an ordinary Windows path shorter than 260 UTF-16
-  units. Longer paths are refused before launch. `cmd.exe` also refuses UNC
-  working directories, so use a shell that supports them. These limits don't
-  affect which files the editor can open.
+  editor ends it.
+- The working directory must be an ordinary path shorter than 260 UTF-16
+  units. `cmd.exe` also refuses UNC working directories, so use a shell that
+  supports them. Neither limit affects which files the editor can open.
 
 ### Terminal modes
 
+A terminal has three states:
+
 | Mode | Keys go to | Shown as |
 | --- | --- | --- |
-| Insert | The program, except Runyte's few exceptions | `[insert]` in the pane title |
-| Live Normal | Runyte; the screen keeps updating | No title marker |
-| Normal/review | Runyte; a frozen snapshot you can navigate and copy | Review marker in the title, grayed text |
+| Insert | The program, apart from a few keys | `[insert]` in the pane title |
+| Live Normal | Runyte; the screen keeps updating | No marker |
+| Review | Runyte; a frozen copy you can move around and copy from | Review marker in the title, gray text |
 
 ```text
  INSERT ──Ctrl-\──▶ live NORMAL ──Ctrl-\ or a review command──▶ NORMAL/review
@@ -104,335 +159,241 @@ Windows terminals use ConPTY and need no Bash.
    └──────── i, a, o, or another terminal insert key ◀──────────────┘
 ```
 
-The title tells you whether typing reaches the program. NORMAL has no marker,
-because the mode line already says it.
+The title tells you at a glance whether typing reaches the program.
 
 #### Terminal Insert mode
 
-Every key belongs to the program except:
+Every key goes to the program, except these:
 
 | Key | Effect |
 | --- | --- |
-| `Ctrl-\` | Leave to live Normal mode |
-| `Ctrl-w` | Start the window prefix |
+| `Ctrl-\` | Leave to live Normal |
+| `Ctrl-w` | Start a pane command |
 | `Ctrl-h/j/k/l` | Move between panes, only with `editor.fast_pane_keys` on |
-| `Shift-Left` / `Shift-Right` | Visit the previous / next running session, in mux mode (remappable) |
+| `Shift-Left` / `Shift-Right` | Previous / next running persistent session, in `mux` |
 
-- `Escape`, `Ctrl-c`, `Ctrl-o`, `Space`, and ordinary keys reach the child
-  unchanged.
-- **Window keys from a terminal.** `Ctrl-w h/j/k/l` and their control-key
-  aliases move to another pane at once. `Ctrl-w v/s` split, and the program
-  keeps running in the original pane. The new pane opens the working-directory
-  explorer, as `Space E` does. `Ctrl-w f/z` toggle full-screen and zen from
-  terminal Insert, live Normal, Normal/review, and Select without changing the
-  mode. Bare `Ctrl-w`, or cancelling the prefix, keeps the current mode.
-  Window actions never capture or discard a review snapshot.
-- **Arriving at a pane.** However you focus a live terminal (these keys, pane
-  cycling, a mouse click), it enters Insert mode. A terminal with a captured
-  review stays in review until `i`, `a`, `o`, or another insert key. A document
-  reached from Terminal Insert starts in Normal.
-- **`Ctrl-\` spelling.** On macOS, Runyte asks for unambiguous Ctrl-key reports
-  without repeat and release events. A terminal without that protocol sends
-  old-style control bytes, and `Ctrl-\` arrives as `Ctrl-4`. Both work.
+`Esc`, `Ctrl-c`, `Ctrl-o`, `Space` and everything else reach the program
+unchanged.
+
+From a terminal, `Ctrl-w h/j/k/l` (or `Ctrl-w Ctrl-h/j/k/l`) moves to another
+pane at once. `Ctrl-w v/s` splits, leaving the program running in its pane,
+and the new pane shows the working directory, as `Space E` does. `Ctrl-w f/z`
+toggles fullscreen or Zen without changing the mode. None of these starts or
+drops a review.
+
+Whenever you arrive at a live terminal (by key, by cycling, or with a click),
+it is in Insert mode. A terminal you left in review stays in review until you
+press `i`, `a`, `o` or another insert key. A file you reach from a terminal
+starts in Normal mode.
+
+On macOS, a terminal without the enhanced keyboard protocol sends `Ctrl-\` as
+`Ctrl-4`. Both work.
 
 #### Review mode
 
-**Review navigates and copies. It does not edit.** The screen is only a picture
-of the program's text, and the program owns its own input area. Commands that
-would edit are refused.
+Review is for reading and copying. It does not edit, because the screen is
+only a picture of the program's text and the program owns its own input.
 
-A second `Ctrl-\`, or the first review command used from live Normal, freezes
-the output as a snapshot. New output keeps arriving behind it.
+The second `Ctrl-\`, or the first review command from live Normal, freezes
+the output. New output keeps arriving behind it, and the title tells you there
+is more. Motions move a visible caret. `v` starts a selection, which includes
+both ends and can grow in either direction. `Esc` cancels it. Moving to
+another pane keeps the frozen copy, and coming back shows it again.
 
-- Motions move a visible review caret and keep it within the viewport margin.
-- `v` enters Select mode. Motions then extend the selection, including both
-  the start and end characters, in either direction. `Escape` cancels a
-  selection.
-- The title marks review and newer output, and the reviewed text is gray. A
-  frozen image never looks like a live program.
-- Moving to another pane does not start review. Returning to a reviewed
-  terminal keeps its snapshot.
-- A live terminal keeps its own colours. Alternate-screen review holds only
-  the captured visible screen.
+`gf` opens a path or a web link, as in a file (see
+[Opening files and links](files-and-buffers.md#opening-files-and-links)).
+Relative paths are looked up from the terminal's directory and the project
+root. A web link broken across rows by the terminal, or by an agent's indented
+output, is followed whole. Opening something leaves the program running.
 
-**Pasting back into the program:**
+To paste back into the program:
 
 | Key | Sends | Afterwards |
 | --- | --- | --- |
-| `p` / `P` | Runyte's selected register | Insert mode, so the next key (usually Enter) reaches the child |
+| `p` / `P` | Runyte's selected register | Insert mode, so your next key (usually `Enter`) reaches the program |
 | `Space c p` / `Space c P` | The system clipboard | Stays in Normal mode |
-| `u` | One delete per character of the last paste | Undoes that paste |
+| `u` | One delete per character of the last paste | The paste is gone |
 
-- Both routes leave review first and write at the child's real cursor, never
-  into captured output.
-- `u` works only while the paste is still the program's last input. Any key
-  typed into the terminal ends that. It is refused if the paste ended a line
-  the program has already run. A shell at a prompt erases exactly the paste.
-
-`i` leaves review and types again.
-
-### Terminal keys
-
-| Key | Action |
-| --- | --- |
-| `Space t n` | Run `$SHELL` in this pane (`:terminal`, `:term`, `:t`; `:terminal <command>` runs something else) |
-| `Space t t` | List the running and retained exited terminals and visit the chosen one (`:terminals`) |
-| `Space t r` | Rename this pane's terminal (`:terminal-rename <name>`) |
-| `Space t q` | Show this pane's buffer again, leaving the program running |
-| `Space t y` | Copy this terminal's output into a read-only buffer (`:terminal-output`) |
-| `Space t s` | Send the selection — or the whole buffer — to a terminal as one bracketed paste (`:terminal-send [number\|name]`) |
-| Delete (`Fn-Delete` on macOS), or `Tab` then Close in `Space t t` | End and forget the selected terminal; running programs or unknown job state require confirmation |
-| `Tab`, then Force kill in `Space t t` | Kill the selected terminal's process group and discard its output after confirmation; Enter confirms, Escape cancels |
-| `Ctrl-w h/j/k/l` or `Ctrl-w Ctrl-h/j/k/l` in Terminal Insert | Move directly without capturing or discarding review; a live terminal destination starts Insert, a reviewed terminal stays in review, and a document destination starts Normal |
-| `Ctrl-h/j/k/l` in Terminal Insert | The exact same destination behavior without the prefix, when `editor.fast_pane_keys` is on; the child stops receiving those four keys |
-| `Ctrl-w v/s` in Terminal Insert | Create a vertical/horizontal split showing the working-directory explorer, while leaving the terminal child live without review |
-| `Ctrl-\` in a terminal | First leave INSERT for live NORMAL, then enter review on the second press. Reported as `Ctrl-4` by terminals without the enhanced keyboard protocol, and both work |
-| `i` / `a` in a terminal | Type again, returning to the live screen first |
-| `h` / `j` / `k` / `l`, word, line, paragraph, and character-find motions | Move the terminal review caret; after `v`, extend an inclusive character selection in either direction |
-| `%` in terminal review | Select all retained review text |
-| `x` / `X` in terminal review | Select the current line, then grow the lower / upper edge on repeated presses without ever shrinking |
-| `C` / `Alt-C` in terminal review | Add carets below / above at the same occupied terminal-cell column, skipping short rows |
-| `Ctrl-u` / `Ctrl-d`, `Ctrl-b` / `Ctrl-f` | Move the review caret by half / full pages, keeping it visible |
-| `gg` / `ge` in a terminal | Move to the oldest / newest rows in the captured review snapshot |
-| `gf` in terminal review | Open the selected file path or web link, or the target under the caret; inferred paths at the end of a sentence ignore trailing punctuation if the literal name does not exist. Web links use the default browser, including links broken across rows by the terminal or by an agent's indented output |
-| `gw` in terminal review | Label visible terminal words and jump to the chosen one |
-| `f` / `F` / `t` / `T` in terminal review | Find characters in the snapshot |
-| `s` / `/`, then `n` / `N` | Search an immutable terminal review snapshot by literal / regular expression and move among matches |
-| `)` / `(` in terminal review | Move through search matches, like `n` / `N` |
-| `y` / `Space c y` in terminal review | Copy the caret character or every selection, joined by newlines, to the unnamed register / system clipboard |
-| `p` / `P` in a terminal | Leave review and send Runyte's selected register to the live program |
-| `Space c p` / `Space c P` in a terminal | Leave review and send the system clipboard to the live program |
-| `u` in terminal review | Take back the last paste, while it is still the child's last input |
-| `Alt-u` / `Alt-U` in terminal review | Undo / redo selection changes in the review snapshot, as in a buffer |
-
-Review search is case-insensitive for `s` and a regular expression for `/`,
-with stable highlighted matches.
+Both leave review first and type at the program's real cursor. `u` works only
+while the paste is still the last thing the program received, and not after it
+ran a line. At a shell prompt it erases exactly the paste.
 
 ### Moving text in and out
 
-**Out of a terminal.** `Space t y` (`:terminal-output`) copies the session into
-an ordinary read-only buffer. That is real text, so search, multiple
-selections, `n`/`N`, and yank all work. `Ctrl-o` or `Alt-o` returns to the
-terminal, and `Ctrl-i` or `Alt-i` goes back to the output.
+To get text out of a terminal, press `Space t y` (`:terminal-output`). It
+copies the output into an ordinary read-only buffer. There it is real text, so search, multiple
+selections and yank all work. `Ctrl-o` or `Alt-o` returns to the terminal, and
+`Ctrl-i` or `Alt-i` goes back to the copy.
 
-**Into a terminal.** Write the text in an ordinary buffer, using any editing
-command you like. Then `Space t s` (`:terminal-send [number|name]`) sends the
-selection to a terminal as one bracketed paste. With nothing selected, it sends
-the whole buffer.
+To put text into a terminal, write it in a buffer with all the editing you're
+used to. Then `Space t s` (`:terminal-send [number|name]`) sends the selection
+to a terminal as one bracketed paste. With nothing selected, it sends the
+whole buffer.
 
-This is how you use modal editing with a program that owns its input area. It
-is very useful for writing long prompts for coding agents.
+This is how you use modal editing with a program that owns its input line. It
+is very handy for writing long prompts for coding agents.
 
-**Example:** write a prompt for an agent running in terminal 2.
+#### Try it
 
-1. `Space b n` — open a scratch buffer, then `i` and write the prompt.
-2. Escape — back to Normal mode, with nothing selected.
-3. `:terminal-send 2` — paste the whole buffer into terminal 2.
-4. Switch to the terminal and press Enter there to submit.
+To write a prompt for an agent running in terminal 2:
+
+1. Press `Space b n` to open a scratch buffer, then `i`, and write the prompt.
+2. Press `Esc`, so nothing is selected.
+3. Type `:terminal-send 2` and press `Enter`. The whole buffer is pasted into
+   terminal 2.
+4. Go to the terminal and press `Enter` there.
 
 ### Managing terminal sessions
 
-A session outlives the pane showing it.
+A terminal session outlives the pane showing it. `Space t q`, opening a file
+in the pane, or closing the pane all leave the program running.
 
-- `Space t q` shows the pane's buffer again and leaves the program running.
-  Opening a file in the pane, or closing the split, does the same.
-- When the program exits, the pane stays open and shows its most recently used
-  buffer (or a scratch buffer). By default, the terminal session and its output
-  are forgotten and disappear from the Finder and `Space t t`.
-- To keep exited sessions for review, search or Close, set
-  `editor.auto_close_terminal` to `false` in `Space o o`. Changing this setting
-  does not discard sessions you already kept.
+When the program exits, the pane shows its most recent buffer again (or a
+scratch buffer). By default the session and its output are then forgotten. To
+keep exited sessions around for reading and searching, set
+`editor.auto_close_terminal` to `false` in `Space o o`.
+
+Runyte never ends a program unless you tell it to. You can:
+
+- type `exit` in it
+- choose Close or Force kill in `Space t t`
+- use `:quit-all!!` (`:qa!!`) to end this workspace's terminal programs,
+  discard unsaved buffers and quit
+
+Ordinary quit commands, `:qa!` included, refuse while a terminal runs. So do
+pending plugin writes. `:detach` in `mux` leaves terminals running.
 
 #### The terminal list
 
-`Space t t` (`:terminals`) lists sessions in the Navigator's columns (see
-[Session and destination navigation](workspaces-and-persistent-sessions.md#session-and-destination-navigation)):
+`Space t t` (`:terminals`) lists terminals in the Navigator's columns (see
+[Session and destination navigation](workspaces-and-persistent-sessions.md#session-and-destination-navigation)).
+Running terminals come first, then kept exited ones (dimmed), each group most
+recently used first. The STATE column says `exited`, `unread` or `bell`.
 
-- running sessions first, then retained exited ones, dimmed; each group most recently
-  activated first;
-- `exited`, `unread`, and `bell` in the STATE column;
-- the program, number, and directory in the preview.
+The preview shows the live screen in colour as you move through the list, or
+the final screen of an exited terminal. It never resizes the terminal.
+`Ctrl-t` toggles it.
 
-**The preview** shows the live screen with its colours and updates as you move
-through the list. An exited terminal shows its final screen. The preview is
-read-only and never resizes the terminal. A wider screen is clipped, and a
-shorter preview keeps the program's cursor row visible. `Ctrl-t` toggles it.
-
-| Action | Effect |
+| Key or action | Effect |
 | --- | --- |
-| Enter | Visit: focus a pane already showing it, or show it here. An exited session opens in review. |
-| **Show** (Tab) | Show the session in the active pane. The only action that attaches one. |
-| **Bring into active pane** (Tab) | Move a session shown elsewhere to this pane; the old pane shows its buffer again. One PTY is never resized by two visible panes. |
-| **Rename** (Tab) | Ask for a name and return to the list, leaving panes unchanged |
-| **Close** (Tab) | End and forget the session. Running programs and unknown job state require confirmation, initially on Cancel. For an exited session, removes its output. |
-| **Force kill** (Tab) | For a hung program. Always asks, naming the terminal, even when visible: Enter confirms, Escape cancels. Kills the process group, discards its output, and shows the pane's buffer. Unsaved work in the program is lost. Not offered for exited terminals. |
-| **Create** (Tab) | Start a new terminal |
+| `Enter` | Go to the pane showing it, or show it here. An exited terminal opens in review |
+| **Show** (`Tab`) | Show it in the active pane |
+| **Bring into active pane** (`Tab`) | Move it here from another pane, which shows its buffer again |
+| **Float** (`Tab`) | Show it in a floating pane |
+| **Rename** (`Tab`) | Name it |
+| **Close** (`Tab`), or `Delete` (`Fn-Delete` on macOS) | End the program and forget the terminal |
+| **Force kill** (`Tab`) | Kill a hung program's process group and discard its output |
+| **Create** (`Tab`) | Start a new terminal |
 
-Delete is remappable as `list-close-target`. Exited terminals are removed
-immediately. An idle shell closes immediately only when Runyte can establish
-prompt readiness and the absence of jobs. Currently this requires Linux, a shell
-reporting OSC 133 prompt-end (`B`), the shell owning the foreground process group,
-and no child processes. Input invalidates prompt readiness. Shells without this
-integration, macOS, Windows, failed observations, and other uncertain states ask
-for confirmation. Prompt reports are cooperative shell integration, not an
-authenticated signal. Output volume or silence never decides whether to ask.
+Close asks first, with Cancel selected, unless Runyte can be sure the
+terminal is an idle shell. Exited terminals close at once. An untouched new
+shell closes at once only on Linux, and only when the shell reports its
+prompt (OSC 133) and has no child processes. Once you have typed anything
+into a terminal, closing it always asks. Force kill always asks, naming the
+terminal. Unsaved work in the program is lost. `Delete` is bound to the
+`list-close-target` action, so you can move it.
 
-Once any input has been submitted to a terminal, live close requires confirmation
-for the remainder of its lifetime: queued prompt reports cannot prove freshness.
-Immediate idle close is limited to newly started, untouched shells with the
-Linux evidence described above. Exited terminals still remove immediately.
-
-A confirmation names the captured terminal and explains that stopping terminates
-its programs and discards output. Escape or choosing Cancel leaves it unchanged.
-Further input into that terminal invalidates the request. Backspace only edits
-the list filter; clear-filter has no default shortcut.
-
-**Runyte never ends a program unless you tell it to.** You can:
-
-- type `exit` in it
-- choose Close or Force kill
-- use `:quit-all!!` (`:qa!!`) to end this workspace's terminal processes,
-  discard unsaved buffers and quit
-
-Ordinary quit commands, including `:qa!`, refuse while terminals run. Pending
-plugin writes and activity also block quitting. Finish those operations or stop
-their owner first.
-
-**Other commands:**
-
-- `Space t r` (`:terminal-rename <name>`) names the active session.
-- `:terminal-show <number|name>` shows a specific session.
-- Duplicate names are refused as ambiguous.
+`:terminal-show <number|name>` shows a terminal by number or name. Duplicate
+names are refused as ambiguous.
 
 #### Numbers and titles
 
 A pane title reads `[terminal #<number>] <name>`.
 
-- The number is what `:terminal-send`, `:terminal-show`, and
-  `:terminal-session-directory` accept. It is also in the list preview.
+- The number is what `:terminal-send`, `:terminal-show` and
+  `:terminal-session-directory` accept.
 - Only running terminals have numbers. A new terminal takes the lowest free
-  number and gives it up when its program exits or it is closed. Numbers stay
-  small and get reused. They never depend on list order.
-- A number can pass to a new terminal, so it only identifies what is running
-  now. Don't record one in a macro or script and expect the same terminal
-  later.
-- A retained exited terminal has no number. Its title is `[terminal] <name>`,
-  and you reach it from `:terminals` or the Finder by name. Action menu titles
-  use the `[terminal] <name>` form too.
-- The name is the one you gave it. Otherwise it is what the program calls
-  itself: the title a shell sets from its prompt, or the program's name.
-- Scrolled back into history, the title adds `↑` and how far.
-- The active pane adds `[insert]` while keys go to the child.
+  number and gives it up when it exits or closes, so numbers stay small and
+  get reused. Don't record one in a macro and expect the same terminal later.
+- An exited terminal you kept has no number. Its title is `[terminal] <name>`,
+  and you reach it by name.
+- The name is the one you gave it, or else what the program calls itself:
+  the title a shell sets, or the program's name.
+- Scrolled back into history, the title adds `↑` and how far. The active pane
+  adds `[insert]` while keys go to the program.
 
 #### Lifetime
 
-Sessions live as long as the workspace-host process that owns them:
+Terminal sessions live as long as the workspace host process that owns them:
 
 | Survives | Does not survive |
 | --- | --- |
-| Normal detach | Force-stop |
-| Client failure | Host replacement or crash |
+| Detaching | Force-stop |
+| A client failure | Host replacement or crash |
 | Switching workspaces | Logout or reboot |
 | Reattaching | Machine failure |
 
-`:detach` leaves persistent terminal programs running. In both ide and mux
-modes, ordinary quitting refuses while a terminal runs. `:qa!!` ends this
-workspace's terminal processes.
-
 ### Emulation and limits
 
-The emulator is Runyte's own, like the fuzzy scorer, the picker, and the diff.
-
-**Supported:** colour including the 256-colour palette and true colour, the
-usual attributes, scroll regions, insert and delete, the alternate screen,
-bracketed paste, application cursor keys, cursor-position reports, and window
+Runyte has its own terminal emulator. It supports colour (256 colours and
+true colour), the usual text attributes, scroll regions, the alternate screen,
+bracketed paste, application cursor keys, cursor position reports and window
 titles.
 
-**Scrollback and performance:**
+#### Scrollback
 
-- `terminal.scrollback_lines` keeps up to 2,000 history rows per terminal by
-  default, not counting the visible screen. You can set it from 0 to 100,000 in
-  the config or settings page. With 0 you get no history, but you can still
-  review and copy the visible screen. Reloading the config or saving the
-  setting updates all terminals. Lowering it drops the oldest history right
-  away. Raising it can't bring discarded rows back.
-- Each terminal can keep one frozen review snapshot, separate from the history
-  limit. New output, other terminals and history-limit changes don't touch its
-  text or selections. Returning to input releases it. A Finder result outside
-  the snapshot can't replace it, so return to input before opening newer output
-  for review.
-- There is no shared memory budget for terminals. Memory grows with the number
-  and width of terminals, retained history and review snapshots.
-- Noisy sessions have their own bounded queues and take turns with byte and
-  message budgets. PTY input is bounded and chunked.
-- Terminal and review output is never written to disk.
-- Output frames are combined to limit how often the screen updates. Repainting
-  sends only changed rows, with a full refresh when needed.
-- Rapid identical wheel reports are merged. They keep their scroll distance and
-  their order relative to clicks and keys.
-- The alternate screen has no history. While `htop` or `vim` runs there is
-  nothing behind the screen to scroll to or copy.
-- Inline TUIs on the primary screen may keep a composer or status area fixed
-  while finished output scrolls above it. Those finished rows are ordinary
-  scrollback, including Codex output in inline mode.
+`terminal.scrollback_lines` keeps 2,000 rows of history per
+terminal by default, not counting the visible screen. Set it from 0 to 100,000
+in the configuration or on the settings page. With 0 there is no history, but
+you can still review the visible screen. A new value applies to every
+terminal at once. Lowering it drops the oldest rows, and raising it can't
+bring them back.
 
-**Mouse.** SGR mouse reports are forwarded inside the pane body when the
-program asks for them. Borders stay with Runyte. The wheel scrolls review
-history when the program has not asked for the pointer. In the native window,
-Ctrl-left-click (Cmd-left-click on macOS) follows links instead, even when the
-program is requesting mouse reports.
+Programs on the alternate screen, such as `htop` or `vim`, have no history at
+all. Inline programs such as Codex can keep an input area fixed at the bottom
+while finished output scrolls above it. That output is ordinary history.
 
-**Colour queries.** Read-only `OSC 10;?` and `OSC 11;?` queries get the theme's
-default foreground and background, so programs can adapt to light and dark
-themes. A theme colour set to `reset` is unknown and gets no reply. `OSC 4`
-palette queries and setters are ignored, even with theme ANSI colours enabled.
-Colour depth and palette rendering belong to each attached client.
+Each terminal keeps at most one frozen review. New output
+and history changes don't touch it, and going back to Insert releases it. A
+Finder result outside the frozen copy can't replace it, so go back to Insert
+before opening newer output in review.
 
-**Known limitations:**
+There is no shared memory limit for terminals. Memory grows with
+the number and width of terminals, their history and their review copies.
+Terminal output is never written to disk.
 
-- Colour-setting and palette queries are ignored, as is `OSC 52`. A program
-  can't change the palette or write to your clipboard.
-- A cell keeps up to three combining marks without taking columns. Any more are
-  dropped.
-- Inline images (kitty graphics, sixel) are not passed through.
+#### Mouse and colours
+
+When a program asks for the mouse, clicks and the wheel inside the
+pane go to it. Borders stay with Runyte. Otherwise the wheel scrolls through
+history. In the desktop window, Ctrl-click (Cmd-click on macOS) follows links
+even when the program has the mouse.
+
+Programs that ask for the default foreground and background
+(`OSC 10;?` and `OSC 11;?`) get the theme's colours, so they can pick a light
+or dark look. A theme colour set to `reset` gets no reply.
+
+#### Known limitations
+
+- Programs can't change the palette (`OSC 4` is ignored) or write to your
+  clipboard (`OSC 52` is ignored).
+- A cell keeps up to three combining marks. More are dropped.
+- Inline images (kitty graphics, sixel) are not shown.
 - Resizing does not reflow wrapped lines. Emulators disagree about what a
-  resized wrapped line should become, and a wrong guess corrupts a live
+  resized wrapped line should become, and a wrong guess corrupts a running
   full-screen program.
-- Windows provides ide-mode and mux-mode ConPTY terminals.
 
 ### Composable terminal actions
 
-Terminal review uses `terminal-search` and `terminal-search-regex` for its search
-prompts, and `terminal-search-next` / `terminal-search-previous` for match
-navigation (`n`, `N`, `)` and `(`). These use the captured output's search state
-and preserve the current mode; document search state stays separate.
+When you write your own [key bindings](custom-key-bindings.md), these are the
+terminal actions behind the default keys:
 
-`terminal-paste` sends the selected register to the child. Default `p` and `P`
-then explicitly enter Insert after successful delivery. A standalone
-`terminal-paste` binding preserves mode. `terminal-clipboard-paste-text` sends
-clipboard text without entering Insert; `Space c p` and `Space c P` use it.
-Counts belong to the send action. Empty sources, oversized pastes and queue
-refusals stop the program before its mode tail. Live Insert input ownership and
-clipboard image delivery are unchanged.
+| Action | Default keys | Does |
+| --- | --- | --- |
+| `terminal-search`, `terminal-search-regex` | `s`, `/` | Search the review, separately from search in files |
+| `terminal-search-next`, `terminal-search-previous` | `n`, `N`, `)`, `(` | Move between review matches |
+| `terminal-paste` | `p`, `P` | Send the selected register; the default keys then enter Insert |
+| `terminal-clipboard-paste-text` | `Space c p`, `Space c P` | Send clipboard text and stay in Normal |
+| `terminal-enter-input` | `i`, `a`, `I`, `A`, `o`, `O` | Go back to live output in Insert |
+| `terminal-undo-paste` | `u` | Take back the last paste |
 
-`yank` and `yank-line` retain their shared meanings. Terminal `y` copies the
-review selection and enters Normal without collapsing it. Terminal `Y`, which
-was previously refused, now copies all review rows touched by the selection,
-including line breaks, then collapses the selection and enters Normal. A
-standalone `yank-line` preserves the selection and mode.
-
-`terminal-enter-input` returns to live output and enters Insert, where ordinary
-keys go to the child. Terminal `i`, `a`, `I`, `A`, `o` and `O` all use this action;
-they do not move a document caret or insert a line. Without an Insert role it
-refuses before discarding review. Normal and Select entry remain shared mode
-actions, with the terminal's live-output and captured-review behavior.
-
-`terminal-undo-paste` asks the child to erase the last text Runyte sent, only
-while that paste is still its last input and has not submitted a line. Terminal
-`u` uses this action; document `undo` no longer has a terminal meaning. It
-preserves the mode, including temporary linewise Select. A count repeats the
-request, but only the first request can erase the last paste. Document insert,
-append, open-line and Replace actions are unavailable in terminal bindings.
+All of these keep the current mode unless a binding changes it. If nothing can
+be sent, for example an empty or oversized paste, the binding stops there.
+Terminal `y` copies the review selection and enters Normal, keeping the
+selection. Terminal `Y` copies every row the selection touches, with line
+breaks, and collapses the selection. Document `undo`, insert, append,
+open-line and Replace actions have no meaning in a terminal and can't be bound
+there.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Panes](panes.md) · [Next: Git](git.md)
