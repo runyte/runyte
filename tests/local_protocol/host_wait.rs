@@ -725,6 +725,80 @@ enum Loss {
     Terminal,
 }
 
+/// Waits as [`wait_child`] does for a wait client that `case` should have
+/// ended. One that is still running reports where it is stuck: its process
+/// state, on macOS a one-second sample of its threads, and what it wrote to a
+/// terminal the test still holds.
+async fn wait_client_exit(
+    child: &mut Child,
+    case: &str,
+    terminal: Option<&mut File>,
+    scratch: &Path,
+) -> ExitStatus {
+    let exited = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    if let Ok(status) = exited {
+        return status;
+    }
+    let pid = child.id();
+    let mut report = format!(
+        "wait client did not exit after {case}:\n{}",
+        live_process_state(pid)
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let sample = scratch.join("wait-client.sample.txt");
+        let sampled = Command::new("sample")
+            .args([pid.to_string().as_str(), "1", "-mayDie", "-file"])
+            .arg(&sample)
+            .output();
+        let text = fs::read_to_string(&sample)
+            .unwrap_or_else(|error| format!("sample unavailable: {error}; {sampled:?}"));
+        report.push_str("\nsample:\n");
+        for line in text.lines().take(250) {
+            report.push_str(line);
+            report.push('\n');
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = scratch;
+    if let Some(terminal) = terminal {
+        // SAFETY: the descriptor belongs to `terminal` for this whole block.
+        let flags = unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_GETFL) };
+        // SAFETY: as above; only the file status flags change.
+        if flags != -1
+            && unsafe {
+                libc::fcntl(
+                    terminal.as_raw_fd(),
+                    libc::F_SETFL,
+                    flags | libc::O_NONBLOCK,
+                )
+            } != -1
+        {
+            let mut output = Vec::new();
+            let mut chunk = [0; 4096];
+            while output.len() < 16 * 1024 {
+                match terminal.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => output.extend_from_slice(&chunk[..read]),
+                }
+            }
+            report.push_str("\nterminal output:\n");
+            report.push_str(&String::from_utf8_lossy(&output));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!("{report}");
+}
+
 #[tokio::test]
 async fn a_parent_wait_without_an_answer_ends_with_what_started_it() {
     let root = project();
@@ -782,7 +856,13 @@ async fn a_parent_wait_without_an_answer_ends_with_what_started_it() {
                 }
                 Loss::Terminal => drop(terminal.take()),
             }
-            let status = wait_child(client.0.as_mut().unwrap()).await;
+            let status = wait_client_exit(
+                client.0.as_mut().unwrap(),
+                &format!("{loss:?}, welcomed {welcomed}"),
+                terminal.as_mut(),
+                &root,
+            )
+            .await;
             let expected = if loss == Loss::Signal {
                 128 + libc::SIGTERM
             } else {
