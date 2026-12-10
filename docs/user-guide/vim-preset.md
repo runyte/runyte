@@ -1,41 +1,48 @@
 ## The Vim-style preset
 
-Runyte ships a second key preset for people whose hands know Vim. Choose
-**vim** for `keys.preset` on the settings page (`Space o o`), or write it in
-your configuration file:
+If your hands know Vim, you don't have to learn Runyte's keys first. Runyte
+ships a second **preset** - a complete set of modes and key bindings - that
+gives you Vim's keys: `dd` deletes a line, `ciw` changes a word, `V` selects
+lines, `q` records a macro, and so on.
+
+To turn it on, open the settings page with `Space o o` and choose `vim` for
+`keys.preset`. Or write it in your configuration file:
 
 ```yaml
 keys:
   preset: vim
 ```
 
-Saving it from the settings page switches the running editor's keys straight
-away. The page changes `keys.preset` in every file that sets it: the main
-file and any [`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
+When you save it on the settings page, the keys change straight away. The page
+updates `keys.preset` in every file that sets it: the main file and any
+[`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
 file, where `:write-config` leaves it.
 
-It is Vim-*style*, not Vim-compatible. Runyte is still a selection-first
-editor underneath, so the preset gives Vim's keys and, in the cases it covers,
-Vim's results, while keeping Runyte's own menus, pickers and buffer types.
-The differences it accepts are listed [below](#accepted-differences).
+The preset is Vim-*style*, not Vim-compatible. Runyte is still a
+selection-first editor underneath. The preset gives you Vim's keys and, in the
+cases it covers, Vim's results, but the menus, pickers, and buffer types are
+still Runyte's. The differences we accept are listed
+[below](#accepted-differences).
 
 ### What the preset is
 
-The preset is ordinary configuration: a `buffer-types` section, a `modes`
-section and a `keys.bind` section, embedded in the editor. Selecting it
-layers those three sections *under* your own:
+The preset is ordinary configuration, built into the editor: a `buffer-types`
+section, a `modes` section, and a `keys.bind` section. Your own configuration
+goes on top of it.
 
-- a mode you define in `modes` merges its properties over the preset's mode
-  of the same name, and an empty value (`~`) keeps the preset's;
-- a key you bind in a mode replaces the preset's binding for that key,
-  however you spell it, and the preset's keys that it is a prefix of, or that
-  are a prefix of it (binding `g` alone removes the preset's `g` keys in that
-  mode); the preset's other keys in that mode remain;
-- `keys.rebind`, `keys.leader`, `keys.window` and the other `keys` members
-  work as they do with the Runyte preset.
+A mode you define in `modes` merges its properties over the preset's mode of
+the same name, and an empty value (`~`) keeps the preset's value.
+
+A key you bind in a mode replaces the preset's binding for that key, however
+you spell it. It also removes the preset's keys that it is a prefix of, or
+that are a prefix of it. For example, binding `g` alone removes all the
+preset's `g` keys in that mode. The preset's other keys in that mode stay.
+
+`keys.rebind`, `keys.leader`, `keys.window`, and the other `keys` settings work
+as they do with the Runyte preset.
 
 Your configuration file is never rewritten to include the preset. Help and
-key hints read the same bindings the keys run, and the
+key hints show the same bindings the keys run, and the
 [action reference](actions-reference.md) describes each action the preset
 binds.
 
@@ -283,4 +290,4 @@ These differences are deliberate. Each one is pinned by the acceptance suite
   `Ctrl-n`, not Vim's keyword completion.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Bindable action reference](actions-reference.md)
+[Contents](README.md) · [Previous: Key bindings](key-bindings.md) · [Next: Files and buffers](files-and-buffers.md)

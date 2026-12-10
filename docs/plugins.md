@@ -54,7 +54,8 @@ Executable paths are absolute and arguments are passed without a shell, tilde
 expansion or variable expansion. The process working directory is the workspace
 root. Runyte does not discover bundles, execute metadata probes or install
 packages. Omitted/disabled entries start no process. Configuration is read by
-its owning host; restart an existing persistent host after changing it.
+its owning host. Run `:config-reload` after changing it: a new entry starts, a
+changed one restarts and a removed or disabled one stops.
 `:plugin-restart <id>` uses the already loaded configuration.
 
 The plugin-authored `runyte` range is copied into configuration for pre-launch

@@ -1,5 +1,12 @@
 ## Project layout
 
+This chapter is for people who want to read or change Runyte's source code. It
+gives a map of the main files. The repository's `AGENTS.md` describes each part
+in more detail, and the [contributing guide](../../CONTRIBUTING.md) explains
+how to send a change.
+Which Helix bindings Runyte matches, which it changes, and which it leaves
+out is recorded in `context/reference/helix-keymap-v1.md`.
+
 ```text
 src/
   app.rs          editor state, shared application types, and startup coordination
@@ -9,19 +16,19 @@ src/
   clipboard.rs    testable operating-system clipboard adapters
   text.rs         rope storage, character offsets, and transactions
   selection.rs    multi-range selections over character offsets
-  grapheme.rs     bounded grapheme-cluster navigation and display widths
+  grapheme.rs     user-perceived characters (grapheme clusters) and their widths
   syntax/         tree-sitter highlighting and the bundled grammar table
   lsp/            asynchronous language-server transport and typed events
-  git/            bounded Git commands, projections, diffs, and status tracking
-  terminal/       PTYs, emulation, bounded scrollback, and terminal sessions
-  workspace/      persistent host state, attachment, and service lifecycle
-  protocol/       private versioned DTOs for bundled local clients on Unix/Windows
+  git/            Git commands, Git buffers, diffs, and status tracking
+  terminal/       PTYs, terminal emulation, scrollback, and terminal sessions
+  workspace/      workspaces, the persistent session host, and attaching to it
+  protocol/       private, versioned messages between Runyte's own client and host
   command.rs      editor commands and shared display metadata
-  headless.rs     frontend-independent semantic editor test facade
-  snapshot.rs     owned presentation-neutral editor and overlay snapshots
+  headless.rs     a test interface that drives the editor without a screen
+  snapshot.rs     editor and overlay snapshots that the frontends draw
   config.rs       YAML settings and theme resolution
   directory_buffer.rs
-                  editable directory projections and hidden entry identities
+                  editable directory listings
   fs_plan.rs      confirmed filesystem plans, conflicts, trash, and application
   diff.rs         line correspondence shared by Git and side-by-side comparison
   diff_view.rs    live paired-buffer comparison state and aligned scrolling
@@ -31,18 +38,21 @@ src/
                   binary detection and the remembered programs that open them
   file_picker.rs  fuzzy matching, ignore-aware discovery, and text previews
   finder.rs       buffer and terminal ranking merged into the file scan
-  picker.rs       shared presentation-neutral filterable result state
-  help.rs         per-view prose and the registry-derived help document
+  picker.rs       the shared filterable list behind pickers
+  help.rs         each buffer type's help text (key tables come from the keymap)
   jump_labels.rs  proximity-ranked one- and two-key `gw` labels and narrowing
-  key_hints.rs    registry-backed key discovery state
+  key_hints.rs    the key hint popup, read from the keymap
   keymap.rs       declarative bindings and sequence lookup
   layout.rs       recursive split tree
-  notification.rs bounded workspace-lifetime history and its buffer document
-  media.rs        native media classification and presentation operations
+  notification.rs notification history and the [notifications] buffer
+  media.rs        image and PDF detection and display operations
   document_preview.rs
-                  bounded, engine-independent document captures
+                  document preview captures, independent of the rendering engine
   ui.rs           Ratatui widgets and editor frame composition
   wrap.rs         Unicode cell-aware visual-line and soft-wrap geometry
+  plugin.rs, plugin/
+                  plugin processes and the extension interface
+  mcp.rs, mcp/    the built-in `runyte mcp` server for AI agents
   cli.rs, cli/    shared CLI, event loop, and terminal lifecycle
   main.rs         terminal edition entry point
 crates/
@@ -51,14 +61,10 @@ crates/
   runyte-desktop/ desktop executable and early helper dispatch
 ```
 
-The compatibility status for implemented, deviating, and removed Helix
-bindings is tracked in `context/reference/helix-keymap-v1.md` in the
-repository.
-
-The UI is rendered into Ratatui's in-memory cell buffer. Ratatui compares each
-completed frame with the previous one and sends only changed cells through its
-Crossterm backend. The event loop blocks while idle, so unchanged screens are
-neither reconstructed nor written to the terminal.
+Runyte draws each frame into Ratatui's in-memory grid of cells. Ratatui
+compares it with the previous frame and sends only the cells that changed to
+the terminal. When nothing happens, the event loop waits, so an unchanged
+screen is neither rebuilt nor redrawn.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Themes](themes.md) · [Next: License](license.md)
+[Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: License](license.md)
