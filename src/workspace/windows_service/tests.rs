@@ -2670,3 +2670,77 @@ fn request_sizes_are_checked_before_owned_queue_admission() {
     // Drop joins the idle worker even without an explicit async shutdown.
     drop(owner);
 }
+
+/// A directory chooser shortcut to a stopped recent root starts its host
+/// through the same preparation as a typed path, so a directory Windows
+/// refuses as a working directory is refused the same way for both.
+#[tokio::test]
+async fn long_stopped_recent_root_is_refused_like_a_typed_path() {
+    use std::os::windows::ffi::OsStrExt;
+    let root = TestRuntimeRoot::new("native-long-recent-root").unwrap();
+    let source = layout(&root, "source", "cache");
+    let mut destination = root.join("destination");
+    while destination.as_os_str().encode_wide().count() < 275 {
+        destination.push("long-directory-segment");
+    }
+    fs::create_dir_all(&destination).unwrap();
+    let destination_layout = source
+        .discovery_scope()
+        .initialize_layout(&destination, Path::new(".runyte"))
+        .unwrap();
+    crate::workspace::windows_catalog::ensure_recorded(&destination_layout)
+        .unwrap()
+        .unwrap();
+    let startup = ParentAttachStartup::capture(&std::env::current_exe().unwrap(), None, 0, None)
+        .unwrap()
+        .with_test_harness_helper(SILENT_PARENT_ATTACH_FIXTURE);
+    let (_requests, request_rx) = mpsc::channel(1);
+    let (_preview_sender, preview_rx) = watch::channel(None);
+    let (events, _event_rx) = mpsc::channel(1);
+    let (_stop_sender, stop_rx) = watch::channel(false);
+    let mut worker = Worker {
+        scope: source.discovery_scope().clone(),
+        current: Some(source.read_location()),
+        current_layout: None,
+        configured_state: PathBuf::from(".runyte"),
+        parent_attach: Some(startup),
+        snapshot: None,
+        pending_worktree_teardown: None,
+        include_hidden: false,
+        requests: request_rx,
+        previews: preview_rx,
+        events,
+        stop: stop_rx,
+    };
+    let selection = WorkspaceSelection::project_only(destination_layout.project_root().to_owned());
+    let (mut reply, _receiver) = oneshot::channel();
+    let selected = tokio::time::timeout(
+        Duration::from_secs(12),
+        worker.prepare_selected_session(&selection, false, &mut reply),
+    )
+    .await
+    .unwrap()
+    .err()
+    .expect("long stopped recent root was prepared")
+    .to_string();
+    let (mut reply, _receiver) = oneshot::channel();
+    let typed = tokio::time::timeout(
+        Duration::from_secs(12),
+        worker.prepare_parent_attach(&destination, root.path(), &mut reply),
+    )
+    .await
+    .unwrap()
+    .err()
+    .expect("long typed path was prepared")
+    .to_string();
+    assert!(selected.contains("shorter than 260"), "{selected}");
+    assert_eq!(selected, typed);
+    assert!(
+        destination_layout
+            .publication_location()
+            .unwrap()
+            .observe_ready()
+            .unwrap()
+            .is_none()
+    );
+}

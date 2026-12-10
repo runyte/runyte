@@ -282,8 +282,9 @@ Each of these starts a persistent session for a directory, or attaches to the
 one already running there. The session you came from keeps running.
 
 - `Ctrl-o` in the session manager opens a directory chooser with recent
-  directories, sibling Git worktrees, typed paths and browsing. Recent
-  directories and worktrees are Unix-only for now.
+  directories, sibling Git worktrees, typed paths and browsing. On Windows, a
+  recent directory opens the exact session the manager lists. Worktrees need
+  Git and are left out without it.
 - `Tab s` in an explorer offers **Open persistent session here**.
 - A terminal's `Tab` menu can open the directory its shell last reported.
 - `Ctrl-e` in the manager shows what the selected session has open, and takes

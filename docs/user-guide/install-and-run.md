@@ -162,8 +162,6 @@ checksums, the Visual C++ runtime, and source-build prerequisites.
 
 #### Not available on Windows
 
-- The recent-root and worktree shortcuts in the session manager's `Ctrl-o`
-  directory chooser. The chooser itself accepts drive paths and backslashes.
 - `:session-stop` and `--session-stop` without a workspace. Name the workspace
   by ID, name, or path.
 - Git and language servers installed as `.cmd`, `.bat`, or `.ps1` wrappers.

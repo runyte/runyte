@@ -948,3 +948,200 @@ fn native_forget_completion_keeps_exact_pending_row_across_refresh() {
     assert!(app.workspace_pending_forget.is_none());
     assert_eq!(app.workspace_generation, 11);
 }
+
+fn chooser_labels(app: &App) -> Vec<String> {
+    let picker = app.list.as_ref().unwrap();
+    picker
+        .visible_indices()
+        .into_iter()
+        .map(|index| picker.items[index].label.clone())
+        .collect()
+}
+
+fn select_chooser_label(app: &mut App, label: &str) {
+    let picker = app.list.as_mut().unwrap();
+    picker.selected = picker
+        .visible_indices()
+        .into_iter()
+        .position(|index| picker.items[index].label == label)
+        .unwrap_or_else(|| panic!("no chooser row {label}"));
+}
+
+#[test]
+fn native_directory_chooser_offers_recent_roots_and_worktrees_after_children() {
+    let shared = temporary("native-chooser-shared");
+    let stopped_root = temporary("native-chooser-stopped");
+    let worktree = temporary("native-chooser-worktree");
+    for directory in [&shared, &stopped_root, &worktree] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let first = row(&shared, b"first", "first");
+    let second = row(&shared, b"second", "second");
+    let mut stopped = row(&stopped_root, b"stopped", "stopped");
+    stopped.running = false;
+    stopped.publication_key = None;
+    let mut app = persistent_manager(vec![first.clone(), second.clone(), stopped.clone()]);
+    let root = app.working_directory.clone();
+    fs::create_dir_all(root.join("child")).unwrap();
+    // The current directory is already offered as a path row.
+    app.workspace_rows.push(row(&root, b"current", "current"));
+    app.open_session_directory_chooser();
+    assert_eq!(
+        chooser_labels(&app),
+        [
+            "Open this directory",
+            ".. · parent directory",
+            "child\\",
+            "first · recent root",
+            "second · recent root",
+            "stopped · recent root",
+        ]
+    );
+    assert!(!app.status_error);
+
+    // A reply arriving after the rows were drawn keeps the selected row and
+    // appends worktrees after the recent roots, without repeating a listed
+    // directory.
+    select_chooser_label(&mut app, "second · recent root");
+    app.apply_workspace_event(WorkspaceEvent::DirectoryWorktrees {
+        generation: app.session_navigation.generation,
+        result: Ok(vec![worktree.clone(), shared.clone(), root.clone()]),
+    });
+    assert_eq!(
+        chooser_labels(&app)[3..],
+        [
+            "first · recent root",
+            "second · recent root",
+            "stopped · recent root",
+            "Git worktree",
+        ]
+    );
+    assert_eq!(
+        app.list.as_ref().unwrap().selected_item().unwrap().label,
+        "second · recent root"
+    );
+
+    // Each live shortcut opens its own publication, never the directory.
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    let request = app.take_workspace_switch().unwrap();
+    assert_eq!(
+        request.target,
+        WorkspaceSwitchTarget::Selected(second.selection())
+    );
+    assert!(request.running_only);
+    assert!(!app.session_directory_chooser_open() && app.list.is_none());
+    assert!(!app.should_quit);
+
+    app.open_session_directory_chooser();
+    select_chooser_label(&mut app, "stopped · recent root");
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    let request = app.take_workspace_switch().unwrap();
+    assert_eq!(
+        request.target,
+        WorkspaceSwitchTarget::Selected(stopped.selection())
+    );
+    assert!(!request.running_only);
+
+    // A worktree is a directory like a typed path.
+    app.open_session_directory_chooser();
+    app.apply_workspace_event(WorkspaceEvent::DirectoryWorktrees {
+        generation: app.session_navigation.generation,
+        result: Ok(vec![worktree.clone()]),
+    });
+    select_chooser_label(&mut app, "Git worktree");
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        app.take_workspace_switch().unwrap().target,
+        WorkspaceSwitchTarget::UserSelector(worktree.clone())
+    );
+
+    // Typing leaves only path rows, and browsing a shortcut shows its directory.
+    app.open_session_directory_chooser();
+    press(&mut app, 'c');
+    assert!(
+        !chooser_labels(&app)
+            .iter()
+            .any(|label| label.contains("recent root"))
+    );
+    key(&mut app, KeyCode::Backspace, Modifiers::NONE);
+    select_chooser_label(&mut app, "first · recent root");
+    key(&mut app, KeyCode::Tab, Modifiers::NONE);
+    assert_eq!(
+        app.list.as_ref().unwrap().title,
+        format!("Open directory · {}", shared.display())
+    );
+    assert!(app.take_workspace_switch().is_none());
+    for directory in [shared, stopped_root, worktree, root] {
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[test]
+fn native_directory_chooser_recent_root_refuses_a_replaced_publication() {
+    let shared = temporary("native-chooser-replaced");
+    fs::create_dir_all(&shared).unwrap();
+    let old = row(&shared, b"old", "same name");
+    let mut app = persistent_manager(vec![old]);
+    app.open_session_directory_chooser();
+    select_chooser_label(&mut app, "same name · recent root");
+    // The catalog now shows another host for the same directory under the
+    // same cached name. Neither may stand in for the row the chooser drew.
+    app.apply_workspace_event(WorkspaceEvent::Observed {
+        result: Ok(vec![row(&shared, b"replacement", "same name")]),
+    });
+    assert_eq!(
+        app.list.as_ref().unwrap().selected_item().unwrap().label,
+        "same name · recent root"
+    );
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(app.take_workspace_switch().is_none());
+    assert!(app.status.contains("selected session changed"));
+    assert!(app.session_directory_chooser_open());
+
+    // A stopped row that has since started is no longer the row it named.
+    let mut stopped = row(&shared, b"stopped", "stopped");
+    stopped.running = false;
+    stopped.publication_key = None;
+    let mut app = persistent_manager(vec![stopped]);
+    app.open_session_directory_chooser();
+    select_chooser_label(&mut app, "stopped · recent root");
+    app.workspace_rows = vec![row(&shared, b"started", "stopped")];
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(app.take_workspace_switch().is_none());
+    assert!(app.status.contains("selected session changed"));
+
+    let mut incompatible = row(&shared, b"incompatible", "incompatible");
+    incompatible.incompatible_protocol = Some(999);
+    let mut app = persistent_manager(vec![incompatible]);
+    app.open_session_directory_chooser();
+    select_chooser_label(&mut app, "incompatible · recent root");
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(app.take_workspace_switch().is_none());
+    assert!(app.status.contains("unsupported protocol"));
+    fs::remove_dir_all(shared).unwrap();
+}
+
+#[test]
+fn native_directory_chooser_omits_worktrees_quietly_without_git() {
+    let mut app = persistent_manager(Vec::new());
+    app.open_session_directory_chooser();
+    let generation = app.session_navigation.generation;
+    let before = chooser_labels(&app);
+    // Discovery without Git answers no rows; a failure is not reported over
+    // the chooser either, and a reply for an earlier opening is ignored.
+    app.apply_workspace_event(WorkspaceEvent::DirectoryWorktrees {
+        generation,
+        result: Ok(Vec::new()),
+    });
+    app.apply_workspace_event(WorkspaceEvent::DirectoryWorktrees {
+        generation,
+        result: Err("git failed".to_owned()),
+    });
+    app.apply_workspace_event(WorkspaceEvent::DirectoryWorktrees {
+        generation: generation.wrapping_sub(1),
+        result: Ok(vec![temporary("native-chooser-late")]),
+    });
+    assert_eq!(chooser_labels(&app), before);
+    assert!(!app.status_error, "{}", app.status);
+    assert!(app.session_directory_chooser_open());
+}
