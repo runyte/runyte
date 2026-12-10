@@ -13,6 +13,10 @@ channel as the wake-up mechanism and implemented them
 under which an agent with Write wakes another by writing to its terminal.
 Lifecycle hooks remain tentative.
 
+The Stage 3 storage, `durable_channel` tool and live trial were removed on
+2026-12-08, with their `rusqlite` dependency. What this record says about them
+is history; the skill and the in-memory channel remain.
+
 This extends the [completed agent-channel plan](../completed/PLAN_AGENT_CHANNEL.md)
 and its related [issue #29](https://github.com/runyte/runyte/issues/29). It
 preserves the legacy in-memory channel. Repository inspection baseline:

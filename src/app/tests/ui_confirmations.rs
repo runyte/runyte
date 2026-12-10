@@ -195,13 +195,11 @@ fn configured_stash_confirmation_reloads_hints_and_revalidates_captured_reposito
     key(&mut app, KeyCode::Function(10), Modifiers::NONE);
     assert!(app.git_stash_confirmation.is_none() && operations.try_recv().is_err());
     app.git_stash_confirmation = confirmation;
-    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Function(8))))
-        .unwrap();
+    key(&mut app, KeyCode::Function(8), Modifiers::NONE);
     assert!(app.git_stash_confirmation.is_none());
     let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
     assert!(
-        matches!(operation, GitOperation::Mutate { repository: target, mutation: GitMutation::Stash(StashMutation::Drop { oid }), .. } if target == repository && oid == "a".repeat(40)),
-        "simple stash acceptance retains its existing repeat policy"
+        matches!(operation, GitOperation::Mutate { repository: target, mutation: GitMutation::Stash(StashMutation::Drop { oid }), .. } if target == repository && oid == "a".repeat(40))
     );
     fs::remove_dir_all(root).unwrap();
 }

@@ -2,7 +2,7 @@
 use super::{Action, Bindings, Owner};
 use crate::{
     input::{KeyCode, KeyStroke, Modifiers},
-    keymap::BindingScope,
+    keymap::{BindingScope, KeySequence, Lookup},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,16 +79,24 @@ pub(super) fn labels(action: Action) -> &'static [&'static str] {
 }
 
 impl crate::keymap::Keymap {
+    /// What these keys mean in a part of a merge review, which inherits nothing.
+    pub(crate) fn merge_lookup(&self, scope: BindingScope, keys: &KeySequence) -> Lookup<'_> {
+        match self.lookup_in(crate::command::Mode::Normal, scope, keys) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. }
+                if binding.scope != scope =>
+            {
+                Lookup::NoMatch
+            }
+            found => found,
+        }
+    }
+
     pub(crate) fn merge_binding_reachable(
         &self,
         scope: BindingScope,
         binding: &crate::keymap::Binding,
         leader: Option<KeyStroke>,
     ) -> bool {
-        use crate::{
-            command::Mode,
-            keymap::{KeySequence, Lookup},
-        };
         if !scope.is_merge_review() {
             return true;
         }
@@ -101,11 +109,9 @@ impl crate::keymap::Keymap {
                 return false;
             }
             pending.push(key);
-            match self.lookup_in(Mode::Normal, scope, &pending) {
+            match self.merge_lookup(scope, &pending) {
                 Lookup::Exact(found) | Lookup::ExactAndPrefix { exact: found, .. } => {
-                    return index + 1 == binding.sequence.len()
-                        && found.scope == scope
-                        && found.target == binding.target;
+                    return index + 1 == binding.sequence.len() && found.program == binding.program;
                 }
                 Lookup::Prefix(_) => {}
                 Lookup::NoMatch => return false,

@@ -4,6 +4,8 @@
 mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
+#[cfg(unix)]
+mod host_wait;
 #[cfg(any(unix, windows))]
 mod session_json;
 #[cfg(any(unix, windows))]
@@ -165,9 +167,10 @@ fn pace_file_picker_event(event: &file_picker::FilePickerEvent) -> bool {
 use crate::protocol::{MAX_POINTER_REPETITIONS, WaitStatus, WaitToken, validate_welcome};
 #[cfg(unix)]
 use crate::workspace::lifecycle::{
-    HostStartup, UnavailableStartupExecutable, connect_control, force_restart_host,
+    HostStartup, UnavailableStartupExecutable, answer_in_time, await_free_endpoint,
+    connect_control, connect_control_unhurried, force_shutdown_host, host_start_limit,
     resolve_registered_host, resolve_registered_host_from_directory, resolve_workspace_endpoint,
-    restart_host, start_detached_host, terminate_incompatible_host,
+    shutdown_host, start_detached_host, start_replacement_host, terminate_incompatible_host,
 };
 #[cfg(unix)]
 use crate::workspace::transport::{
@@ -1583,11 +1586,7 @@ async fn run(
                     let startup = HostStartup::new(std::env::current_exe()?, "restarted")
                         .with_config(config_path.as_deref())
                         .with_logging(arguments.verbosity, arguments.log.as_deref());
-                    if arguments.force {
-                        force_restart_host(&endpoint, startup).await
-                    } else {
-                        restart_host(&endpoint, startup).await
-                    }
+                    restart_session(&endpoint, startup, arguments.force).await
                 }
                 LaunchMode::StopSession => {
                     let selector = arguments
@@ -1896,18 +1895,37 @@ async fn run(
                     // running. Starting the missing host here is what a bare
                     // launch under `mode: mux` has always
                     // done.
-                    if connect_control(&endpoint).await.is_err() {
-                        let startup = HostStartup::new(std::env::current_exe()?, "attached")
-                            .with_workspace_origin(workspace_origin)
-                            .with_working_directory(&working_directory)
-                            .with_config(config_path.as_deref())
-                            .with_logging(arguments.verbosity, arguments.log.as_deref());
-                        start_detached_host(&endpoint, startup).await?;
+                    let asked = tokio::time::Instant::now();
+                    let startup = HostStartup::new(std::env::current_exe()?, "attached")
+                        .with_workspace_origin(workspace_origin)
+                        .with_working_directory(&working_directory)
+                        .with_config(config_path.as_deref())
+                        .with_logging(arguments.verbosity, arguments.log.as_deref());
+                    let mut missing = None;
+                    let already_running = if window.is_some() {
+                        // The window, unlike a terminal the editor has not
+                        // taken over yet, is where a person would look.
+                        let running = connect_control(&endpoint).await.is_ok();
+                        if !running {
+                            missing = Some((asked, startup));
+                        }
+                        running
                     } else {
+                        let running = async {
+                            if connect_control_unhurried(&endpoint).await.is_ok() {
+                                return Ok(true);
+                            }
+                            start_detached_host(&endpoint, startup).await?;
+                            Ok(false)
+                        };
+                        host_wait::on_command_line(running, &mut TerminationSignals::new()?).await?
+                    };
+                    if already_running {
                         report_retained_host_logging(&arguments);
                     }
                     run_workspace_switcher(
                         endpoint,
+                        missing,
                         mouse_enabled,
                         window,
                         cwd_file.as_deref(),
@@ -1938,11 +1956,7 @@ async fn run(
                     let startup = HostStartup::new(std::env::current_exe()?, "restarted")
                         .with_config(config_path.as_deref())
                         .with_logging(arguments.verbosity, arguments.log.as_deref());
-                    if arguments.force {
-                        force_restart_host(&endpoint, startup).await
-                    } else {
-                        restart_host(&endpoint, startup).await
-                    }
+                    restart_session(&endpoint, startup, arguments.force).await
                 }
                 LaunchMode::StopSession => stop_selected_session(&endpoint, arguments.force).await,
                 _ => unreachable!(),
@@ -2290,6 +2304,9 @@ async fn run(
                     app.acknowledge_frontend_paint(terminal_events.presented_frame(None));
                     continue;
                 }
+                // A zoom or selection made before this input decides what the
+                // input does.
+                if let Some(window) = window { window.update_media_views(app.app_mut()); }
                 if window.is_some_and(|window| window.take_close_request())
                     && let Err(error) = app.app_mut().execute(crate::command::parse_colon_command("qa")?) {
                     app.report_host_error(error.to_string());
@@ -3027,8 +3044,7 @@ async fn run_host_server(
         if active.is_none() {
             host.cancel_pointer_drag();
             if host.app().native_media {
-                host.app_mut().native_media = false;
-                host.app_mut().media_requests.clear();
+                host.app_mut().set_native_media(false);
                 host.defer_frontend_presentation(false);
             }
         }
@@ -3072,8 +3088,7 @@ async fn run_host_server(
                             // client is launched separately, so the capability
                             // follows the attachment rather than the host.
                             host.set_quit_directory_handoff(directory_handoff);
-                            host.app_mut().native_media = native_media;
-                            host.app_mut().media_requests.clear();
+                            host.app_mut().set_native_media(native_media);
                             host.defer_frontend_presentation(native_media);
                             let client = AttachedClient {
                                 id,
@@ -3316,9 +3331,14 @@ async fn run_host_server(
                                 host.app_mut().navigate_native_media(pane, &decode_path(path)?, delta);
                                 changed = true;
                             }
-                            ClientRequest::MediaBack { pane, path, page } if host.app().native_media => {
-                                host.app_mut().leave_native_media(pane, &decode_path(path)?, page);
-                                changed = true;
+                            ClientRequest::MediaView { pane, path, page, revision, zoom, actual_zoom, selected } if host.app().native_media => {
+                                host.app_mut().note_media_view(crate::media::ViewReport {
+                                    pane,
+                                    path: decode_path(path)?,
+                                    page,
+                                    revision,
+                                    state: crate::media::ViewState { zoom, actual_zoom, selected },
+                                });
                             }
                             ClientRequest::DismissDocumentPreview { pane, generation } if host.app().native_media => {
                                 changed |= host.app_mut().dismiss_document_preview(pane, generation);
@@ -3327,7 +3347,7 @@ async fn run_host_server(
                                 host.app_mut().update_native_media_pages(&decode_path(path)?, pages);
                                 changed = true;
                             }
-                            ClientRequest::MediaNavigate { .. } | ClientRequest::MediaBack { .. } | ClientRequest::MediaPages { .. } | ClientRequest::DismissDocumentPreview { .. } => {}
+                            ClientRequest::MediaNavigate { .. } | ClientRequest::MediaView { .. } | ClientRequest::MediaPages { .. } | ClientRequest::DismissDocumentPreview { .. } => {}
                             ClientRequest::Input { event, repeated, presented_frame } => {
                                 let input: InputEvent = event.clone().into();
                                 if !host.accepts_frontend_input(&input, presented_frame.map(Into::into), frame_pending || host.finder_scan_refills() || host.plugin_presentation_pending()) { continue; }
@@ -3953,6 +3973,7 @@ fn publish_attached_frame(
                 path: encode_path(&request.path),
                 page: request.page,
                 action: request.action.into(),
+                revision: request.revision,
             })
             .is_err()
         {
@@ -4476,10 +4497,8 @@ fn terminal_color_depth() -> ui::TerminalColorDepth {
 
 #[cfg(unix)]
 trait AttachedSurface {
-    fn native(&self) -> bool {
-        false
-    }
     fn resize_surface(&mut self, area: ratatui::layout::Rect) -> io::Result<()>;
+    fn draw_host_wait(&mut self, destination: &str) -> io::Result<()>;
     fn draw_host(
         &mut self,
         snapshot: &crate::workspace::HostFrame,
@@ -4490,6 +4509,10 @@ trait AttachedSurface {
 impl AttachedSurface for Terminal<CrosstermBackend<std::io::Stdout>> {
     fn resize_surface(&mut self, area: ratatui::layout::Rect) -> io::Result<()> {
         self.resize(area)
+    }
+    fn draw_host_wait(&mut self, destination: &str) -> io::Result<()> {
+        self.draw(|frame| ui::render_session_host_wait(frame, destination))?;
+        Ok(())
     }
     fn draw_host(
         &mut self,
@@ -4502,11 +4525,12 @@ impl AttachedSurface for Terminal<CrosstermBackend<std::io::Stdout>> {
 }
 #[cfg(unix)]
 impl AttachedSurface for Surface {
-    fn native(&self) -> bool {
-        matches!(self, Self::Window(_))
-    }
     fn resize_surface(&mut self, area: ratatui::layout::Rect) -> io::Result<()> {
         self.resize(area)
+    }
+    fn draw_host_wait(&mut self, destination: &str) -> io::Result<()> {
+        self.draw(|frame| ui::render_session_host_wait(frame, destination))?;
+        Ok(())
     }
     fn draw_host(
         &mut self,
@@ -4523,9 +4547,14 @@ impl AttachedSurface for Surface {
 /// re-exec by spawning a child `runyte --mux` and blocking on it, so moving
 /// from one workspace to another and back again stacked processes and quitting
 /// unwound a stack.
+///
+/// `missing_host` starts the first session's host from inside the window unless
+/// that runs and is merely busy, and says when the person asked for it.
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)] // One launch, decided in one place.
 async fn run_workspace_switcher(
     endpoint: LocalEndpoint,
+    missing_host: Option<(tokio::time::Instant, HostStartup)>,
     mouse_enabled: bool,
     window: Option<&'static dyn WindowFrontend>,
     cwd_file: Option<&Path>,
@@ -4553,6 +4582,34 @@ async fn run_workspace_switcher(
     };
     let mut terminal_events = AttachedTerminalEvents::for_frontend(window)?;
     let mut current = endpoint;
+    // When the person asked for the session being attached, if that also took
+    // finding or starting it.
+    let mut asked = None;
+    if let Some((asked_at, startup)) = missing_host {
+        asked = Some(asked_at);
+        let waited = host_wait::in_client(
+            async {
+                match connect_control_unhurried(&current).await {
+                    Ok(_) => Ok(()),
+                    Err(_) => start_detached_host(&current, startup).await,
+                }
+            },
+            asked_at,
+            &current.project_root().to_string_lossy(),
+            host_wait::Client {
+                window,
+                terminal: &mut terminal,
+                events: &mut terminal_events,
+                geometry: &mut geometry,
+            },
+            async { terminated(termination.recv().await) },
+        )
+        .await?;
+        match waited {
+            host_wait::Waited::Finished(started) => started?,
+            host_wait::Waited::Interrupted | host_wait::Waited::Closed => return Ok(()),
+        }
+    }
     let mut previous: Option<LocalEndpoint> = None;
     let mut notice: Option<String> = None;
     let mut history = AttachmentHistory::default();
@@ -4561,11 +4618,69 @@ async fn run_workspace_switcher(
     let mut pending_arrival = None;
     let mut quit_returns: Option<std::collections::VecDeque<LocalEndpoint>> = None;
     loop {
-        let attachment = tokio::select! {
-            attachment = run_attached(&current, &mut terminal, &mut terminal_events, &mut geometry,
-                AttachOptions { window, wait_token: None, cwd_file, notice: notice.take(), color_depth,
-                    history: Some(&mut history), parent_handoff: Some(&mut parent_handoff), visit: pending_visit.take(), arrival: pending_arrival.take(), launch_targets: std::mem::take(&mut launch_targets) }) => attachment,
-            signal = termination.recv() => return Err(terminated(signal)),
+        let attach_asked = asked.take().unwrap_or_else(tokio::time::Instant::now);
+        // A client that has nowhere else to go waits until it is interrupted.
+        let can_give_up = previous.is_some() || quit_returns.is_some();
+        let waited = host_wait::in_client(
+            connect_attached(
+                &current,
+                can_give_up.then_some(attach_asked),
+                geometry,
+                cwd_file.is_some(),
+                window.is_some(),
+                std::mem::take(&mut launch_targets),
+            ),
+            attach_asked,
+            &current.project_root().to_string_lossy(),
+            host_wait::Client {
+                window,
+                terminal: &mut terminal,
+                events: &mut terminal_events,
+                geometry: &mut geometry,
+            },
+            async { terminated(termination.recv().await) },
+        )
+        .await;
+        // Only the session they were meant for may receive these.
+        let options = AttachOptions {
+            window,
+            wait_token: None,
+            cwd_file,
+            notice: notice.take(),
+            color_depth,
+            history: Some(&mut history),
+            parent_handoff: Some(&mut parent_handoff),
+            visit: pending_visit.take(),
+            arrival: pending_arrival.take(),
+        };
+        let attachment = match waited {
+            Ok(host_wait::Waited::Finished(Ok(Connection::Ready(connected)))) => tokio::select! {
+                attachment = run_attached(
+                    &current,
+                    *connected,
+                    &mut terminal,
+                    &mut terminal_events,
+                    &mut geometry,
+                    options,
+                ) => attachment,
+                signal = termination.recv() => return Err(terminated(signal)),
+            },
+            Ok(host_wait::Waited::Finished(Ok(Connection::Refused(message)))) => {
+                Ok(AttachOutcome::Refused(message))
+            }
+            Ok(host_wait::Waited::Finished(Err(error))) => Err(error),
+            // Someone who quit a session was leaving it anyway, and a window
+            // has nowhere to report that the person closed it.
+            Ok(host_wait::Waited::Interrupted)
+                if quit_returns.is_some() || (previous.is_none() && window.is_some()) =>
+            {
+                return Ok(());
+            }
+            Ok(host_wait::Waited::Interrupted) => Err(stopped_waiting_for(current.project_root())),
+            ended @ (Ok(host_wait::Waited::Closed) | Err(_)) => {
+                abandon_parent_handoff(parent_handoff.take()).await;
+                return ended.map(drop);
+            }
         };
         if let Some(handoff) = parent_handoff.take() {
             let error = match &attachment {
@@ -4617,6 +4732,7 @@ async fn run_workspace_switcher(
                 visit,
                 arrive_in_working_directory,
             } => {
+                let switch_asked = tokio::time::Instant::now();
                 let arrival = arrive_in_working_directory.then(|| working_directory.clone());
                 if let Some(receipt) = parent_receipt {
                     parent_handoff = Some(ParentHandoff {
@@ -4641,14 +4757,34 @@ async fn run_workspace_switcher(
                         .map(|host| (host.project_root != current.project_root()).then(|| host.endpoint().clone()))
                         .context("the destination persistent session is no longer available; it was not restarted")
                 } else {
-                    prepare_switch_target(
-                        &selector,
-                        &working_directory,
-                        &current,
-                        config,
-                        config_path,
+                    let waited = host_wait::in_client(
+                        prepare_switch_target(
+                            &selector,
+                            &working_directory,
+                            &current,
+                            config,
+                            config_path,
+                            switch_asked,
+                        ),
+                        switch_asked,
+                        &selector.to_string_lossy(),
+                        host_wait::Client {
+                            window,
+                            terminal: &mut terminal,
+                            events: &mut terminal_events,
+                            geometry: &mut geometry,
+                        },
+                        async { terminated(termination.recv().await) },
                     )
-                    .await
+                    .await;
+                    match waited {
+                        Ok(host_wait::Waited::Finished(prepared)) => prepared,
+                        Ok(host_wait::Waited::Interrupted) => Err(stopped_waiting_for(&selector)),
+                        ended @ (Ok(host_wait::Waited::Closed) | Err(_)) => {
+                            abandon_parent_handoff(parent_handoff.take()).await;
+                            return ended.map(drop);
+                        }
+                    }
                 };
                 if let Err(error) = &prepared
                     && let Some(handoff) = parent_handoff.take()
@@ -4656,6 +4792,7 @@ async fn run_workspace_switcher(
                     let _ = complete_parent_handoff(&handoff, Some(format!("{error:#}"))).await;
                 }
                 if prepared.is_ok() {
+                    asked = Some(switch_asked);
                     pending_visit = visit;
                     pending_arrival = arrival;
                 }
@@ -4786,6 +4923,28 @@ async fn complete_parent_handoff(handoff: &ParentHandoff, error: Option<String>)
     .context("owning host did not acknowledge parent handoff completion")?
 }
 
+/// Answers for a client that is leaving, and cannot stay for a host that does
+/// not take the answer.
+#[cfg(unix)]
+async fn abandon_parent_handoff(handoff: Option<ParentHandoff>) {
+    if let Some(handoff) = handoff {
+        let error = Some("the outer TUI ended before it attached".to_owned());
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            complete_parent_handoff(&handoff, error),
+        )
+        .await;
+    }
+}
+
+#[cfg(unix)]
+fn stopped_waiting_for(destination: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "stopped waiting for the session host of {}",
+        destination.display()
+    )
+}
+
 #[cfg(unix)]
 fn apply_prepared_switch(
     prepared: Result<Option<LocalEndpoint>>,
@@ -4843,6 +5002,7 @@ async fn prepare_switch_target(
     current: &LocalEndpoint,
     config: &Config,
     config_path: Option<&Path>,
+    asked: tokio::time::Instant,
 ) -> Result<Option<LocalEndpoint>> {
     if let Ok(host) = resolve_registered_host_from_directory(selector, working_directory) {
         if host.project_root == current.project_root() {
@@ -4850,12 +5010,16 @@ async fn prepare_switch_target(
         }
         return Ok(Some(host.endpoint().clone()));
     }
-    let requested = resolve_known_workspace_from_directory(
-        selector,
-        working_directory,
-        &config.workspace.state,
+    let requested = tokio::time::timeout_at(
+        asked + host_start_limit(),
+        resolve_known_workspace_from_directory(
+            selector,
+            working_directory,
+            &config.workspace.state,
+        ),
     )
-    .await?
+    .await
+    .with_context(|| format!("took too long to look up session {}", selector.display()))??
     .unwrap_or_else(|| workspace_selector_path(selector, working_directory));
     let mut reserved_user_roots = config_path
         .map(|path| config::config_root_for(path, working_directory))
@@ -4874,6 +5038,7 @@ async fn prepare_switch_target(
         &safety,
     )?;
     let startup = HostStartup::new(std::env::current_exe()?, "destination")
+        .asked_at(asked)
         .with_config(config_path)
         .with_workspace_origin(Some(origin));
     let location = project_root::resolve_state_location_with_safety(
@@ -4892,6 +5057,38 @@ async fn prepare_switch_target(
         start_workspace_switch_host(&endpoint, startup).await?;
     }
     Ok(Some(endpoint))
+}
+
+/// Replaces a session's host from the command line.
+#[cfg(unix)]
+async fn restart_session(
+    endpoint: &LocalEndpoint,
+    startup: HostStartup,
+    force: bool,
+) -> Result<()> {
+    let interrupted = std::cell::Cell::new(None);
+    let outcome = host_wait::on_command_line(
+        async {
+            if force {
+                force_shutdown_host(endpoint).await?;
+            } else {
+                shutdown_host(endpoint).await?;
+            }
+            interrupted.set(Some("the session was stopped and not started again"));
+            await_free_endpoint(endpoint).await?;
+            interrupted.set(Some("the restarted session was left to finish starting"));
+            start_replacement_host(endpoint, startup).await
+        },
+        &mut TerminationSignals::new()?,
+    )
+    .await;
+    if let Some(consequence) = interrupted.get()
+        && let Err(error) = &outcome
+        && error.downcast_ref::<TerminatedBySignal>().is_some()
+    {
+        let _ = writeln!(io::stderr(), "runyte: {consequence}");
+    }
+    outcome
 }
 
 #[cfg(unix)]
@@ -4945,24 +5142,53 @@ async fn attach_for_wait(
             };
             (Err(error), false)
         }
-        attachment = run_attached(
-            endpoint,
-            &mut terminal,
-            &mut terminal_events,
-            &mut geometry,
-            AttachOptions {
-                window: None,
-                wait_token: Some(token),
-                cwd_file: None,
-                notice: None,
-                color_depth,
-                history: None,
-                parent_handoff: None,
-                visit: None,
-                arrival: None,
-                launch_targets: Vec::new(),
-            },
-        ) => (attachment, true),
+        attachment = async {
+            let asked = tokio::time::Instant::now();
+            let waited = host_wait::in_client(
+                connect_attached(endpoint, None, geometry, false, false, Vec::new()),
+                asked,
+                &endpoint.project_root().to_string_lossy(),
+                host_wait::Client {
+                    window: None,
+                    terminal: &mut terminal,
+                    events: &mut terminal_events,
+                    geometry: &mut geometry,
+                },
+                std::future::pending(),
+            )
+            .await?;
+            let session = match waited {
+                host_wait::Waited::Finished(connection) => match connection? {
+                    Connection::Ready(session) => *session,
+                    Connection::Refused(message) => return Ok(AttachOutcome::Refused(message)),
+                },
+                host_wait::Waited::Interrupted => {
+                    return Err(stopped_waiting_for(endpoint.project_root()));
+                }
+                host_wait::Waited::Closed => {
+                    anyhow::bail!("wait request lost its terminal before completion")
+                }
+            };
+            run_attached(
+                endpoint,
+                session,
+                &mut terminal,
+                &mut terminal_events,
+                &mut geometry,
+                AttachOptions {
+                    window: None,
+                    wait_token: Some(token),
+                    cwd_file: None,
+                    notice: None,
+                    color_depth,
+                    history: None,
+                    parent_handoff: None,
+                    visit: None,
+                    arrival: None,
+                },
+            )
+            .await
+        } => (attachment, true),
     };
     if reconcile_lifecycle && let Err(error) = attachment {
         attachment = Err(prefer_wait_lifecycle_error(error, termination, terminal_loss).await);
@@ -5017,6 +5243,27 @@ enum AttachedEventSource {
     Window(Box<dyn window::WindowEvents>),
     Stream(window::TerminalInput),
     Isolated(tokio::sync::mpsc::UnboundedReceiver<io::Result<CrosstermEvent>>),
+}
+
+#[cfg(unix)]
+fn host_wait_input(event: &CrosstermEvent) -> host_wait::Input {
+    use crate::input::{KeyCode, Modifiers};
+
+    match event {
+        CrosstermEvent::Resize(width, height) => host_wait::Input::Resize(*width, *height),
+        // A key still held down from before the wait was shown is no answer to it.
+        CrosstermEvent::Key(key) if key.kind == KeyEventKind::Press => {
+            let stroke = crate::tui::input::convert_key_event(*key).ok().flatten();
+            if stroke == Some(KeyStroke::new(KeyCode::Escape, Modifiers::NONE))
+                || stroke == Some(KeyStroke::new(KeyCode::Char('c'), Modifiers::CONTROL))
+            {
+                host_wait::Input::Stop
+            } else {
+                host_wait::Input::Other
+            }
+        }
+        _ => host_wait::Input::Other,
+    }
 }
 
 #[cfg(unix)]
@@ -5105,6 +5352,30 @@ impl AttachedTerminalEvents {
             })
             .context("failed to start wait terminal input reader")?;
         Self::new(AttachedEventSource::Isolated(receiver))
+    }
+
+    /// Reads input for a client that is attached to no session.
+    async fn next_while_waiting(&mut self) -> Option<io::Result<host_wait::Input>> {
+        Some(self.next().await?.map(|event| host_wait_input(&event)))
+    }
+
+    /// Discards the input a terminal has already delivered, and returns the
+    /// size it last reported among it. A window needs none of this: it drops the
+    /// input of a frame that another attachment has replaced.
+    fn discard_queued(&mut self) -> Option<(u16, u16)> {
+        let mut size = None;
+        loop {
+            let event = match &mut self.source {
+                AttachedEventSource::Window(_) => None,
+                AttachedEventSource::Stream(input) => input.try_next(),
+                AttachedEventSource::Isolated(receiver) => receiver.try_recv().ok(),
+            };
+            match event {
+                Some(Ok(CrosstermEvent::Resize(width, height))) => size = Some((width, height)),
+                Some(_) => {}
+                None => return size,
+            }
+        }
     }
 
     async fn next(&mut self) -> Option<io::Result<CrosstermEvent>> {
@@ -5222,7 +5493,131 @@ struct AttachOptions<'a> {
     parent_handoff: Option<&'a mut Option<ParentHandoff>>,
     visit: Option<crate::protocol::DestinationVisit>,
     arrival: Option<PathBuf>,
+}
+
+/// A session that has sent its first frame and waits to be drawn.
+#[cfg(unix)]
+struct ConnectedSession {
+    client: BufferedLocalClient,
+    frame: crate::workspace::HostFrame,
+    /// What the client told the session, which a resize may have outdated.
+    geometry: crate::app::FrameGeometry,
+}
+
+#[cfg(unix)]
+enum Connection {
+    Ready(Box<ConnectedSession>),
+    Refused(String),
+}
+
+/// Attaches to a published host, which may not answer. Whoever can do without it
+/// says when the person asked, and has a limit.
+#[cfg(unix)]
+async fn connect_attached(
+    endpoint: &LocalEndpoint,
+    asked: Option<tokio::time::Instant>,
+    geometry: crate::app::FrameGeometry,
+    directory_handoff: bool,
+    native: bool,
     launch_targets: Vec<crate::protocol::LaunchTarget>,
+) -> Result<Connection> {
+    let greeting = async {
+        let mut client = BufferedLocalClient::connect_for_workspace_open(
+            endpoint,
+            geometry,
+            directory_handoff,
+            native,
+            true,
+        )
+        .await?;
+        match client.recv_handshake().await? {
+            Some(response @ HostResponse::Welcome { .. }) => {
+                validate_welcome(&response, true).map_err(anyhow::Error::msg)?;
+            }
+            Some(HostResponse::Refused { message }) => return Ok(Err(message)),
+            Some(response) => {
+                anyhow::bail!("unexpected workspace handshake response: {response:?}")
+            }
+            None => anyhow::bail!("workspace host disconnected during handshake"),
+        }
+        let frame = match client.recv().await? {
+            Some(HostResponse::Frame { frame }) => (*frame)
+                .try_into()
+                .map_err(|error: String| anyhow::anyhow!(error))?,
+            Some(response) => anyhow::bail!("workspace host sent no initial frame: {response:?}"),
+            None => anyhow::bail!("workspace host disconnected before its initial frame"),
+        };
+        Ok(Ok((client, frame)))
+    };
+    let connection = async {
+        let greeting: Result<_> = greeting.await;
+        let (mut client, mut frame) = match greeting {
+            Ok(Ok(session)) => session,
+            Ok(Err(message)) => return Ok(Connection::Refused(message)),
+            // This one says where and what to do.
+            Err(error) if error.downcast_ref::<IncompatibleHost>().is_some() => return Err(error),
+            Err(error) => {
+                return Err(error.context(format!(
+                    "cannot attach to the session of {}",
+                    endpoint.project_root().display()
+                )));
+            }
+        };
+        if !launch_targets.is_empty() {
+            frame = open_launch_targets(&mut client, launch_targets).await?;
+        }
+        Ok(Connection::Ready(Box::new(ConnectedSession {
+            client,
+            frame,
+            geometry,
+        })))
+    };
+    match asked {
+        Some(asked) => answer_in_time(endpoint, asked, connection).await,
+        None => connection.await,
+    }
+}
+
+/// Opens what a window was launched with, and returns the frame showing it.
+#[cfg(unix)]
+async fn open_launch_targets(
+    client: &mut BufferedLocalClient,
+    targets: Vec<crate::protocol::LaunchTarget>,
+) -> Result<crate::workspace::HostFrame> {
+    client
+        .send(&ClientRequest::OpenLaunchTargets { targets })
+        .await?;
+    // Serial zero belongs to this initial request, before physical input.
+    // A normal frame can be older than the semantic response; wait for the
+    // existing correlated complete-frame publication instead.
+    loop {
+        match client.recv().await? {
+            Some(HostResponse::InputBarrier { serial: 0, frame }) => {
+                return (*frame).try_into().map_err(anyhow::Error::msg);
+            }
+            Some(
+                HostResponse::Frame { .. }
+                | HostResponse::TerminalDamage { .. }
+                | HostResponse::EditorDamage { .. },
+            ) => {}
+            Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
+                anyhow::bail!(message)
+            }
+            _ => anyhow::bail!("workspace host disconnected before opening graphical targets"),
+        }
+    }
+}
+
+/// Shortens a message to what the host accepts.
+#[cfg(unix)]
+fn notification(message: &str) -> ClientRequest {
+    let mut end = message.len().min(crate::protocol::MAX_NOTIFICATION_BYTES);
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
+    ClientRequest::Notify {
+        message: message[..end].to_owned(),
+    }
 }
 
 /// Runs one attachment to completion, drawing into a terminal it does not own.
@@ -5234,6 +5629,7 @@ struct AttachOptions<'a> {
 #[cfg(unix)]
 async fn run_attached(
     endpoint: &LocalEndpoint,
+    session: ConnectedSession,
     terminal: &mut impl AttachedSurface,
     terminal_events: &mut AttachedTerminalEvents,
     geometry: &mut crate::app::FrameGeometry,
@@ -5249,26 +5645,14 @@ async fn run_attached(
         parent_handoff,
         visit,
         arrival,
-        launch_targets,
     } = options;
+    let ConnectedSession {
+        mut client,
+        frame: mut current_frame,
+        geometry: announced,
+    } = session;
     if let Some(window) = window {
         window.begin_attachment();
-    }
-    let mut client = BufferedLocalClient::connect_for_workspace_open(
-        endpoint,
-        *geometry,
-        cwd_file.is_some(),
-        terminal.native(),
-        true,
-    )
-    .await?;
-    match client.recv_handshake().await? {
-        Some(response @ HostResponse::Welcome { .. }) => {
-            validate_welcome(&response, true).map_err(anyhow::Error::msg)?;
-        }
-        Some(HostResponse::Refused { message }) => return Ok(AttachOutcome::Refused(message)),
-        Some(response) => anyhow::bail!("unexpected workspace handshake response: {response:?}"),
-        None => anyhow::bail!("workspace host disconnected during handshake"),
     }
     let _activity = AttachedWorkspaceActivity::begin(endpoint.project_root());
 
@@ -5288,46 +5672,15 @@ async fn run_attached(
         geometry.screen.width,
         geometry.screen.height,
     ))?;
-    let mut current_frame = match client.recv().await? {
-        Some(HostResponse::Frame { frame }) => (*frame)
-            .try_into()
-            .map_err(|error: String| anyhow::anyhow!(error))?,
-        Some(response) => anyhow::bail!("workspace host sent no initial frame: {response:?}"),
-        None => anyhow::bail!("workspace host disconnected before its initial frame"),
-    };
-    if !launch_targets.is_empty() {
-        anyhow::ensure!(
-            window.is_some(),
-            "graphical targets require a native window"
-        );
+    if announced != *geometry {
         client
-            .send(&ClientRequest::OpenLaunchTargets {
-                targets: launch_targets,
+            .send(&ClientRequest::Resize {
+                geometry: (*geometry).into(),
             })
             .await?;
-        // Serial zero belongs to this initial request, before physical input.
-        // A normal frame can be older than the semantic response; wait for the
-        // existing correlated complete-frame publication instead.
-        loop {
-            match client.recv().await? {
-                Some(HostResponse::InputBarrier { serial: 0, frame }) => {
-                    current_frame = (*frame).try_into().map_err(anyhow::Error::msg)?;
-                    break;
-                }
-                Some(
-                    HostResponse::Frame { .. }
-                    | HostResponse::TerminalDamage { .. }
-                    | HostResponse::EditorDamage { .. },
-                ) => {}
-                Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
-                    anyhow::bail!(message)
-                }
-                _ => anyhow::bail!("workspace host disconnected before opening graphical targets"),
-            }
-        }
     }
     if let Some(message) = notice {
-        client.send(&ClientRequest::Notify { message }).await?;
+        client.send(&notification(&message)).await?;
     }
     if let Some(visit) = visit {
         client
@@ -5352,11 +5705,9 @@ async fn run_attached(
         && let Err(error) = complete_parent_handoff(&handoff, None).await
     {
         client
-            .send(&ClientRequest::Notify {
-                message: format!(
-                    "Attached, but the originating shell could not be notified: {error:#}"
-                ),
-            })
+            .send(&notification(&format!(
+                "Attached, but the originating shell could not be notified: {error:#}"
+            )))
             .await?;
     }
     if let Some(token) = wait_token {
@@ -5370,17 +5721,25 @@ async fn run_attached(
                     terminal.draw_host(&current_frame, color_depth)?;
                 }
                 Some(HostResponse::TerminalDamage { damage }) => {
-                    if apply_terminal_damage(&mut current_frame, &damage)? {
-                        terminal.draw_host(&current_frame, color_depth)?;
-                    } else {
-                        client.send(&ClientRequest::Resynchronize).await?;
+                    match apply_terminal_damage(&mut current_frame, &damage)? {
+                        DamageOutcome::Applied => {
+                            terminal.draw_host(&current_frame, color_depth)?;
+                        }
+                        DamageOutcome::Stale => {}
+                        DamageOutcome::Mismatched => {
+                            client.send(&ClientRequest::Resynchronize).await?;
+                        }
                     }
                 }
                 Some(HostResponse::EditorDamage { damage }) => {
-                    if apply_editor_damage(&mut current_frame, &damage)? {
-                        terminal.draw_host(&current_frame, color_depth)?;
-                    } else {
-                        client.send(&ClientRequest::Resynchronize).await?;
+                    match apply_editor_damage(&mut current_frame, &damage)? {
+                        DamageOutcome::Applied => {
+                            terminal.draw_host(&current_frame, color_depth)?;
+                        }
+                        DamageOutcome::Stale => {}
+                        DamageOutcome::Mismatched => {
+                            client.send(&ClientRequest::Resynchronize).await?;
+                        }
                     }
                 }
                 Some(HostResponse::WaitState {
@@ -5539,8 +5898,8 @@ async fn run_attached(
                         window.expect("window frontend").acknowledge_input_barrier(serial);
                         terminal.draw_host(&current_frame, color_depth)?;
                     }
-                    Some(HostResponse::MediaAction { frame, pane, path, page, action }) if window.is_some() => {
-                        window.expect("window frontend").receive_media_action(frame.into(), crate::media::ViewRequest { pane, path: decode_path(path)?, page, action: action.into() });
+                    Some(HostResponse::MediaAction { frame, pane, path, page, action, revision }) if window.is_some() => {
+                        window.expect("window frontend").receive_media_action(frame.into(), crate::media::ViewRequest { pane, path: decode_path(path)?, page, action: action.into(), revision });
                     }
                     Some(HostResponse::Frame { frame }) => {
                         // A correlated semantic response can overtake an older visual slot.
@@ -5553,23 +5912,39 @@ async fn run_attached(
                         terminal.draw_host(&current_frame, color_depth)?;
                     }
                     Some(HostResponse::TerminalDamage { damage }) => {
-                        let applied = apply_terminal_damage(&mut current_frame, &damage)?;
+                        let outcome = apply_terminal_damage(&mut current_frame, &damage)?;
                         #[cfg(debug_assertions)]
-                        terminal_events.trace_received("terminal-damage", damage.id.get(), applied)?;
-                        if applied {
-                            terminal.draw_host(&current_frame, color_depth)?;
-                        } else {
-                            client.send(&ClientRequest::Resynchronize).await?;
+                        terminal_events.trace_received(
+                            "terminal-damage",
+                            damage.id.get(),
+                            outcome == DamageOutcome::Applied,
+                        )?;
+                        match outcome {
+                            DamageOutcome::Applied => {
+                                terminal.draw_host(&current_frame, color_depth)?;
+                            }
+                            DamageOutcome::Stale => {}
+                            DamageOutcome::Mismatched => {
+                                client.send(&ClientRequest::Resynchronize).await?;
+                            }
                         }
                     }
                     Some(HostResponse::EditorDamage { damage }) => {
-                        let applied = apply_editor_damage(&mut current_frame, &damage)?;
+                        let outcome = apply_editor_damage(&mut current_frame, &damage)?;
                         #[cfg(debug_assertions)]
-                        terminal_events.trace_received("editor-damage", damage.id.get(), applied)?;
-                        if applied {
-                            terminal.draw_host(&current_frame, color_depth)?;
-                        } else {
-                            client.send(&ClientRequest::Resynchronize).await?;
+                        terminal_events.trace_received(
+                            "editor-damage",
+                            damage.id.get(),
+                            outcome == DamageOutcome::Applied,
+                        )?;
+                        match outcome {
+                            DamageOutcome::Applied => {
+                                terminal.draw_host(&current_frame, color_depth)?;
+                            }
+                            DamageOutcome::Stale => {}
+                            DamageOutcome::Mismatched => {
+                                client.send(&ClientRequest::Resynchronize).await?;
+                            }
                         }
                     }
                     Some(HostResponse::WaitState { token, status, .. }) if Some(token) == wait_token => {
@@ -5764,34 +6139,51 @@ async fn recover_attached_wait_after_status_write(
     }
 }
 
+/// What an attached client did with one damage frame.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DamageOutcome {
+    Applied,
+    /// The frame being shown is at least as new. A host numbers its frames
+    /// upward, and a semantic reply carrying one can overtake the visual slot.
+    Stale,
+    /// It builds on a frame this client does not have.
+    Mismatched,
+}
+
 #[cfg(unix)]
 fn apply_terminal_damage(
     current: &mut crate::workspace::HostFrame,
     damage: &crate::protocol::TerminalDamageFrame,
-) -> Result<bool> {
-    let mut wire: crate::protocol::HostFrame = current.clone().into();
-    if !damage.apply(&mut wire) {
-        return Ok(false);
-    }
-    *current = wire
-        .try_into()
-        .map_err(|error: String| anyhow::anyhow!(error))?;
-    Ok(true)
+) -> Result<DamageOutcome> {
+    apply_damage(current, damage.id, |frame| damage.apply(frame))
 }
 
 #[cfg(unix)]
 fn apply_editor_damage(
     current: &mut crate::workspace::HostFrame,
     damage: &crate::protocol::EditorDamageFrame,
-) -> Result<bool> {
+) -> Result<DamageOutcome> {
+    apply_damage(current, damage.id, |frame| damage.apply(frame))
+}
+
+#[cfg(unix)]
+fn apply_damage(
+    current: &mut crate::workspace::HostFrame,
+    id: crate::protocol::FrameId,
+    apply: impl FnOnce(&mut crate::protocol::HostFrame) -> bool,
+) -> Result<DamageOutcome> {
+    if id.get() <= current.id.get() {
+        return Ok(DamageOutcome::Stale);
+    }
     let mut wire: crate::protocol::HostFrame = current.clone().into();
-    if !damage.apply(&mut wire) {
-        return Ok(false);
+    if !apply(&mut wire) {
+        return Ok(DamageOutcome::Mismatched);
     }
     *current = wire
         .try_into()
         .map_err(|error: String| anyhow::anyhow!(error))?;
-    Ok(true)
+    Ok(DamageOutcome::Applied)
 }
 
 /// What a `-a` from inside an integrated terminal asks the outer TUI to
@@ -5937,7 +6329,12 @@ async fn run_wait(
             }
         })
         .collect::<Vec<_>>();
-    let mut control = match connect_control(&endpoint).await {
+    let running = host_wait::on_command_line(
+        async { Ok(connect_control_unhurried(&endpoint).await) },
+        &mut termination,
+    )
+    .await?;
+    let mut control = match running {
         Ok(client) => {
             // The host was already there, so this launch did not choose its
             // logging and must not appear to have.
@@ -5957,10 +6354,13 @@ async fn run_wait(
                 .with_config(config_path.as_deref())
                 .with_logging(verbosity, log)
                 .with_targets(paths.clone());
-            start_detached_host(&endpoint, startup).await?;
-            connect_control(&endpoint)
-                .await
-                .context("workspace host for --wait did not publish an endpoint")?
+            let started = async {
+                start_detached_host(&endpoint, startup).await?;
+                connect_control_unhurried(&endpoint)
+                    .await
+                    .context("workspace host for --wait did not publish an endpoint")
+            };
+            host_wait::on_command_line(started, &mut termination).await?
         }
     };
     // Do not introduce another thread before detached host startup forks and
@@ -7151,11 +7551,9 @@ async fn wait_for_completion(
                 }
                 return recover_wait_after_lifecycle_loss(client, token, true, error).await;
             }
-            response = async {
-                if parent_routed { tokio::time::timeout(Duration::from_secs(3), client.recv()).await
-                    .context("owning host stopped answering the parent wait request")? }
-                else { client.recv().await }
-            } => response?,
+            // However long it takes: a host busy with a slow save has not lost
+            // the edit, and one that ends closes the connection.
+            response = client.recv() => response?,
         };
         match response {
             Some(HostResponse::WaitState {
@@ -9165,6 +9563,51 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn damage_older_than_the_shown_frame_needs_no_resynchronization() {
+        use super::{DamageOutcome, apply_editor_damage};
+        use crate::protocol::EditorDamageFrame;
+
+        let mut host = WorkspaceHost::new(App::new(Config::default(), None).unwrap());
+        let mut prepare = || host.prepare_frame(crate::app::FrameGeometry::default());
+        let first = prepare();
+        let second = prepare();
+        let third = prepare();
+        let between = |base: &crate::workspace::HostFrame, next: &crate::workspace::HostFrame| {
+            EditorDamageFrame::between(&base.clone().into(), &next.clone().into()).unwrap()
+        };
+        let to_second = between(&first, &second);
+        let to_third = between(&second, &third);
+
+        // The normal order.
+        let mut current = first.clone();
+        assert_eq!(
+            apply_editor_damage(&mut current, &to_second).unwrap(),
+            DamageOutcome::Applied
+        );
+        assert_eq!(current.id, second.id);
+
+        // The third frame, or the second, came in an input acknowledgment that
+        // overtook this damage.
+        for shown in [&third, &second] {
+            let mut current = shown.clone();
+            assert_eq!(
+                apply_editor_damage(&mut current, &to_second).unwrap(),
+                DamageOutcome::Stale
+            );
+            assert_eq!(current.id, shown.id);
+        }
+
+        // Newer damage whose base never arrived still asks for a frame.
+        let mut current = first.clone();
+        assert_eq!(
+            apply_editor_damage(&mut current, &to_third).unwrap(),
+            DamageOutcome::Mismatched
+        );
+        assert_eq!(current.id, first.id);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_client_that_is_only_behind_keeps_its_attachment() {
         use crate::app::FrameGeometry;
         use crate::workspace::transport::HostResponse;
@@ -9604,6 +10047,57 @@ mod tests {
         assert_eq!(
             rejected_text_input(&InputEvent::Key(KeyStroke::char('x'))),
             None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_failure_is_shortened_to_what_the_host_accepts() {
+        use crate::protocol::{ClientRequest, MAX_NOTIFICATION_BYTES};
+
+        for (message, kept) in [
+            ("brief".to_owned(), 5),
+            (
+                format!("x{}", "\u{fffd}".repeat(MAX_NOTIFICATION_BYTES)),
+                // One byte, and as many whole characters of three as fit.
+                1 + (MAX_NOTIFICATION_BYTES - 1) / 3 * 3,
+            ),
+        ] {
+            let ClientRequest::Notify { message: sent } = super::notification(&message) else {
+                panic!("a notification is one");
+            };
+            assert_eq!(sent, message[..kept]);
+            assert!(sent.len() <= MAX_NOTIFICATION_BYTES);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_fresh_escape_or_control_c_stops_waiting_for_a_session_host() {
+        use super::{host_wait::Input, host_wait_input};
+        use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let key = |code, modifiers, kind| {
+            host_wait_input(&Event::Key(KeyEvent::new_with_kind(code, modifiers, kind)))
+        };
+        let press = |code, modifiers| key(code, modifiers, KeyEventKind::Press);
+        assert_eq!(press(KeyCode::Esc, KeyModifiers::NONE), Input::Stop);
+        assert_eq!(
+            press(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            Input::Stop
+        );
+        assert_eq!(press(KeyCode::Char('c'), KeyModifiers::NONE), Input::Other);
+        assert_eq!(press(KeyCode::Esc, KeyModifiers::ALT), Input::Other);
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            assert_eq!(key(KeyCode::Esc, KeyModifiers::NONE, kind), Input::Other);
+        }
+        assert_eq!(
+            host_wait_input(&Event::Paste("\u{1b}".into())),
+            Input::Other
+        );
+        assert_eq!(
+            host_wait_input(&Event::Resize(60, 20)),
+            Input::Resize(60, 20)
         );
     }
 

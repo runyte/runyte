@@ -254,12 +254,7 @@ fn native_media_bindings_use_the_registry_and_preserve_pdf_page_motions() {
     let id = app.active().buffer;
     app.buffers[id].replace_virtual_text("Page 1\nPage 2\nPage 3");
     press(&mut app, 'j');
-    let request = app.media_requests.pop_front().unwrap();
-    assert_eq!(request.action, ViewAction::MoveDown);
-    assert_eq!(request.page, 1);
-    assert_eq!(app.active().cursor(app.active_buffer()).row, 0);
-    // At fit size the frontend reports a page motion; zoomed views pan locally.
-    app.navigate_native_media(request.pane, &request.path, 1);
+    assert!(app.media_requests.is_empty(), "a fitted page turns here");
     assert_eq!(
         app.active_buffer()
             .position_of(app.active().selection.primary().head)
@@ -298,28 +293,46 @@ fn native_media_bindings_use_the_registry_and_preserve_pdf_page_motions() {
 }
 
 #[test]
-fn media_q_and_escape_request_the_same_back_action_in_normal_and_select_modes() {
+fn media_q_and_escape_go_back_one_step_at_a_time_in_normal_and_select_modes() {
     use crate::media::ViewAction;
     let root = TestRuntimeRoot::new("media-back-alias").unwrap();
     for name in ["pages.pdf", "photo.png"] {
         let path = root.join(name);
         fs::write(&path, b"media fixture").unwrap();
         for select in [false, true] {
-            for back in [KeyCode::Char('q'), KeyCode::Escape] {
-                let mut app = App::new_in_project(Config::default(), None, &*root).unwrap();
-                app.native_media = true;
-                app.open_file(path.clone()).unwrap();
-                if select {
-                    press(&mut app, 'v');
+            for zoomed in [false, true] {
+                for back in [KeyCode::Char('q'), KeyCode::Escape] {
+                    let mut app = App::new_in_project(Config::default(), None, &*root).unwrap();
+                    app.native_media = true;
+                    app.open_file(path.clone()).unwrap();
+                    let pane = app.active_pane;
+                    if select {
+                        press(&mut app, 'v');
+                    }
+                    if zoomed {
+                        press(&mut app, '+');
+                    }
+                    app.media_requests.clear();
+                    let steps = zoomed
+                        .then_some(ViewAction::Fit)
+                        .into_iter()
+                        .chain(select.then_some(ViewAction::ClearSelection));
+                    for step in steps {
+                        key(&mut app, back, Modifiers::NONE);
+                        assert_eq!(app.mode, Mode::Normal);
+                        assert_eq!(app.media_requests.len(), 1);
+                        let request = app.media_requests.pop_front().unwrap();
+                        assert_eq!(request.action, step);
+                        assert_eq!(request.path, path);
+                        assert_eq!(request.pane, pane);
+                        assert_eq!(app.key_binding_scope(), BindingScope::Media);
+                    }
+                    key(&mut app, back, Modifiers::NONE);
+                    assert_eq!(app.mode, Mode::Normal);
+                    assert!(app.media_requests.is_empty());
+                    assert_eq!(app.active().shows_pdf_pages(), name == "pages.pdf");
+                    assert_eq!(app.active_buffer().is_directory(), name == "photo.png");
                 }
-                app.media_requests.clear();
-                key(&mut app, back, Modifiers::NONE);
-                assert_eq!(app.mode, Mode::Normal);
-                assert_eq!(app.media_requests.len(), 1);
-                let request = app.media_requests.pop_front().unwrap();
-                assert_eq!(request.action, ViewAction::Back);
-                assert_eq!(request.path, path);
-                assert_eq!(request.pane, app.active_pane);
             }
         }
     }
@@ -347,24 +360,39 @@ fn pdf_page_shortcuts_and_counted_vertical_requests_use_media_scope() {
     assert_eq!(app.active().cursor(app.active_buffer()).row, 1);
     key(&mut app, KeyCode::PageUp, Modifiers::NONE);
     assert_eq!(app.active().cursor(app.active_buffer()).row, 0);
+    let row = |app: &App| app.active().cursor(app.active_buffer()).row;
+    for (motion, expected) in [("3j", 3), ("j", 3), ("2k", 1), ("9k", 0), ("2j", 2)] {
+        for ch in motion.chars() {
+            press(&mut app, ch);
+        }
+        assert_eq!(row(&app), expected, "{motion}");
+    }
+    key(&mut app, KeyCode::Down, Modifiers::NONE);
+    assert_eq!(row(&app), 3);
+    key(&mut app, KeyCode::Up, Modifiers::NONE);
+    assert_eq!(row(&app), 2);
+    assert!(app.media_requests.is_empty());
+    // Above fit size the same keys pan, and leave the page alone.
+    press(&mut app, '+');
     for ch in ['3', 'j', 'k'] {
         press(&mut app, ch);
     }
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     key(&mut app, KeyCode::Up, Modifiers::NONE);
-    assert_eq!(app.active().cursor(app.active_buffer()).row, 0);
+    assert_eq!(row(&app), 2);
     assert_eq!(
         app.media_requests
             .iter()
             .map(|request| request.action)
             .collect::<Vec<_>>(),
         vec![
-            ViewAction::MoveDown,
-            ViewAction::MoveDown,
-            ViewAction::MoveDown,
-            ViewAction::MoveUp,
-            ViewAction::MoveDown,
-            ViewAction::MoveUp
+            ViewAction::ZoomIn,
+            ViewAction::PanDown,
+            ViewAction::PanDown,
+            ViewAction::PanDown,
+            ViewAction::PanUp,
+            ViewAction::PanDown,
+            ViewAction::PanUp
         ]
     );
     app.media_requests.clear();
@@ -377,10 +405,12 @@ fn pdf_page_shortcuts_and_counted_vertical_requests_use_media_scope() {
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(
         app.media_requests.pop_front().unwrap().action,
-        ViewAction::Back
+        ViewAction::Fit
     );
-    // A terminal attachment to retained media has no native viewport to answer.
-    app.native_media = false;
+    // A terminal attachment to retained media has no native viewport to ask.
+    app.set_native_media(false);
+    press(&mut app, 'g');
+    press(&mut app, 'g');
     press(&mut app, 'j');
     assert_eq!(app.active().cursor(app.active_buffer()).row, 1);
     press(&mut app, 'k');
@@ -451,7 +481,10 @@ fn media_select_mode_extends_native_selection_without_changing_pdf_pages() {
     }
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(app.mode, Mode::Normal);
-    assert_eq!(app.media_requests.back().unwrap().action, ViewAction::Back);
+    assert_eq!(
+        app.media_requests.back().unwrap().action,
+        ViewAction::ClearSelection
+    );
 }
 
 #[test]
@@ -469,12 +502,7 @@ fn pdf_back_opens_page_buffer_with_ordinary_motions_and_enter_previews() {
         assert!(app.active_buffer().display_name().starts_with("[pdf]"));
         key(&mut app, KeyCode::Char('n'), Modifiers::CONTROL);
         key(&mut app, back, Modifiers::NONE);
-        assert_eq!(
-            app.media_requests.pop_back().unwrap().action,
-            crate::media::ViewAction::Back
-        );
-        // The frontend reports Back only when no native selection remains.
-        app.leave_native_media(app.active_pane, &path, 2);
+        // Nothing is zoomed or selected, so the first press leaves the page.
         assert!(app.active().shows_pdf_pages());
         assert!(app.list.is_none());
         assert_eq!(app.key_binding_scope(), BindingScope::PdfPages);
@@ -496,7 +524,7 @@ fn pdf_back_opens_page_buffer_with_ordinary_motions_and_enter_previews() {
         key(&mut app, KeyCode::Enter, Modifiers::NONE);
         assert!(!app.active().shows_pdf_pages());
         assert_eq!(app.active().cursor(app.active_buffer()).row, 3);
-        app.leave_native_media(app.active_pane, &path, 4);
+        key(&mut app, back, Modifiers::NONE);
         key(&mut app, back, Modifiers::NONE);
         assert!(app.active_buffer().is_directory());
         assert!(!app.closed_buffers.contains(&buffer));
@@ -509,28 +537,215 @@ fn pdf_back_opens_page_buffer_with_ordinary_motions_and_enter_previews() {
 }
 
 #[test]
-fn queued_media_back_cannot_leave_another_page_or_document() {
-    let root = TestRuntimeRoot::new("media-back-stale").unwrap();
-    let path = root.join("pages.pdf");
-    fs::write(&path, b"%PDF fixture").unwrap();
+fn leaving_an_image_selects_it_in_its_directory() {
+    let root = TestRuntimeRoot::new("media-back-image").unwrap();
     let image = root.join("image.png");
     fs::write(&image, b"PNG fixture").unwrap();
     let mut app = App::new_in_project(Config::default(), None, &*root).unwrap();
     app.native_media = true;
-    app.open_file(path.clone()).unwrap();
-    app.leave_native_media(app.active_pane, &path, 2);
-    assert!(!app.active().shows_pdf_pages());
     app.open_file(image.clone()).unwrap();
-    app.leave_native_media(app.active_pane, &path, 1);
-    assert!(!app.active().shows_pdf_pages());
-    assert!(app.active_buffer().display_name().starts_with("[image]"));
-    app.leave_native_media(app.active_pane, &image, 1);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert!(app.active_buffer().is_directory());
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(
         app.active_buffer().media_path.as_deref(),
         Some(image.as_path())
     );
+}
+
+/// A window showing a four-page PDF, and the report it would make of it.
+fn media_view_fixture(name: &str) -> (TestRuntimeRoot, App, crate::media::ViewReport) {
+    let root = TestRuntimeRoot::new(name).unwrap();
+    let path = root.join("pages.pdf");
+    fs::write(&path, b"%PDF fixture").unwrap();
+    let mut app = App::new_in_project(Config::default(), None, &*root).unwrap();
+    app.native_media = true;
+    app.open_file(path.clone()).unwrap();
+    app.update_native_media_pages(&path, 4);
+    let report = crate::media::ViewReport {
+        pane: app.active_pane,
+        path,
+        page: 1,
+        revision: 0,
+        state: Default::default(),
+    };
+    (root, app, report)
+}
+
+fn zoomed(report: &crate::media::ViewReport, zoom: f32) -> crate::media::ViewReport {
+    let mut report = report.clone();
+    report.state.zoom = zoom;
+    report
+}
+
+fn taken_media_actions(app: &mut App) -> Vec<crate::media::ViewAction> {
+    app.media_requests
+        .drain(..)
+        .map(|request| request.action)
+        .collect()
+}
+
+#[test]
+fn a_key_follows_the_pointer_zoom_reported_just_before_it() {
+    use crate::media::ViewAction;
+    let (_root, mut app, report) = media_view_fixture("media-view-pointer");
+    app.note_media_view(zoomed(&report, 2.));
+    press(&mut app, 'j');
+    assert_eq!(taken_media_actions(&mut app), [ViewAction::PanDown]);
+    assert_eq!(app.media_page(), 1);
+    let mut back = zoomed(&report, 1.);
+    back.revision = 1;
+    app.note_media_view(back);
+    press(&mut app, 'j');
+    assert!(app.media_requests.is_empty());
+    assert_eq!(app.media_page(), 2);
+}
+
+#[test]
+fn a_report_older_than_the_latest_request_is_refused() {
+    use crate::media::ViewAction;
+    let (_root, mut app, mut report) = media_view_fixture("media-view-stale");
+    press(&mut app, '+');
+    press(&mut app, '+');
+    let revisions = app
+        .media_requests
+        .drain(..)
+        .map(|request| request.revision)
+        .collect::<Vec<_>>();
+    assert_eq!(revisions, [1, 2]);
+    for revision in [0, 1, 3] {
+        report.revision = revision;
+        app.note_media_view(report.clone());
+        assert_eq!(app.media_view().zoom, 1.5625, "revision {revision}");
+    }
+    press(&mut app, 'j');
+    assert_eq!(taken_media_actions(&mut app), [ViewAction::PanDown]);
+    report.revision = 3;
+    app.note_media_view(report);
+    assert!(app.media_view().at_fit());
+}
+
+/// Another pane's request says nothing about this view.
+#[test]
+fn a_report_may_include_requests_for_other_panes() {
+    let (_root, mut app, report) = media_view_fixture("media-view-panes");
+    press(&mut app, '+');
+    app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
+    assert_ne!(app.active_pane, report.pane);
+    assert!(app.media_view().at_fit(), "a new pane has its own viewport");
+    press(&mut app, '+');
+    let mut first = zoomed(&report, 4.);
+    first.revision = 2;
+    app.note_media_view(first);
+    assert_eq!(app.media_view().zoom, 1.25);
+    app.active_pane = report.pane;
+    assert_eq!(app.media_view().zoom, 4.);
+}
+
+#[test]
+fn a_page_change_drops_the_selection_and_keeps_the_zoom() {
+    let (_root, mut app, mut report) = media_view_fixture("media-view-page");
+    report.state.selected = true;
+    app.note_media_view(zoomed(&report, 2.));
+    assert!(app.media_view().selected);
+    key(&mut app, KeyCode::Char('n'), Modifiers::CONTROL);
+    let view = app.media_view();
+    assert_eq!((view.zoom, view.selected), (2., false));
+    // The window has shown the second page by now, dropping the selection.
+    report.page = 2;
+    report.state.selected = false;
+    app.note_media_view(zoomed(&report, 2.));
+    key(&mut app, KeyCode::Char('p'), Modifiers::CONTROL);
+    assert!(!app.media_view().selected);
+}
+
+#[test]
+fn an_attachment_starts_from_fitted_unselected_pages() {
+    let (_root, mut app, mut report) = media_view_fixture("media-view-attach");
+    press(&mut app, '+');
+    press(&mut app, '%');
+    let view = app.media_view();
+    assert!(!view.at_fit() && view.selected);
+    app.set_native_media(true);
+    assert!(app.media_requests.is_empty());
+    assert_eq!(app.media_view(), Default::default());
+    // The same window keeps its viewports, and has heard no request since.
+    report.state.selected = true;
+    app.note_media_view(zoomed(&report, 3.));
+    assert_eq!(app.media_view().zoom, 3.);
+    // A terminal shows no page to zoom, and cannot report one.
+    app.set_native_media(false);
+    app.note_media_view(zoomed(&report, 3.));
+    assert_eq!(app.media_view(), Default::default());
+    app.native_media = true;
+    assert_eq!(app.media_view(), Default::default());
+}
+
+#[test]
+fn reports_for_unknown_panes_files_or_zooms_are_ignored() {
+    let (root, mut app, report) = media_view_fixture("media-view-unknown");
+    let mut pane = zoomed(&report, 2.);
+    pane.pane += 100;
+    let mut path = zoomed(&report, 2.);
+    path.path = root.join("other.pdf");
+    for report in [pane, path, zoomed(&report, f32::NAN), zoomed(&report, 0.)] {
+        app.note_media_view(report);
+    }
+    assert_eq!(app.media_view(), Default::default());
+}
+
+/// Every key decides from the effect of those before it, with no window to
+/// answer in between.
+#[test]
+fn a_burst_of_media_keys_needs_no_answer_from_the_window() {
+    use crate::media::ViewAction;
+    let (_root, mut app, _) = media_view_fixture("media-view-burst");
+    for ch in ['j', '+', 'j', 'z', 'f', 'j', 'v', 'l', 'q', 'q'] {
+        press(&mut app, ch);
+    }
+    assert_eq!(
+        taken_media_actions(&mut app),
+        [
+            ViewAction::ZoomIn,
+            ViewAction::PanDown,
+            ViewAction::Fit,
+            ViewAction::BeginSelection,
+            ViewAction::ExtendRight,
+            ViewAction::ClearSelection,
+        ]
+    );
+    assert_eq!(app.media_page(), 3);
+    assert!(app.active().shows_pdf_pages());
+}
+
+/// A request that is refused is not predicted either.
+#[test]
+fn a_full_request_queue_leaves_the_predicted_view_alone() {
+    let (_root, mut app, _) = media_view_fixture("media-view-full");
+    for _ in 0..256 {
+        press(&mut app, '=');
+    }
+    assert_eq!(app.media_requests.len(), 256);
+    press(&mut app, 'z');
+    press(&mut app, 'f');
+    assert_eq!(app.media_requests.len(), 256);
+    assert_eq!(app.media_view().zoom, 64.);
+}
+
+#[test]
+fn views_of_files_no_pane_shows_are_forgotten_together() {
+    let (root, mut app, report) = media_view_fixture("media-view-prune");
+    app.note_media_view(zoomed(&report, 2.));
+    for index in 0..40 {
+        let path = root.join(format!("{index}.png"));
+        fs::write(&path, b"PNG fixture").unwrap();
+        app.open_file(path).unwrap();
+        press(&mut app, '+');
+        assert_eq!(app.media_view().zoom, 1.25);
+        assert_eq!(app.media_requests.pop_front().unwrap().revision, index + 1);
+    }
+    app.open_file(report.path).unwrap();
+    assert!(app.media_view().at_fit(), "forgotten until reported again");
 }
 
 #[test]

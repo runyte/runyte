@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Bounded semantic navigation for bundled document previews. Media contributes
 //! local navigation; the actual source scope and mode own forwarded commands.
-use super::{Binding, BindingAvailability, BindingScope, BindingTarget, KeySequence, Keymap, ui};
+use super::{
+    Binding, BindingAvailability, BindingScope, BindingTarget, KeySequence, Keymap,
+    program::Program, ui,
+};
 use crate::{
     command::{EditorCommand as C, Mode},
     input::{KeyCode, KeyStroke, Modifiers},
 };
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,9 +80,30 @@ impl Action {
         }
     }
 }
+/// Whether these are the steps the preset gives the back keys of a page or a
+/// page list, which return from a preview. The same steps under another key,
+/// as in an exported keymap, do so too. No other program has a local meaning.
+fn is_preset_back(program: &Program) -> bool {
+    static BACK: LazyLock<Vec<Program>> = LazyLock::new(|| {
+        let escape = KeySequence::from(KeyStroke::plain(KeyCode::Escape));
+        [BindingScope::Media, BindingScope::PdfPages]
+            .into_iter()
+            .filter_map(|scope| {
+                match super::default_keymap().lookup_in(Mode::Normal, scope, &escape) {
+                    super::Lookup::Exact(binding) => Some(binding.program.clone()),
+                    _ => None,
+                }
+            })
+            .collect()
+    });
+    BACK.contains(program)
+}
 fn local(binding: &Binding) -> Option<Action> {
-    if !binding.is_plain_action() || binding.availability != BindingAvailability::Implemented {
+    if binding.availability != BindingAvailability::Implemented {
         return None;
+    }
+    if !binding.is_plain_action() {
+        return is_preset_back(&binding.program).then_some(Action::Back);
     }
     let BindingTarget::Editor(command) = binding.target else {
         return None;
@@ -717,6 +741,96 @@ mod tests {
                 }
             }
         }
+    }
+    /// The preset's media back keys are programs. A preview still closes on
+    /// them, under any key and from an exported keymap, but reads no other
+    /// program.
+    #[test]
+    fn only_the_preset_back_program_has_a_preview_meaning() {
+        let compile = |source: &str| {
+            let compiled = super::super::configured::compile_configuration(
+                &serde_yaml::from_str(source).unwrap(),
+                super::super::default_keymap(),
+            );
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            compiled.keymap
+        };
+        // The Vim preset's text modes have their own Escape and q, so those
+        // first return to the source.
+        let runyte = compile("keys: {preset: runyte}");
+        let vim = compile("keys: {preset: vim}");
+        for (map, scope, back) in [
+            (&runyte, BindingScope::Global, Action::Back),
+            (&runyte, BindingScope::Markdown, Action::Back),
+            (&vim, BindingScope::Global, Action::DismissAndForward),
+            (&vim, BindingScope::PdfPages, Action::Back),
+        ] {
+            let preview = map.native_preview(Mode::Normal, scope);
+            for (key, action) in [
+                ("j", Action::Down),
+                ("Down", Action::Down),
+                ("k", Action::Up),
+                ("Up", Action::Up),
+                ("Esc", back),
+                ("q", back),
+            ] {
+                assert_eq!(
+                    preview.lookup(&sequence(key)),
+                    Lookup::Action(action),
+                    "{scope:?} {key}"
+                );
+            }
+        }
+        let exported = compile(&super::super::export::yaml(&runyte).unwrap());
+        for (scope, key) in [
+            (BindingScope::Global, "q"),
+            (BindingScope::PdfPages, "q"),
+            (BindingScope::PdfPages, "Esc"),
+        ] {
+            assert_eq!(
+                exported
+                    .native_preview(Mode::Normal, scope)
+                    .lookup(&sequence(key)),
+                Lookup::Action(Action::Back),
+                "{scope:?} {key}"
+            );
+        }
+
+        let steps = "{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}";
+        let map = configured(&format!(
+            "bind: {{media: {{F8: [{steps}], F9: [media-zoom-in, {steps}], F10: {{if: media-at-fit, then: [move-down], else: [view-scroll-down]}}, F11: [media-fit, media-leave], k: [move-up, move-up]}}}}"
+        ));
+        let preview = map.native_preview(Mode::Normal, BindingScope::Global);
+        assert_eq!(
+            preview.lookup(&sequence("F8")),
+            Lookup::Action(Action::Back)
+        );
+        for key in ["F9", "F10", "F11", "k"] {
+            assert_eq!(preview.lookup(&sequence(key)), Lookup::None, "{key}");
+        }
+
+        // Keys spelled out in a page list return to it without acting there.
+        let map = configured(
+            "bind: {pdf-pages: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}",
+        );
+        let preview = map.native_preview(Mode::Normal, BindingScope::PdfPages);
+        for (key, action) in [("q", Action::Back), ("Esc", Action::DismissAndForward)] {
+            assert_eq!(
+                preview.lookup(&sequence(key)),
+                Lookup::Action(action),
+                "{key}"
+            );
+        }
+
+        // Replacing Back still removes the keys the preset gives it.
+        let map = configured("ui: {native-preview: {back: [F8]}}");
+        let preview = map.native_preview(Mode::Normal, BindingScope::Global);
+        assert_eq!(preview.lookup(&sequence("q")), Lookup::None);
+        assert_eq!(preview.lookup(&sequence("Esc")), Lookup::None);
+        assert_eq!(
+            preview.lookup(&sequence("F8")),
+            Lookup::Action(Action::Back)
+        );
     }
     #[test]
     fn preview_does_not_truncate_action_chains_or_steal_host_prefixes() {

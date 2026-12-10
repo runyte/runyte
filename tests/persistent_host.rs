@@ -353,9 +353,9 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
     // A published host answers Welcome only once its startup services are
     // running, which takes longer when a whole suite starts hosts at once on
     // a small macOS runner. The client's own wait in `workspace::lifecycle`
-    // allows 200 polls 25 ms apart, each of which may itself wait for Welcome,
-    // so a shorter budget here fails hosts the product accepts. This one only
-    // bounds a hang: a busy CI disk can hold up publication for ten seconds.
+    // allows 15 seconds, so a shorter budget here fails hosts the product
+    // accepts. This one only bounds a hang: a busy CI disk can hold up
+    // publication for ten seconds.
     let deadline = Instant::now() + EDITOR_STATE_TIMEOUT;
     loop {
         if endpoint.metadata().exists() {

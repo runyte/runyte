@@ -299,10 +299,12 @@ mod input;
 mod language_workflows;
 mod lsp_trust_workflows;
 mod macro_authoring;
+mod media_views;
 mod mouse_autoscroll;
 mod movement;
 mod native_input;
 mod navigation_workflows;
+mod owner_program;
 mod pane_drag;
 mod pane_move;
 mod pane_resize;
@@ -3179,6 +3181,7 @@ pub struct App {
     pub(crate) document_previews: HashMap<usize, crate::document_preview::DocumentPreview>,
     preview_generation: u64,
     pub media_requests: std::collections::VecDeque<crate::media::ViewRequest>,
+    media_views: media_views::MediaViews,
     /// Programs previously chosen for binary files and their persisted default.
     pub programs: ProgramCache,
     /// The mode the command palette was opened from.
@@ -3288,6 +3291,9 @@ pub struct App {
     /// Presentation-only action echo for the last interactive command.
     /// Notifications never replace it; the next interaction does.
     action_feedback: Option<ActionFeedback>,
+    /// The last input was a repeat that would have accepted something, and the
+    /// interaction line says so until the next one.
+    refused_repeat: bool,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -3295,6 +3301,9 @@ pub struct App {
     /// Set only while dispatching an unmodified physical Enter. Native plugin
     /// handoffs may consume authority captured in this scope.
     plugin_physical_input: bool,
+    /// The input being handled is a key the person pressed, neither repeated
+    /// by the system nor replayed.
+    fresh_key_input: bool,
     next_action_id: u64,
     /// When the person last acted in the editor.
     ///
@@ -4150,9 +4159,11 @@ impl App {
             notifications: NotificationCenter::new(notification_limit),
             notifications_refresh_pending: false,
             action_feedback: None,
+            refused_repeat: false,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,
+            fresh_key_input: false,
             next_action_id: 1,
             last_interaction: Instant::now(),
             reported_registry_errors,
@@ -4172,6 +4183,7 @@ impl App {
             document_previews: HashMap::new(),
             preview_generation: 0,
             media_requests: Default::default(),
+            media_views: Default::default(),
             programs,
             prompt_origin_mode: Mode::Normal,
             prompt_origin_binding_mode: None,

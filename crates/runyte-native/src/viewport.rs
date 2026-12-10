@@ -2,6 +2,7 @@
 
 //! Pane-local document coordinates shared by drawing, hit testing and copying.
 use super::media::Page;
+use runyte::media::{ViewAction, ViewState, scaled_zoom};
 
 /// Zoom factor for one wheel notch, finer than the keyboard's 1.25 step.
 pub const WHEEL_ZOOM_PER_NOTCH: f32 = 1.15;
@@ -27,6 +28,8 @@ pub enum Drag {
 pub struct Viewport {
     pub page: usize,
     source: Option<(Option<std::time::SystemTime>, u64)>,
+    /// The shown page's size, once it has been rendered.
+    image: Option<[f32; 2]>,
     pub zoom: f32,
     pub scroll_y: f32,
     pointer_bindings: Option<runyte::keymap::pointer_actions::Bindings>,
@@ -77,7 +80,7 @@ impl Viewport {
                 } else {
                     if toggle {
                         self.zoom_at(
-                            if self.zoom <= 1.01 {
+                            if runyte::media::fits(self.zoom) {
                                 2.
                             } else {
                                 1. / self.zoom
@@ -100,7 +103,7 @@ impl Viewport {
             && Self::nearest_word(page, document).is_none()
         {
             self.zoom_at(
-                if self.zoom <= 1.01 {
+                if runyte::media::fits(self.zoom) {
                     2.
                 } else {
                     1. / self.zoom
@@ -168,7 +171,7 @@ impl Viewport {
                 [page.width, page.height],
                 area,
             ),
-            Action::MediaScroll if self.zoom <= 1.01 && pdf => {
+            Action::MediaScroll if runyte::media::fits(self.zoom) && pdf => {
                 self.scroll_y += delta[1];
                 let pages = (self.scroll_y / 60.).trunc() as i32;
                 if pages != 0 {
@@ -187,31 +190,65 @@ impl Viewport {
         0
     }
 
-    /// Media returns to fit before cancelling selection or leaving the preview.
-    pub fn back(&mut self) -> bool {
-        self.drag = None;
-        if self.zoom > 1.01 {
-            self.zoom = 1.;
-            self.center = [0.5; 2];
-            self.scroll_y = 0.;
-            return false;
+    /// The part of this viewport the editor decides keys from.
+    pub fn state(&self, area: [f32; 2]) -> ViewState {
+        ViewState {
+            zoom: self.zoom,
+            actual_zoom: self.image.map(|image| 1. / Self::fit_scale(image, area)),
+            selected: self.selection.is_some(),
         }
-        self.selection.take().is_none()
     }
 
-    /// Returns a page delta at PDF fit size; otherwise pans this viewport.
-    pub fn move_vertical(
-        &mut self,
-        direction: i32,
-        pdf: bool,
-        image: [f32; 2],
-        area: [f32; 2],
-    ) -> i32 {
-        if pdf && self.zoom <= 1.01 {
-            direction
-        } else {
-            self.pan([0., -64. * direction as f32], image, area);
-            0
+    /// Applies one of the editor's requests to the page shown, following the
+    /// transition the editor predicted for it.
+    pub fn apply(&mut self, action: ViewAction, page: &Page, area: [f32; 2]) {
+        use ViewAction as A;
+        let image = [page.width, page.height];
+        let zoom = self.state(area).after(action).zoom;
+        match action {
+            A::ZoomIn | A::ZoomOut => self.zoom_to(zoom, [area[0] / 2., area[1] / 2.], image, area),
+            A::Fit | A::ClearSelection => self.apply_without_page(action),
+            A::ActualSize => {
+                self.zoom = zoom;
+                self.clamp(image, area);
+            }
+            A::Center => self.center = [0.5; 2],
+            A::PanLeft => self.pan([64., 0.], image, area),
+            A::PanRight => self.pan([-64., 0.], image, area),
+            A::PanUp => self.pan([0., 64.], image, area),
+            A::PanDown => self.pan([0., -64.], image, area),
+            A::BeginSelection => self.begin_selection(page),
+            A::ExtendLeft => self.extend_selection(page, -1, 0),
+            A::ExtendRight => self.extend_selection(page, 1, 0),
+            A::ExtendUp => self.extend_selection(page, 0, -1),
+            A::ExtendDown => self.extend_selection(page, 0, 1),
+            A::SelectAll => {
+                self.selection = Some(if page.words.is_empty() {
+                    Selection::Region([0., 0.], [1., 1.])
+                } else {
+                    Selection::Text(0, page.words.len() - 1)
+                })
+            }
+            // The clipboard belongs to the window.
+            A::CopySelection => {}
+        }
+    }
+
+    /// Applies a request whose page is not there to act on. Most have no
+    /// effect without one.
+    pub fn apply_without_page(&mut self, action: ViewAction) {
+        match action {
+            ViewAction::Fit => {
+                self.zoom = 1.;
+                self.center = [0.5; 2];
+                self.scroll_y = 0.;
+                self.drag = None;
+            }
+            ViewAction::ClearSelection => {
+                self.selection = None;
+                self.drag = None;
+            }
+            _ => {}
         }
     }
 
@@ -219,6 +256,7 @@ impl Viewport {
         Self {
             page,
             source: None,
+            image: None,
             zoom: 1.,
             scroll_y: 0.,
             pointer_bindings: None,
@@ -239,11 +277,19 @@ impl Viewport {
             self.zoom = 1.;
         }
         self.source = Some(page.source);
+        self.image = Some([page.width, page.height]);
+    }
+    /// Starts over on a page that failed to load. Zoom and selection mean
+    /// nothing there, and keeping them would give Escape and the motions work
+    /// that no request can finish.
+    pub fn show_failure(&mut self, page: usize) {
+        *self = Self::new(page);
     }
     pub fn show_page(&mut self, page: usize) {
         if self.page != page {
             self.playback = Default::default();
             self.page = page;
+            self.image = None;
             self.scroll_y = 0.;
             self.center = [0.5; 2];
             self.selection = None;
@@ -273,8 +319,11 @@ impl Viewport {
         ]
     }
     pub fn zoom_at(&mut self, factor: f32, point: [f32; 2], image: [f32; 2], area: [f32; 2]) {
+        self.zoom_to(scaled_zoom(self.zoom, factor), point, image, area);
+    }
+    fn zoom_to(&mut self, zoom: f32, point: [f32; 2], image: [f32; 2], area: [f32; 2]) {
         let before = self.document_point(point, image, area);
-        self.zoom = (self.zoom * factor).clamp(0.1, 64.);
+        self.zoom = zoom;
         let (_, size) = self.geometry(image, area);
         self.center = [
             before[0] - (point[0] - area[0] / 2.) / size[0],
@@ -411,82 +460,8 @@ mod tests {
 }
 
 #[cfg(test)]
-mod back_tests {
-    use super::*;
-
-    #[test]
-    fn escape_fits_media_before_clearing_selection_and_leaving() {
-        for selection in [
-            None,
-            Some(Selection::Text(1, 3)),
-            Some(Selection::Region([0.1; 2], [0.4; 2])),
-        ] {
-            let mut view = Viewport::new(4);
-            view.zoom = 3.125;
-            view.center = [0.4, 0.6];
-            view.scroll_y = 12.;
-            view.selection = selection.clone();
-            view.drag = Some(Drag::Pan([1., 2.]));
-            assert!(!view.back());
-            assert_eq!(view.zoom, 1.);
-            assert_eq!(view.center, [0.5; 2]);
-            assert_eq!(view.scroll_y, 0.);
-            assert_eq!(view.selection, selection);
-            assert!(view.drag.is_none());
-            if selection.is_some() {
-                assert!(!view.back());
-                assert!(view.selection.is_none());
-            }
-            assert!(view.back());
-            assert_eq!(view.page, 4);
-        }
-    }
-
-    #[test]
-    fn vertical_pdf_motion_pans_only_above_fit_and_images_never_change_pages() {
-        let mut view = Viewport::new(2);
-        let image = [600., 800.];
-        let area = [400., 400.];
-        for zoom in [0.8, 1.] {
-            view.zoom = zoom;
-            assert_eq!(view.move_vertical(1, true, image, area), 1);
-            assert_eq!(view.move_vertical(-1, true, image, area), -1);
-            assert_eq!(view.center, [0.5; 2]);
-        }
-        view.zoom = 2.;
-        assert_eq!(view.move_vertical(1, true, image, area), 0);
-        assert!(view.center[1] > 0.5);
-        assert_eq!(view.move_vertical(-1, true, image, area), 0);
-        assert!((view.center[1] - 0.5).abs() < 0.001);
-        assert_eq!(view.page, 2);
-        view.zoom = 1.;
-        assert_eq!(view.move_vertical(1, false, image, area), 0);
-        view.zoom = 2.;
-        assert_eq!(view.move_vertical(-1, false, image, area), 0);
-        assert!(view.center[1] < 0.5);
-    }
-
-    #[test]
-    fn escape_at_or_below_fit_clears_selection_before_leaving() {
-        for selection in [
-            Selection::Text(1, 3),
-            Selection::Region([0.1, 0.2], [0.4, 0.5]),
-        ] {
-            let mut view = Viewport::new(4);
-            view.zoom = 0.8;
-            view.center = [0.4, 0.6];
-            view.selection = Some(selection);
-            view.drag = Some(Drag::Pan([1., 2.]));
-            assert!(!view.back());
-            assert!(view.selection.is_none());
-            assert!(view.drag.is_none());
-            assert!(view.back());
-            assert_eq!(view.page, 4);
-            assert_eq!(view.zoom, 0.8);
-            assert_eq!(view.center, [0.4, 0.6]);
-        }
-    }
-}
+#[path = "tests/viewport_requests.rs"]
+mod request_tests;
 
 #[cfg(test)]
 #[path = "tests/viewport_pointer.rs"]

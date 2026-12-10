@@ -5879,14 +5879,16 @@ fn list_hints_resolve_named_leader_before_advertising_acceptance() {
     assert_ne!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
     assert_eq!(app.list_action_keys(EditorCommand::ListClose), "Esc");
     assert_eq!(
-        app.list_binding_for(KeyStroke::plain(KeyCode::Enter)),
+        app.list_binding_for(KeyStroke::plain(KeyCode::Enter))
+            .map(|binding| binding.target),
         Some(crate::keymap::BindingTarget::Editor(
             EditorCommand::ListClose
         ))
     );
     let spelling = app.list_action_keys(EditorCommand::ListAccept);
     assert_eq!(
-        app.list_binding_for(KeyStroke::parse(&spelling).unwrap()),
+        app.list_binding_for(KeyStroke::parse(&spelling).unwrap())
+            .map(|binding| binding.target),
         Some(crate::keymap::BindingTarget::Editor(
             EditorCommand::ListAccept
         ))

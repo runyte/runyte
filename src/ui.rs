@@ -1107,6 +1107,24 @@ pub fn render_host_frame(
     render_attached_frame(frame, snapshot, SessionMode::Persistent, color_depth, false);
 }
 
+/// Draws the screen of a client that waits for a session host. No session is
+/// attached, so there is neither a theme nor an editor to draw.
+#[cfg(unix)]
+pub(crate) fn render_session_host_wait(frame: &mut Frame<'_>, destination: &str) {
+    let destination = destination.replace(char::is_control, "\u{fffd}");
+    let lines = vec![
+        Line::raw("Runyte"),
+        Line::default(),
+        Line::raw(format!("Waiting for the session host of {destination}…")),
+        Line::default(),
+        Line::raw("Press Esc or Ctrl-C to stop waiting."),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).wrap(Wrap { trim: true }),
+        frame.area(),
+    );
+}
+
 /// Preserves a transport-owned frame's exact RGB for presentation-oriented
 /// test backends.
 #[doc(hidden)]
@@ -5955,6 +5973,36 @@ mod tests {
         selection::Selection, snapshot::LongRunningActionSnapshot, text::Transaction,
     };
 
+    #[cfg(unix)]
+    #[test]
+    fn a_session_host_wait_names_its_destination_at_any_size() {
+        for (width, height) in [(0, 0), (1, 1), (3, 2), (40, 12)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| render_session_host_wait(frame, "/work/\u{1b}[31mone"))
+                .unwrap();
+            if width < 40 {
+                continue;
+            }
+            let screen: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(
+                screen.contains("Waiting for the session host of"),
+                "{screen}"
+            );
+            assert!(screen.contains("/work/\u{fffd}[31mone"), "{screen}");
+            assert!(
+                screen.contains("Press Esc or Ctrl-C to stop waiting."),
+                "{screen}"
+            );
+        }
+    }
+
     #[test]
     fn directory_tree_legend_is_dimmed_below_a_separator() {
         let source = Config::default().resolve_theme("mocha").unwrap();
@@ -10526,7 +10574,7 @@ mod tests {
     fn publish_diagnostic(
         app: &mut App,
         path: std::path::PathBuf,
-        diagnostic: lsp_types::Diagnostic,
+        diagnostic: crate::lsp::LspDiagnostic,
     ) {
         let server = crate::lsp::ServerId::new("rust", app.project_root.clone());
         app.diagnostics
@@ -10540,12 +10588,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 4),
                     crate::lsp::LspPosition::new(0, 5),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "unused variable".to_owned(),
                 ..Default::default()
             },
@@ -10595,12 +10643,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "界".repeat(10_000),
                 ..Default::default()
             },
@@ -10642,12 +10690,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "at eof".to_owned(),
                 ..Default::default()
             },

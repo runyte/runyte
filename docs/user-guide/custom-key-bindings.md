@@ -307,7 +307,8 @@ binding, including its hook; later steps in the current binding cannot consume
 them. The next binding consumes the carried prefixes even when unused. A carried
 count multiplies a newly typed count; a product above 999999 fails before any
 action. Escape, failed or unbound input, focus or buffer changes, and reload
-clear the carry. Without these options, prefixes expire at the binding boundary.
+clear the carry, and a register chosen with `register-select`. Without these
+options, prefixes expire at the binding boundary.
 
 ### Named modes and buffer types
 
@@ -439,6 +440,69 @@ Bindings accept action names, action lists, argument mappings, mode entry,
 and conditional branches.
 Prefixes have at most eight keys. Prompt, menu, overlay and native controls
 remain under `keys.ui`; they are not named editor modes.
+
+### Programs in lists and merge reviews
+
+A binding in `keys.bind.list` or `keys.bind.session-manager` can run several list
+actions, with options, conditions and a description:
+
+```yaml
+keys:
+  bind:
+    list:
+      F6: { action: list-next, count: 5 }
+      F7: { steps: [list-accept, view-align-center], description: Open and center }
+      Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
+```
+
+Digits filter a list, so a binding takes no typed count; `count` repeats
+`list-next`, `list-previous`, `list-page-down` and `list-page-up`. The conditions
+a list can test are `list-filter-empty`, `recording-macro` and `register-empty`;
+the others ask about the pane under the list and are rejected, as are macros and
+`mode-enter`. The limits on editor programs apply: 16 steps and four levels of
+conditions.
+
+The steps run in the list the binding started in. Once one of them closes it, the
+rest run in the editor, as `F7` does above. Loading the configuration checks
+those steps against an ordinary text buffer in Normal, and they are checked again
+when they run: what opened may be an image or a terminal. One that is impossible
+there ends the binding with a message such as `view-align-center is unavailable
+here`.
+
+A step that opens another list, a menu or a confirmation is the last one to run.
+So is accepting a row that only begins something, such as a macro, a Git
+operation or a switch to another session. So is a step that fails, unless it sets
+`continue-on-failure`; the steps before it stay applied.
+
+Steps in a list change nothing in the pane under it, so there is nothing to undo.
+Those that run in the editor are one undo step, and can wait for [a
+prompt](#action-sequences) or a character. `repeat-last-change` does not repeat
+either kind. A macro records the key and replays its steps.
+
+`modes.list.after-each` sets a [completion
+program](#submodes-and-completion-programs). It runs after a binding whose steps
+succeeded, if the same list is still open. Editing the filter does not run it,
+whether by typing or with a binding of `list-backspace` and `list-clear-filter`
+alone, and the editor's own `after-each` does not run after steps that continue
+there.
+`session-manager` inherits it.
+
+A step that approves something has to be the binding's first action, because the
+question must have been on screen when the key was pressed. In the language
+server permission list, `[list-next, list-accept]` moves to the next choice and
+then stops with `list-accept approves this choice and must be the binding's first
+step`.
+
+The tables of a merge review, `git-merge-review`, `git-merge-detail` and
+`git-merge-input`, run programs of `git-review-*` actions in the same way. The
+review, its details and its acknowledgment field are one owner, so a binding can
+go from one to another, and each step has to be possible where it then is.
+`count` repeats `git-review-next` and `git-review-previous`, the conditions are
+`recording-macro` and `register-empty`, and an `after-each` program runs after a
+binding that stays in its part. `git-review-approve` must be the first step, and
+`git-review-enter` approves a merge only as the first one. A review runs no
+bindings of the tables it inherits from, such as `common`; bind its keys in its
+own tables.
 
 ### Upgrading to 0.5
 
@@ -707,6 +771,12 @@ first stroke of a sequence. Literal text and acknowledgment editing take precede
 over prefix reset. Outside acknowledgment editing, the leader keeps
 its existing alias to the scoped Escape binding.
 
+A key held down accepts none of the confirmations above, whichever key accepts
+them: that takes a new press. The same goes for approving a merge and for
+stopping or restarting a plugin from its action list. A macro can still accept
+them, and a held key can still cancel, move and type. In some terminals the first
+repeat [counts as a press](configuration.md#held-key-speed) and can still accept.
+
 Plugin input uses separate owners for each interaction:
 
 | Owner | Actions |
@@ -925,9 +995,10 @@ dismissal behavior.
 Native document previews use part of your `keys.bind.media` bindings:
 movement and scrolling, pages and half-pages, document start/end, zoom, reset
 zoom, copy, and return to source. Only a single implemented semantic action
-executes locally. Action chains, plugin commands, and other commands continue
-through the source buffer's actual mode and scope. A Media-only unsupported
-command has no local preview meaning and is omitted from preview hints.
+executes locally, or the program that Escape runs by default in `media` or
+`pdf-pages`, on any key. Other action chains, plugin commands, and other
+commands continue through the source buffer's actual mode and scope. A Media-only unsupported command has no local
+preview meaning and is omitted from preview hints.
 
 `ui.native-preview` exposes `back`, `copy`, `keep-open-and-continue`, and
 `forward-pane`. Back defaults to Escape. Copy also accepts the existing
@@ -1202,11 +1273,7 @@ rather than a no-op, so a submode's hook runs on it: a cut deletes nothing, a
 change still enters Insert, and an indent shifts the caret's row. Cuts and
 yanks of it preserve the register.
 
-UI owners (`list`, `session-manager`, `git-merge-review`,
-`git-merge-detail`, and `git-merge-input`) accept a single plain action in 0.5,
-as a name or `{action: <name>}`. They reject step lists, conditionals, arguments
-and step options; `null` still removes a binding. Conditions below apply only
-where editor programs execute.
+Lists and merge reviews run [programs of their own](#programs-in-lists-and-merge-reviews).
 
 ### Removed bundled mode actions
 
@@ -1257,9 +1324,10 @@ applicable buffer types. `selection-has-text` tests for a nonempty range, not
 the grapheme a caret would yank. `register-empty` tests the pending register
 until consumed, then the unnamed register. `{buffer-type: text}` tests an exact
 buffer-type key; like mode guards, it narrows reachable branches during load
-validation. A tree condition must only be reached in the directory tree.
-Programs contain at most 16 steps in total and four levels of conditional
-nesting. A program must contain an action, even when some branches are empty.
+validation. A tree condition must only be reached in the directory tree, and a
+media condition only in an image or PDF pane. Programs contain at most 16
+steps in total and four levels of conditional nesting. A program must contain
+an action, even when some branches are empty.
 
 `{action: mode-enter, arg: select, temporary: true}` saves the current mode as
 the return mode for a temporary selection gesture. Ordinary non-selection
@@ -1531,6 +1599,24 @@ Directory-tree `h`/Left, `l`/Right, Enter, `v` and `s` use tree conditions with
 actions. The old `directory-tree-left` and `directory-tree-right` names report
 migration advice. Directory file-opening actions no longer toggle directories.
 
+Image and PDF panes have the conditions `media-at-fit` and
+`media-has-selection`, and the actions `media-selection-clear` and
+`media-leave`. `media-leave` shows a PDF's page buffer, or opens the directory
+holding an image, so a step after it has to work in both places. In the page
+buffer, it opens the directory holding the PDF. The default Escape and `q` are
+programs that do what the single action `media-back` does. This key leaves a
+fitted page without clearing its selection first:
+
+```yaml
+keys:
+  bind:
+    media:
+      F6: {if: media-at-fit, then: [media-leave], else: [media-fit]}
+```
+
+While a persistent session has no desktop window attached, its media panes
+count as fitted and unselected.
+
 Conditional and pure mode steps use the public syntax described above and can
 be copied as configuration. `defaults: false` removes their default keys.
 
@@ -1782,13 +1868,18 @@ It contains root `modes`, `buffer-types` and `keys` sections: merge those sectio
 into your configuration, or use the fragment as a configuration file. Remappings
 are resolved to explicit keys and exact removals. Export, load and export again
 produces identical YAML and executable bindings. Planned/unsupported bindings,
-representative targets and alias teaching metadata are omitted. Unchanged list
-and structural UI-owned bindings remain supplied by the preset; plugin
-registrations and bindings remain in `plugins[].bindings`.
+representative targets and alias teaching metadata are omitted. Bindings of
+lists and merge reviews are included; one left as the preset has it still counts
+as the preset's when loaded. Structural UI-owned bindings remain supplied by the
+preset; plugin registrations and bindings remain in `plugins[].bindings`.
 The export refuses a result above 65,536 assignments before writing a file.
 Generated descriptions use canonical action names and arguments, escape control
 characters, and are limited to 1024 UTF-8 bytes; explicit descriptions are
-preserved. The post-0.5 list executor will allow full export of list-owner rows.
+preserved.
+
+Do not load an export made by a later release into 0.5.0. It reports an error for
+each binding of a list, a merge review or a table they inherit from, such as
+`common`, and leaves it out.
 
 ### Configured macros
 
@@ -1813,8 +1904,8 @@ keys:
 `{ macro: name }` always refers to a defined name; an unknown name is an error.
 Use `{ macro-keys: "keys" }` for an inline recording. Macro bindings work in
 all modes and buffer types that execute programs, including terminal Insert,
-where ordinary replayed keys reach the child process. UI/list owners still take
-one action in 0.5. A macro cannot be a program step, though a program may end
+where ordinary replayed keys reach the child process. Lists and merge reviews
+cannot run them. A macro cannot be a program step, though a program may end
 with the existing `macro-replay` action to replay a recorded register.
 
 Plain characters are keys. Angle brackets name special keys: `<Esc>`, `<Enter>`,

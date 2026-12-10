@@ -365,7 +365,7 @@ mod tests {
                     result
                         .errors
                         .iter()
-                        .any(|e| e.contains("single action in 0.5"))
+                        .any(|e| e.contains("bindings in list cannot run macros"))
                 );
             }
         }

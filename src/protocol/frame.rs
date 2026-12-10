@@ -172,19 +172,26 @@ pub struct HostFrame {
 }
 
 /// Changed visible editor rows against a frame already written to the client.
-/// Pane geometry, viewport, and active document revision remain fixed; a larger
+/// An edit carries its new revision, any pane title it changed, such as the
+/// unsaved marker, and the overlays when they changed, such as the completion
+/// list. The active buffer, pane geometry, and viewport remain fixed; a larger
 /// change is sent as a complete frame.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct EditorDamageFrame {
     pub base: FrameId,
     pub id: FrameId,
+    pub active_revision: BufferRevision,
     pub status: StatusSnapshot,
+    /// Every overlay, when any of them changed.
+    pub overlays: Option<Vec<OverlaySnapshot>>,
     pub panes: Vec<EditorPaneDamage>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct EditorPaneDamage {
     pub pane_id: usize,
+    /// The whole replacement title, when it changed.
+    pub title: Option<PaneTitle>,
     pub cursor_screen_row: Option<usize>,
     pub rows: Vec<EditorRowDamage>,
 }
@@ -198,30 +205,7 @@ pub struct EditorRowDamage {
 impl EditorDamageFrame {
     pub fn between(base: &HostFrame, next: &HostFrame) -> Option<Self> {
         if base.active_buffer != next.active_buffer
-            || base.active_revision != next.active_revision
-            || base.overlays != next.overlays
-            || base.editor.geometry != next.editor.geometry
-            || base.editor.theme != next.editor.theme
-            || base.editor.inactive_theme != next.editor.inactive_theme
-            || base.editor.terminal_theme_colors != next.editor.terminal_theme_colors
-            || base.editor.preview_theme_colors != next.editor.preview_theme_colors
-            || base.editor.focus != next.editor.focus
-            || base.editor.mode != next.editor.mode
-            || base.editor.session_strip != next.editor.session_strip
-            || base.editor.resize != next.editor.resize
-            || base.editor.pane_drop != next.editor.pane_drop
-            || base.editor.pointer_bindings != next.editor.pointer_bindings
-            || base.editor.window_bindings != next.editor.window_bindings
-            || base.editor.window_authored != next.editor.window_authored
-            || base.editor.window_guard != next.editor.window_guard
-            || base.editor.preview_bindings != next.editor.preview_bindings
-            || base.editor.preview_fallback != next.editor.preview_fallback
-            || base.editor.preview_source != next.editor.preview_source
-            || base.editor.preview_terminal != next.editor.preview_terminal
-            || base.editor.preview_structural != next.editor.preview_structural
-            || base.editor.preview_unavailable != next.editor.preview_unavailable
-            || base.editor.directory_tree != next.editor.directory_tree
-            || base.editor.panes.len() != next.editor.panes.len()
+            || !same_editor_shell(&base.editor, &next.editor)
         {
             return None;
         }
@@ -229,26 +213,7 @@ impl EditorDamageFrame {
         let mut total_rows = 0;
         let mut changed_rows = 0;
         for (old, new) in base.editor.panes.iter().zip(&next.editor.panes) {
-            if old.media != new.media
-                || old.pane_id != new.pane_id
-                || old.area != new.area
-                || old.body != new.body
-                || old.active != new.active
-                || old.jump_active != new.jump_active
-                || old.dimmed != new.dimmed
-                || old.drawable != new.drawable
-                || old.title != new.title
-                || old.line_numbers != new.line_numbers
-                || old.relative_line_origin != new.relative_line_origin
-                || old.line_digits != new.line_digits
-                || old.signs != new.signs
-                || old.changes != new.changes
-                || old.text_width != new.text_width
-                || old.gutter_width != new.gutter_width
-                || old.content_indent != new.content_indent
-                || old.scroll_row != new.scroll_row
-                || old.scroll_wrap != new.scroll_wrap
-                || old.wrap_width != new.wrap_width
+            if !same_pane_shell(old, new)
                 || old.terminal != new.terminal
                 || old.rows.len() != new.rows.len()
             {
@@ -267,9 +232,12 @@ impl EditorDamageFrame {
                 .collect();
             total_rows += old.rows.len();
             changed_rows += rows.len();
-            if !rows.is_empty() || old.cursor_screen_row != new.cursor_screen_row {
+            let title = (old.title != new.title).then(|| new.title.clone());
+            if !rows.is_empty() || title.is_some() || old.cursor_screen_row != new.cursor_screen_row
+            {
                 panes.push(EditorPaneDamage {
                     pane_id: new.pane_id,
+                    title,
                     cursor_screen_row: new.cursor_screen_row,
                     rows,
                 });
@@ -282,7 +250,9 @@ impl EditorDamageFrame {
         Some(Self {
             base: base.id,
             id: next.id,
+            active_revision: next.active_revision,
             status: next.editor.status.clone(),
+            overlays: (base.overlays != next.overlays).then(|| next.overlays.clone()),
             panes,
         })
     }
@@ -308,12 +278,19 @@ impl EditorDamageFrame {
                 .find(|pane| pane.pane_id == damage.pane_id)
                 .expect("damage pane was validated");
             pane.cursor_screen_row = damage.cursor_screen_row;
+            if let Some(title) = &damage.title {
+                pane.title = title.clone();
+            }
             for row in &damage.rows {
                 pane.rows[row.row] = row.snapshot.clone();
             }
         }
         frame.id = self.id;
+        frame.active_revision = self.active_revision;
         frame.editor.status = self.status.clone();
+        if let Some(overlays) = &self.overlays {
+            frame.overlays = overlays.clone();
+        }
         true
     }
 }
@@ -351,9 +328,63 @@ pub struct TerminalRowDamage {
     pub line_id: Option<u64>,
 }
 
-// Compare pane metadata without cloning terminal grids or sibling document rows.
+// Compare everything both updates leave alone outside the panes, which each
+// compares for itself. Both carry the status.
 // Destructure exhaustively so newly added fields cannot silently bypass fallback.
-fn same_terminal_shell(old: &PaneSnapshot, new: &PaneSnapshot) -> bool {
+fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
+    let EditorSnapshot {
+        geometry,
+        theme,
+        inactive_theme,
+        terminal_theme_colors,
+        preview_theme_colors,
+        focus,
+        mode,
+        session_strip,
+        resize,
+        pane_drop,
+        pointer_bindings,
+        window_bindings,
+        window_authored,
+        window_guard,
+        preview_bindings,
+        preview_fallback,
+        preview_source,
+        preview_terminal,
+        preview_structural,
+        preview_unavailable,
+        directory_tree,
+        panes,
+        status: _,
+    } = old;
+    geometry == &new.geometry
+        && theme == &new.theme
+        && inactive_theme == &new.inactive_theme
+        && terminal_theme_colors == &new.terminal_theme_colors
+        && preview_theme_colors == &new.preview_theme_colors
+        && focus == &new.focus
+        && mode == &new.mode
+        && session_strip == &new.session_strip
+        && resize == &new.resize
+        && pane_drop == &new.pane_drop
+        && pointer_bindings == &new.pointer_bindings
+        && window_bindings == &new.window_bindings
+        && window_authored == &new.window_authored
+        && window_guard == &new.window_guard
+        && preview_bindings == &new.preview_bindings
+        && preview_fallback == &new.preview_fallback
+        && preview_source == &new.preview_source
+        && preview_terminal == &new.preview_terminal
+        && preview_structural == &new.preview_structural
+        && preview_unavailable == &new.preview_unavailable
+        && directory_tree == &new.directory_tree
+        && panes.len() == new.panes.len()
+}
+
+// Compare what neither pane update carries, without cloning terminal grids or
+// document rows. Each update compares the excluded fields it does not carry.
+// Destructure exhaustively so newly added fields cannot silently bypass fallback.
+fn same_pane_shell(old: &PaneSnapshot, new: &PaneSnapshot) -> bool {
     let PaneSnapshot {
         compact,
         left_separator,
@@ -377,8 +408,8 @@ fn same_terminal_shell(old: &PaneSnapshot, new: &PaneSnapshot) -> bool {
         scroll_row,
         scroll_wrap,
         wrap_width,
-        cursor_screen_row,
-        rows,
+        cursor_screen_row: _,
+        rows: _,
         title: _,
         terminal: _,
     } = old;
@@ -404,8 +435,12 @@ fn same_terminal_shell(old: &PaneSnapshot, new: &PaneSnapshot) -> bool {
         && scroll_row == &new.scroll_row
         && scroll_wrap == &new.scroll_wrap
         && wrap_width == &new.wrap_width
-        && cursor_screen_row == &new.cursor_screen_row
-        && rows == &new.rows
+}
+
+fn same_terminal_shell(old: &PaneSnapshot, new: &PaneSnapshot) -> bool {
+    same_pane_shell(old, new)
+        && old.cursor_screen_row == new.cursor_screen_row
+        && old.rows == new.rows
 }
 
 impl TerminalDamageFrame {
@@ -419,28 +454,7 @@ impl TerminalDamageFrame {
         if base.active_buffer != next.active_buffer
             || base.active_revision != next.active_revision
             || base.overlays != next.overlays
-            || base.editor.geometry != next.editor.geometry
-            || base.editor.theme != next.editor.theme
-            || base.editor.inactive_theme != next.editor.inactive_theme
-            || base.editor.terminal_theme_colors != next.editor.terminal_theme_colors
-            || base.editor.preview_theme_colors != next.editor.preview_theme_colors
-            || base.editor.focus != next.editor.focus
-            || base.editor.mode != next.editor.mode
-            || base.editor.session_strip != next.editor.session_strip
-            || base.editor.resize != next.editor.resize
-            || base.editor.pane_drop != next.editor.pane_drop
-            || base.editor.pointer_bindings != next.editor.pointer_bindings
-            || base.editor.window_bindings != next.editor.window_bindings
-            || base.editor.window_authored != next.editor.window_authored
-            || base.editor.window_guard != next.editor.window_guard
-            || base.editor.preview_bindings != next.editor.preview_bindings
-            || base.editor.preview_fallback != next.editor.preview_fallback
-            || base.editor.preview_source != next.editor.preview_source
-            || base.editor.preview_terminal != next.editor.preview_terminal
-            || base.editor.preview_structural != next.editor.preview_structural
-            || base.editor.preview_unavailable != next.editor.preview_unavailable
-            || base.editor.directory_tree != next.editor.directory_tree
-            || base.editor.panes.len() != next.editor.panes.len()
+            || !same_editor_shell(&base.editor, &next.editor)
         {
             return None;
         }
@@ -2035,12 +2049,87 @@ mod tests {
     }
 
     #[test]
-    fn editor_damage_requires_full_frame_for_edit_scroll_geometry_and_broad_repaint() {
+    fn editor_damage_carries_an_edited_row_its_revision_and_the_unsaved_marker() {
+        let mut base = editor_frame(10);
+        let mut sibling = base.editor.panes[0].clone();
+        sibling.pane_id = 2;
+        sibling.active = false;
+        base.editor.panes.push(sibling);
+        let mut next = base.clone();
+        next.id = FrameId::from_raw(11);
+        next.active_revision = BufferRevision(base.active_revision.get() + 1);
+        next.editor.panes[0].rows[0] = SnapshotRow::Filler;
+        next.editor.panes[0].title.dirty = true;
+        next.editor.status.dirty = true;
+        let damage = EditorDamageFrame::between(&base, &next).unwrap();
+        assert_eq!(damage.panes.len(), 1, "the unedited pane is not sent");
+        assert_eq!(damage.panes[0].rows.len(), 1);
+        let wire: EditorDamageFrame =
+            serde_json::from_slice(&serde_json::to_vec(&damage).unwrap()).unwrap();
+        let mut received = base.clone();
+        assert!(wire.apply(&mut received));
+        assert_eq!(received, next);
+
+        // A later edit leaves the marker as it is, so no title is sent again.
+        let mut later = next.clone();
+        later.id = FrameId::from_raw(12);
+        later.active_revision = BufferRevision(next.active_revision.get() + 1);
+        later.editor.panes[0].rows[0] = SnapshotRow::Padding;
+        let damage = EditorDamageFrame::between(&next, &later).unwrap();
+        assert_eq!(damage.panes[0].title, None);
+        assert!(damage.apply(&mut received));
+        assert_eq!(received, later);
+
+        // A title can change alone, as when another pane's buffer is saved.
+        let mut titled = later.clone();
+        titled.id = FrameId::from_raw(13);
+        titled.editor.panes[1].title.name = "renamed".to_owned();
+        let damage = EditorDamageFrame::between(&later, &titled).unwrap();
+        assert!(damage.apply(&mut received));
+        assert_eq!(received, titled);
+
+        // Typing can open a completion list, change it, and close it again.
+        let overlay = path_frame(encode_path(std::path::Path::new("file"))).overlays;
+        let mut listed = titled.clone();
+        listed.id = FrameId::from_raw(14);
+        listed.overlays = overlay;
+        let damage = EditorDamageFrame::between(&titled, &listed).unwrap();
+        assert!(damage.panes.is_empty());
+        assert!(damage.apply(&mut received));
+        assert_eq!(received, listed);
+        let mut unlisted = listed.clone();
+        unlisted.id = FrameId::from_raw(15);
+        unlisted.overlays.clear();
+        let damage = EditorDamageFrame::between(&listed, &unlisted).unwrap();
+        assert_eq!(damage.overlays, Some(Vec::new()));
+        assert!(damage.apply(&mut received));
+        assert_eq!(received, unlisted);
+
+        // Damage for another base changes nothing, revision included.
+        let mut stale = base.clone();
+        assert!(!damage.apply(&mut stale));
+        assert_eq!(stale, base);
+    }
+
+    #[test]
+    fn editor_damage_requires_full_frame_for_buffer_scroll_geometry_and_broad_repaint() {
         let base = editor_frame(1);
         let mut next = base.clone();
         next.id = FrameId::from_raw(2);
-        next.active_revision =
-            crate::workspace::BufferRevision::from_raw(next.active_revision.get() + 1).into();
+        next.active_buffer = BufferId(2);
+        assert!(EditorDamageFrame::between(&base, &next).is_none());
+        next = base.clone();
+        next.editor.panes[0].preview = Some(DocumentPreview {
+            generation: 1,
+            source: 1,
+            selection_only: false,
+            text: "# Title".to_owned(),
+            language: "markdown".to_owned(),
+            path: None,
+        });
+        assert!(EditorDamageFrame::between(&base, &next).is_none());
+        next = base.clone();
+        next.editor.panes[0].compact = true;
         assert!(EditorDamageFrame::between(&base, &next).is_none());
         next = base.clone();
         next.editor.panes[0].scroll_row += 1;
@@ -2380,10 +2469,8 @@ unit_enum!(
         PanRight,
         PanUp,
         PanDown,
-        MoveUp,
-        MoveDown,
         CopySelection,
-        Back,
+        ClearSelection,
         SelectAll,
         BeginSelection,
         ExtendLeft,

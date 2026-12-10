@@ -23,6 +23,23 @@ pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
     }
 }
 
+/// Whether `target` acts on an open merge review.
+pub(crate) fn reviews_merge(target: BindingTarget) -> bool {
+    matches!(
+        target,
+        BindingTarget::Editor(
+            C::MergeReviewApprove
+                | C::MergeReviewCancel
+                | C::MergeReviewBack
+                | C::MergeReviewEnter
+                | C::MergeReviewNext
+                | C::MergeReviewPrevious
+                | C::MergeReviewLeft
+                | C::MergeReviewRight
+        )
+    )
+}
+
 /// Whether `command` does anything in `scope`. Every scope not listed here
 /// shows its buffer as text, where every command has its ordinary meaning.
 pub fn admits_command(scope: BindingScope, command: C) -> bool {
@@ -38,6 +55,12 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
             | C::TerminalSearchPrevious
     ) {
         return scope == BindingScope::Terminal;
+    }
+    if command == C::MediaSelectionClear {
+        return scope == BindingScope::Media;
+    }
+    if command == C::MediaLeave {
+        return matches!(scope, BindingScope::Media | BindingScope::PdfPages);
     }
     if command == C::DirectoryPaste {
         return scope == BindingScope::Directory;
@@ -97,6 +120,14 @@ fn addresses_text(command: C) -> bool {
             | CommandCategory::Register
             | CommandCategory::Clipboard
     )
+}
+
+/// Actions keys may name in a buffer type though no default key there does.
+pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
+    match scope {
+        BindingScope::Media | BindingScope::PdfPages => &[C::MediaBack],
+        _ => &[],
+    }
 }
 
 /// Text commands an image or PDF answers to. The media handler owns most of

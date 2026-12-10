@@ -750,6 +750,12 @@ impl App {
     /// Charges semantic repetitions resolved from already-charged raw input.
     /// Returning false leaves the intent unapplied and makes the whole root
     /// replay abort at the next scheduler boundary.
+    pub(super) fn macro_replay_aborted(&self) -> bool {
+        self.macro_replay
+            .as_ref()
+            .is_some_and(|replay| replay.abort_reason.is_some())
+    }
+
     pub(super) fn reserve_macro_replay_range_work(&mut self, repetitions: usize) -> bool {
         self.reserve_macro_replay_program_work(&[repetitions])
     }

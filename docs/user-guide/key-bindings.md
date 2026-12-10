@@ -85,7 +85,7 @@ under [Insert and Replace modes](key-bindings.md#insert-and-replace-modes).
 | `\|` | Shell pipe key (reserved; use `:pipe <shell-command>`) |
 | `<n>` before a command | Repeat a motion or countable command |
 | `<n>gg` / `<n>G` | Go to line `<n>` |
-| `"` then a register | Select a named register; uppercase appends and `_` discards |
+| `"` then a register | Select a named register for the next command; uppercase appends and `_` discards. Cancelling that command, or an unbound key, drops the register with the count |
 | `Space m …` | Record, replay, and list macros; see [Macros](key-bindings.md#macros) |
 | `mm` | Jump to the matching bracket |
 | `m i …` / `m a …` | Select inside / around a word, paragraph, delimiter pair, function, type, or argument; see [Text objects](key-bindings.md#text-objects) |

@@ -363,27 +363,22 @@ fn buffer_guard_follows_a_programs_focus_destination() {
 }
 
 #[test]
-fn list_owners_reject_program_syntax_with_the_migration_diagnostic() {
+fn list_owners_accept_programs_of_their_own_actions() {
     for owner in ["list", "session-manager"] {
         for value in [
+            "list-next",
+            "{action: list-next}",
+            "null",
             "[list-next]",
             "[list-next, list-previous]",
-            "{steps: [list-next], description: next}",
-            "{if: register-empty, then: [list-next], else: [list-previous]}",
-            "{action: list-next, arg: x}",
+            "[list-accept, list-next]",
+            "{steps: [list-next], description: Next row}",
             "{action: list-next, count: 2}",
-            "{action: list-next, register: none}",
-            "{action: list-next, extend: false}",
+            "{action: list-page-up, count: 2, continue-on-failure: true}",
+            "{if: register-empty, then: [list-next], else: [list-previous]}",
+            "[{if: recording-macro, then: [], else: [list-next]}, list-accept]",
+            "{if: list-filter-empty, then: [list-close], else: [list-clear-filter]}",
         ] {
-            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
-            assert!(
-                result.errors.iter().any(|error| error
-                    .contains(&format!("bindings in {owner} take a single action in 0.5"))),
-                "{owner}: {value}: {:?}",
-                result.errors
-            );
-        }
-        for value in ["list-next", "{action: list-next}", "null"] {
             let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
             assert!(
                 result.errors.is_empty(),
@@ -391,6 +386,197 @@ fn list_owners_reject_program_syntax_with_the_migration_diagnostic() {
                 result.errors
             );
         }
+        let too_deep = (0..5).fold("list-next".to_owned(), |body, _| {
+            format!("{{if: recording-macro, then: [{body}], else: []}}")
+        });
+        for (value, reason) in [
+            (
+                "{macro: hello}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{macro-keys: jj}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{if: selection-has-text, then: [list-next], else: []}",
+                format!("selection-has-text is unavailable in {owner}"),
+            ),
+            (
+                "[list-next, {if: read-only, then: [list-next], else: []}]",
+                format!("read-only is unavailable in {owner}"),
+            ),
+            (
+                "{if: {mode: normal}, then: [list-next], else: []}",
+                format!("mode: normal is unavailable in {owner}"),
+            ),
+            (
+                "{if: {buffer-type: text}, then: [list-next], else: []}",
+                format!("buffer-type: text is unavailable in {owner}"),
+            ),
+            (
+                "{if: tree-entry-is-root, then: [list-next], else: []}",
+                format!("tree-entry-is-root is unavailable in {owner}"),
+            ),
+            (
+                "[list-next, yank]",
+                format!("step 2: yank is unavailable in {owner}"),
+            ),
+            (
+                "{action: mode-enter, arg: normal}",
+                "UI list modes cannot enter editor modes".into(),
+            ),
+            ("{action: list-next, extend: false}", "extend".into()),
+            ("{action: list-next, register: none}", "register".into()),
+            ("{action: list-accept, count: 2}", "count".into()),
+            (
+                "{action: list-next, arg: x}",
+                "does not take an argument".into(),
+            ),
+            (&too_deep, "bounds".into()),
+            ("[]", "null".into()),
+        ] {
+            let result = compile(&format!(
+                "keys:\n  macros: {{hello: x}}\n  bind: {{{owner}: {{F6: {value}}}}}\n"
+            ));
+            assert!(
+                result.errors.iter().any(|error| error.contains(&reason)),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+    }
+}
+
+#[test]
+fn session_manager_actions_take_no_argument() {
+    for action in [
+        "session-open-directory",
+        "session-open-destinations",
+        "git-worktrees",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{session-manager: {{F6: {{action: {action}, arg: x}}}}}}}}"
+        ));
+        assert!(
+            result.errors.iter().any(|error| error.contains("argument")),
+            "{action}: {:?}",
+            result.errors
+        );
+    }
+}
+
+#[test]
+fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
+    for owner in ["list", "session-manager"] {
+        for value in [
+            "[list-accept, view-align-center]",
+            "[list-accept, list-next]",
+            "[list-next, list-accept, select-all, yank]",
+            "[list-close, {if: {mode: normal}, then: [select-all], else: []}]",
+            "[list-close, {if: {buffer-type: text}, then: [select-all], else: []}]",
+            "[list-accept, {action: mode-enter, arg: insert}, insert-newline]",
+            "[list-close, search, search-select-all-matches]",
+            "{if: list-filter-empty, then: [list-close, select-all], else: [list-clear-filter]}",
+            "[{if: list-filter-empty, then: [list-close], else: [list-accept]}, view-align-center]",
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.is_empty(),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+        for (value, reason) in [
+            // The list is still open.
+            ("[list-next, view-align-center]", "view-align-center"),
+            // It no longer is.
+            (
+                "[list-close, list-next]",
+                "step 2: list-next is unavailable in an ordinary text buffer in Normal",
+            ),
+            (
+                "[list-close, {if: list-filter-empty, then: [], else: []}]",
+                "step 2: list-filter-empty is unavailable in an ordinary text buffer in Normal",
+            ),
+            ("[list-accept, select-all, list-next]", "list-next"),
+            // Neither a list nor a text buffer in Normal.
+            ("[list-accept, insert-newline]", "insert-newline"),
+            ("[list-accept, media-zoom-in]", "media-zoom-in"),
+            (
+                "[list-accept, directory-tree-expand]",
+                "directory-tree-expand",
+            ),
+            ("[list-accept, {macro-keys: jj}]", "macro"),
+            ("[list-close, {action: select-all, extend: true}]", "extend"),
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.iter().any(|error| error.contains(reason)),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+    }
+    for value in [
+        "[git-review-cancel, select-all]",
+        "[git-review-enter, git-review-next]",
+        "[git-review-enter, view-align-center]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
+    }
+    for value in [
+        "[git-review-next, select-all]",
+        "[git-review-cancel, git-review-next]",
+        "[git-review-cancel, media-zoom-in]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{value}");
+    }
+}
+
+#[test]
+fn only_lists_can_ask_about_their_filter() {
+    for owner in ["normal", "insert", "terminal", "directory-tree", "media"] {
+        let result = compile(&format!(
+            "keys: {{bind: {{{owner}: {{F6: {{if: list-filter-empty, then: [], else: []}}}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{owner}");
+    }
+}
+
+#[test]
+fn a_lists_completion_program_is_checked_after_each_of_its_bindings() {
+    for mode in ["list", "session-manager"] {
+        for hook in [
+            "[list-next]",
+            "[{if: list-filter-empty, then: [list-first], else: []}]",
+        ] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: {hook}}}}}"));
+            assert!(
+                result.errors.is_empty(),
+                "{mode}: {hook}: {:?}",
+                result.errors
+            );
+        }
+        for hook in [
+            "[move-right]",
+            "[{action: mode-enter, arg: normal}]",
+            "[{if: read-only, then: [list-first], else: []}]",
+        ] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: {hook}}}}}"));
+            assert!(!result.errors.is_empty(), "{mode}: {hook}");
+        }
+        let steps = vec!["list-next"; 16].join(", ");
+        let result = compile(&format!(
+            "modes: {{{mode}: {{after-each: [list-next]}}}}\nkeys: {{bind: {{{mode}: {{F6: [{steps}]}}}}}}"
+        ));
+        assert!(!result.errors.is_empty(), "{mode}");
     }
 }
 
@@ -405,38 +591,103 @@ fn builtin_list_owners_only_contain_single_plain_actions() {
 }
 
 #[test]
-fn shared_list_ancestors_cannot_bypass_single_action_validation() {
-    let result = compile(
-        "modes:\n  shared: {inherits: normal}\n  custom-normal: {inherits: shared}\n  list: {inherits: shared}\nbuffer-types:\n  text: {normal: custom-normal, select: select, insert: insert, replace: replace}\nkeys:\n  bind:\n    custom-normal:\n      Space p: open-command-palette\n    shared:\n      F6: {if: {mode: normal}, then: [yank], else: [list-next]}\n",
-    );
-    assert!(
-        result
-            .errors
-            .iter()
-            .any(|error| error.contains("bindings in list take a single action in 0.5")),
-        "{:?}",
-        result.errors
-    );
+fn a_table_shared_with_the_list_is_checked_there_too() {
+    for (binding, reason) in [
+        (
+            "{if: {mode: normal}, then: [yank], else: [list-next]}",
+            "mode: normal is unavailable in list",
+        ),
+        ("{macro-keys: jj}", "bindings in list cannot run macros"),
+    ] {
+        let errors = compile(&format!(
+            "modes:\n  shared: {{inherits: normal}}\n  custom-normal: {{inherits: shared}}\n  list: {{inherits: shared}}\nbuffer-types:\n  text: {{normal: custom-normal, select: select, insert: insert, replace: replace}}\nkeys:\n  bind:\n    custom-normal:\n      Space p: open-command-palette\n    shared:\n      F6: {binding}\n"
+        ))
+        .errors;
+        assert!(
+            errors.iter().any(|error| error.contains(reason)),
+            "{binding}: {errors:?}"
+        );
+    }
 }
 
 #[test]
-fn merge_review_owners_reject_programs_instead_of_flattening_them() {
+fn merge_review_owners_accept_programs_of_their_own_actions() {
     for owner in ["git-merge-review", "git-merge-detail", "git-merge-input"] {
         for value in [
+            "null",
+            "git-review-next",
+            "{action: git-review-next}",
             "[git-review-next]",
-            "{if: read-only, then: [git-review-next], else: [git-review-previous]}",
-            "{action: git-review-next, arg: x}",
             "{action: git-review-next, count: 2}",
+            "{steps: [git-review-next, git-review-enter], description: Inspect the next change}",
+            "{if: register-empty, then: [git-review-next], else: [git-review-previous]}",
+            "[git-review-enter, git-review-next]",
         ] {
             let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
             assert!(
-                result.errors.iter().any(|error| error
-                    .contains(&format!("bindings in {owner} take a single action in 0.5"))),
+                result.errors.is_empty(),
+                "{owner}: {value}: {:?}",
+                result.errors
+            );
+        }
+        for (value, reason) in [
+            (
+                "{macro-keys: jj}",
+                format!("bindings in {owner} cannot run macros"),
+            ),
+            (
+                "{if: read-only, then: [git-review-next], else: []}",
+                format!("read-only is unavailable in {owner}"),
+            ),
+            (
+                "{if: {mode: normal}, then: [git-review-next], else: []}",
+                format!("mode: normal is unavailable in {owner}"),
+            ),
+            (
+                "{if: list-filter-empty, then: [git-review-next], else: []}",
+                format!("list-filter-empty is unavailable in {owner}"),
+            ),
+            (
+                "[yank, git-review-next]",
+                format!("yank is unavailable in {owner}"),
+            ),
+            ("[git-review-next, yank]", "yank is unavailable in".into()),
+            (
+                "{action: git-review-next, arg: x}",
+                "does not take an argument".into(),
+            ),
+            ("{action: git-review-enter, count: 2}", "count".into()),
+        ] {
+            let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+            assert!(
+                result.errors.iter().any(|error| error.contains(&reason)),
                 "{owner}: {value}: {:?}",
                 result.errors
             );
         }
     }
+    // A step may be possible in only one of the parts the one before leads to.
+    for (owner, value) in [
+        ("git-merge-review", "[git-review-enter, git-review-back]"),
+        ("git-merge-input", "[git-review-enter, git-review-back]"),
+    ] {
+        let result = compile(&format!("keys: {{bind: {{{owner}: {{F6: {value}}}}}}}"));
+        assert!(
+            result.errors.is_empty(),
+            "{owner}: {value}: {:?}",
+            result.errors
+        );
+    }
+    let result =
+        compile("keys: {bind: {git-merge-review: {F6: [git-review-next, git-review-back]}}}");
+    assert!(
+        result
+            .errors
+            .iter()
+            .any(|error| error.contains("step 2: git-review-back is unavailable")),
+        "{:?}",
+        result.errors
+    );
     use runyte::keymap::BindingScope;
     for scope in [
         BindingScope::GitMergeReview,
@@ -448,6 +699,74 @@ fn merge_review_owners_reject_programs_instead_of_flattening_them() {
                 assert!(binding.is_plain_action(), "{}", binding.sequence);
             }
         }
+    }
+}
+
+#[test]
+fn only_a_first_step_may_approve_a_merge() {
+    for value in [
+        "git-review-approve",
+        "{steps: [git-review-approve], description: Merge}",
+        "{if: recording-macro, then: [], else: [git-review-approve]}",
+        "{if: recording-macro, then: [git-review-approve], else: [git-review-next]}",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
+    }
+    for value in [
+        "[git-review-next, git-review-approve]",
+        "[git-review-next, {if: recording-macro, then: [git-review-approve], else: []}]",
+        "[{if: recording-macro, then: [], else: [git-review-next]}, git-review-approve]",
+    ] {
+        let result = compile(&format!(
+            "keys: {{bind: {{git-merge-review: {{F6: {value}}}}}}}"
+        ));
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains("git-review-approve must be the first step")),
+            "{value}: {:?}",
+            result.errors
+        );
+    }
+    let result = compile("modes: {git-merge-review: {after-each: [git-review-approve]}}");
+    assert!(
+        result
+            .errors
+            .iter()
+            .any(|error| error.contains("git-review-approve must be the first step")),
+        "{:?}",
+        result.errors
+    );
+}
+
+#[test]
+fn a_reviews_completion_program_is_checked_after_each_of_its_bindings() {
+    for mode in ["git-merge-review", "git-merge-detail", "git-merge-input"] {
+        let result = compile(&format!(
+            "modes: {{{mode}: {{after-each: [git-review-next]}}}}"
+        ));
+        assert!(result.errors.is_empty(), "{mode}: {:?}", result.errors);
+        for hook in ["yank", "move-right"] {
+            let result = compile(&format!("modes: {{{mode}: {{after-each: [{hook}]}}}}"));
+            assert!(!result.errors.is_empty(), "{mode}: {hook}");
+        }
+    }
+}
+
+#[test]
+fn a_table_merge_reviews_inherit_may_run_programs_elsewhere() {
+    // A review runs only the bindings of its own tables.
+    for value in [
+        "[pane-focus-left, pane-focus-right]",
+        "{macro-keys: jj}",
+        "{if: read-only, then: [pane-focus-left], else: []}",
+    ] {
+        let result = compile(&format!("keys: {{bind: {{common: {{F6: {value}}}}}}}"));
+        assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
     }
 }
 

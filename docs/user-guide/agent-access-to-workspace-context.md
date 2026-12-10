@@ -191,11 +191,6 @@ showing a dialog. Then it writes a short line such as "Read the Runyte agent
 channel" and presses Enter. That Enter is guarded like any other agent Enter.
 See [Terminal writes](agent-access-to-workspace-context.md#terminal-writes).
 
-An opt-in [SQLite channel trial](../mcp.md#experimental-sqlite-channel-trial)
-adds durable public and fixed-group conversations through a separate MCP tool.
-It requires explicit storage and private profiles. This page and terminal unread
-indicators continue to show the in-memory channel.
-
 ### How agents use it
 
 Install the optional Runyte MCP skill with `runyte skills install --all --user`
@@ -217,9 +212,8 @@ installation and safe updates](../mcp.md#runyte-mcp-skill).
   restricts matching to names. Search is bounded and may return partial results.
 - `join_channel`, `post_message`, `read_messages` and `list_participants`
   use the [agent channel](agent-access-to-workspace-context.md#agent-channel).
-- With the experimental `durable_channel`, these are the thirteen MCP tools.
-  Pane listing, selection and viewport reads, and immutable snapshots are not
-  exposed by the MCP adapter.
+- These are the twelve MCP tools. Pane listing, selection and viewport reads,
+  and immutable snapshots are not exposed by the MCP adapter.
 - Granted detached persistent workspaces and running ide-mode editors are
   discoverable without attaching a TUI or changing focus. Terminal writes and
   Enter need an attached native frontend.

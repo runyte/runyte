@@ -508,6 +508,10 @@ the terminal repeats while the key is held, such as the arrow keys and
 - Some terminals report repeats as ordinary presses. For those, Runyte
   recognises the long initial delay and steady repeat, and applies the same
   multiplier.
+- Where only timing tells them apart, which includes the terminal edition on
+  macOS and Windows, the first repeat counts as a press, so holding a key can
+  still accept a confirmation. A quick third press of a key can be taken for a
+  repeat.
 
 #### Automatic Git refresh
 

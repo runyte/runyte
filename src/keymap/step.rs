@@ -120,9 +120,12 @@ pub(super) enum ConditionName {
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
+    ListFilterEmpty,
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
+    MediaAtFit,
+    MediaHasSelection,
 }
 
 #[derive(Deserialize, Default)]
@@ -392,9 +395,12 @@ pub(super) fn compile(
                             ConditionName::RegisterEmpty => C::RegisterEmpty,
                             ConditionName::ReadOnly => C::ReadOnly,
                             ConditionName::RecordingMacro => C::RecordingMacro,
+                            ConditionName::ListFilterEmpty => C::ListFilterEmpty,
                             ConditionName::TreeEntryExpanded => C::TreeEntryExpanded,
                             ConditionName::TreeEntryIsDirectory => C::TreeEntryIsDirectory,
                             ConditionName::TreeEntryIsRoot => C::TreeEntryIsRoot,
+                            ConditionName::MediaAtFit => C::MediaAtFit,
+                            ConditionName::MediaHasSelection => C::MediaHasSelection,
                         },
                     },
                     then: Box::new(compile(&c.then, depth + 1, embedded)?),

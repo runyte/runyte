@@ -17,6 +17,7 @@ use crate::{
 pub mod actions;
 pub mod admission;
 pub mod configured;
+pub(crate) mod cursor;
 mod effective;
 pub mod export;
 mod flow;
@@ -483,6 +484,21 @@ impl Binding {
     }
 
     /// Whether this binding invokes exactly its target, without arguments.
+    /// Whether any step of this binding runs `command`, on any path.
+    pub(crate) fn runs(&self, command: EditorCommand) -> bool {
+        self.program
+            .iter()
+            .any(|action| action.target() == BindingTarget::Editor(command))
+    }
+
+    /// Whether `command` can be the first action this binding runs.
+    pub(crate) fn can_start_with(&self, command: EditorCommand) -> bool {
+        self.program
+            .first_actions()
+            .iter()
+            .any(|action| action.target() == BindingTarget::Editor(command))
+    }
+
     pub fn is_plain_action(&self) -> bool {
         if self.macro_binding.is_some() {
             return false;

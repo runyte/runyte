@@ -20,7 +20,7 @@ pub(super) struct ActiveMode {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct TemporaryMode {
-    mode: Mode,
+    pub(super) mode: Mode,
     name: Option<String>,
     pane: usize,
     destination: super::OpenDestination,
@@ -227,6 +227,7 @@ impl App {
         }) {
             self.carried_prefix_owner = None;
             self.grammar.clear_carried_prefixes();
+            self.drop_register_prefix();
         }
 
         if self.submode_return.as_ref().is_some_and(|origin| {
@@ -327,7 +328,6 @@ impl App {
         }
         if let Some(origin) = self.submode_return.take() {
             self.reset_program_input();
-            self.selected_register = '"';
             self.restore_binding_mode(origin.mode, origin.name.as_deref());
         }
     }
@@ -351,7 +351,6 @@ impl App {
             return false;
         };
         self.reset_program_input();
-        self.selected_register = '"';
         self.restore_binding_mode(origin.mode, origin.name.as_deref());
         true
     }

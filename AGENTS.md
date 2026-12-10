@@ -192,7 +192,8 @@ and the order of the push. Do not infer any of those from the commit history.
 - `src/syntax/`: tree-sitter highlighting. The only module aware of
   `tree-house`; everything above it sees `Scope` values and character offsets.
   Grammars are statically linked, not loaded from disk.
-- `src/lsp/`: language server client. The only module aware of `lsp-types`.
+- `src/lsp/`: language server client. The only module that names `lsp-types`;
+  other code uses the types `src/lsp/mod.rs` re-exports.
   All JSON-RPC lives in one Tokio task; the editor holds a non-blocking
   handle and drains events from the main loop, so no language server can
   stall rendering or input.
@@ -338,7 +339,7 @@ and the order of the push. Do not infer any of those from the commit history.
   participants' terminals and renders `[agent channel]`.
   `src/mcp.rs` and `src/mcp/` implement the built-in `runyte mcp` stdio adapter;
   the host remains the authorization boundary. This is the supported MCP
-  integration, with thirteen tools. Pane, selection, viewport and snapshot operations
+  integration, with twelve tools. Pane, selection, viewport and snapshot operations
   remain part of the host context protocol, outside the MCP tool catalog.
   MCP acceptance tests and editor/PTY fixtures live in `tests/mcp/`. Terminal
   text never carries Enter; Enter is a separate, guarded request.
@@ -396,6 +397,10 @@ registry.
   under whatever name the test needs and put the behavior beside the link in a
   `<program>.behavior` data file, which it sources.
 - Keep source files MPL-2.0 compatible and retain existing SPDX headers.
+- Keep the list of dependencies as short as possible. Adding one, including a
+  development or build dependency, requires the maintainer's approval first.
+  When a task gives the opportunity, look for dependencies that could be
+  removed and propose them.
 
 Before handing off a Rust change, run:
 

@@ -48,7 +48,6 @@ async fn catalog_is_stable_before_pairing_and_discovery_needs_no_storage() {
             "post_message",
             "read_messages",
             "list_participants",
-            "durable_channel",
         ]
     );
     let read_terminal = &tools[3]["inputSchema"]["properties"]["region"];

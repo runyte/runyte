@@ -4,7 +4,7 @@ use super::{
     Binding, BindingScope, KeySequence,
     mode_graph::{BufferTypes, Definitions, EditingRole, ModeGraph, ModeId},
 };
-use crate::command::Mode;
+use crate::command::{EditorCommand, Mode};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -105,6 +105,15 @@ pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
 }
 
 impl Tables {
+    /// Whether a list or merge review runs the bindings of `id`, even one that
+    /// inherits from it.
+    pub fn owned(&self, id: ModeId) -> bool {
+        self.contexts(id).iter().any(|&(mode, scope)| {
+            mode == Mode::List
+                || (scope.is_merge_review() && self.mode_for(mode, scope) == Some(id))
+        })
+    }
+
     pub fn mode_for(&self, mode: Mode, scope: BindingScope) -> Option<ModeId> {
         let role = match mode {
             Mode::Normal => EditingRole::Normal,
@@ -225,6 +234,8 @@ impl Tables {
     }
 }
 
+const APPROVE_FIRST: &str = "git-review-approve must be the first step";
+
 /// `authored` is the person's own `modes` section. It differs from `modes`
 /// when an embedded preset layers its modes underneath, and only the
 /// person's properties are reported as configuration.
@@ -343,17 +354,13 @@ pub(super) fn configure_graph(
     }));
     let tables = candidate.overrides.1.as_ref().unwrap();
     for (id, mode) in tables.graph.modes() {
-        if tables.graph.after_each(id).is_some()
-            && (matches!(mode.name(), "list" | "session-manager")
-                || tables.contexts(id).iter().any(|(mode, scope)| {
-                    (*mode == Mode::List || scope.is_merge_review())
-                        && tables.mode_for(*mode, *scope) == Some(id)
-                }))
-        {
-            return Err(format!(
-                "modes.{}.after-each is unavailable for UI-owned lists",
-                mode.name()
-            ));
+        if tables.graph.after_each(id).is_some_and(|hook| {
+            hook.iter()
+                .any(|action| action.target() == EditorCommand::MergeReviewApprove.into())
+        }) && tables.contexts(id).iter().any(|(mode, scope)| {
+            scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
+        }) {
+            return Err(format!("modes.{}.after-each: {APPROVE_FIRST}", mode.name()));
         }
     }
     drop_unreachable_aliases(&mut candidate);
@@ -378,6 +385,17 @@ pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
             binding.alias_modes = None;
         }
     }
+}
+
+/// Whether two rows bind the same key of a table to the same program.
+pub(super) fn same_row(a: &Binding, b: &Binding) -> bool {
+    a.binding_mode == b.binding_mode
+        && a.sequence == b.sequence
+        && a.description == b.description
+        && a.macro_binding == b.macro_binding
+        && (a.program == b.program
+            || super::program_yaml(&a.program)
+                .is_ok_and(|yaml| super::program_yaml(&b.program) == Ok(yaml)))
 }
 
 pub(super) fn apply(
@@ -547,17 +565,15 @@ fn apply_candidate(
                 ));
                 continue;
             };
-            if let Some((_, scope)) = contexts
-                .iter()
-                .find(|(mode, scope)| *mode == Mode::List || scope.is_merge_review())
-                && let Err(reason) = actions::validate_list_binding(
-                    value,
-                    if scope.is_merge_review() || *scope == BindingScope::SessionManager {
-                        scope.name()
-                    } else {
-                        "list"
-                    },
-                )
+            // A merge review runs only the bindings of its own tables.
+            let runs = |scope: BindingScope| !scope.is_merge_review() || scope == owner_scope;
+            if let Some(reason) =
+                contexts
+                    .iter()
+                    .filter(|(_, scope)| runs(*scope))
+                    .find_map(|&(mode, scope)| {
+                        actions::validate_owner_binding(value, mode, scope).err()
+                    })
             {
                 errors.push(format!("bind.{name}.{source}: {reason}"));
                 continue;
@@ -581,8 +597,34 @@ fn apply_candidate(
                 }
             };
             let rule = &rule;
+            if owner_scope.is_merge_review()
+                && rule
+                    .program
+                    .runs_after_another(EditorCommand::MergeReviewApprove)
+            {
+                errors.push(format!("bind.{name}.{source}: {APPROVE_FIRST}"));
+                continue;
+            }
             if !seen.insert(rule.sequence.clone()) {
                 errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
+                continue;
+            }
+            // A list row as the export writes it, unchanged from the preset's,
+            // is the preset's: it names no key the person chose, which hints
+            // would then spell out and which could answer an approval.
+            if value.get("steps").is_some()
+                && value.get("description").is_some()
+                && tables.owned(id)
+                && candidate.bindings.iter().any(|binding| {
+                    !binding.configured_actions
+                        && binding.binding_mode.as_deref() == Some(name)
+                        && binding.sequence == rule.sequence
+                        && binding.description == rule.description
+                        && binding.macro_binding.is_none()
+                        && super::program_yaml(&binding.program)
+                            == super::program_yaml(&rule.program)
+                })
+            {
                 continue;
             }
             applied.push((name.into(), source.into(), rule.sequence.clone()));

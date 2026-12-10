@@ -93,7 +93,10 @@ did. It is accepted but never granted, and the client keeps the rest of its
 access. A registration that requires it is refused with `capability_denied`.
 The terminal proposal methods it named no longer exist. `terminal_insert`,
 `channel_nudge`, `read` and `write` are not capabilities, and registration
-rejects them like any unknown name.
+rejects them like any unknown name. Nor is the experimental
+`runyte.context.channel.durable.v1` a feature any more: a registration naming
+it as optional goes without it, one requiring it is refused with `unsupported`,
+and `channel.durable` is an unknown method.
 
 `pane.viewport.read` additionally requires `terminal_read` whenever the target
 pane displays a live terminal or its frozen review. Editor read permission alone
@@ -333,24 +336,3 @@ is not an operating-system sandbox for same-user processes. A per-user
 configuration may also name default grants (`mcp.default_grants`), applied when
 a workspace host starts and the workspace has no grant record of its own. A
 revocation record in that workspace overrides them, and they grant Read only.
-
-### Experimental durable channel feature
-
-A host configured with `RUNYTE_CHANNEL_HOME` additionally advertises
-`runyte.context.channel.durable.v1`. A reader must negotiate it and hold the
-current `agent_channel` grant to call `channel.durable`. Its strict typed params
-contain an adapter-owned private `credential`, the configured store path hash
-`store`, and an `operation` tagged by `action`. See the
-[experimental MCP trial](../mcp.md#experimental-sqlite-channel-trial) for actions,
-profiles, receipt and retry semantics. This feature does not change v1 channel
-reads or their in-memory retention.
-
-Admission checks the live reader, feature, scope, store binding and request ID
-before trying a 16-job queue. Typed commands are bounded below 40 KiB each.
-SQLite access and serialization run on one worker. No editor-loop wait occurs.
-The worker checks the cancellation lease before execution and before replying;
-transport uses the same lease. A transaction admitted before revocation may
-commit, but its reply is suppressed, leaving a retryable uncertain outcome.
-Channel policy is checked again transactionally. Replies belong to the original
-connection and request, never to a replacement reader. Private credentials are
-redacted in debug output and never returned in tool results.

@@ -828,6 +828,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MediaActualSize
         | C::MediaPanLeft
         | C::MediaPanRight
+        | C::MediaLeave
         | C::DirectoryTreeLegend
         | C::MergeReviewCancel
         | C::MergeReviewBack
@@ -867,25 +868,33 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MediaSelectAll
+        | C::MediaSelectionClear
         | C::DirectoryTreeUp
         | C::DirectoryTreeDown
         | C::DirectoryTreeFirst
         | C::DirectoryTreeLast
         | C::DirectoryTreePageUp
         | C::DirectoryTreePageDown
-        | C::MergeReviewNext
-        | C::MergeReviewPrevious
         | C::MergeReviewLeft
         | C::MergeReviewRight
-        | C::ListNext
-        | C::ListPrevious
-        | C::ListPageDown
-        | C::ListPageUp
         | C::ListFirst
         | C::ListLast => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[Selection],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::MergeReviewNext
+        | C::MergeReviewPrevious
+        | C::ListNext
+        | C::ListPrevious
+        | C::ListPageDown
+        | C::ListPageUp => ActionPolicy {
+            global_binding_modes: NONE,
+            effects: &[Selection],
+            count: CountBehavior::Repeat,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,

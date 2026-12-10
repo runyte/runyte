@@ -4,7 +4,7 @@ use super::{Binding, BindingAvailability, BindingTarget, Keymap};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
-const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Unchanged UI/list rows stay implicit until decision 54's post-0.5 list executor; structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
+const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
 
 fn value(binding: &Binding) -> Result<Value, String> {
     if let Some(mac) = &binding.macro_binding {
@@ -23,30 +23,14 @@ fn value(binding: &Binding) -> Result<Value, String> {
     Ok(record.into())
 }
 
-fn list_owner(map: &Keymap, owner: &str) -> bool {
-    let tables = map.overrides.1.as_ref().expect("named map");
-    tables.graph.id(owner).is_some_and(|id| {
-        tables
-            .contexts(id)
-            .iter()
-            .any(|(mode, scope)| *mode == crate::command::Mode::List || scope.is_merge_review())
-    })
-}
-
 fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Option<String> {
-    if !preset.iter().any(|b| {
-        b.binding_mode == binding.binding_mode
-            && b.sequence == binding.sequence
-            && b.program == binding.program
-            && b.macro_binding == binding.macro_binding
-            && b.description == binding.description
-    }) {
+    if !preset
+        .iter()
+        .any(|row| super::named::same_row(row, binding))
+    {
         return None;
     }
     let owner = binding.binding_mode.as_deref()?;
-    if list_owner(map, owner) {
-        return Some("single-action UI owner (decision 54)".into());
-    }
     let tables = map.overrides.1.as_ref()?;
     let id = tables.graph.id(owner)?;
     let value = value(binding).ok()?;
@@ -119,11 +103,17 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         {
             continue;
         }
-        let list = list_owner(map, owner);
         if binding.retained_default || implicit_reason(binding, &preset, map).is_some() {
             continue;
         }
-        let serialized = if list {
+        // Loading a list row in full gives it the standing of the preset's.
+        // One that was bound again on purpose keeps its own.
+        let serialized = if binding.configured_actions
+            && tables.graph.id(owner).is_some_and(|id| tables.owned(id))
+            && preset
+                .iter()
+                .any(|row| super::named::same_row(row, binding))
+        {
             super::program_yaml(&binding.program)?
         } else {
             value(binding)?
@@ -315,6 +305,128 @@ mod tests {
             "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\n  bind:\n    normal:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
             false,
         );
+    }
+
+    /// Every kind of row in every list and merge review table.
+    const OWNERS: &str = r#"
+modes:
+  list: { after-each: [list-first] }
+keys:
+  bind:
+    list:
+      F2: [list-next, list-accept]
+      F3: { steps: [list-accept, view-align-center], description: Open and center }
+      F4: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
+      F7: { action: list-next, count: 5 }
+      F8: { action: list-next, continue-on-failure: true }
+      Down: list-previous
+      PageDown: null
+      # Bound again as the preset has them.
+      Ctrl-Enter: list-accept
+      Ctrl-n: { action: list-next }
+    session-manager:
+      F2: [list-next, list-accept]
+      F3: { steps: [list-first], description: Top }
+      Ctrl-o: list-next
+      Ctrl-e: null
+    git-merge-review:
+      F2: [git-review-next, git-review-enter]
+      F3: { steps: [git-review-approve], description: Merge }
+      Down: git-review-previous
+      Left: null
+      Ctrl-c: git-review-cancel
+    git-merge-detail:
+      F2: { action: git-review-next, count: 5 }
+      Down: git-review-previous
+      Left: null
+    git-merge-input:
+      F2: { if: recording-macro, then: [], else: [git-review-next] }
+      Down: git-review-previous
+      Up: null
+"#;
+
+    #[test]
+    fn list_and_review_rows_round_trip_with_their_standing() {
+        use super::super::{BindingRole, BindingScope, Mode};
+        type Standing = BTreeMap<(String, String), (BindingRole, bool, bool, String)>;
+        let standing = |map: &Keymap| -> Standing {
+            let lists = [BindingScope::Global, BindingScope::SessionManager]
+                .map(|scope| (Mode::List, scope));
+            let reviews = [
+                BindingScope::GitMergeReview,
+                BindingScope::GitMergeDetail,
+                BindingScope::GitMergeInput,
+            ]
+            .map(|scope| (Mode::Normal, scope));
+            lists
+                .into_iter()
+                .chain(reviews)
+                .flat_map(|(mode, scope)| {
+                    map.bindings_for_scope(mode, scope)
+                        .filter(move |binding| mode == Mode::List || binding.scope == scope)
+                        .map(move |binding| {
+                            (
+                                (scope.name().into(), binding.sequence.to_string()),
+                                (
+                                    binding.role,
+                                    binding.configured_actions,
+                                    mode == Mode::List
+                                        && map.list_key_is_configured(
+                                            scope,
+                                            binding.sequence.as_slice()[0],
+                                        ),
+                                    serde_yaml::to_string(
+                                        &super::super::program_yaml(&binding.program).unwrap(),
+                                    )
+                                    .unwrap()
+                                        + &binding.description,
+                                ),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        for fast in [false, true] {
+            let preset = super::super::keymap_for(fast);
+            for source in ["{}", OWNERS] {
+                round_trip(source, fast);
+                let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+                let original = super::super::configured::compile_configuration(&config, &preset);
+                let exported = yaml(&original.keymap).unwrap();
+                let config: crate::config::Config = serde_yaml::from_str(&exported).unwrap();
+                let loaded = super::super::configured::compile_configuration(&config, &preset);
+                assert_eq!(standing(&original.keymap), standing(&loaded.keymap));
+                // The whole table is there, and says what each key does.
+                assert!(exported.contains("Ctrl-Alt-Shift-Enter"), "{exported}");
+                let document: Value = serde_yaml::from_str(&exported).unwrap();
+                let row = &document["keys"]["bind"]["list"]["Esc"];
+                assert_eq!(row["steps"][0], "list-close");
+                assert!(row["description"].is_string());
+            }
+        }
+        // Writing the key alone is a choice of it; that is not the preset's row.
+        let config: crate::config::Config = serde_yaml::from_str(OWNERS).unwrap();
+        let map = super::super::configured::compile_configuration(&config, &preset_map()).keymap;
+        for (key, configured) in [
+            ("Ctrl-Enter", true),
+            ("Alt-Enter", false),
+            ("Ctrl-n", true),
+            ("Ctrl-p", false),
+        ] {
+            assert_eq!(
+                map.list_key_is_configured(
+                    BindingScope::Global,
+                    crate::input::KeyStroke::parse(key).unwrap()
+                ),
+                configured,
+                "{key}"
+            );
+        }
+    }
+
+    fn preset_map() -> std::sync::Arc<Keymap> {
+        super::super::keymap_for(false)
     }
 
     #[test]

@@ -5287,10 +5287,17 @@ impl App {
         }
         self.selected_register = name;
         self.change_register_prefix = Some(name);
-        // A count kept with the register belongs to this pane and buffer.
+        // The register, and a count kept with it, belong to this pane and buffer.
         self.carried_prefix_owner = Some(self.temporary_mode_origin());
         self.grammar.set_pending_register(name);
         self.status(format!("register {name} selected"));
+    }
+
+    /// Forgets the register chosen for the next command. It lasts as long as a
+    /// count typed for that command would.
+    pub(super) fn drop_register_prefix(&mut self) {
+        self.selected_register = '"';
+        self.change_register_prefix = None;
     }
 
     pub(super) fn write_selected_register(&mut self, mut value: Register) {

@@ -949,20 +949,34 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
     parse_rule_in(mode, source, value, base, None)
 }
 
-pub(super) fn validate_list_binding(value: &Value, owner: &str) -> Result<(), String> {
-    if !value.is_null() {
-        let plain = value.is_string()
-            || value.as_mapping().is_some_and(|fields| {
-                fields.len() == 1
-                    && fields
-                        .get(Value::String("action".into()))
-                        .is_some_and(Value::is_string)
-            });
-        if !plain {
-            return Err(format!("bindings in {owner} take a single action in 0.5"));
-        }
+/// Refuses a macro in a list or a merge review: it would replay its keys there.
+pub(super) fn validate_owner_binding(
+    value: &Value,
+    mode: Mode,
+    scope: BindingScope,
+) -> Result<(), String> {
+    if (mode == Mode::List || scope.is_merge_review())
+        && (value.get("macro").is_some() || value.get("macro-keys").is_some())
+    {
+        return Err(format!(
+            "bindings in {} cannot run macros",
+            if mode == Mode::List {
+                list_name(scope)
+            } else {
+                scope.name()
+            }
+        ));
     }
     Ok(())
+}
+
+/// The table a list of `scope` reads its bindings from.
+pub(super) fn list_name(scope: BindingScope) -> &'static str {
+    if scope == BindingScope::SessionManager {
+        scope.name()
+    } else {
+        "list"
+    }
 }
 
 pub(super) fn parse_rule_in(
@@ -972,14 +986,7 @@ pub(super) fn parse_rule_in(
     base: &Keymap,
     scope: Option<BindingScope>,
 ) -> Result<Rule, String> {
-    if mode == Mode::List || scope.is_some_and(BindingScope::is_merge_review) {
-        validate_list_binding(
-            value,
-            scope
-                .filter(|scope| scope.is_merge_review() || *scope == BindingScope::SessionManager)
-                .map_or("list", BindingScope::name),
-        )?;
-    }
+    validate_owner_binding(value, mode, scope.unwrap_or(BindingScope::Global))?;
     let tokens: Vec<_> = source.split_whitespace().collect();
     if tokens.is_empty() || tokens.len() > 8 {
         return Err("expected 1 through 8 keys".into());

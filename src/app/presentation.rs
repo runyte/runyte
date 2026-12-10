@@ -895,14 +895,40 @@ impl App {
     pub(crate) fn list_action_keys(&self, command: crate::command::EditorCommand) -> String {
         use crate::keymap::{BindingRole, BindingTarget};
         let target = BindingTarget::Editor(command);
-        let bindings = self
-            .keymap
-            .bindings_for_scope(Mode::List, self.list_binding_scope())
-            .filter(|binding| {
-                binding.target == target
-                    && self.list_binding_for(binding.sequence.as_slice()[0]) == Some(target)
-            })
-            .collect::<Vec<_>>();
+        let reaches = |key| {
+            self.list_binding_for(key)
+                .is_some_and(|binding| self.list_binding_action(binding) == Some(target))
+        };
+        // Both a key's own row and the one it resolves to, such as its
+        // leader's, have to do it.
+        let rows = |does: &dyn Fn(&crate::keymap::Binding) -> bool| {
+            self.keymap
+                .bindings_for_scope(Mode::List, self.list_binding_scope())
+                .filter(|binding| {
+                    does(binding)
+                        && self
+                            .list_binding_for(binding.sequence.as_slice()[0])
+                            .is_some_and(does)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut bindings = rows(&|binding| self.list_binding_action(binding) == Some(target));
+        if !bindings
+            .iter()
+            .any(|binding| binding.role == BindingRole::Primary)
+        {
+            // Better a key that does more besides than an alias.
+            let more = rows(&|binding| {
+                binding.role == BindingRole::Primary
+                    && self.list_binding_first_action(binding) == Some(target)
+            });
+            if !more.is_empty() {
+                bindings = more;
+            } else if bindings.is_empty() {
+                // And one that does it at other times than none.
+                bindings = rows(&|binding| binding.can_start_with(command));
+            }
+        }
         let mut primary = bindings
             .iter()
             .filter(|binding| binding.role == BindingRole::Primary)
@@ -911,7 +937,7 @@ impl App {
         let leader = self.keymap.leader();
         if primary.is_empty()
             && self.list_leader_active(leader)
-            && self.list_binding_for(leader) == Some(target)
+            && reaches(leader)
             && !primary.contains(&leader.label())
         {
             primary.push(leader.label());
@@ -943,7 +969,12 @@ impl App {
         ]
         .into_iter()
         .map(|(key, action, label)| {
-            if self.list_binding_for(KeyStroke::plain(key)) == Some(BindingTarget::Editor(action)) {
+            if self
+                .list_binding_for(KeyStroke::plain(key))
+                .is_some_and(|binding| {
+                    self.list_binding_action(binding) == Some(BindingTarget::Editor(action))
+                })
+            {
                 label.to_owned()
             } else {
                 self.list_action_keys(action)
@@ -1030,12 +1061,32 @@ impl App {
         if self.persistent_session && self.session_number_shortcut_is_armed() {
             legend.push(("1-9".to_owned(), "attach"));
         }
+        // A key that does more besides is named for its first action, unless a
+        // key does only that.
+        let alone = self
+            .keymap
+            .bindings_for_scope(Mode::List, scope)
+            .filter(|binding| binding.role == BindingRole::Primary)
+            .filter_map(|binding| self.list_binding_action(binding))
+            .collect::<std::collections::HashSet<_>>();
+        let named = |binding: &crate::keymap::Binding| {
+            self.list_binding_action(binding).or_else(|| {
+                self.list_binding_first_action(binding)
+                    .filter(|target| !alone.contains(target))
+            })
+        };
         for binding in self.keymap.bindings_for_scope(Mode::List, scope) {
-            if self.list_binding_for(binding.sequence.as_slice()[0]) != Some(binding.target)
+            let Some(target) = named(binding) else {
+                continue;
+            };
+            if self
+                .list_binding_for(binding.sequence.as_slice()[0])
+                .and_then(named)
+                != Some(target)
                 || binding.role != BindingRole::Primary
                 || binding.availability != BindingAvailability::Implemented
-                || binding.target.id().platform_unavailable().is_some()
-                || binding.target.id().capability().is_some_and(|capability| {
+                || target.id().platform_unavailable().is_some()
+                || target.id().capability().is_some_and(|capability| {
                     !capabilities
                         .capability_availability(capability)
                         .is_available()
@@ -1043,7 +1094,7 @@ impl App {
             {
                 continue;
             }
-            let label = match binding.target {
+            let label = match target {
                 BindingTarget::Editor(EditorCommand::ListNext | EditorCommand::ListPrevious) => {
                     "move"
                 }
@@ -1819,24 +1870,8 @@ impl App {
         {
             return false;
         }
-        if self.list_layer_input_active()
-            && let Some(owner) = self.list_menu_ui_owner()
-        {
-            use crate::keymap::ui::{Action, Owner};
-            let armed = match owner {
-                Owner::TerminalActions => self
-                    .terminal_action_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.close_armed),
-                Owner::SessionActions => self
-                    .session_action_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.force_armed),
-                _ => false,
-            };
-            if armed {
-                return self.keymap.ui().lookup(owner, *key) == Some(Action::Accept);
-            }
+        if let Some(accepts) = self.armed_menu_accepts(*key) {
+            return accepts;
         }
         if self.list_input_active()
             && self
@@ -1844,28 +1879,69 @@ impl App {
                 .iter()
                 .any(|action| matches!(action, super::ListAction::LspTrust { .. }))
         {
-            return self.list_binding_for(*key)
-                == Some(crate::keymap::BindingTarget::Editor(
-                    crate::command::EditorCommand::ListAccept,
-                ));
+            return self
+                .list_binding_for(*key)
+                .is_some_and(|binding| binding.runs(crate::command::EditorCommand::ListAccept));
         }
-        if let Some(owner) = self.confirmation_ui_owner() {
-            use crate::keymap::ui::{Action, Owner};
-            return match owner {
-                Owner::TreeDestination => false,
-                Owner::TreeDelete => self.tree_delete_choice(*key) == Some(true),
-                Owner::FilesystemConfirmation => {
-                    self.confirmation_action(*key) == Some(Action::Accept)
-                        || self.filesystem_permanent_choice(*key)
-                }
-                _ => self.confirmation_action(*key) == Some(Action::Accept),
-            };
+        if let Some(accepts) = self.confirmation_accepts(*key) {
+            return accepts;
         }
         if key.code == KeyCode::Escape {
             return false;
         }
         key.code == KeyCode::Enter
             || (self.context_overlay_active() && key.code == KeyCode::Char('x'))
+    }
+
+    /// Whether `key` would accept the decision it reaches now. A key the system
+    /// repeats accepts none of these, while a macro may. The decisions that
+    /// refuse both check that themselves.
+    pub(super) fn key_accepts_decision(&self, key: crate::input::KeyStroke) -> bool {
+        self.armed_menu_accepts(key)
+            .or_else(|| self.confirmation_accepts(key))
+            .unwrap_or_else(|| self.merge_review_key_approves(key) || self.list_key_decides(key))
+    }
+
+    /// Whether `key` accepts the open confirmation, if one reads it.
+    fn confirmation_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
+        use crate::keymap::ui::{Action, Owner};
+        Some(match self.confirmation_ui_owner()? {
+            Owner::TreeDestination => false,
+            Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
+            Owner::FilesystemConfirmation => {
+                self.confirmation_action(key) == Some(Action::Accept)
+                    || self.filesystem_permanent_choice(key)
+            }
+            _ => self.confirmation_action(key) == Some(Action::Accept),
+        })
+    }
+
+    /// Whether `key` confirms the menu's action, if that has asked for a
+    /// second press.
+    fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
+        let owner = self.armed_menu_owner()?;
+        Some(self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept))
+    }
+
+    /// The menu reading keys, if its action has asked for a second press.
+    fn armed_menu_owner(&self) -> Option<crate::keymap::ui::Owner> {
+        use crate::keymap::ui::Owner;
+        if !self.list_layer_input_active() {
+            return None;
+        }
+        let owner = self.list_menu_ui_owner()?;
+        let armed = match owner {
+            Owner::TerminalActions => self
+                .terminal_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.close_armed),
+            Owner::SessionActions => self
+                .session_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.force_armed),
+            _ => false,
+        };
+        armed.then_some(owner)
     }
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {
@@ -2109,10 +2185,9 @@ impl App {
                 input: None,
             });
         }
+        let armed = self.armed_menu_owner();
         if let Some(menu) = &self.terminal_action_menu
-            && self.list_layer_input_active()
-            && self.list_menu_ui_owner() == Some(crate::keymap::ui::Owner::TerminalActions)
-            && menu.close_armed
+            && armed == Some(crate::keymap::ui::Owner::TerminalActions)
             && menu.selected_action() == Some(super::TerminalAction::ForceKill)
             && let Some(session) = self.terminals.get(menu.id).filter(|session| session.live())
         {
@@ -2132,6 +2207,28 @@ impl App {
                     self.keymap
                         .ui()
                         .dismissal_label(crate::keymap::ui::Owner::TerminalActions),
+                ),
+                input: None,
+            });
+        }
+        #[cfg(any(unix, windows))]
+        if let Some(menu) = &self.session_action_menu
+            && armed == Some(crate::keymap::ui::Owner::SessionActions)
+            && menu.selected_action() == Some(super::SessionAction::ForceClose)
+            && let Ok(Some(index)) = self.workspace_row_index(&menu.selection)
+            && let Some(row) = self.workspace_rows.get(index).filter(|row| row.running)
+        {
+            use crate::keymap::ui::{Action, Owner};
+            let ui = self.keymap.ui();
+            return Some(ConfirmationOverlay {
+                title: "Force close session",
+                accept: "force close",
+                message: format!(
+                    "Force close {} ({})?\nThis discards its unsaved buffers, ends its live terminals, and drops commands waiting for an edit.\n{} confirms.\n{} cancels.",
+                    row.display_name(),
+                    row.project_root.display(),
+                    ui.label(Owner::SessionActions, Action::Accept),
+                    ui.dismissal_label(Owner::SessionActions),
                 ),
                 input: None,
             });
@@ -2982,7 +3079,7 @@ impl App {
                     if let Some(binding) = self
                         .keymap
                         .bindings_for_scope(Mode::List, BindingScope::SessionManager)
-                        .find(|binding| binding.target == target)
+                        .find(|binding| self.list_binding_action(binding) == Some(target))
                     {
                         result.trailing_detail = binding.sequence.to_string();
                     }
@@ -3177,25 +3274,14 @@ impl App {
                     OverlayAction::new(label(Action::Cancel), "cancel"),
                 ];
             }
-            if self.list_layer_input_active()
-                && self.list_menu_ui_owner() == Some(crate::keymap::ui::Owner::TerminalActions)
-                && self.terminal_action_menu.as_ref().is_some_and(|menu| {
-                    menu.close_armed
-                        && menu.selected_action() == Some(super::TerminalAction::ForceKill)
-                })
-            {
-                use crate::keymap::ui::{Action, Owner};
+            if let Some(owner) = self.armed_menu_owner() {
+                let ui = self.keymap.ui();
                 overlay.actions = vec![
                     OverlayAction::new(
-                        self.keymap
-                            .ui()
-                            .label(Owner::TerminalActions, Action::Accept),
-                        "force kill",
+                        ui.label(owner, crate::keymap::ui::Action::Accept),
+                        confirmation.accept,
                     ),
-                    OverlayAction::new(
-                        self.keymap.ui().dismissal_label(Owner::TerminalActions),
-                        "cancel",
-                    ),
+                    OverlayAction::new(ui.dismissal_label(owner), "cancel"),
                 ];
             }
             if let Some((_, cursor)) = typed_input {

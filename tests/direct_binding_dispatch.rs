@@ -46,19 +46,10 @@ fn representative_target_consumers_have_reviewed_dispatch_contracts() {
         // Discovery and labels do not execute the representative target.
         ("action_discovery.rs", "capture_described_input", 1),
         ("directory_tree.rs", "tree_legend", 1),
-        ("git_merge_review.rs", "review_key_hint", 1),
-        ("presentation.rs", "list_action_keys", 1),
-        ("presentation.rs", "list_legend", 4),
-        ("presentation.rs", "path_hint_rows", 1),
         ("search_history.rs", "binding_label", 1),
+        // Lists and merge reviews run whole programs through owner_program.rs.
         // Native approval navigation explicitly refuses configured/non-plain bindings.
         ("context_access.rs", "review_motion", 1),
-        // These two dispatch sites require the compiler's single-action gate:
-        // all Mode::List owners (including session-manager), and the three Git
-        // merge review/detail/input scopes. mode_flow.rs covers each owner and
-        // shared ancestors, and checks built-in bindings remain plain actions.
-        ("language_workflows.rs", "list_input_action", 1),
-        ("git_merge_review.rs", "handle_merge_review_key", 1),
     ]
     .into_iter()
     .map(|(file, function, count)| ((file.to_owned(), function.to_owned()), count))

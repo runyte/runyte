@@ -40,6 +40,9 @@ pub trait WindowFrontend: Sync {
     fn take_close_request(&self) -> bool;
     fn begin_attachment(&self);
     fn update_media(&self, app: &mut App);
+    /// Delivers the media views the window has changed since the last call.
+    /// Nothing drawn depends on them, so no frame needs to follow.
+    fn update_media_views(&self, app: &mut App);
     fn capture_media(&self, snapshot: &HostFrame, app: &mut App, hints: &KeyHintState);
     fn render_frame(
         &self,
@@ -176,6 +179,12 @@ impl TerminalInput {
 
     pub(super) async fn next(&mut self) -> Option<io::Result<Event>> {
         self.events.recv().await
+    }
+
+    /// The next event already read from the terminal, if there is one.
+    #[cfg(unix)]
+    pub(super) fn try_next(&mut self) -> Option<io::Result<Event>> {
+        self.events.try_recv().ok()
     }
 }
 

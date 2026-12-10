@@ -212,6 +212,7 @@ mod markdown_positions;
 mod markdown_tables;
 mod mouse_autoscroll;
 mod navigation_and_files;
+mod owner_program;
 mod pane_moves;
 mod pane_resize;
 mod paste_many_selections;
@@ -235,6 +236,7 @@ mod prompt_cancel;
 mod prompt_continuation;
 mod prompt_input;
 mod provider_documents;
+mod register_prefix;
 mod search_and_pickers;
 mod search_region_boundaries;
 mod search_region_cost;
@@ -438,6 +440,7 @@ mod finder_disk_budget;
 
 mod pasted_completion;
 
+mod media_programs;
 mod native_media;
 mod pointer_links;
 
@@ -446,6 +449,7 @@ mod document_preview;
 mod list_close;
 mod ui_list_menus;
 
+mod confirmation_repeat;
 mod ui_confirmations;
 
 #[test]

@@ -21,9 +21,7 @@ src/app/file_workflows.rs	focus_from_terminal_insert	1	role adapter: public edit
 src/app/file_workflows.rs	next_window_from_terminal_insert	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/file_workflows.rs	settle_terminal_focus	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/file_workflows.rs	handle_media_command	3	role adapter: public editing-role identity, lookup or destination selection
-src/app/file_workflows.rs	leave_native_media	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merge_review.rs	review_key_hint	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/git_merge_review.rs	handle_merge_review_key	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	receive_merge_plan	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	show_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/git_merges.rs	return_to_git_conflicts	1	role adapter: public editing-role identity, lookup or destination selection
@@ -53,6 +51,8 @@ src/app/language_workflows.rs	finish_global_search	1	role adapter: public editin
 src/app/mouse_autoscroll.rs	advance_pointer_autoscroll	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/navigation_workflows.rs	visit_destination	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/navigation_workflows.rs	begin_parent_wait	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/owner_program.rs	owner_mode	1	role adapter: public editing-role identity, lookup or destination selection
+src/app/owner_program.rs	refuse_following_step	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/pane_resize.rs	begin_layout_draft	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/picker_workflows.rs	activate_finder_target	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/plugin_workflows.rs	plugin_keymaps	2	role adapter: public editing-role identity, lookup or destination selection
@@ -96,6 +96,7 @@ src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, adm
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	contexts	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admission or mode-flow validation
+src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	bindings	4	role adapter: registry construction, admission or mode-flow validation
@@ -104,7 +105,7 @@ src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission 
 src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/step.rs	compile	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
-src/keymap/ui/merge.rs	merge_binding_reachable	1	role adapter: registry construction, admission or mode-flow validation
+src/keymap/ui/merge.rs	merge_lookup	1	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
 src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation

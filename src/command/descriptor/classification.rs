@@ -141,6 +141,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::MediaPanRight
         | C::MediaCopySelection
         | C::MediaSelectAll
+        | C::MediaSelectionClear
+        | C::MediaLeave
         | C::AlignViewCenter
         | C::AlignViewTop
         | C::AlignViewBottom
@@ -503,13 +505,13 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         },
         C::MediaMoveUp | C::MediaMoveDown => ActionClassification {
             semantic: SemanticClass::Decision(
-                "Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the native viewport owns that decision (decision 31).",
+                "Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the zoom the window reports decides (decision 31).",
             ),
             pending_split: None,
         },
         C::MediaBack => ActionClassification {
             semantic: SemanticClass::Decision(
-                "Fits zoomed media, otherwise clears native selection, otherwise leaves preview; authoritative native state chooses the branch (decision 31).",
+                "Fits zoomed media, otherwise clears native selection, otherwise leaves preview; the zoom and selection the window reports decide (decision 31).",
             ),
             pending_split: None,
         },

@@ -19,9 +19,12 @@ pub enum Condition {
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
+    ListFilterEmpty,
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
+    MediaAtFit,
+    MediaHasSelection,
 }
 
 impl Condition {
@@ -41,14 +44,27 @@ impl Condition {
                 scope,
                 BindingScope::Media | BindingScope::DirectoryTree | BindingScope::SessionManager
             ),
+            Self::MediaAtFit | Self::MediaHasSelection => scope == BindingScope::Media,
+            Self::ListFilterEmpty => false,
             _ => scope == BindingScope::DirectoryTree,
         }
     }
 
+    /// Whether the condition can be asked in a merge review.
+    pub fn applicable_in_review(&self) -> bool {
+        matches!(self, Self::RegisterEmpty | Self::RecordingMacro)
+    }
+
+    /// Whether the condition can be asked in `mode`. In a list, what the pane
+    /// under it shows and how it is being edited is no answer.
     pub fn applicable_to(&self, scope: BindingScope, mode: Mode) -> bool {
+        if mode == Mode::List {
+            return matches!(
+                self,
+                Self::RegisterEmpty | Self::RecordingMacro | Self::ListFilterEmpty
+            );
+        }
         self.applicable_in(scope)
-            && !(mode == Mode::List
-                && matches!(self, Self::SelectionHasText | Self::MultipleSelections))
     }
 
     pub fn label(&self) -> String {
@@ -61,9 +77,12 @@ impl Condition {
             Self::RegisterEmpty => "register-empty".into(),
             Self::ReadOnly => "read-only".into(),
             Self::RecordingMacro => "recording-macro".into(),
+            Self::ListFilterEmpty => "list-filter-empty".into(),
             Self::TreeEntryExpanded => "tree-entry-expanded".into(),
             Self::TreeEntryIsDirectory => "tree-entry-is-directory".into(),
             Self::TreeEntryIsRoot => "tree-entry-is-root".into(),
+            Self::MediaAtFit => "media-at-fit".into(),
+            Self::MediaHasSelection => "media-has-selection".into(),
         }
     }
 }
@@ -345,6 +364,58 @@ impl Program {
         })
     }
 
+    /// The actions this program can run first, one for every path through its
+    /// conditions.
+    pub fn first_actions(&self) -> Vec<&Action> {
+        fn collect<'a>(program: &'a Program, actions: &mut Vec<&'a Action>) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        actions.push(action);
+                        return false;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let passes = [collect(then, actions), collect(otherwise, actions)];
+                        if passes == [false, false] {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        }
+        let mut actions = Vec::new();
+        collect(self, &mut actions);
+        actions
+    }
+
+    /// Whether some path runs `command` after another action.
+    pub fn runs_after_another(&self, command: crate::command::EditorCommand) -> bool {
+        // Returns whether an action may have run once `program` has.
+        fn walk(program: &Program, mut ran: bool, target: BindingTarget, found: &mut bool) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        *found |= ran && action.target() == target;
+                        ran = true;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let taken = walk(then, ran, target, found);
+                        ran = walk(otherwise, ran, target, found) || taken;
+                    }
+                }
+            }
+            ran
+        }
+        let mut found = false;
+        walk(self, false, command.into(), &mut found);
+        found
+    }
+
     pub fn len(&self) -> usize {
         self.steps()
             .iter()
@@ -390,7 +461,7 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "register-empty",
         "Pending selected register has no text or directory entries; after consumption, tests the unnamed register",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute; lists test the unnamed register",
     ),
     (
         "read-only",
@@ -410,7 +481,12 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "recording-macro",
         "A macro is currently being recorded",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute",
+    ),
+    (
+        "list-filter-empty",
+        "Nothing has been typed to filter the list",
+        "list and session-manager",
     ),
     (
         "tree-entry-expanded",
@@ -427,4 +503,60 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "The selected tree entry is the tree root",
         "directory-tree",
     ),
+    (
+        "media-at-fit",
+        "The image or PDF page is not zoomed beyond fitting its pane",
+        "media",
+    ),
+    (
+        "media-has-selection",
+        "PDF text or an image region is selected",
+        "media",
+    ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::EditorCommand as C;
+
+    #[test]
+    fn first_actions_follow_every_path_to_its_first_action() {
+        let one = |command| Program::single(BindingTarget::Editor(command));
+        let none = || Program::from_steps(Vec::new()).unwrap();
+        let branch = |then, otherwise| Step::If {
+            condition: Condition::RecordingMacro,
+            then: Box::new(then),
+            otherwise: Box::new(otherwise),
+        };
+        let action = |command| Step::Action(Action::Editor(command));
+        let firsts = |steps| {
+            Program::from_steps(steps)
+                .unwrap()
+                .first_actions()
+                .into_iter()
+                .map(Action::target)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            firsts(vec![action(C::ListNext), action(C::ListAccept)]),
+            [C::ListNext.into()]
+        );
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), one(C::ListPrevious)),
+                action(C::ListAccept),
+            ]),
+            [C::ListNext.into(), C::ListPrevious.into()]
+        );
+        // An empty branch reaches what follows the condition.
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), none()),
+                action(C::ListAccept),
+                action(C::ListClose),
+            ]),
+            [C::ListNext.into(), C::ListAccept.into()]
+        );
+    }
+}

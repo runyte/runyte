@@ -106,6 +106,14 @@ impl MergeFixture {
             );
         }
     }
+    pub(super) fn drain_details(operations: &Receiver<GitOperation>) {
+        while let Ok(operation) = operations.try_recv() {
+            assert!(
+                matches!(operation, GitOperation::RevisionFile { .. }),
+                "unexpected operation: {operation:?}"
+            );
+        }
+    }
     pub(super) fn review(&self, app: &mut App, operations: &Receiver<GitOperation>) {
         Self::drain_background(operations);
         app.execute_command("git-merge-branch").unwrap();

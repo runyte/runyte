@@ -891,17 +891,20 @@ indicated buffer owner; raw UI input remains under `keys.ui`.
 - `media-back`: normal, select
 - `media-copy-selection`: normal, select
 - `media-fit`: normal, select
+- `media-leave`: normal, select
 - `media-move-down`: normal, select
 - `media-move-up`: normal, select
 - `media-pan-left`: normal, select
 - `media-pan-right`: normal, select
 - `media-select-all`: normal, select
+- `media-selection-clear`: normal, select
 - `media-zoom-in`: normal, select
 - `media-zoom-out`: normal, select
 
 #### pdf-pages
 
 - `media-back`: normal, select
+- `media-leave`: normal, select
 - `media-show-page`: normal, select
 
 #### directory
@@ -1335,11 +1338,13 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `media-actual-size` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-pan-left` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-pan-right` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `media-move-up` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the native viewport owns that decision (decision 31). |
-| `media-move-down` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the native viewport owns that decision (decision 31). |
+| `media-move-up` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the zoom the window reports decides (decision 31). |
+| `media-move-down` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the zoom the window reports decides (decision 31). |
 | `media-copy-selection` | register | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; authoritative native state chooses the branch (decision 31). |
+| `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; the zoom and selection the window reports decide (decision 31). |
 | `media-select-all` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-selection-clear` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-leave` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-center` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
 | `view-align-top` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-bottom` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1432,8 +1437,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `git-review-approve` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `git-review-cancel` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-back` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-left` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-right` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-enter` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
@@ -1545,10 +1550,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `list-accept` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-open-actions` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-backspace` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-down` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-up` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-down` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-up` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-first` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-last` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-toggle-preview` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1678,14 +1683,17 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | --- | --- | --- |
 | `selection-has-text` | At least one range has different anchor and head offsets; a caret is false | Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners |
 | `multiple-selections` | Two or more selection ranges | Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners |
-| `register-empty` | Pending selected register has no text or directory entries; after consumption, tests the unnamed register | Everywhere programs execute; excludes UI owners |
+| `register-empty` | Pending selected register has no text or directory entries; after consumption, tests the unnamed register | Everywhere programs execute; lists test the unnamed register |
 | `read-only` | The active buffer type's text cannot be edited, including terminal and media surfaces | Everywhere programs execute; excludes UI owners |
 | `{mode: <name>}` | Role membership for normal/select/insert/replace; exact named mode otherwise | Everywhere programs execute; excludes UI owners |
 | `{buffer-type: <type>}` | Exact buffer-types key; unknown names are rejected | Everywhere programs execute; excludes UI owners |
-| `recording-macro` | A macro is currently being recorded | Everywhere programs execute; excludes UI owners |
+| `recording-macro` | A macro is currently being recorded | Everywhere programs execute |
+| `list-filter-empty` | Nothing has been typed to filter the list | list and session-manager |
 | `tree-entry-expanded` | The selected tree entry is expanded | directory-tree |
 | `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree |
 | `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree |
+| `media-at-fit` | The image or PDF page is not zoomed beyond fitting its pane | media |
+| `media-has-selection` | PDF text or an image region is selected | media |
 <!-- action-reference:end -->
 
 <!-- navigation -->

@@ -635,7 +635,7 @@ fn a_visual_selection_reaches_a_typed_argument_as_it_reaches_a_supplied_one() {
     }
 }
 
-fn preview_geometry() -> FrameGeometry {
+pub(super) fn preview_geometry() -> FrameGeometry {
     FrameGeometry {
         screen: Rect {
             width: 40,

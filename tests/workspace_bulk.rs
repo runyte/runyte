@@ -13,7 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runyte::{test_support::TestRuntimeRoot, workspace::transport::LocalEndpoint};
+use runyte::{
+    test_support::TestRuntimeRoot,
+    workspace::{
+        lifecycle::{HostStartup, start_detached_host},
+        transport::LocalEndpoint,
+    },
+};
 
 /// How long a fixture waits for what must happen. It bounds a hang, not how
 /// fast a loaded machine has to be: publishing a host syncs several files, and
@@ -271,32 +277,28 @@ fn detached_host_supervision_helper() {
     let runtime = root.join("runtime");
     let cache = root.join("cache");
     let project = root.join("project");
-    fs::write(project.join("supervision-probe.bin"), [0_u8, 1, 2, 3]).unwrap();
-    let launcher = cli_command(
-        &project,
-        &runtime,
-        &cache,
-        &["--wait", "supervision-probe.bin"],
+    let canonical = project.canonicalize().unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &canonical.join(".runyte"),
+        &canonical,
+        Some(&runtime),
     )
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::piped())
-    .spawn()
     .unwrap();
-    fs::write(root.join("launcher.pid"), launcher.id().to_string()).unwrap();
-    let started = launcher.wait_with_output().unwrap();
-    assert!(
-        !started.status.success(),
-        "the binary wait target was unexpectedly accepted"
-    );
-    let stderr = String::from_utf8_lossy(&started.stderr);
-    assert!(
-        stderr.contains("binary files cannot be opened through the workspace protocol"),
-        "detached host launch did not reach its bounded wait refusal: {stderr}"
-    );
+    let environment = cli_command(&project, &runtime, &cache, &[])
+        .get_envs()
+        .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+        .collect::<Vec<_>>();
+    // Supervision is what this fixture is about, not how fast a host starts.
+    let startup = HostStartup::new(env!("CARGO_BIN_EXE_runyte"), "supervised")
+        .with_envs(environment)
+        .with_start_limit(EVENTUALLY_TIMEOUT);
+    let executor = tokio::runtime::Runtime::new().unwrap();
+    executor
+        .block_on(start_detached_host(&endpoint, startup))
+        .unwrap();
     // Host readiness is observed independently by the parent through the
-    // endpoint. This marker says only that the launcher exited and the helper
-    // has finished launching children and is parked for the kill.
+    // endpoint. This marker says only that the helper has finished launching
+    // and is parked for the kill.
     fs::write(root.join("helper.ready"), b"ready").unwrap();
     loop {
         thread::park();
@@ -321,6 +323,7 @@ fn detached_host_exits_and_unpublishes_when_its_test_runner_is_killed() {
                 "detached_host_supervision_helper",
                 "--nocapture",
             ])
+            .env_remove(runyte::workspace::parent::ENVIRONMENT)
             .env("RUNYTE_SUPERVISION_HELPER_ROOT", root.as_os_str())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -422,8 +425,7 @@ fn detached_host_exits_and_unpublishes_when_its_test_runner_is_killed() {
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            let launcher = fs::read_to_string(root.join("launcher.pid")).ok();
-            panic!("supervision helper did not park after launcher {launcher:?} exited");
+            panic!("supervision helper did not park after its host started");
         }
         thread::sleep(EVENTUALLY_INTERVAL.min(remaining));
     }

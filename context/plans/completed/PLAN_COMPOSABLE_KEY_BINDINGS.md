@@ -269,6 +269,11 @@ decision revises an earlier one, the earlier entry says so.
     `media-back`, `media-move-up` and `media-move-down` remain documented
     decision actions. Their fit, page and native-selection conditions belong
     to the frontend; splitting them requires an authoritative state design.
+    Amended after 0.5 by
+    [#178](https://github.com/runyte/runyte/issues/178): the editor keeps the
+    view the window reports, and Escape and `q` run a program that tests it.
+    `j`, `k` and the vertical arrows keep the actions, because macro replay
+    refuses a program step repeated more than 128 times.
 
 32. **Separate atomic cuts (2026-11-27, delegated by the maintainer).**
     `cut-selection` uses delete's whole-row, linewise-register behavior after
@@ -1196,6 +1201,13 @@ is a load error identifying the buffer type, active mode, key and step; bind
 such programs in their specific mode. Read-only state, terminal readiness and
 language-server availability remain runtime capability checks.
 
+Amendment (after 0.5, [#176](https://github.com/runyte/runyte/issues/176)): when
+a list or merge review binding closes its owner, its remaining steps run in the
+editor. What then opens is not known at load, so they are admitted against an
+ordinary text buffer in Normal, rather than on every reachable path. Each is
+checked again when it runs, and one that is impossible in what opened ends the
+binding with a message.
+
 History-restoring steps, including syntax shrink and selection undo/redo,
 join every named mode they can restore. A mode-specific tail therefore needs
 an explicit `mode-enter` to narrow those possibilities first.
@@ -1290,6 +1302,32 @@ apply everywhere programs execute, not to UI owners. This preserves decision
 Post-0.5: decide a general list program executor together with the `keys.ui`
 revisit; do not introduce a partial conditional resolver in 0.5.
 
+Amendment (after 0.5, [#176](https://github.com/runyte/runyte/issues/176)):
+bindings in lists and merge reviews run programs. `keys.ui` and
+`keys.pointer`, including the file finder, stay as they are until 0.6.0 (#181).
+
+- The editor's program engine is not entered: it owns the undo group, submode
+  and repeat state of the pane under the list. `src/app/owner_program.rs` runs
+  the steps through the list's own dispatch and, after each, asks who reads the
+  keys. The program goes on there while it is the same list, or the merge review,
+  whose three tables are one owner. Once its owner has closed and the editor reads
+  the keys, the rest runs as an editor program (decision 49's amendment), with one
+  undo step and no hook. Anything else ends it. Both engines walk a program with
+  `src/keymap/cursor.rs`.
+- The editor requires a question to have been drawn before the key that approves
+  it counts, and an earlier step changes what was drawn. A step that approves
+  must therefore be the binding's first action, whatever the program's shape.
+  The authority a fresh key carries for a plugin handoff likewise ends with the
+  first action.
+- Conditions are limited to the ones that do not ask about the pane under the
+  list, and `list-filter-empty`. Macros, plugin commands and `mode-enter` stay
+  rejected. Digits filter, so there are no typed counts.
+- `after-each` runs under decision 63's rules while the same list, or the same
+  part of a review, is open, except after editing the filter, typed or bound.
+- A step must be possible in some part of its owner that the steps before it can
+  lead to, rather than in all of them: what accepting a row or entering a review
+  leads to depends on the row.
+
 ### Decision 56 — Effective keymap export (2026-11-28)
 
 `:keymap-export [path]` writes the full effective named keymap: `modes`,
@@ -1303,6 +1341,14 @@ changed rows and exact removals are exported. The header identifies the post-0.5
 list executor as the point where these owners can become a full export. UI and
 pointer overrides retain their existing public syntax. Plugin registrations and
 bindings remain external and are excluded.
+
+Amendment (after 0.5, [#177](https://github.com/runyte/runyte/issues/177)): with
+decision 54's amendment these rows are exported in full, as `steps` and
+`description`. A row written that way and equal to the preset's is the preset's
+when loaded: it keeps its teaching metadata and is not a key the person chose,
+which hints would spell out and which could answer an approval on Windows. Only
+rows that cannot be assigned (decision 57) stay implicit: the context launcher's
+Tab, and Left and Right in a merge review's acknowledgment field.
 
 The default output is `keymap.yaml` beside the per-user configuration target.
 An existing file is refused, with its path in the diagnostic. The round-trip

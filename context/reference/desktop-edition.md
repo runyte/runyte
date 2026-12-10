@@ -106,7 +106,18 @@ is entered before the first raster has rendered.
 The `Media` binding scope adds zoom/fit/copy controls and owns its pixel
 selection semantics. Core commands emit bounded requests addressed to the
 pane, path and page. Zoom, center, drag and extracted-text/region selection
-remain pane-local frontend state. Mouse focus names the media document rather
+remain pane-local frontend state, but the editor decides what a key does, so it
+keeps each pane's zoom and whether anything is selected
+(`src/app/media_views.rs`). It predicts the effect of its own requests with the
+transition in `src/media.rs` that the viewport also follows, which lets a macro
+run without waiting for the window; the window reports the rest, such as a
+pointer zoom, before forwarding the next input. Requests carry an increasing
+revision, and a report counts only once it includes the latest one for its pane
+and path. A pane's requests apply in order: one waiting for its page to load
+holds back those after it. A pane whose page fails to load starts over at fit
+with nothing selected, because no request could change either there and Escape
+must still leave.
+Mouse focus names the media document rather
 than translating image pixels into synthetic PDF rows. Hit testing uses the
 painted media geometry. Source replacement clears stale selections.
 

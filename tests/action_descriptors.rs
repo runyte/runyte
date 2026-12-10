@@ -18,11 +18,23 @@ fn continuation_follows_effects_for_every_builtin_action() {
         .chain(ColonCommand::ALL.iter().copied().map(CommandId::Colon))
     {
         let d = id.descriptor().unwrap();
-        let expected = !d.policy.effects.iter().any(|effect| match effect {
-            ActionEffect::Background => true,
-            ActionEffect::Prompt => !d.resumable_prompt(),
-            _ => false,
-        });
+        // What these do depends on the row of the list or review they act on,
+        // so it is decided when they have run.
+        let by_outcome = matches!(
+            id,
+            CommandId::Editor(
+                EditorCommand::ListAccept
+                    | EditorCommand::ListOpenActions
+                    | EditorCommand::ListCloseTarget
+                    | EditorCommand::MergeReviewEnter
+            )
+        );
+        let expected = by_outcome
+            || !d.policy.effects.iter().any(|effect| match effect {
+                ActionEffect::Background => true,
+                ActionEffect::Prompt => !d.resumable_prompt(),
+                _ => false,
+            });
         assert_eq!(
             d.can_continue(&InvocationParameters::None),
             expected,

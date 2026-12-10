@@ -17,6 +17,7 @@ mod input_queue;
 mod input_routing;
 mod interactions;
 mod media;
+mod media_views;
 pub mod pdf;
 mod pointer;
 mod preview;
@@ -215,36 +216,6 @@ pub(crate) struct NativeInput {
     preview_target: Option<preview::Target>,
     routing_serial: u64,
 }
-struct PendingMediaRequest {
-    attachment: u64,
-    frame: runyte::workspace::FrameId,
-    request: runyte::media::ViewRequest,
-}
-
-/// Semantic replies can overtake coalesced visuals. Keep each action until
-/// its target frame (or a newer complete replacement) is available to GPUI.
-fn ready_media_requests(
-    pending: &mut std::collections::VecDeque<PendingMediaRequest>,
-    frame: Option<&FrameData>,
-    attachment: u64,
-) -> Vec<runyte::media::ViewRequest> {
-    let mut ready = Vec::new();
-    for _ in 0..pending.len() {
-        let request = pending.pop_front().unwrap();
-        if request.attachment != attachment {
-            continue;
-        }
-        if frame.is_some_and(|frame| {
-            frame.attachment == attachment && frame.id.is_some_and(|id| id >= request.frame)
-        }) {
-            ready.push(request.request);
-        } else {
-            pending.push_back(request);
-        }
-    }
-    ready
-}
-
 struct Bridge {
     attachment: Arc<AtomicU64>,
     painted_attachment: AtomicU64,
@@ -274,9 +245,9 @@ struct Bridge {
     remote_serial: AtomicU64,
     metadata_paths: Mutex<Vec<PathBuf>>,
     blocked_media: Mutex<MediaInputMask>,
-    media_requests: Mutex<std::collections::VecDeque<PendingMediaRequest>>,
+    media_requests: Mutex<media_views::Requests>,
+    media_views: Mutex<Vec<(u64, runyte::media::ViewReport)>>,
     media_pointer: Mutex<Vec<(u64, usize, PathBuf, i32)>>,
-    media_back: Mutex<Vec<(u64, usize, PathBuf, usize)>>,
     preview_dismissals: Mutex<Vec<(u64, usize, u64)>>,
     dimensions: Mutex<(u16, u16)>,
     input: input_queue::Sender,
@@ -340,12 +311,6 @@ pub(crate) fn update_media(app: &mut runyte::app::App) {
             app.dismiss_document_preview(pane, generation);
         }
     }
-    for (attachment, pane, path, page) in bridge.media_back.lock().unwrap().drain(..) {
-        if attachment != bridge.attachment.load(Ordering::Acquire) {
-            continue;
-        }
-        app.leave_native_media(pane, &path, page);
-    }
     for (attachment, pane, path, delta) in bridge.media_pointer.lock().unwrap().drain(..) {
         if attachment != bridge.attachment.load(Ordering::Acquire) {
             continue;
@@ -363,6 +328,15 @@ pub(crate) fn update_media(app: &mut runyte::app::App) {
     }
 }
 
+pub(crate) fn update_media_views(app: &mut runyte::app::App) {
+    let Some(bridge) = BRIDGE.get() else { return };
+    for (attachment, report) in bridge.media_views.lock().unwrap().drain(..) {
+        if attachment == bridge.attachment.load(Ordering::Acquire) {
+            app.note_media_view(report);
+        }
+    }
+}
+
 pub(crate) fn capture_media(
     snapshot: &runyte::workspace::HostFrame,
     app: &mut runyte::app::App,
@@ -372,13 +346,11 @@ pub(crate) fn capture_media(
     {
         let mut requests = bridge.media_requests.lock().unwrap();
         for request in app.media_requests.drain(..) {
-            if requests.len() < 256 {
-                requests.push_back(PendingMediaRequest {
-                    attachment: bridge.attachment.load(Ordering::Acquire),
-                    frame: snapshot.id,
-                    request,
-                });
-            }
+            requests.push(media_views::Pending {
+                attachment: bridge.attachment.load(Ordering::Acquire),
+                frame: snapshot.id,
+                request,
+            });
         }
     }
     bridge.media_input.store(
@@ -481,14 +453,18 @@ pub(crate) fn attached_media_requests(
         }
     }
 
-    for (attachment, pane, path, page) in bridge.media_back.lock().unwrap().drain(..) {
+    for (attachment, report) in bridge.media_views.lock().unwrap().drain(..) {
         if attachment != bridge.attachment.load(Ordering::Acquire) {
             continue;
         }
-        requests.push(ClientRequest::MediaBack {
-            pane,
-            path: encode_path(&path),
-            page,
+        requests.push(ClientRequest::MediaView {
+            pane: report.pane,
+            path: encode_path(&report.path),
+            page: report.page,
+            revision: report.revision,
+            zoom: report.state.zoom,
+            actual_zoom: report.state.actual_zoom,
+            selected: report.state.selected,
         });
     }
     for (attachment, pane, path, delta) in bridge.media_pointer.lock().unwrap().drain(..) {
@@ -528,9 +504,18 @@ pub(crate) fn begin_attachment() {
     bridge.attachment.fetch_add(1, Ordering::AcqRel);
     bridge.media_requests.lock().unwrap().clear();
     bridge.media_pointer.lock().unwrap().clear();
-    bridge.media_back.lock().unwrap().clear();
+    bridge.media_views.lock().unwrap().clear();
     bridge.preview_dismissals.lock().unwrap().clear();
     bridge.media.lock().unwrap().clear();
+    // A client can draw a screen of its own before the next session's first
+    // frame, and nothing of the previous session may cover it.
+    bridge.previews.lock().unwrap().clear();
+    bridge.overlays.lock().unwrap().clear();
+    bridge.pane_areas.lock().unwrap().clear();
+    bridge.metadata_paths.lock().unwrap().clear();
+    *bridge.preview_source.lock().unwrap() = None;
+    *bridge.preview_terminal.lock().unwrap() = None;
+    *bridge.prepared.lock().unwrap() = None;
     bridge.painted_media.lock().unwrap().clear();
     bridge.painted_pointer_surfaces.lock().unwrap().clear();
     *bridge.presented.lock().unwrap() = None;
@@ -541,14 +526,15 @@ pub(crate) fn receive_media_action(
     request: runyte::media::ViewRequest,
 ) {
     let Some(bridge) = BRIDGE.get() else { return };
-    let mut requests = bridge.media_requests.lock().unwrap();
-    if requests.len() < 256 {
-        requests.push_back(PendingMediaRequest {
+    bridge
+        .media_requests
+        .lock()
+        .unwrap()
+        .push(media_views::Pending {
             attachment: bridge.attachment.load(Ordering::Acquire),
             frame,
             request,
         });
-    }
     let _ = bridge.wake.try_send(());
 }
 
@@ -889,7 +875,7 @@ pub(crate) fn launch(
         blocked_media: Mutex::new(MediaInputMask::default()),
         media_requests: Mutex::new(Default::default()),
         media_pointer: Mutex::new(Vec::new()),
-        media_back: Mutex::new(Vec::new()),
+        media_views: Mutex::new(Vec::new()),
         preview_dismissals: Mutex::new(Vec::new()),
         dimensions: Mutex::new((120, 40)),
         input,
@@ -996,6 +982,7 @@ struct NativeView {
     scroll: ScrollAccumulator,
     image_clipboard: Option<arboard::Clipboard>,
     viewports: std::collections::HashMap<(usize, PathBuf), viewport::Viewport>,
+    reported_views: media_views::Reported,
     animation_deadline: Option<std::time::Instant>,
     animation_generation: u64,
     animation_timer: Option<Task<()>>,
@@ -1052,6 +1039,7 @@ impl NativeView {
                         }
                         let loaded = view.media.poll(&view.bridge) | view.previews.poll();
                         view.apply_media_requests(cx);
+                        view.report_media_views();
                         // Host-owned input needs the processed frame, not a GPU paint.
                         // Active preview navigation waits for local layout in Render.
                         view.route_pending(cx);
@@ -1084,6 +1072,7 @@ impl NativeView {
             scroll: ScrollAccumulator::default(),
             image_clipboard: None,
             viewports: Default::default(),
+            reported_views: Default::default(),
             animation_deadline: None,
             animation_generation: 0,
             animation_timer: None,
@@ -1434,6 +1423,10 @@ impl Render for NativeView {
                             )
                         }
                         Some(Err(error)) => {
+                            let key = (pane.pane, pane.path.clone());
+                            if let Some(view) = self.viewports.get_mut(&key) {
+                                view.show_failure(pane.page);
+                            }
                             layer.child(div().text_color(rgb(0xff8888)).child(error))
                         }
                         None => {

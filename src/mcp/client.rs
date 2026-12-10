@@ -25,7 +25,6 @@ const SUPPORTED_HOSTS: &str = ">=0.3.0, <0.6.0";
 /// is what an MCP client that starts servers with a reduced environment sees.
 pub(super) const HIDDEN_HELP: &str = "Running Runyte workspaces exist but were registered from a different environment: XDG_RUNTIME_DIR or XDG_CACHE_HOME here differs from the editor's. Configure the MCP client to pass both variables through to runyte mcp and restart it, or rerun with include_hidden=true.";
 struct Connection {
-    durable: bool,
     /// The host accepts `enter` on `terminal.input.write`.
     submit: bool,
     socket: BufReader<Box<dyn Stream>>,
@@ -97,7 +96,6 @@ impl Connection {
         let _ = root;
         let socket = discovery::connect(record).await?;
         let mut connection = Self {
-            durable: false,
             submit: false,
             socket: BufReader::new(Box::new(socket)),
             scopes: BTreeSet::new(),
@@ -164,12 +162,6 @@ impl Connection {
         if connection.submit {
             features.push(wire::TERMINAL_SUBMIT_FEATURE);
         }
-        connection.durable = hello["features"]
-            .as_array()
-            .is_some_and(|v| v.contains(&json!(wire::DURABLE_FEATURE)));
-        if connection.durable {
-            features.push(wire::DURABLE_FEATURE);
-        }
         let reply = connection.exchange(&json!({"type":"register","version":"runyte-1","runyte":SUPPORTED_HOSTS,
             "name":format!("Runyte MCP ({})",identity.name()),"commands":[],"required_features":[wire::FEATURE],"optional_features":&features[1..],
             "required_capabilities":[],"optional_capabilities":capabilities})).await?;
@@ -212,7 +204,6 @@ struct Resource {
 }
 
 pub(super) struct Bridge {
-    pub(super) durable_profile: Option<super::durable::Profile>,
     root: Option<PathBuf>,
     store_policy: Option<storage::ContextStorePolicy>,
     pub(super) identity: String,
@@ -258,7 +249,6 @@ impl Bridge {
     ) -> std::io::Result<Self> {
         let store_policy = root.clone().map(storage::ContextStorePolicy::for_discovery);
         Ok(Self {
-            durable_profile: None,
             root,
             store_policy,
             identity,
@@ -281,12 +271,6 @@ impl Bridge {
     }
     pub(super) fn submit_supported(&self, workspace: &str) -> bool {
         self.connections.get(workspace).is_some_and(|c| c.submit)
-    }
-    pub(super) fn durable_supported(&self, workspace: &str) -> bool {
-        self.connections.get(workspace).is_some_and(|c| c.durable)
-    }
-    pub(super) fn workspace_id(&self, workspace: &str) -> Option<&str> {
-        self.records.get(workspace).map(|r| r.workspace_id.as_str())
     }
     fn token(&mut self, kind: &str) -> String {
         self.next += 1;
@@ -603,7 +587,6 @@ impl Bridge {
                         "terminal.input.write",
                         "terminal.input.enter",
                         "channel.post",
-                        "channel.durable",
                     ]
                     .contains(&method)
                     {

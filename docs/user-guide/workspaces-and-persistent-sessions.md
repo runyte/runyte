@@ -139,6 +139,26 @@ open it with: cd '/path/to/project' && runyte   or   runyte --mux '/path/to/proj
 **Only one interactive TUI** may be attached at a time. Separate control
 connections can still manage the host.
 
+**A session that is slow to start or to answer.** Attaching normally takes a
+moment, but a stalled disk or a busy host can hold it up. On Linux and macOS:
+
+- After 2 seconds, Runyte says that it is waiting for the session host. A
+  command that has not opened the editor yet says so on standard error.
+- `Ctrl-C` ends such a command. While switching sessions, `Esc` or `Ctrl-C`
+  returns you to the session you came from; other keys you type while waiting
+  are discarded once the message appears. When there is no session to return
+  to, they end Runyte.
+- After about 15 seconds, Runyte gives up starting a host and shows what that
+  wrote to standard error. It also gives up switching to a session and takes
+  you back. It doesn't give up when you launch it for a session that is already
+  running, as with `runyte -a` or `--wait`: a busy host may answer yet.
+- If you interrupt Runyte or it gives up, a host that Runyte was starting is stopped if it isn't ready
+  for clients yet. Any other host is left running, even if it doesn't answer;
+  you can attach again later. The message names the process of a host that
+  didn't answer in time, so that you can end it if it doesn't recover:
+  `--session-stop` can't stop a host that doesn't answer.
+- Interrupting `--session-restart` leaves the new host to finish starting.
+
 ### Editor mode
 
 **Editor mode** is Runyte as a simple editor for a config file or a system
@@ -360,6 +380,9 @@ actions follow under a **Manager** heading, with their direct keys:
 - Open is the same as Enter.
 - Close stops the host and keeps the workspace as a stopped row. Project files
   are not touched.
+- Force close stops a session that Close cannot, such as one with unsaved
+  buffers. It first asks, naming the session and what is lost: Enter confirms,
+  Escape cancels.
 - Forget removes only the history record behind a stopped row. Project files
   are not touched. Naming the directory again starts a host there and lists it
   again.

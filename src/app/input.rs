@@ -716,7 +716,12 @@ impl App {
         self.discard_departed_temporary_mode();
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = self.fresh_physical_approval_key(&input);
+        let previous_fresh = std::mem::replace(
+            &mut self.fresh_key_input,
+            matches!(input, InputEvent::Key(_)) && self.macro_replay.is_none(),
+        );
         let result = self.handle_frontend_input(input, true, true);
+        self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         self.apply_mode_selection_extent();
         self.record_visual_mark();
@@ -730,8 +735,12 @@ impl App {
     }
 
     pub(super) fn list_layer_input_active(&self) -> bool {
+        self.macro_replay.is_none() && self.list_layer_reads_keys()
+    }
+
+    /// Whether the next key, typed or replayed, reaches the list layer.
+    pub(super) fn list_layer_reads_keys(&self) -> bool {
         self.list.is_some()
-            && self.macro_replay.is_none()
             && !self.context_overlay_active()
             && self.plugins.input.is_none()
             && self.plugins.provider_reload.is_none()
@@ -766,10 +775,10 @@ impl App {
         let plain_enter = key.code == KeyCode::Enter && key.modifiers.is_empty();
         if self.list_input_active() {
             return match self.list_input_action(*key) {
-                Some(super::language_workflows::ListInputAction::Target {
-                    target: crate::keymap::BindingTarget::Editor(EditorCommand::ListAccept),
+                Some(super::language_workflows::ListInputAction::Binding {
+                    binding,
                     registry_key,
-                }) => {
+                }) if binding.can_start_with(EditorCommand::ListAccept) => {
                     plain_enter
                         || self
                             .keymap
@@ -830,7 +839,9 @@ impl App {
         };
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = false;
+        let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
         let result = self.handle_frontend_input(input, approval, false);
+        self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         if result.is_ok() && repeated_provider_accept {
             match provider_owner {
@@ -873,6 +884,9 @@ impl App {
         approval: bool,
         fresh: bool,
     ) -> Result<()> {
+        if !matches!(input, InputEvent::Pointer(_)) {
+            self.refused_repeat = false;
+        }
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
@@ -933,6 +947,12 @@ impl App {
         if self.list_close.is_some() && !fresh {
             return Ok(());
         }
+        // Dropped here, a repeat is not recorded either, for a macro to accept.
+        if !fresh && matches!(&input, InputEvent::Key(key) if self.key_accepts_decision(*key)) {
+            // The tree asks its question on the interaction line.
+            self.refused_repeat = self.tree_interaction().is_none();
+            return Ok(());
+        }
         self.handle_input_inner(input, false)
     }
 
@@ -941,6 +961,7 @@ impl App {
             return Ok(());
         }
         self.prompt_input_error = None;
+        self.refused_repeat = false;
         if self.plugins.provider_reload.is_some()
             || self.plugins.provider_overwrite.is_some()
             || self.plugins.input.is_some()
@@ -948,7 +969,9 @@ impl App {
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
+        let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
         let result = self.handle_input_inner(input, true);
+        self.fresh_key_input = previous_fresh;
         // Macros and `.` leave Visual areas for `gv` as typed keys do.
         self.record_visual_mark();
         result
@@ -2752,6 +2775,9 @@ impl App {
                     self.change_register_prefix.is_some() || self.selected_register != '"',
                 );
             let output = self.grammar.translate(input, context)?;
+            if self.grammar.dropped_prefixes() {
+                self.drop_register_prefix();
+            }
             let Some(next) = self.run_editor_program(
                 output,
                 typed_character,
@@ -2839,6 +2865,11 @@ impl App {
                     break;
                 }
                 self.sequence_halted = false;
+                if let Some(target) = self.refused_continued_step(&intent) {
+                    self.action_failed(format!("{} is unavailable here", target.name()));
+                    self.end_program(true);
+                    break;
+                }
                 command_outcome = self
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
@@ -2863,7 +2894,9 @@ impl App {
                                 | CommandOutcome::Prompt(_)
                                 | CommandOutcome::AsynchronousRequest(_)
                         )
-                    );
+                    )
+                    // A list binding ends with a step that opens another list.
+                    || (self.grammar.continued_step().is_some() && self.has_input_overlay());
                 if failed && !ended && self.grammar.continue_after_failure() {
                     let outcome = command_outcome.take();
                     failure.get_or_insert((
@@ -3011,6 +3044,16 @@ impl App {
         }
     }
 
+    pub(super) fn register_is_empty(&self, register: char) -> bool {
+        self.registers.get(&register).is_none_or(|register| {
+            register.text.is_empty()
+                && register
+                    .directory
+                    .as_ref()
+                    .is_none_or(|directory| directory.entries.is_empty())
+        })
+    }
+
     fn apply_editor_intent(
         &mut self,
         intent: EditorIntent,
@@ -3033,16 +3076,7 @@ impl App {
                     self.binding_mode_name().as_deref() == Some(name.as_str())
                 }
                 Condition::BufferType(_) => condition.matches_buffer_type(self.key_binding_scope()),
-                Condition::RegisterEmpty => self
-                    .registers
-                    .get(&self.grammar.pending_register())
-                    .is_none_or(|register| {
-                        register.text.is_empty()
-                            && register
-                                .directory
-                                .as_ref()
-                                .is_none_or(|directory| directory.entries.is_empty())
-                    }),
+                Condition::RegisterEmpty => self.register_is_empty(self.grammar.pending_register()),
                 Condition::SelectionHasText | Condition::MultipleSelections => {
                     let selection = if let Some(id) = self.active_terminal() {
                         self.terminals
@@ -3071,11 +3105,15 @@ impl App {
                         || self.active_buffer().is_read_only()
                 }
                 Condition::RecordingMacro => self.recording_macro.is_some(),
+                Condition::MediaAtFit => self.media_view().at_fit(),
+                Condition::MediaHasSelection => self.media_view().selected,
                 Condition::TreeEntryExpanded => self.directory_tree.selected_expanded(),
                 Condition::TreeEntryIsDirectory => {
                     self.directory_tree.kind(&self.directory_tree.selected)
                         == Some(crate::fs_plan::EntryKind::Directory)
                 }
+                // Only a list's own bindings can ask.
+                Condition::ListFilterEmpty => false,
                 Condition::TreeEntryIsRoot => {
                     self.directory_tree.selected == self.directory_tree.root
                 }
@@ -3154,6 +3192,9 @@ impl App {
                     self.action_failed("extend is unavailable in this view");
                     return Ok(None);
                 }
+                // A register left behind in another pane or buffer goes first, so
+                // that it does not take this step's with it.
+                self.discard_departed_temporary_mode();
                 let previous_register = self.selected_register;
                 if let Some((register, _)) = register {
                     self.selected_register = register;
@@ -3326,21 +3367,6 @@ impl App {
                 }
             }
             EditorIntent::Notice(notice) => {
-                if self.command_mode.is_some()
-                    && matches!(
-                        notice,
-                        GrammarNotice::BindingNoEffect
-                            | GrammarNotice::CountOverflow
-                            | GrammarNotice::SequenceCancelled
-                            | GrammarNotice::NoBinding(_)
-                            | GrammarNotice::CharacterInputCancelled
-                            | GrammarNotice::ExpectedCharacter
-                            | GrammarNotice::InvalidRegister { .. }
-                            | GrammarNotice::UnavailableBinding { .. }
-                    )
-                {
-                    self.change_register_prefix = None;
-                }
                 match notice {
                     GrammarNotice::BindingNoEffect => self.leave_failed_submode(),
                     GrammarNotice::PendingSequence(sequence) => {
@@ -4761,6 +4787,14 @@ impl App {
         self.with_selection_action(|app| app.execute_editor_command_action(command))
     }
 
+    pub(super) fn execute_counted_editor_command(
+        &mut self,
+        command: EditorCommand,
+        count: usize,
+    ) -> Result<()> {
+        self.with_selection_action(|app| app.execute_editor_command_count(command, count))
+    }
+
     fn is_line_selection_action(command: EditorCommand) -> bool {
         matches!(
             command,
@@ -4932,6 +4966,9 @@ impl App {
             | Command::MediaBack
             | Command::MediaSelectAll => {
                 self.status("media commands require an image or PDF pane");
+            }
+            Command::MediaSelectionClear | Command::MediaLeave => {
+                self.action_failed("media commands require an image or PDF pane");
             }
             Command::ToggleDirectoryTree
             | Command::FocusDirectoryTree
@@ -5596,7 +5633,7 @@ impl App {
             | Command::ListLast
             | Command::ListTogglePreview
             | Command::ListClearFilter
-            | Command::ListClose => self.run_list_command(command),
+            | Command::ListClose => self.run_list_command(command, count),
             Command::OpenSessionDestinations =>
             {
                 #[cfg(any(unix, windows))]
@@ -6537,6 +6574,7 @@ impl App {
         // they can move the originating selection just as surely as a key.
         self.invalidate_all_partial_guards();
         self.action_feedback = None;
+        self.refused_repeat = false;
         // Direct and protocol callers get the same semantic error reset as a
         // terminal key. Retained feedback lives in the notification center;
         // status_error remains only part of command-outcome inference.

@@ -661,6 +661,152 @@ async fn persistent_cursor_movement_sends_rows_only_and_reattach_starts_with_ful
     }
 }
 
+/// Typing is the most frequent edit, and a key changes one row. Sending only
+/// that row keeps an attached editor close to a standalone one.
+#[tokio::test]
+async fn persistent_typing_sends_rows_only_and_matches_a_complete_frame() {
+    let root = project();
+    let lines = (0..120)
+        .map(|n| format!("{n:03} {}\n", "visible document text ".repeat(5)))
+        .collect::<String>();
+    fs::write(root.join("other.txt"), lines).unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut client = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut client).await,
+        HostResponse::Welcome { .. }
+    ));
+    let initial = resynchronized_frame(&mut client, "starting the typing test").await;
+    invoke_when_current(&mut client, "vsplit", initial).await;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: None,
+            event: InputEvent::Key(KeyStroke::char('i')).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    let mut frame = wait_for_frame(&mut client, "entering Insert mode", |frame| {
+        format!("{:?}", frame.editor.mode) == "Insert"
+    })
+    .await;
+    assert_eq!(frame.editor.panes.len(), 2);
+    assert!(!frame.editor.status.dirty);
+
+    let mut typed_as_damage = 0;
+    for character in ['x', 'y', 'z'] {
+        let (next, damage) =
+            type_until_edited(&mut client, frame, KeyStroke::char(character)).await;
+        frame = next;
+        assert!(frame.editor.status.dirty);
+        assert!(frame.editor.panes.iter().all(|pane| pane.title.dirty));
+        let Some(damage) = damage else { continue };
+        typed_as_damage += 1;
+        assert_eq!(
+            damage.panes.iter().all(|pane| pane.title.is_some()),
+            character == 'x',
+            "only the first edit changes the panes' unsaved marker"
+        );
+        let bytes = serde_json::to_vec(&HostResponse::EditorDamage { damage })
+            .unwrap()
+            .len();
+        let full_bytes = serde_json::to_vec(&HostResponse::Frame {
+            frame: Box::new(frame.clone()),
+        })
+        .unwrap()
+        .len();
+        assert!(
+            bytes * 2 < full_bytes,
+            "typed damage {bytes} bytes, full frame {full_bytes} bytes"
+        );
+    }
+    // A background publication still in the visual slot turns one key's update
+    // into a complete frame, so not every key is required to use damage.
+    assert!(typed_as_damage > 0, "typing never produced editor damage");
+
+    // A new line at the top moves every row below it.
+    let (next, damage) =
+        type_until_edited(&mut client, frame, KeyStroke::plain(KeyCode::Enter)).await;
+    frame = next;
+    assert!(
+        damage.is_none(),
+        "a broad repaint must use a complete frame"
+    );
+    let (next, _) = type_until_edited(&mut client, frame, KeyStroke::char('w')).await;
+    frame = next;
+
+    while let Ok(Ok(Some(visual))) =
+        tokio::time::timeout(Duration::from_millis(100), client.recv()).await
+    {
+        match visual {
+            HostResponse::Frame { frame: next } => frame = *next,
+            HostResponse::EditorDamage { damage } => assert!(damage.apply(&mut frame)),
+            other => panic!("unexpected response after typing: {other:?}"),
+        }
+    }
+    let complete = resynchronized_frame(&mut client, "checking the typed document").await;
+    assert_eq!(complete.active_buffer, frame.active_buffer);
+    assert_eq!(complete.active_revision, frame.active_revision);
+    assert_eq!(complete.editor.panes, frame.editor.panes);
+
+    client.send(&ClientRequest::ForceShutdown).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut client).await,
+        HostResponse::ShuttingDown
+    ));
+    let _ = host.0.take().unwrap().wait();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Sends one key and applies visual updates until the document revision moves,
+/// returning that frame and the damage that carried it, if it was not complete.
+async fn type_until_edited(
+    client: &mut LocalClient,
+    mut frame: runyte::protocol::HostFrame,
+    key: KeyStroke,
+) -> (
+    runyte::protocol::HostFrame,
+    Option<Box<runyte::protocol::EditorDamageFrame>>,
+) {
+    let before = frame.active_revision;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: Some(frame.id),
+            event: InputEvent::Key(key).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    for _ in 0..16 {
+        let damage = match receive_response(client, "typing in an attached editor").await {
+            HostResponse::Frame { frame: next } => {
+                frame = *next;
+                None
+            }
+            HostResponse::EditorDamage { damage } => {
+                assert!(damage.apply(&mut frame));
+                Some(damage)
+            }
+            other => panic!("unexpected response while typing: {other:?}"),
+        };
+        if frame.active_revision != before {
+            return (frame, damage);
+        }
+    }
+    panic!("typing did not edit the document after 16 visual updates");
+}
+
 async fn persistent_cursor_case(width: u16, height: u16) {
     let root = project();
     let lines = (0..120)
@@ -3367,7 +3513,9 @@ async fn persistent_worktree_switch_detaches_to_a_new_root_without_retargeting_t
                 };
                 break decode_path(selector_bytes).unwrap();
             }
-            HostResponse::Frame { .. } => {}
+            HostResponse::Frame { .. }
+            | HostResponse::TerminalDamage { .. }
+            | HostResponse::EditorDamage { .. } => {}
             response => panic!("expected workspace switch, got {response:?}"),
         }
     };
@@ -5483,12 +5631,18 @@ async fn integrated_parent_wait_survives_explicit_frontend_handoff() {
     }
 }
 
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_stops_answering() {
+    exercise_parent_wait_route("suspended-host").await;
+}
+
 async fn exercise_parent_wait_route(route: &str) {
     let root = project();
     let outside = project();
     let prompt = outside.join("prompt.txt");
     fs::write(&prompt, "original\n").unwrap();
     let result_path = root.join("parent-result");
+    let error_path = root.join("parent-error");
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
         &root.join(".runyte"),
         &root,
@@ -5533,10 +5687,11 @@ async fn exercise_parent_wait_route(route: &str) {
         ),
     };
     let script = format!(
-        "cd {}; {} {}; printf '%s' $? > {}; exec /bin/cat",
+        "cd {}; {} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
         parent_shell_quote(&outside),
         editor,
         parent_shell_quote(&prompt),
+        parent_shell_quote(&error_path),
         parent_shell_quote(&result_path)
     );
     invoke_parent_test_command(
@@ -5593,7 +5748,13 @@ async fn exercise_parent_wait_route(route: &str) {
             HostResponse::TransactionApplied { .. }
         ));
     }
-    if matches!(route, "detach-handoff" | "window-close") {
+    if route == "suspended-host" {
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        // Long enough for a wait that gives every answer three seconds to fail.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        drop(suspended);
+        invoke_parent_test_command(&mut interactive, "wq", None).await;
+    } else if matches!(route, "detach-handoff" | "window-close") {
         if route == "detach-handoff" {
             invoke_parent_test_command(&mut interactive, "detach", None).await;
         } else {
@@ -5646,7 +5807,12 @@ async fn exercise_parent_wait_route(route: &str) {
     );
     let _ = resynchronized_frame(&mut interactive, "draining parent completion frame").await;
     let result = parent_shell_result(&result_path).await;
-    assert_eq!(result == "0", route != "q!", "route {route}: {result}");
+    let error = fs::read_to_string(&error_path).unwrap_or_default();
+    assert_eq!(
+        result == "0",
+        route != "q!",
+        "route {route}: {result}: {error}"
+    );
     assert_eq!(
         fs::read_to_string(&prompt).unwrap(),
         if matches!(route, "q" | "q!") {
@@ -5992,35 +6158,37 @@ async fn native_media_capability_and_projection_survive_frontend_handoff() {
         .as_ref()
         .unwrap();
     assert_eq!(media.pages, 4);
+    // Escape undoes what the window reports: a page zoomed by the pointer is
+    // fitted first, and only a fitted one is left.
+    let escape = ClientRequest::Input {
+        event: InputEvent::Key(KeyStroke::plain(KeyCode::Escape)).into(),
+        repeated: false,
+        presented_frame: None,
+    };
     window
-        .send(&ClientRequest::MediaBack {
-            pane: pane_id,
-            path: encode_path(&pdf),
-            page: 2,
-        })
-        .await
-        .unwrap();
-    let frame = resynchronized_frame(&mut window, "rejecting stale media back").await;
-    assert!(
-        !frame
-            .editor
-            .panes
-            .iter()
-            .find(|pane| pane.active)
-            .unwrap()
-            .media
-            .as_ref()
-            .unwrap()
-            .page_buffer
-    );
-    window
-        .send(&ClientRequest::MediaBack {
+        .send(&ClientRequest::MediaView {
             pane: pane_id,
             path: encode_path(&pdf),
             page: 3,
+            revision: 0,
+            zoom: 2.,
+            actual_zoom: Some(0.5),
+            selected: false,
         })
         .await
         .unwrap();
+    window.send(&escape).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut window).await,
+        HostResponse::MediaAction {
+            pane,
+            page: 3,
+            action,
+            revision: 1,
+            ..
+        } if pane == pane_id && format!("{action:?}") == "Fit"
+    ));
+    window.send(&escape).await.unwrap();
     let _ = wait_for_frame(&mut window, "opening PDF page buffer", |frame| {
         frame
             .editor
@@ -6243,6 +6411,22 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
         media.pages = pages;
         assert!(runyte::workspace::HostFrame::try_from(invalid).is_err());
     }
+    let media_view = |path, page, zoom, actual_zoom| ClientRequest::MediaView {
+        pane: 1,
+        path,
+        page,
+        revision: 0,
+        zoom,
+        actual_zoom,
+        selected: true,
+    };
+    let valid = media_view(encode_path(&path), 10_000, 64., Some(0.015_625));
+    assert!(valid.validate().is_ok());
+    let encoded = serde_json::to_vec(&valid).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<ClientRequest>(&encoded).unwrap(),
+        valid
+    );
     for request in [
         ClientRequest::MediaPages {
             path: encode_path(&path),
@@ -6252,16 +6436,14 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
             path: encode_path(&path),
             pages: 10_001,
         },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: Vec::new(),
-            page: 1,
-        },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: encode_path(&path),
-            page: 0,
-        },
+        media_view(Vec::new(), 1, 1., None),
+        media_view(encode_path(&path), 0, 1., None),
+        media_view(encode_path(&path), 10_001, 1., None),
+        media_view(encode_path(&path), 1, 0., None),
+        media_view(encode_path(&path), 1, f32::NAN, None),
+        media_view(encode_path(&path), 1, f32::INFINITY, None),
+        media_view(encode_path(&path), 1, 1., Some(f32::INFINITY)),
+        media_view(encode_path(&path), 1, 1., Some(-1.)),
         ClientRequest::MediaNavigate {
             pane: 1,
             path: encode_path(&path),
@@ -7123,3 +7305,6 @@ async fn health_reports_only_a_frame_the_current_attachment_drew() {
     wait_child(host.0.as_mut().unwrap()).await;
     fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "local_protocol/host_wait.rs"]
+mod host_wait;

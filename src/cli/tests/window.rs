@@ -53,6 +53,9 @@ impl WindowFrontend for ClipboardFrontend {
     fn update_media(&self, _: &mut App) {
         panic!("must not update window media")
     }
+    fn update_media_views(&self, _: &mut App) {
+        panic!("must not update window media")
+    }
     fn capture_media(&self, _: &HostFrame, _: &mut App, _: &KeyHintState) {
         panic!("must not capture window media")
     }

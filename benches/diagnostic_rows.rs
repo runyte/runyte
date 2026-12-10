@@ -15,18 +15,20 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use lsp_types::{DiagnosticSeverity, Position, Range};
 use runyte::{
     app::{App, FrameGeometry},
     config::Config,
     input::KeyStroke,
     layout::Rect,
-    lsp::{Diagnostic, DiagnosticStore, ServerId},
+    lsp::{
+        Diagnostic, DiagnosticSeverity, DiagnosticStore, LspDiagnostic, LspPosition, LspRange,
+        ServerId,
+    },
 };
 
 fn diagnostic(row: u32, severity: DiagnosticSeverity) -> Diagnostic {
-    Diagnostic::new(lsp_types::Diagnostic {
-        range: Range::new(Position::new(row, 0), Position::new(row, 1)),
+    Diagnostic::new(LspDiagnostic {
+        range: LspRange::new(LspPosition::new(row, 0), LspPosition::new(row, 1)),
         severity: Some(severity),
         message: "diagnostic".to_owned(),
         ..Default::default()

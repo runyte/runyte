@@ -122,6 +122,11 @@ struct Analysis<'a> {
     observed: Vec<State>,
     destinations_changed: bool,
     retain_static_output: bool,
+    /// The binding is one action, which a merge review accepts and ignores
+    /// when it is not one of its own.
+    plain: bool,
+    /// The binding belongs to a list or merge review.
+    owned_start: bool,
 }
 const MAX_WORK: usize = 2_000_000;
 
@@ -150,6 +155,78 @@ impl Analysis<'_> {
             .copied()
             .find(|scope| named::buffer_type(*scope) == self.kinds[s.kind])
             .unwrap_or(BindingScope::Global)
+    }
+    /// Whether a list or a merge review runs the binding in this state.
+    fn owned(&self, s: State) -> bool {
+        self.role(s) == Mode::List || self.reviews(s)
+    }
+    fn reviews(&self, s: State) -> bool {
+        self.owner.is_merge_review() && self.scope(s).is_merge_review()
+    }
+    /// How a message names the list or merge review of `s`.
+    fn owner_name(&self, s: State) -> &'static str {
+        if self.role(s) == Mode::List {
+            actions::list_name(self.scope(s))
+        } else {
+            self.scope(s).name()
+        }
+    }
+    /// Where a step was impossible. A list or review binding that may have
+    /// closed its owner is checked in a text buffer, whatever opens.
+    fn place(&self, s: State, otherwise: &str) -> String {
+        if self.owned(s) {
+            self.owner_name(s).into()
+        } else if self.owned_start && self.kinds[s.kind] == "text" {
+            let mode = actions::mode_name(self.role(s));
+            let (first, rest) = mode.split_at(1);
+            format!(
+                "an ordinary text buffer in {}{rest}",
+                first.to_ascii_uppercase()
+            )
+        } else {
+            otherwise.into()
+        }
+    }
+    fn plain_state(&self, buffer_type: &str) -> Option<State> {
+        Some(State {
+            kind: self.kinds.iter().position(|kind| *kind == buffer_type)?,
+            mode: self.graph().role_mode(buffer_type, EditingRole::Normal)?,
+            temporary: None,
+            command_return: None,
+            tree_return: None,
+        })
+    }
+    /// The parts of a merge review an action can leave open, and a text buffer
+    /// where it can close the review.
+    fn review_parts(&self, s: State, command: C) -> Vec<State> {
+        let detail = self.scope(s) == BindingScope::GitMergeDetail;
+        let moves = matches!(
+            command,
+            C::MergeReviewNext | C::MergeReviewPrevious | C::MergeReviewLeft | C::MergeReviewRight
+        );
+        let parts: &[BindingScope] = match command {
+            _ if moves && detail => &[BindingScope::GitMergeDetail],
+            _ if moves => &[BindingScope::GitMergeReview, BindingScope::GitMergeInput],
+            C::MergeReviewEnter | C::MergeReviewBack if detail => {
+                &[BindingScope::GitMergeReview, BindingScope::GitMergeInput]
+            }
+            C::MergeReviewEnter => &[
+                BindingScope::GitMergeReview,
+                BindingScope::GitMergeInput,
+                BindingScope::GitMergeDetail,
+            ],
+            _ => &[],
+        };
+        let closes = matches!(
+            command,
+            C::MergeReviewCancel | C::MergeReviewBack | C::MergeReviewEnter
+        );
+        parts
+            .iter()
+            .map(|scope| scope.name())
+            .chain(closes.then_some("text"))
+            .filter_map(|kind| self.plain_state(kind))
+            .collect()
     }
     fn enter(&self, mut s: State, name: &str, temporary: bool) -> Result<State, String> {
         if self.role(s) == Mode::List {
@@ -415,11 +492,11 @@ impl Analysis<'_> {
         let scope = self.scope(s);
         // View capabilities are runtime refusals; a failed step has no tail.
         if !admission::admits(scope, target) {
-            return if self.configured && scope == self.owner {
+            return if self.owned_start || (self.configured && scope == self.owner) {
                 Err(format!(
                     "{} is unavailable in {}",
                     target.name(),
-                    scope.name()
+                    self.place(s, scope.name())
                 ))
             } else {
                 Ok(Vec::new())
@@ -447,11 +524,38 @@ impl Analysis<'_> {
                 .get(&(scope, mode))
                 .is_some_and(|targets| targets.contains(&target));
             if !policy.global_binding_modes.contains(&mode) && !scoped {
+                let otherwise = format!("{} {}", scope.name(), actions::mode_name(mode));
                 return Err(format!(
-                    "{} is unavailable in {} {}",
+                    "{} is unavailable in {}",
                     target.name(),
-                    scope.name(),
-                    actions::mode_name(mode)
+                    self.place(s, &otherwise)
+                ));
+            }
+        }
+        if mode == Mode::List {
+            // What opens once a list closes is not known. Steps that continue
+            // there are checked against an ordinary text buffer, and again
+            // when they run.
+            return Ok(match id {
+                CommandId::Editor(C::ListClose) => self.plain_state("text").into_iter().collect(),
+                CommandId::Editor(C::ListAccept) => [Some(s), self.plain_state("text")]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                _ => vec![s],
+            });
+        }
+        if self.reviews(s)
+            && let CommandId::Editor(command) = id
+        {
+            if admission::reviews_merge(target) {
+                return Ok(self.review_parts(s, command));
+            }
+            if !self.plain {
+                return Err(format!(
+                    "{} is unavailable in {}",
+                    target.name(),
+                    scope.name()
                 ));
             }
         }
@@ -589,6 +693,29 @@ impl Analysis<'_> {
                 .filter_map(|role| self.graph().role_mode("terminal", role))
                 .flat_map(|mode| {
                     self.destination(s, kind, mode, id == CommandId::Editor(C::ShowTerminal))
+                })
+                .collect());
+        }
+        // Leaving a page shows the PDF's page list or the file's directory;
+        // leaving the list shows the directory.
+        if id == CommandId::Editor(C::MediaLeave) {
+            let names: &[&str] = match scope {
+                BindingScope::PdfPages => &["directory"],
+                _ => &["pdf-pages", "directory"],
+            };
+            return Ok(names
+                .iter()
+                .copied()
+                .flat_map(|name| {
+                    let kind = self
+                        .kinds
+                        .iter()
+                        .position(|candidate| *candidate == name)
+                        .unwrap();
+                    [EditingRole::Normal, EditingRole::Select]
+                        .into_iter()
+                        .filter_map(move |role| self.graph().role_mode(name, role))
+                        .flat_map(move |mode| self.destination(s, kind, mode, false))
                 })
                 .collect());
         }
@@ -738,6 +865,38 @@ impl Analysis<'_> {
         next.extend(outputs.into_iter().filter(|state| seen.insert(*state)));
         Ok(())
     }
+    /// Whether a step's options apply in `state`. `Ok(false)` is a refusal left
+    /// to run time.
+    fn step_options(&self, step: &Step, action: &Action, state: State) -> Result<bool, String> {
+        let Step::ActionWithOptions { options, .. } = step else {
+            return Ok(true);
+        };
+        let list = self.role(state) == Mode::List;
+        let refused = if options.exclusive.is_some()
+            && (list || !program::supports_exclusive(self.scope(state)))
+        {
+            "exclusive"
+        } else if options.extend.is_some()
+            && (list
+                || !action
+                    .target()
+                    .id()
+                    .descriptor()
+                    .is_some_and(|d| d.supports_extend_in(self.scope(state))))
+        {
+            "extend"
+        } else {
+            return Ok(true);
+        };
+        if self.owned_start || (self.configured && self.scope(state) == self.owner) {
+            Err(format!(
+                "{refused} is unavailable in {}",
+                self.place(state, self.kinds[state.kind])
+            ))
+        } else {
+            Ok(false)
+        }
+    }
     fn walk(
         &mut self,
         program: &Program,
@@ -762,38 +921,24 @@ impl Analysis<'_> {
                         Step::ActionWithOptions { options, .. } => options.count,
                         _ => program::Prefix::Consume,
                     };
+                    // A list or review binding may be in one of several places
+                    // by now. A step has to be possible in one of them.
+                    let lenient =
+                        self.owned_start && states.iter().any(|&(state, _)| self.owned(state));
+                    let mut refused = None;
+                    let mut admitted = false;
                     for (state, mut count_state) in states {
-                        if matches!(step, Step::ActionWithOptions { options, .. } if options.exclusive.is_some())
-                            && (!program::supports_exclusive(self.scope(state))
-                                || self.role(state) == Mode::List)
-                        {
-                            if self.role(state) == Mode::List
-                                || (self.configured && self.scope(state) == self.owner)
-                            {
-                                return Err(format!(
-                                    "step {path}: exclusive is unavailable in {}",
-                                    self.kinds[state.kind]
-                                ));
+                        match self.step_options(step, action, state) {
+                            Ok(true) => {}
+                            Ok(false) => continue,
+                            Err(reason) => {
+                                let reason = format!("step {path}: {reason}");
+                                if !lenient {
+                                    return Err(reason);
+                                }
+                                refused = Some(reason);
+                                continue;
                             }
-                            continue;
-                        }
-                        if matches!(step, Step::ActionWithOptions { options, .. } if options.extend.is_some())
-                            && (!action
-                                .target()
-                                .id()
-                                .descriptor()
-                                .is_some_and(|d| d.supports_extend_in(self.scope(state)))
-                                || self.role(state) == Mode::List)
-                        {
-                            if self.role(state) == Mode::List
-                                || (self.configured && self.scope(state) == self.owner)
-                            {
-                                return Err(format!(
-                                    "step {path}: extend is unavailable in {}",
-                                    self.kinds[state.kind]
-                                ));
-                            }
-                            continue;
                         }
                         use program::Prefix;
                         let counted = match count {
@@ -817,22 +962,35 @@ impl Analysis<'_> {
                                     .descriptor()
                                     .is_some_and(|d| d.policy.count.accepts()));
                         count_state.body_action = true;
-                        let outputs = self
-                            .step(
-                                action,
-                                state,
-                                outer_tail
-                                    || index + 1 < program.steps().len()
-                                    || (successful_only && action.can_continue()),
-                                counted,
-                            )
-                            .map_err(|reason| format!("step {path}: {reason}"))?
-                            .into_iter()
-                            .map(|state| (state, count_state))
-                            .collect();
+                        let outputs = match self.step(
+                            action,
+                            state,
+                            outer_tail
+                                || index + 1 < program.steps().len()
+                                || (successful_only && action.can_continue()),
+                            counted,
+                        ) {
+                            Ok(outputs) => outputs,
+                            Err(reason) => {
+                                let reason = format!("step {path}: {reason}");
+                                if !lenient {
+                                    return Err(reason);
+                                }
+                                refused = Some(reason);
+                                continue;
+                            }
+                        };
+                        admitted = true;
                         if !successful_only || action.can_continue() {
+                            let outputs = outputs
+                                .into_iter()
+                                .map(|state| (state, count_state))
+                                .collect();
                             self.append_states(&mut next, &mut seen, outputs)?;
                         }
+                    }
+                    if let Some(reason) = refused.filter(|_| !admitted) {
+                        return Err(reason);
                     }
                 }
                 Step::If {
@@ -842,15 +1000,33 @@ impl Analysis<'_> {
                 } => {
                     let mut yes = Vec::new();
                     let mut no = Vec::new();
+                    let lenient =
+                        self.owned_start && states.iter().any(|&(state, _)| self.owned(state));
+                    let mut refused = None;
                     for (mut state, pending) in states {
                         if first && index == 0 {
                             state = self.restore_temporary(state);
                         }
-                        if !condition.applicable_to(self.scope(state), self.role(state)) {
-                            return Err(format!(
-                                "step {path}: condition is unavailable in {}",
-                                self.kinds[state.kind]
-                            ));
+                        let applicable = if self.reviews(state) {
+                            condition.applicable_in_review()
+                        } else {
+                            condition.applicable_to(self.scope(state), self.role(state))
+                        };
+                        if !applicable {
+                            let label = if self.owned_start {
+                                condition.label()
+                            } else {
+                                "condition".into()
+                            };
+                            let reason = format!(
+                                "step {path}: {label} is unavailable in {}",
+                                self.place(state, self.kinds[state.kind])
+                            );
+                            if !lenient {
+                                return Err(reason);
+                            }
+                            refused = Some(reason);
+                            continue;
                         }
                         let matches = match condition {
                             Condition::BufferType(kind) => Some(self.kinds[state.kind] == kind),
@@ -866,6 +1042,9 @@ impl Analysis<'_> {
                         if matches != Some(true) {
                             no.push((state, pending));
                         }
+                    }
+                    if let Some(reason) = refused.filter(|_| yes.is_empty() && no.is_empty()) {
+                        return Err(reason);
                     }
                     let outputs = self.walk(
                         then,
@@ -929,6 +1108,11 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
                 .collect();
             if matches!(mode, Mode::Normal | Mode::Select) {
                 targets.extend(admission.context_actions(scope).map(|a| a.target));
+                targets.extend(
+                    super::admission::keyless(scope)
+                        .iter()
+                        .map(|&c| BindingTarget::Editor(c)),
+                );
             }
             if mode == Mode::List {
                 targets.insert(C::ListClearFilter.into());
@@ -1237,6 +1421,8 @@ fn analyze_with_options(
         observed: Vec::new(),
         destinations_changed: false,
         retain_static_output: false,
+        plain: false,
+        owned_start: false,
     };
     let mut pending: BTreeSet<_> = analysis
         .destinations
@@ -1292,6 +1478,8 @@ fn analyze_with_options(
         if !seen.insert(state) {
             continue;
         }
+        let state_scope = analysis.scope(state);
+        let in_list = analysis.role(state) == Mode::List;
         for &index in &indices[&state.mode] {
             let binding = &map.bindings[index];
             if binding.macro_binding.is_some()
@@ -1300,8 +1488,15 @@ fn analyze_with_options(
             {
                 continue;
             }
+            // A merge review runs only the bindings of its own tables.
+            let in_review = state_scope.is_merge_review();
+            if in_review && state_scope != binding.scope {
+                continue;
+            }
             analysis.owner = binding.scope;
             analysis.configured = binding.configured_actions;
+            analysis.plain = binding.is_plain_action();
+            analysis.owned_start = in_list || in_review;
             let hook = tables.graph.after_each(state.mode);
             // Static programs preserve command-return ownership. Analyze their
             // raw result once, retaining final states for both ordinary and
@@ -1374,6 +1569,7 @@ fn analyze_with_options(
                             .and_then(|key| hooks.get(key))
                             .cloned()
                             .unwrap_or_else(|| {
+                                analysis.plain = false;
                                 let result = analysis.walk(
                                     hook,
                                     continuing,
@@ -1654,6 +1850,8 @@ mod tests {
             observed: Vec::new(),
             destinations_changed: false,
             retain_static_output: false,
+            plain: false,
+            owned_start: false,
         };
         let framed = State {
             command_return: Some(CommandReturn {
