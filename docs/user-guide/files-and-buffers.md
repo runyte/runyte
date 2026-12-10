@@ -175,6 +175,22 @@ of the line. To open a path from a terminal, see
 `:open <path>` (`:e`, `:edit`) opens a file or directory in the active pane.
 See [Commands](commands.md#commands) for path completion.
 
+#### Files on the command line
+
+`runyte FILE…` opens every text file you give it and makes the first one active.
+
+Put `+LINE` or `+LINE:COLUMN` right before a file to place its caret when the
+buffer is first shown. Lines and columns start at 1, and columns count Unicode
+characters, not bytes: `runyte +12:4 "notes with spaces.md" src/main.rs`. Put
+`--` before paths that start with `-` or `+`.
+
+Binary files open the external-program prompt described in
+[Opening binary files](#opening-binary-files). Open them one
+at a time, so that none is skipped without you noticing.
+
+Reading from standard input (`runyte -`) is not supported yet. Before `--`, a
+lone `-` exits with an explanation.
+
 ### Saving and closing
 
 | Command | Effect |
@@ -202,6 +218,10 @@ Floating panes don't count as panes for `:q`: the last docked pane is the
 last pane. In `mux`, quitting stops the persistent session and takes you
 back to the one you used before, if any (see
 [Quitting and detaching](workspaces-and-persistent-sessions.md#quitting-and-detaching)).
+
+Different spellings of the same path share one buffer. A save-as refuses a
+path that another open buffer already owns. Close that buffer first if you
+really want to take over the path.
 
 #### Line endings
 

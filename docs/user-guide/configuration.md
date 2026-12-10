@@ -312,6 +312,8 @@ lsp:
 
 ### Settings reference
 
+<a id="editing-grammar"></a>
+
 Every setting below is also on the `[config]` page, except `editor.grammar`,
 `workspace.state`, `workspace.state_anchor`, `mcp.default_grants` and the
 language-server definitions, which you set in the file. Of the `focus`
@@ -381,7 +383,7 @@ and memory behavior.
 | --- | --- | --- | --- |
 | `keys.preset` | `runyte` | `runyte`, `vim` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
-| `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace. |
+| `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |
 | `focus.inactive_theme` | `null` | theme name or `null` | Complete theme for inactive panes while focus is enabled. “Same as main theme” disables the alternate palette. |
 | `lsp.enable` | `true` | boolean | Allow configured language servers to start. Restart required. |

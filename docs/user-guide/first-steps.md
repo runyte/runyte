@@ -25,13 +25,32 @@ at any time.
 
 ### Open a file
 
+There are three ways to open a file. Try each of them.
+
+#### With the Finder
+
 1. Press `Space f` to open the **Finder**.
 2. Type part of a file name. The letters don't need to be next to each other.
 3. Move with `Up` and `Down` and press `Enter` to open the file.
 
-`Tab` switches the Finder to search file contents instead of names. To go back
-to the buffer you came from, press `Alt-o`, and `Alt-i` goes forward again.
-`Space n` opens the **Navigator**, a list of everything you have open.
+`Tab` switches the Finder to search file contents instead of names.
+
+#### From the explorer
+
+1. Press `Space e`. The directory of the current file opens in the
+   **explorer**, one file or directory per line.
+2. Move to a directory with `j` and `k` and press `Enter` to go into it.
+3. Move to a file and press `Enter` to open it.
+
+#### By its path
+
+1. Press `:` to open the command palette.
+2. Type `open` and the start of the path, such as `open src/ma`.
+3. Press `Tab` to complete the path, and `Enter` to open the file.
+
+To go back to the buffer you came from, press `Alt-o`, and `Alt-i` goes
+forward again. `Space n` opens the **Navigator**, a list of everything you
+have open.
 
 ### Select, then act
 
@@ -42,16 +61,29 @@ Runyte is also **selection-first**: you select some text, then say what to do
 with it. Every edit works this way. Try it in the file you just opened.
 Nothing is written to disk until you save, and `u` undoes every change.
 
+Watch the status line while you try this. Some keys switch to Select mode,
+shown as `SEL`, so that the next keys add to the selection.
+
+#### A word
+
 1. Move the caret to the start of a word with `h`, `j`, `k` and `l`, or the
    arrow keys.
 2. Press `w`. The word and the space after it are selected.
 3. Press `d`. The selection is deleted.
 4. Press `u` to undo, and `U` to redo.
-5. Press `x`. The whole line is selected. Press `x` again to add the next
-   line, then `y` to copy (yank) both and `p` to paste them below.
-6. Press `s`, type a word, and press `Enter`. Every match in the buffer is
-   selected at once, so the next edit changes all of them. Press `,` to keep
-   just one selection.
+
+#### Whole lines
+
+1. Press `x`. The whole line is selected.
+2. Press `x` again to add the next line.
+3. Press `y` to copy (yank) both lines, and `p` to paste them below.
+
+#### Every match
+
+1. Press `s`, type a word, and press `Enter`. Every match in the buffer is
+   selected at once, so the next edit changes all of them.
+2. Press `,` to keep just one selection.
+3. Press `Esc` to go back to Normal mode.
 
 `%` selects the whole buffer, and `Space c y` copies the selection to the
 system clipboard.
@@ -68,10 +100,9 @@ so. `:wq` saves and quits, and `:q!` quits and throws the changes away.
 
 ### Browse the files
 
-1. Press `Space e`. The directory of the current file opens in the
-   **explorer**, one file or directory per line.
-2. Move to a directory with `j` and `k` and press `Enter` to go into it.
-3. Press `-` to go back up to the parent directory.
+1. Press `Space e` to open the explorer.
+2. Press `-` to go up to the parent directory.
+3. Move to a directory with `j` and `k` and press `Enter` to go into it.
 4. Press `Enter` on a file to open it.
 
 The explorer is an ordinary buffer you can edit. Change a name and save with

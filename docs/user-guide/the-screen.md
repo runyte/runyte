@@ -52,11 +52,6 @@ For example, `Space g l` opens the Git log as a buffer you can browse, while
 `Space g f` opens a commit picker that closes after one choice. Picking a
 commit in either one opens the same commit-detail buffer.
 
-Runyte keeps the eight most recently used special buffers without unsaved
-changes, and closes older ones once no pane shows them. A special buffer with
-unsaved changes stays until you save or discard them. A rendered Markdown page
-stays as long as its document is open.
-
 ### Global status line
 
 ```
@@ -65,7 +60,7 @@ stays as long as its document is open.
 
 | Part | Meaning |
 | --- | --- |
-| `NOR` | The input mode, in the mode's caret colour (see [Mode carets](themes.md#mode-carets)). The rest of the row keeps the theme's ordinary background. |
+| `NOR` | The input mode, in the mode's caret colour (see [Mode carets](themes.md#mode-carets)). |
 | `ide` | How Runyte is running: `ide` keeps everything in this process, `mux` keeps it in a persistent session, and `editor` has no workspace at all. See [Workspaces and persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions). |
 | `Workspace: …` | The workspace directory, followed by `(cd: …)` when `:cd` or the launch directory left the working directory somewhere else. A long path is shortened from the start with `...`. The [`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode) shows `Directory: …` and no Git information. |
 | `[+]` / `[STALE]` / `[RO]` | The active buffer has unsaved changes / its file or directory changed on disk since Runyte read it / it is read-only. |
@@ -78,11 +73,6 @@ stays as long as its document is open.
 
 Fields after the position appear only when they apply. The active theme is not
 shown here - `Space o t` shows and changes it.
-
-The percentage follows the cursor, so `Z j` and the other scrolling keys don't
-change it until the cursor moves. Only the first line reads `0%` and only the
-last reads `100%`, so a cursor very close to either end reads `1%` or `99%`. A
-one-line buffer reads `100%`.
 
 ### Interaction line
 
@@ -101,22 +91,7 @@ When a command waits for another key, the line shows what you typed so far and
 what to type next. For example, `m r` asks for the pair to replace, and
 `m r (` asks for its replacement. `Esc` cancels.
 
-A long message is cut to fit and ends with `...` - `:not` keeps the full text.
-A prompt you are typing is never cut, and notifications never replace it. A
-mistyped key (`No binding: g z`) is not kept as a notification, so typos don't
-flood your unread count.
-
-#### Pasting into prompts
-
-Single-line prompts, such as the command line, search, and Finder queries,
-refuse a paste that contains control characters, including a trailing newline
-or tab. Nothing is inserted, and the prompt says
-`Control characters are not allowed; nothing was inserted`. Literal sequences
-such as `\n` are ordinary text.
-
-Buffers and terminals accept multiline paste, including macOS `Cmd-v` in a
-terminal. In a buffer, pasted line breaks take the buffer's
-[line ending](files-and-buffers.md#line-endings).
+A long message is cut to fit and ends with `...`. `:not` keeps the full text.
 
 ### Notifications
 
@@ -131,19 +106,9 @@ a title, and the full details. The severity tells you what happened:
 
 | Severity | Examples |
 | --- | --- |
-| `INFO` | Expected refusals, unavailable actions, empty search results |
+| `INFO` | Expected refusals, unavailable actions and empty search results, even when the action failed |
 | `WARNING` | Refusals that protect your data, such as saving a read-only buffer or a file that changed on disk |
 | `ERROR` | A failure in Runyte or a program it runs: a failed Git command, host operation, file write, or language-server exchange |
-
-An action can fail and still be `INFO`.
-
-#### How much is kept
-
-Runyte keeps up to `notifications.history_limit` entries, at most 1 MiB per
-notification and 8 MiB per workspace. That is enough for thousands of lines of
-Git output. A Git hook that prints more gets a visible truncation marker, and
-still runs to the end. Output from Git commands that succeeded, and the
-`:lsp-status` report, is kept as `INFO`.
 
 ### Help, hints, and the tutorial
 
@@ -157,7 +122,6 @@ Runyte has several kinds of help, all inside the editor:
 | `:help guide` | This user guide |
 | `:about` | Logo, version, and a short getting-started list |
 | `:tutorial` | A guided, hands-on introduction |
-| `:grammar` | The active editing grammar |
 
 #### Key hints
 
@@ -191,19 +155,15 @@ lists the actions `Tab` offers there.
 help topics are short introductions, with keys adapted to your keymap.
 
 Help opens in ordinary read-only buffers. They scroll, search, and split, and
-close with `q`, `:c`, or `Space b c`. Visible backticks in help are ordinary
-text, and nothing in it is clickable.
+close with `q`, `:c`, or `Space b c`.
 
 A read-only buffer is marked `[RO]` in the pane title and the status line, and
 its help title says so: `Help · RUNYTE · GIT STATUS · Read-only`.
 
 #### The about page
 
-`:about` shows the logo, the version, and the most useful keys, centred in the
-pane. It stays centred when you resize or split, and scrolls like any
-read-only buffer when it doesn't fit. The space around it is **content
-padding**: it is only drawn, so search, scrolling, and clicks land on the
-text.
+`:about` shows the logo, the version, and the most useful keys. Runyte opens
+on it when you start it without a file.
 
 #### The tutorial
 
@@ -224,13 +184,6 @@ buffer types, terminals, jump history, and persistent sessions.
 | `:tutorial next` | Continue after finishing the current exercise |
 | `:tutorial reset` | Start over |
 | `:tutorial sessions` | Open the persistent-session lesson directly |
-
-<a id="editing-grammar"></a>
-
-#### The editing grammar
-
-`:grammar` reports the active Runyte grammar. `helix` is accepted as a
-configuration and command alias for `runyte`.
 
 ### Mouse
 
@@ -293,10 +246,6 @@ Runyte remembers where you have been in each pane, so you can go back.
 
 `Alt-o` leaves a document in one press, even if you jumped through several
 places in it.
-
-Closing a buffer with `:c` or `Space b c` keeps every pane. Each pane goes back
-to its own most recently used buffer. If there is none, it gets a new scratch
-buffer.
 
 ### Contextual actions (`Tab`)
 

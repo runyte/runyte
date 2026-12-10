@@ -73,53 +73,20 @@ explains shell setup, updates, and uninstalling.
 | `runyte file.txt` | That file |
 | `runyte a.md src/main.rs` | Both files; the first is active |
 | `runyte +12:4 notes.md` | `notes.md` with the caret on line 12, column 4 |
-| `runyte -- +draft.md -notes.md` | Files whose names start with `+` or `-` |
 | `runyte --editor /etc/fstab`, `runed /etc/fstab` | That file in the [`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode), with no workspace |
 | `runyte --help` | Command-line options |
 
 Runyte starts in `ide` by default. `runyte --mux` starts a persistent
-session, and `runed` (or `runyte --editor`) edits a file with no workspace. See [Workspaces and persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions).
+session, and `runed` (or `runyte --editor`) edits a file with no workspace.
+See [Workspaces and persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions).
 
-You can start editing from the first frame, and syntax highlighting appears
-when the file has been parsed. A new persistent session starts on the about
-page too.
+<a id="which-workspace-you-get"></a>
 
-#### Which workspace you get
-
-Where you start Runyte decides the workspace in the `ide` and `mux` run modes:
-
-| Where you start it | What happens |
-| --- | --- |
-| Inside a project | The project is the workspace. `runyte FILE` opens the file there. |
-| A directory that is not in any project | It becomes the workspace, if the file you open is inside it. |
-| Your home directory exactly | A home workspace, with its state kept in the per-user state area. |
-| A temporary or shared directory, the filesystem root, or with a file elsewhere | `ide` refuses and suggests `runyte --init DIRECTORY`. Use `runed FILE` to edit without a workspace. |
-
-A directory argument to `ide` opens an explorer. To choose a different
-workspace, use `cd DIRECTORY && runyte`, or `:cd DIRECTORY` once Runyte is
-open. `runyte --mux DIRECTORY` chooses one directly. Quote paths that contain
-spaces or shell characters. See
-[Finding the workspace](workspaces-and-persistent-sessions.md#starting-a-workspace).
-
-#### Files on the command line
-
-Runyte opens every text file you give it and makes the first one active.
-
-Put `+LINE` or `+LINE:COLUMN` right before a file to place its caret when the
-buffer is first shown. Lines and columns start at 1, and columns count Unicode
-characters, not bytes: `runyte +12:4 "notes with spaces.md" src/main.rs`. Put
-`--` before paths that start with `-` or `+`.
-
-Different spellings of the same path share one buffer. A save-as refuses a
-path that another open buffer already owns. Close that buffer first if you
-really want to take over the path.
-
-Binary files open the external-program prompt described in
-[Opening binary files](files-and-buffers.md#opening-binary-files). Open them one
-at a time, so that none is skipped without you noticing.
-
-Reading from standard input (`runyte -`) is not supported yet. Before `--`, a
-lone `-` exits with an explanation.
+The directory you start Runyte in decides your **workspace**: the project you
+are in, or the directory itself if it isn't in a project. To work on another
+project, start Runyte there, or type `:cd DIRECTORY` once it is open.
+[Finding the workspace](workspaces-and-persistent-sessions.md#finding-the-workspace)
+has the details.
 
 ### Graphical launchers
 
@@ -128,28 +95,6 @@ directory, in the run mode you configured. From there, `:cd` or the explorer's
 `Tab c` takes you to a project. In `mux`, closing the window detaches. Launch
 again and you're back in the same persistent session. Only one window or
 terminal can be attached to a session at a time.
-
-If the launcher receives files in `ide` or `mux`, the first file's directory
-chooses the workspace. A directory argument chooses that directory. Editor
-mode opens files without a workspace, including new files whose parent
-directory doesn't exist yet. Relative paths start from the directory the
-launcher was started in. Opening files from the macOS Finder is not supported
-yet.
-
-### When startup is refused
-
-When a workspace launch refuses, the message tells you:
-
-- the mode, and whether a flag or the `mode` setting selected it
-- the directory it searched
-- for `ide`, why that directory was not made a workspace
-- commands to open a project, create a workspace, or (in `ide`) edit without
-  one
-
-In the native window, a refusal stays on screen until you close the window.
-Invalid configuration shows its error with the default appearance settings.
-The requested mode does not change, and workspace services do not start. If
-the system can't create a window at all, the error can only go to stderr.
 
 ### Windows support
 
