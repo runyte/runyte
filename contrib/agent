@@ -273,7 +273,9 @@ slot_dir() {
 is_worktree() {
     [ -d "$1" ] || return 1
     top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
-    [ "$top" = "$(cd "$1" && pwd -P)" ]
+    # Resolve both through the shell: on Windows git spells the top C:/...
+    # where the shell spells the same directory /c/...
+    [ "$(cd "$top" && pwd -P)" = "$(cd "$1" && pwd -P)" ]
 }
 
 # True when the worktree $1 is in the middle of a rebase or bisect.
