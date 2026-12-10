@@ -7482,9 +7482,7 @@ impl App {
                 #[cfg(windows)]
                 match selector {
                     Some(selector) => self.stop_session_selector(selector),
-                    None => {
-                        self.action_failed("session-stop needs an explicit selector on Windows")
-                    }
+                    None => self.stop_current_session(),
                 }
                 Ok(())
             }

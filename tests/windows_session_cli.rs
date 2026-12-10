@@ -391,13 +391,17 @@ fn empty_listing_from_nonproject_directory_creates_no_project() {
     assert!(!outside.join(".runyte").exists());
     assert!(!root.join("cache").exists());
 
+    // Outside any project an omitted selector has nothing to stand for.
     let missing_selector = cli(&root, &outside, &["--session-stop"]);
     assert!(!missing_selector.status.success());
     assert!(
         text(&missing_selector)
             .1
-            .contains("requires an explicit workspace selector")
+            .contains("--session-stop without a workspace found no project"),
+        "{:?}",
+        text(&missing_selector)
     );
+    assert!(!root.join("cache").exists());
     let restart = cli(&root, &outside, &["--session-restart", "project"]);
     assert!(!restart.status.success());
     assert!(text(&restart).1.contains("no session matches project"));
@@ -809,6 +813,43 @@ fn protected_host_refuses_normal_stop_and_force_confirms_exit() {
     );
     assert_eq!(fs::read_to_string(file).unwrap(), "original");
     assert!(!outside.join(".runyte").exists());
+}
+
+/// With no selector, the launch directory's project is the target, with the
+/// same protected-state refusal and `--force` as a named stop.
+#[test]
+fn selectorless_stop_uses_the_launch_directory_project_with_the_same_protection() {
+    let root = TestRuntimeRoot::new("native-cli-implicit").unwrap();
+    let layout = layout(&root, "project");
+    let nested = layout.project_root().join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    let file = layout.project_root().join("note.txt");
+    fs::write(&file, "original").unwrap();
+    let mut host = start_host(&root, &layout);
+    let (_runtime, control) = make_unsaved(&layout, &file);
+
+    let refused = cli(&root, layout.project_root(), &["--session-stop"]);
+    assert!(!refused.status.success());
+    assert!(text(&refused).1.contains("unsaved"), "{:?}", text(&refused));
+    assert!(host.0.try_wait().unwrap().is_none());
+
+    let forced = cli(&root, &nested, &["-s", "--force"]);
+    assert!(forced.status.success(), "{:?}", text(&forced));
+    drop(control);
+    assert!(
+        host.0.try_wait().unwrap().is_some(),
+        "selectorless stop returned before process exit"
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "original");
+
+    remember(&layout).unwrap();
+    let again = cli(&root, &nested, &["--session-stop"]);
+    assert!(!again.status.success());
+    assert!(
+        text(&again).1.contains("already stopped"),
+        "{:?}",
+        text(&again)
+    );
 }
 
 #[test]

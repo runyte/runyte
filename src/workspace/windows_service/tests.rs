@@ -1244,6 +1244,69 @@ async fn prepared_selection_uses_exact_key_for_same_project_hidden_publications(
 }
 
 #[tokio::test]
+async fn exact_publication_stop_never_falls_back_to_the_same_project() {
+    let root = TestRuntimeRoot::new("native-service-stop-exact-key").unwrap();
+    let layout = layout(&root, "project", "cache");
+    let (_, mut host) = server(&layout, "survivor");
+    let (handle, mut owner, mut events) = WorkspaceServiceOwner::spawn(
+        layout.discovery_scope().clone(),
+        Some(layout.read_location()),
+        PathBuf::from(".runyte"),
+    )
+    .unwrap();
+    // The editor's own publication has gone; another one now serves the
+    // same project. Its path and ID match, but it must not be stopped.
+    let gone = WorkspaceSelection::selected(
+        layout.project_root().to_owned(),
+        crate::workspace::PublicationKey::for_test(b"gone"),
+    );
+    assert_eq!(
+        handle.try_stop_publication(
+            1,
+            WorkspaceSelection::project_only(layout.project_root().to_owned()),
+            false,
+        ),
+        Err("stopped session has no live publication")
+    );
+    let (event, ()) = tokio::join!(
+        async {
+            handle.try_stop_publication(2, gone.clone(), false).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), events.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        },
+        answer(&mut host, health())
+    );
+    assert!(
+        matches!(
+            &event,
+            WorkspaceEvent::Stopped {
+                generation: 2,
+                selection: Some(returned),
+                result: Err(error),
+                ..
+            } if *returned == gone && error.contains("no longer published")
+        ),
+        "{event:?}"
+    );
+    let quiet = tokio::time::timeout(Duration::from_millis(300), async {
+        loop {
+            match host.recv().await.unwrap() {
+                ServerEvent::Request { request, .. } => {
+                    panic!("survivor received {request:?}")
+                }
+                _ => continue,
+            }
+        }
+    })
+    .await;
+    assert!(quiet.is_err());
+    owner.shutdown().await.unwrap();
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn project_only_selection_cannot_prepare_or_create_a_live_target() {
     let (root, scope) = fixture("native-service-prepare-stopped");
     let (handle, mut owner, _events) =

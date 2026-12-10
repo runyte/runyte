@@ -765,7 +765,93 @@ fn native_manager_enter_and_selectorless_stop_do_not_attach_or_choose_cwd() {
     )
     .unwrap();
     assert!(app.take_workspace_switch().is_none());
-    assert!(app.status.contains("explicit selector"));
+    // A standalone editor belongs to no host, so nothing stands for "this
+    // session" and the editor's directory is not used to pick one.
+    assert!(app.status.contains("needs mux mode"), "{}", app.status);
+    assert!(app.workspace_pending_selection.is_none());
+    assert!(app.workspace_pending_selector.is_none());
+
+    let mut app = persistent_manager(vec![row(&project, b"one", "one")]);
+    app.execute_colon_invocation_for_workspace_platform(
+        ColonCommand::SessionStop,
+        InvocationParameters::OptionalPath(None),
+        true,
+    )
+    .unwrap();
+    assert!(app.status.contains("not published yet"), "{}", app.status);
+    assert!(app.workspace_pending_selection.is_none());
+}
+
+#[test]
+fn native_selectorless_stop_targets_only_the_attached_publication() {
+    use crate::workspace::{
+        windows_location::{CapturedRoots, DiscoveryInputs, DiscoveryScope},
+        windows_service::WorkspaceServiceOwner,
+    };
+    let root = crate::test_support::TestRuntimeRoot::new("native-selectorless-stop").unwrap();
+    let runtime_root = root.create_private_dir("runtime").unwrap();
+    let scope = DiscoveryScope::resolve(DiscoveryInputs {
+        reserved_user_roots: Vec::new(),
+        roots: CapturedRoots {
+            runtime_root: Some(runtime_root),
+            ..CapturedRoots::default()
+        },
+    })
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _guard = runtime.enter();
+    let (service, mut owner, mut events) =
+        WorkspaceServiceOwner::spawn(scope, None, PathBuf::from(".runyte")).unwrap();
+
+    let project = temporary("native-selectorless-stop-project");
+    let current = row(&project, b"current", "current");
+    let other = row(&project, b"other", "other");
+    let mut app = persistent_manager(vec![current.clone(), other]);
+    app.list = None;
+    app.current_native_publication = Some(current.selection());
+    app.attach_workspace_service(service);
+    app.execute_colon_invocation_for_workspace_platform(
+        ColonCommand::SessionStop,
+        InvocationParameters::OptionalPath(None),
+        true,
+    )
+    .unwrap();
+    assert!(app.status.contains("stopping session"), "{}", app.status);
+    let generation = app.workspace_generation;
+    assert_eq!(
+        app.workspace_pending_selection,
+        Some((generation, current.selection()))
+    );
+
+    // The request names the exact publication, never the shared project:
+    // a fresh observation without it reports that rather than stopping
+    // another host for the same directory.
+    let event = runtime
+        .block_on(tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            events.recv(),
+        ))
+        .unwrap()
+        .unwrap();
+    let WorkspaceEvent::Stopped {
+        selection, result, ..
+    } = &event
+    else {
+        panic!("unexpected event {event:?}")
+    };
+    assert_eq!(selection.as_ref(), Some(&current.selection()));
+    assert!(
+        result
+            .as_ref()
+            .is_err_and(|error| error.contains("no longer published")),
+        "{result:?}"
+    );
+    app.apply_workspace_event(event);
+    assert!(app.workspace_pending_selection.is_none());
+    runtime.block_on(owner.shutdown()).unwrap();
 }
 
 #[test]

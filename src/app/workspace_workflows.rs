@@ -539,6 +539,37 @@ impl App {
         }
     }
 
+    /// `:session-stop` without a workspace stops the host this editor runs
+    /// in. Its own publication is the target: resolving the project path
+    /// again could reach another host serving the same project.
+    #[cfg(windows)]
+    pub(super) fn stop_current_session(&mut self) {
+        let Some(current) = self.current_native_publication.clone() else {
+            self.action_failed(if self.persistent_session {
+                "this session is not published yet; name the workspace by ID, name, or path"
+            } else {
+                "session-stop without a workspace needs mux mode; name the workspace by ID, name, or path"
+            });
+            return;
+        };
+        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
+        let generation = self.workspace_generation;
+        let result = self
+            .ports
+            .workspace_service
+            .as_ref()
+            .ok_or("session service is unavailable")
+            .and_then(|service| service.try_stop_publication(generation, current.clone(), false));
+        match result {
+            Ok(()) => {
+                self.workspace_pending_selector = None;
+                self.workspace_pending_selection = Some((generation, current));
+                self.status("stopping session…");
+            }
+            Err(error) => self.action_failed(error),
+        }
+    }
+
     #[cfg(windows)]
     pub(super) fn rename_session_selector(&mut self, selector: PathBuf, name: String) {
         self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);

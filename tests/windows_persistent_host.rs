@@ -912,6 +912,148 @@ fn native_host_quit_here_reports_directory_only_to_a_capable_attachment() {
     });
 }
 
+/// `:session-stop` without a workspace, typed in an attached editor, stops the
+/// host that editor runs in, through the same protected-state check as a
+/// named stop.
+#[test]
+fn native_attached_selectorless_session_stop_stops_its_own_host_when_clean() {
+    runtime().block_on(async {
+        let fixture = Fixture::new();
+        let path = fixture.project.join("protected.txt");
+        fs::write(&path, "before").unwrap();
+        let (mut process, metadata) = fixture.start().await;
+        let mut control = connect_control(&metadata).await.unwrap();
+        let HostResponse::Opened { buffers } = request(
+            &mut control,
+            ClientRequest::OpenBuffers {
+                paths: vec![encode_path(&path)],
+                activate: true,
+            },
+        )
+        .await
+        else {
+            panic!("expected opened buffer")
+        };
+        let buffer = buffers[0];
+        let HostResponse::Buffer { buffer: contents } =
+            request(&mut control, ClientRequest::ReadBuffer { buffer }).await
+        else {
+            panic!("expected buffer")
+        };
+        assert!(matches!(
+            request(
+                &mut control,
+                ClientRequest::ApplyTransaction {
+                    buffer,
+                    expected: contents.metadata.revision,
+                    changes: vec![TransportChange {
+                        from: 0,
+                        to: 0,
+                        text: "unsaved ".into(),
+                    }],
+                }
+            )
+            .await,
+            HostResponse::TransactionApplied { .. }
+        ));
+
+        let rect = |y, height| runyte::layout::Rect {
+            x: 0,
+            y,
+            width: 100,
+            height,
+        };
+        let geometry = FrameGeometry {
+            screen: rect(0, 30),
+            editor: rect(0, 28),
+            status: rect(28, 1),
+            message: rect(29, 1),
+        };
+        let mut attached = BufferedLocalClient::connect_with_handoff(&metadata, geometry, false)
+            .await
+            .unwrap();
+        assert!(matches!(
+            timeout(BUDGET, attached.recv_handshake())
+                .await
+                .unwrap()
+                .unwrap(),
+            Some(HostResponse::Welcome { .. })
+        ));
+        let initial = buffered_frame(&mut attached, "selectorless stop initial frame").await;
+        // A fixture without Git on PATH may already hold startup errors.
+        let errors_before = initial.editor.status.notification_counts.errors;
+        let invoked = buffered_invoke_current(&mut attached, initial, "session-stop").await;
+        assert!(
+            matches!(invoked, HostResponse::CommandResult { .. }),
+            "{invoked:?}"
+        );
+        // The unsaved buffer refuses the stop exactly as a named stop would.
+        // The asynchronous refusal arrives as an error notification.
+        let frame = timeout(BUDGET, async {
+            loop {
+                attached.send(&ClientRequest::Resynchronize).await.unwrap();
+                let frame = buffered_frame(&mut attached, "refused stop frame").await;
+                if frame.editor.status.notification_counts.errors > errors_before {
+                    return frame;
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("protected host did not report its refusal");
+        assert!(matches!(
+            buffered_invoke_current(&mut attached, frame, "notifications").await,
+            HostResponse::CommandResult { .. }
+        ));
+        attached.send(&ClientRequest::Resynchronize).await.unwrap();
+        let listed = buffered_frame(&mut attached, "notification list").await;
+        // The history opens as a list or a page; either way it names the
+        // protected state that refused the stop.
+        let shown = format!("{:?}\n{}", listed.overlays, frame_text(&listed));
+        assert!(shown.contains("1 unsaved buffer"), "{shown}");
+        attached
+            .send(&ClientRequest::Input {
+                event: InputEvent::Key(KeyStroke::new(
+                    runyte::input::KeyCode::Escape,
+                    runyte::input::Modifiers::NONE,
+                ))
+                .into(),
+                repeated: false,
+                presented_frame: Some(listed.id),
+            })
+            .await
+            .unwrap();
+        assert!(process.0.try_wait().unwrap().is_none());
+        assert!(matches!(
+            request(&mut control, ClientRequest::Health).await,
+            HostResponse::Health { .. }
+        ));
+
+        assert!(matches!(
+            request(&mut control, ClientRequest::SaveBuffer { buffer }).await,
+            HostResponse::Saved { .. }
+        ));
+        drop(control);
+        attached.send(&ClientRequest::Resynchronize).await.unwrap();
+        let frame = buffered_frame(&mut attached, "clean stop frame").await;
+        let stopping = StdInstant::now();
+        assert!(matches!(
+            buffered_invoke_current(&mut attached, frame, "session-stop").await,
+            HostResponse::CommandResult { .. }
+        ));
+        drop(attached);
+        fixture.exited(&mut process).await;
+        // The host's own catalog worker must not hold its teardown waiting
+        // for the exit of the very process it runs in (a 5 s stop budget).
+        let elapsed = stopping.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(4),
+            "self-stop held the host for {elapsed:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "unsaved before");
+    });
+}
+
 #[test]
 fn native_host_layout_mismatch_refuses_before_publication() {
     runtime().block_on(async {

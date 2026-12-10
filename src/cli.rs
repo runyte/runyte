@@ -6999,15 +6999,10 @@ async fn run_native_control_cli(
         arguments.project_root.is_none(),
         "--project-root is not available in this workspace mode"
     );
-    if arguments.mode == LaunchMode::StopSession {
-        anyhow::ensure!(
-            arguments.workspace_selector.is_some(),
-            "--session-stop on Windows requires an explicit workspace selector"
-        );
-    }
-    // Root selection belongs to this invocation, not to an inferred cwd
-    // project. A missing launch directory still permits IDs, names and
-    // absolute selectors to reach a complete captured catalog.
+    // Root selection belongs to this invocation. Only an omitted selector
+    // stands for the launch directory's project; a missing launch directory
+    // still permits IDs, names and absolute selectors to reach a complete
+    // captured catalog.
     let launch_directory = match std::env::current_dir() {
         Ok(path) => Some(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -7086,11 +7081,11 @@ async fn run_native_control_cli(
         }
         LaunchMode::RestartSession => {
             let discovered = if arguments.workspace_selector.is_none() {
-                let directory = launch_directory.as_deref().context(
-                    "--session-restart requires a workspace selector or current project",
-                )?;
-                Some(project_root::discover_with_home_safety(directory, &config.workspace.state, &safety)?.map(|workspace| workspace.root).context(
-                    "--session-restart requires a workspace selector or discoverable current project",
+                Some(current_project_selector(
+                    "--session-restart",
+                    launch_directory.as_deref(),
+                    &config.workspace.state,
+                    &safety,
                 )?)
             } else {
                 None
@@ -7167,10 +7162,24 @@ async fn run_native_control_cli(
             }
         }
         LaunchMode::StopSession => {
+            // An omitted selector stands for the launch directory's project,
+            // resolved as its path: several live publications of that project
+            // are refused and named, exactly as for an explicit path.
+            let discovered = if arguments.workspace_selector.is_none() {
+                Some(current_project_selector(
+                    "--session-stop",
+                    launch_directory.as_deref(),
+                    &config.workspace.state,
+                    &safety,
+                )?)
+            } else {
+                None
+            };
             let selector = arguments
                 .workspace_selector
                 .as_deref()
-                .expect("checked explicit selector");
+                .or(discovered.as_deref())
+                .expect("stop has a selector or discovered project");
             let selected = controls.select(UserSelector {
                 selector,
                 working_directory: launch_directory.as_deref(),
@@ -7199,6 +7208,30 @@ async fn run_native_control_cli(
         _ => unreachable!("native CLI dispatch selected a control mode"),
     }
     Ok(())
+}
+
+/// The project a selectorless lifecycle command acts on: the one discovered
+/// from the launch directory. Without one it refuses and touches nothing.
+#[cfg(windows)]
+fn current_project_selector(
+    command: &str,
+    launch_directory: Option<&Path>,
+    configured_state: &Path,
+    safety: &crate::workspace_state::StartupSafety,
+) -> Result<PathBuf> {
+    let directory = launch_directory.with_context(|| {
+        format!(
+            "{command} without a workspace needs the launch directory, which no longer exists; name the workspace by ID, name, or path"
+        )
+    })?;
+    project_root::discover_with_home_safety(directory, configured_state, safety)?
+        .map(|workspace| workspace.root)
+        .with_context(|| {
+            format!(
+                "{command} without a workspace found no project in {} or any directory above it; name the workspace by ID, name, or path",
+                directory.display()
+            )
+        })
 }
 
 #[cfg(windows)]
