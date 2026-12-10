@@ -1,156 +1,107 @@
 ## Plugins
 
-Plugins are external programs that Runyte starts and talks to. The
-[plugin guide](../plugins.md) is the full reference: a runnable example,
-installation and configuration, command bindings, errors, subscriptions,
-limits, and the stable API.
+A plugin is a separate program that Runyte starts and talks to over stdin and
+stdout. You can write one in any language, such as Python, JavaScript, Rust or
+C. A plugin can add a command that changes your text. It can also be a whole
+application inside Runyte, such as a remote file browser or a media player,
+with its own lists, menus and forms.
 
-- There is no package manager and no automatic discovery. A plugin runs only
-  when explicitly enabled in the configuration.
-- Enabled programs run with your permissions. They are not sandboxed.
+There is no plugin store and no automatic discovery. A plugin runs only when
+you enable it in your configuration. It runs with your permissions, without a
+sandbox, so only enable programs you trust.
+
+The [plugin guide](../plugins.md) is the full reference. It covers
+installing and configuring plugins, command names, errors, limits and the
+stable API.
+
+#### Try it
+
+The guide's first example adds an `uppercase` command.
+
+1. Copy [uppercase.py](../plugins/uppercase.py) and
+   [application.py](../plugins/application.py) into one directory. Python 3.10
+   or newer is enough.
+2. Add this to your configuration, with your own absolute paths:
+
+   ```yaml
+   plugins:
+     - id: case
+       enabled: true
+       api: runyte-1
+       runyte: ">=0.3.0, <0.6.0"
+       executable: /absolute/path/to/python3
+       args: [/absolute/path/to/plugins/uppercase.py]
+       capabilities: [text, selections]
+       bindings:
+         uppercase: F12
+   ```
+
+3. Run `:config-reload`.
+4. Select some text and press `F12`, or type `::uppercase`. The selection is
+   upper-cased.
+5. Press `u`. The whole change is undone in one step.
 
 ### Using plugins
 
 | Key or command | Action |
 | --- | --- |
-| `::` | Open the plugin-only command palette, with completion and descriptions |
+| `::` | Open the command palette with only plugin commands |
 | `:plugins` | Open the plugin manager |
 | `:plugin-stop <id>` | Stop a plugin, or cancel its pending restart |
-| `:plugin-restart <id>` | Reconnect after cleanup finishes |
-| `Tab` in an application view | Actions from its plugin |
+| `:plugin-restart <id>` | Start a plugin again once it has cleaned up |
+| `Tab` in a plugin's list | Actions from that plugin |
 
-**Plugin commands:**
+Every plugin command has a full name, `:plugin.<id>.<command>`, that always
+works. A plugin can also offer a short name after `::`, such as `::time` from
+the ru-time plugin. If two plugins claim the same short name, it is turned off
+for both and `:notifications` reports the conflict. The name comes back once
+only one of them is running. Press `Backspace` over the second colon to return
+to the ordinary palette. To bind keys to plugin commands, use
+`plugins[].bindings`.
 
-- Plugins can declare short names, such as ru-time's `::time`, `::time-add`,
-  and `::time-delete`. Full `:plugin.<id>.<command>` names always work.
-- Conflicting short names are disabled for all claimants and reported in
-  `:notifications`. Stopping a claimant restores a name once it is unique.
-- Backspace over the second colon returns to the ordinary palette.
-- Keys for plugin commands are set with `plugins[].bindings`.
-
-**The manager** (`:plugins`) lists configured, disabled, and failed plugins.
-Select one to see its capabilities, jobs, activity, helpers, and diagnostics.
-Enter offers lifecycle actions.
-
-- Restart does not replay old actions.
-- Stopping keeps retained views readable and dirty provider documents
-  editable.
-- Persistent hosts keep plugin processes across detach and reattach.
+The plugin manager (`:plugins`) lists configured, disabled and failed
+plugins. Select one to see what it may do, its running jobs and its errors.
+`Enter` offers to stop or restart it. A restart doesn't repeat earlier
+actions. Stopping a plugin keeps its open lists readable and its unsaved
+documents editable. In `mux`, plugins keep running while you are detached.
 
 ### What plugins can do
 
-**Edit text.** Explicitly enabled process plugins can register commands, read
-the invoking buffer's text and selections, and return replacements as one
-undoable edit. They run asynchronously. If the text changed meanwhile, the
-stale result is rejected.
+A plugin command can read the buffer and selections it was run on and
+replace text, as one step you can undo. Plugins run in the background. If you
+change the text before the plugin answers, its result is refused.
 
-**Application views.** Plugins can provide retained native views, typed
-commands, finite background jobs, explicit buffer and selection operations,
-and bounded local filesystem operations with native confirmation.
+A plugin can show its own list in a pane, with a `Tab` menu of actions. The
+menu can depend on the selected rows. For example, a database browser can
+offer Connect for a disconnected database and Disconnect for a connected one.
+A plugin can also open read-only documents of up to 8 MiB and 250,000 lines,
+which you can scroll, search and copy.
 
-- **Tab menus** can depend on the selected rows: a connected database can offer
-  Disconnect while a disconnected one offers Connect. Multiple rows offer only
-  actions common to all. Moving the selection after opening the menu requires
-  reopening it, and changed models are checked again before an action runs.
-  Other plugins keep view-wide menus.
-- Actions can have readable labels and be grouped into named sections.
-  Headings cannot be selected; typing filters across sections. Enter can open
-  the selected item even when its callback is hidden from the menu.
-- View titles identify the content, and plugins can place labelled facts,
-  such as filters or a database path, above it.
-- **Read-only documents** open on demand and scroll, search, and copy as one
-  buffer, even when received in chunks. The supported limit is 8 MiB and
-  250,000 lines. Loading can fail while the host's shared memory allowance is
-  in use. A shortened preview stays a preview until the full content is
-  published.
+A plugin can ask for text, offer a list to choose from, or show a form.
+Secret fields are masked. A pasted value with a line break or another control
+character is refused, so a stray newline can't submit a form. Path fields
+complete local paths with `Tab`, starting at the workspace root.
 
-**Prompts and forms.** Native prompts, filterable choices, and forms with
-masked secret fields.
+A plugin can create unsaved documents and save them. Remote documents, for
+example over SFTP, edit like ordinary files, with highlighting, and saving
+uploads them. When the server can't promise a safe overwrite, Runyte asks you
+first. `:diff-remote` compares your edits with a fresh copy from the server.
+`:reload` fetches a fresh copy and can keep your edits on top of it.
 
-- A text or secret field rejects a whole paste containing control characters
-  (including a trailing newline) or exceeding its byte or character limit.
-  The value and cursor stay unchanged, and feedback names the cause.
-- Required fields and minimum lengths are checked on submit.
-- Fields can opt into asynchronous validation after Enter. The form stays open
-  while you edit, stale results are rejected, and input never blocks. Secret
-  values reach validation only when that field opts in.
-- Text fields can opt into local path completion: type a directory or name
-  prefix, choose with Up/Down, and press Tab. Directory suggestions continue
-  into the directory. Shift-Tab returns to the previous field and Escape
-  cancels. Enter completes the selected suggestion while the path does not
-  name an existing entry, and submits once it does. Relative paths start at
-  the workspace root. Spaces and quotes are literal. `~` and environment
-  variables are not expanded. Older hosts keep ordinary text fields.
+A plugin can also run jobs and helper programs, show notifications, open a
+terminal, a web page or a file in its usual application, and save small
+preferences for the workspace. The [application
+guide](../plugins/applications.md) covers each of these.
 
-**Documents.** Applications can create named unsaved documents and save them
-asynchronously. Later edits stay dirty, and pending or uncertain writes
-cannot silently complete a close or `--wait` request.
-
-**Remote documents** (providers) open version-bound UTF-8 documents with
-normal editing, highlighting, and remote saves.
-
-- Providers with conditional writes save normally. Weaker providers need
-  native confirmation describing the overwrite race and replacement
-  guarantee. Cancelling keeps the text and undo.
-- Newer edits stay dirty during uploads. Save-and-close waits for confirmed
-  success.
-- An explicit rebind reconciles restarted providers and uncertain writes.
-- `:diff-remote` compares fresh remote text with your edits without changing
-  the saved baseline; both sides must fit the 4 MiB comparison limit.
-- `:reload` reads fresh remote text. Dirty or uncertain documents offer reload
-  (keeping your edits against a new baseline) or cancel. Reload is one
-  undoable edit and keeps earlier history. Unknown writes need provider
-  settlement before a baseline is accepted. Each side may hold at most 8 MiB.
-  See [provider recovery](../plugins/applications.md#native-reload-and-conflict-recovery).
-
-**Subscriptions.** Applications can subscribe to buffer, pane, owned
-view/job, and attachment metadata, with consistent baselines and bounded,
-ordered delivery. New buffers are reported without polling. Slow consumers
-get an explicit resynchronization marker.
-
-**Helpers.** Applications can launch
-[managed helpers](../plugins/applications.md#managed-helpers) with bounded binary
-input and retained output, kept separate from the plugin protocol.
-
-- Closing a helper, or stopping its plugin, cleans up and reaps the owned
-  process tree. Output from a naturally exited helper stays readable until
-  released.
-- Idle enabled helpers alone do not prevent persistent host retirement.
-- The runnable helper controller shows Send, Flood, EOF, and Close actions
-  without a network service.
-
-**Notifications and handoffs.** Applications can publish owner-labelled
-notifications without changing focus or action feedback. Explicit native
-handoffs can open a terminal session, an HTTP/HTTPS URL in the browser, or a
-workspace file with its system handler. A terminal handed over survives
-plugin stop and follows normal terminal retention. See the
-[handoff example](../plugins/applications.md#notifications-and-native-handoffs).
-
-**Activity leases.** Continuing playback or service work can hold a renewable
-[activity lease](../plugins/applications.md#continuing-activity) of at most ten
-minutes per grant.
-
-- Session health and `:service-health` show its owner, title, and state.
-- Active leases, and their two-second cancellation grace, protect against
-  normal quit and idle retirement. Detach keeps them running.
-- An owner that does not acknowledge expiry or cancellation is stopped, with
-  its managed helpers cleaned up.
-- `:q!` does not bypass this. Stop the owner in `:plugins` before quitting, or
-  `:detach` in mux mode to leave it running. A forced persistent-session
-  stop remains available.
-
-**Settings and state.** Applications can read their configured settings and
-save bounded, non-secret workspace preferences through the
-[settings and state API](../plugins/applications.md#settings-and-workspace-state).
-Updates check the revision the application saw and keep existing data on
-conflict. The runnable `preferences.py` example shows a configured default
-and a saved destination that survives restarting the editor. Secrets belong in
-a credential manager or authentication helper.
+A plugin doing ongoing work, such as playing music, holds an **activity**.
+An activity keeps the persistent session from stopping, and
+`:service-health` and the session manager show it. To quit while one runs,
+stop the plugin in `:plugins` first, or `:detach` in `mux` to leave it
+running. `:q!` doesn't skip this check.
 
 ### Example applications
 
-The [application guide](../plugins/applications.md) has runnable examples and
-lists remaining work:
+The [application guide](../plugins/applications.md) has runnable examples:
 
 | Example | What it shows |
 | --- | --- |
@@ -160,34 +111,22 @@ lists remaining work:
 | [Todo showcase](../plugins/todo/README.md) | Matching Python, Rust, and C task-list applications |
 | Task list, local file manager, document, memory provider, background jobs | Other runnable examples in the guide |
 
-**SFTP.** Verifies SSH host keys, uses explicit identity files or an existing
-SSH agent, and opens remote UTF-8 documents up to 8 MiB. Run `::sftp .` with
-its documented profile. Enter opens a file, and `:write` confirms the remaining
-remote overwrite race.
+The SFTP browser checks SSH host keys and uses your identity files or SSH
+agent. Run `::sftp .` with its documented profile, press `Enter` to open a
+file, and `:write` to save it back.
 
-**FTP/FTPS.** Defaults to certificate-verified FTPS with encrypted data
-connections. Plain FTP is an explicit profile choice and is labelled in the
-UI. Saves need native confirmation of non-atomic replacement, and credentials
-come from an explicit private file.
+The FTP browser uses certificate-checked FTPS by default. Plain FTP has to be
+chosen in the profile, and is labelled as such. Credentials come from a
+private file.
 
-**Both remote browsers:**
+Both browsers can download, upload, make directories, rename and delete. Each
+of these asks you to confirm in Runyte before anything changes. Files up to
+8 MiB are supported.
 
-| Action | Flow |
-| --- | --- |
-| `download` | Asks for a new local path and stages up to 8 MiB of file bytes. When the browser shows `Download ready`, `confirm-download` opens the native review. Downloads never publish automatically; `cancel-download` cancels unaccepted work. |
-| `upload` | Freezes the bytes of a workspace disk file of at most 8 MiB; `confirm-upload` opens native confirmation for the remote destination. Unsaved editor text is not the disk file. `cancel-upload` cancels pending work; an unknown promotion outcome stays visible and blocks another upload until an explicit plugin restart. See [binary uploads](../plugins/applications.md#binary-uploads-from-workspace-disk-files). |
-| `mkdir`, `rename`, `delete` | Act on one remote file or empty directory. `confirm-operation` opens native confirmation; `cancel-operation` cancels. Deletion is permanent, checks are best effort, and an unknown outcome must be inspected before retrying. See the [remote operation guide](../plugins/applications.md#confirmed-remote-directory-operations). |
-
-Remote identities stay separate from local files, and open remote documents
-keep their identity and unsaved text.
-
-**Media controller.** Plays workspace audio and video through an installed
-mpv, with a native playlist: play, pause, relative seek, next, previous, and
-stop. Video appears in mpv's own window. Playback continues across detach and
-protects the persistent session while active. Pausing releases that
-protection, and stop closes the player. The
-[service adapter guide](../plugins/media-services.md) covers Spotify
-prerequisites and YouTube browser playback separately.
+The media controller plays audio and video from the workspace through mpv,
+with a playlist. Playback goes on while you are detached, and keeps the
+session running until you pause. The [service adapter
+guide](../plugins/media-services.md) covers Spotify and YouTube.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Commands](commands.md) · [Next: MCP server](agent-access-to-workspace-context.md)
+[Contents](README.md) · [Previous: MCP server](agent-access-to-workspace-context.md) · [Next: Configuration](configuration.md)

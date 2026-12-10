@@ -1,360 +1,131 @@
 ## Language support
 
-### Syntax highlighting
+Syntax highlighting just works. Runyte has Tree-sitter grammars for many
+languages built in, so there is nothing to download or install, and a file is
+highlighted as soon as you open it.
 
-Tree-sitter grammars are compiled into the binary: no network access, no
-grammar directory, and no runtime library loading. Adding a language means
-adding a dependency and a row to `src/syntax/grammars.rs`.
-
-#### Language detection
-
-Runyte checks, in order:
-
-1. an exact filename,
-2. a registered filename prefix,
-3. a case-insensitive extension,
-4. a bounded first-line shebang.
-
-| Language name | Detected files include |
-| --- | --- |
-| `bash` | `.bashrc`, `.bash_profile`; `sh`, `bash`, `ebuild`, `eclass` extensions; `sh`, `bash`, `dash` shebangs |
-| `cmake` | `CMakeLists.txt` |
-| `make` | `Makefile`, `makefile`, `GNUmakefile` |
-| `lua` | `lua` shebangs |
-| `dockerfile` | `Dockerfile`, `Containerfile`, their lowercase names, dot-suffixed variants such as `Dockerfile.dev`, and `.dockerfile` / `.containerfile` |
-| `kotlin` | `.kt`, `.kts` |
-| `jsonc` | `.jsonc`, `tsconfig.json`, `jsconfig.json`, `devcontainer.json`, and `.devcontainer.json` |
-| `xml` | `.xml`, `.svg`, `.xsd`, `.xsl`, `.xslt`, `.wsdl`, `.xaml`, `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.resx`, and `.plist` |
-| `hcl` | `.hcl`, `.tf`, and `.tfvars`, including `terragrunt.hcl` and `production.auto.tfvars` |
-| `ruby` | `.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`, `Guardfile`, `Vagrantfile`, `Brewfile`, `Podfile`, `Fastfile`, `Appfile`, `.irbrc`, and `.pryrc`; `ruby` and `jruby` shebangs |
-| `php` | `.php`, `.phtml`, `.php3`, `.php4`, `.php5`, `.php7`, `.php8`, and `.phps`; `php` shebangs |
-| `elixir` | `.ex` and `.exs`, including `mix.exs`, `config.exs`, and `.formatter.exs` |
-
-Terraform's `.tf.json` files keep JSON highlighting.
-
-#### Notes by language
-
-**INI** parses both `;` and `#` comments. `toggle-comments` inserts `;`.
-
-**JSONC** is JSON with `//` and `/* */` comments, and uses the JSON grammar.
-`toggle-comments` inserts `//`; in plain JSON it changes nothing.
-
-- Language servers see `jsonc` as the language, so configure one under
-  `lsp.jsonc`. A server under `lsp.json` does not attach to JSONC files.
-- Only the exact file names in the table are JSONC. Detection sees the file
-  name, not its directory, so `.vscode/settings.json`, `tsconfig.base.json`,
-  and other `.json` files read as JSONC by their tools stay JSON.
-- Trailing commas are not part of the grammar. A file with one still
-  highlights, but its tree has a parse error and some of its folds are
-  missing.
-
-**Dockerfile** — the language name is `dockerfile`, including in Markdown
-fences.
-
-- Instructions, comments, strings, build options, and ports are highlighted.
-- Shell commands and `RUN` heredoc bodies use Bash highlighting, within the
-  injection size limit. Shell highlighting assumes Bash, even when a file
-  selects another interpreter with `SHELL`.
-
-**Kotlin** supports Kotlin 2 multi-dollar strings and guarded `when` branches.
-The pinned grammar does not support context receivers yet. It parses
-`context(Logger)` as a separate call before the function, so a function text
-object starts at `fun`.
-
-**XML** uses its own parser, not the HTML one, including XML declarations,
-entities, and CDATA.
-
-**HCL** highlights blocks, expressions, interpolation, template directives,
-and heredocs. HCL fences can use `hcl` or `tf`.
-
-**Ruby** tells local bindings from method calls, including loop, exception,
-and pattern bindings. Class/module bodies and methods isolate their locals.
-Limitation: in `object = Object.new; def object.greet; end`, the receiver
-`object` can take function colouring, because the local-scope query covers the
-whole method.
-
-**PHP** highlights code inside `<?php` or `<?=` tags and injects HTML into the
-surrounding template, including JavaScript and CSS in script/style elements.
-
-- Heredoc and nowdoc labels naming a bundled language, such as `SQL` or `JSON`,
-  highlight their body in that language. Unknown labels keep string
-  highlighting. Inside an injected heredoc, the embedded language decides the
-  colours, so interpolations such as `$id` may look like strings.
-- PHPDoc comments keep ordinary comment highlighting.
-- PHP snippets in Markdown fences need an opening PHP tag.
-
-**Elixir** highlights offline, without an Elixir runtime or language server.
-An `elixir` Markdown fence uses the same grammar within the injection limit.
-EEx and HEEx templates are not registered as Elixir, and no Elixir language
-server is bundled or configured.
-
-**Missing structural queries.** Dockerfile, XML, HCL, Ruby, PHP, and Elixir
-have no dedicated text-object, outline, indentation, or fold queries. In
-Elixir, ordinary syntax-tree selection works, but function, class, and
-parameter text objects, outlines, syntax indentation, and folds do not.
-
-#### Large files
-
-- Files above 128 KB are highlighted without language injection, so embedded
-  languages such as fenced code in Markdown are highlighted only in smaller
-  files.
-- Markdown's inline grammar is also an injection. Above the limit, headings,
-  lists, quotes, and other block structure keep their colours, while emphasis,
-  strong text, links, and inline code use the ordinary foreground. The
-  injection query still runs over the whole document on every edit, which is
-  why this limit remains.
-- There is no line or byte limit on highlighting itself. A slow parse delays
-  the new tree, not the keystroke that asked for it.
-
-#### Background parsing
-
-Parsing and reparsing run on a background worker.
-
-- A document is readable and editable as soon as its contents load, in
-  ordinary text colours until its first syntax tree arrives. Highlighting then
-  appears without replacing text or moving the cursor or viewport.
-- Opening files, undo/redo, reload, and language changes all use this path.
-- If you type faster than the parser, each buffer keeps only its latest pending
-  request.
-- After the first parse, the previous tree stays in use during updates, so
-  colours stay visible.
-- Completed trees are applied between frames, and only when their parse
-  generation, language, and text revision match the live document.
-- A parse failure leaves the document editable as plain text; see
-  `:service-health`.
-
-**Structural features wait for a current tree.** Outline, folds, matching
-brackets, text objects, and structural selection cannot use stale offsets.
-
-- `Space x` commands and `mm` are dimmed while syntax is pending. Invoking one
-  reports `Syntax is still parsing`. It is not queued.
-- Smart newline falls back to ordinary indentation and list handling.
-- Language detection, comments, editing, search, saving, and language servers
-  do not need a syntax tree.
-
-### Document preview
-
-In the desktop window, `:preview` captures selected text, or the
-whole current buffer when the selection is a bare caret. It includes unsaved
-edits and leaves the source text and selection intact. Multiple nonempty ranges
-are joined in document order with a newline. A selected SVG diagram is rendered
-graphically even inside a Markdown or source document.
-
-Desktop packages include preview in the editor executable, including inside
-local macOS app bundles. The Linux x86-64 and ARM64 desktop release archives
-need glibc 2.39 or newer and the native runtime dependencies. The terminal
-archives and curl installer are separate. See the [desktop packaging
-guide](../../contrib/packaging/README.md). For a checkout build, use the
-[preview instructions](../../crates/runyte-preview/README.md). Markdown uses
-proportional GitHub-like typography, with code in the bundled JetBrainsMono
-Nerd Font. Static HTML and SVG render graphically. JSON is pretty-printed when
-valid and retains its original text with a diagnostic otherwise. YAML retains
-its comments, structure and ordering. Source code uses available syntax
-highlighting. Other text uses the same bundled monospace font.
-
-Generated pages (Markdown, JSON, YAML, source and plain text) use the active
-theme's colours. That includes its background, text, links, headings, and
-syntax colours for highlighted code. Switching theme or the setting repaints an
-open preview. Set `editor.preview_theme_colors` to `false` to keep the original
-light page. Static HTML and valid SVG keep their own appearance. HTML that uses
-`prefers-color-scheme` follows whether the theme is dark or light.
-
-Wheel and trackpad scrolling keep fractional pixels. Shift-wheel pans
-horizontally. Ctrl-wheel (Cmd-wheel on macOS) zooms within the same range as
-`+`/`-`. The preview also uses the built-in PDF navigation keys: `j`/`k` and
-arrows, `h`/`l`, page/half-page controls, `gg`/`ge`, and `+`/`-` zoom (`z1`
-resets). Left-drag selects text; `y` or Ctrl-Shift-c copies it. Escape
-dismisses an overlay first, then returns to source. `q` also returns to source.
-A dismissed preview stays closed when switching workspaces or reattaching to
-its persistent session. Invoke `:preview` again to refresh. Links expose their
-destination without navigating. Scripts and network fetching are disabled.
-Local raster images must be beneath the source document's directory. Captures
-are limited to 128 KiB. You can select a smaller section of a larger file. The
-terminal frontend reports that this command needs `--window`. See the preview
-instructions for resource limits, lifecycle and tested static CSS/SVG support.
-
-### Rendered Markdown
-
-`?` in a Markdown document opens it as a page to read. `?` again returns to the
-source. `:render` (also `:markdown`) does the same.
-
-| Source | Rendered page |
-| --- | --- |
-| `**strong**` | **strong** (bold) |
-| `*emphasis*` | *emphasis* (italic) |
-| `~~struck~~` | crossed out |
-| `# Heading` | Heading without hashes; the first level underlined with a rule |
-| `- item` | `•`, then `◦` and `▪` by depth |
-| `1. item` | Keeps its number |
-| `- [ ]` / `- [x]` | `☐` / `☑` |
-| `> quote` | Marked in the margin with `▌` |
-| `---` | A rule |
-| A table | Re-aligned around `│` |
-| A fenced code block | Indented, without fences |
-| `[text](url)` | The text followed by its destination, underlined |
-| YAML front matter | Kept without its `---` fences, in the dimmed colour |
-
-Anything Runyte does not recognize is passed through as written.
-
-**Moving between the two:**
-
-- Both directions move the cursor to the corresponding text and bring it into
-  view.
-- On markup removed by rendering, the page uses the nearest surviving text.
-  Toggling straight back restores the exact source position. If you moved
-  around the page first, you go to that new place in the source.
-- `g f` on a link or image label opens its destination, as in the source.
-  Relative paths resolve beside the source document and at the project root.
-- `Space e` opens the source document's directory and selects its file.
-
-**The page is a buffer.** It is a generated read-only buffer beside the
-document. Both stay open, and the source keeps every editing key.
-
-- Nothing is concealed. The markers are absent because they were never
-  written into the page, so no offset moves and rows and columns mean what they
-  say.
-- Search, selections, splits, and yank work on the page, and find the text
-  actually on screen.
-- It is rendered from the buffer, not the file, so it shows unsaved work.
-  Rendering the same document again reuses and regenerates its one page. If the
-  document has changed, returning to the page through `Ctrl-o`/`Alt-o`, the
-  buffer list, or the previous destination regenerates it too. The caret stays
-  on the same text.
-
-**Each pane remembers which you left.** Opening a document by name shows it the
-way that pane last showed it. If you left it on its page, you come back to the
-page. If you left it in the source, you come back to the source.
-
-- This applies to `:open`, `:split`/`:vsplit` with a path, the Finder by name
-  (`Space f`), the directory tree, explorer entries, Git changed-file rows,
-  `gf` on a file, and links to `file.md#heading`. Those links land on the
-  page's heading. Native launch targets without a position follow this memory
-  too. The page's own `[rendered]` row in the Finder always opens the page.
-- Anything that points to a place to edit still opens the source: a Finder
-  content match, a diagnostic, a definition or reference, a launch target with
-  a position, and any host or `--wait` open request.
-- The buffer list keeps one row for the document and one for its page, and
-  each row opens exactly that.
-- Panes remember separately, so one can keep the source while another reads
-  the page. A split starts with what the pane it came from remembered.
-- The page lives as long as its document. Closing the document closes its
-  page, and the retention limit for hidden generated buffers never removes
-  it. Closing the page itself means the document opens as source again.
-
-**The scratch buffer** renders too while `editor.scratch_markdown` is on. The
-same option makes `Space p r` refill it as Markdown. Its page is named
-`[rendered scratch]`. With the option off, the scratchpad is plain text and `?`
-is unbound there.
-
-**Tables and soft wrap.** Rendered pages, including rendered scratchpads, wrap
-by default independently of source buffers. Set
-`editor.always_wrap_rendered_markdown: false` to follow the general
-`editor.soft_wrap` setting controlled by `Space p s`. Opening or leaving a page
-does not change the general setting. When the override is active, toggling soft
-wrap still changes the general setting and the status-line arrow. The message
-explains why the page stays wrapped. Comparison panes and the large-line safety
-limit still prevent wrapping.
-
-Rendered tables use the same effective wrapping setting as the rest of the page.
-
-- Columns share the pane's text width, keeping short columns compact and
-  wrapping longer cells independently.
-- A row is as tall as its tallest cell. Vertical separators continue through
-  its lines, and horizontal rules separate entries.
-- Resizing changes only the visual layout. With soft wrap off, tables keep
-  their natural widths.
-- Columns keep a small minimum width. If the pane is too narrow for them all,
-  the table scrolls horizontally. Moving the caret into a hidden column brings
-  it into view. Other text still wraps normally.
-- Up/down follows visual rows and skips added rules. In a shorter cell's blank
-  continuation, it moves to the nearest cell with text on that row.
-- Clicks on padding place the caret at nearby text. Added rules are not click
-  targets.
-- Search and yank use the logical text: wrap breaks, padding, and added rules
-  are not copied. A selection across cells follows that order, so it need not
-  be a rectangle on screen.
-
-**Attributes and colours.** Bold and underline are drawn by every terminal,
-italic by most. Each role also has a theme colour, so a terminal that ignores
-an attribute still shows the difference. The roles are the `markup.*` entries
-in [Syntax colours](themes.md#syntax-colours), so a theme can recolour them.
+Language servers give you completion, go to definition, rename, diagnostics
+and the rest. `rust-analyzer` works out of the box. Any other server needs a
+few lines of configuration, and Runyte asks once per workspace before it runs
+one.
 
 ### Language servers
 
+A language server is a separate program that understands one language. Runyte
+starts it in the background and asks it for completions, definitions,
+diagnostics and so on. You install the server, and tell Runyte how to start it.
+
+#### Try it
+
+To use Marksman for Markdown:
+
+1. Install Marksman so it is on your `PATH`.
+2. Add it under `lsp` in the configuration file:
+
+   ```yaml
+   lsp:
+     enable: true
+     markdown:
+       command: marksman
+       args: ["server"]
+   ```
+
+3. Run `:config-reload`.
+4. Allow language servers in this workspace: answer the prompt shown when the
+   workspace first opened, or run `:lsp-trust` (see
+   [Permission to run servers](#permission-to-run-servers)). A reload doesn't
+   ask again.
+5. Open a Markdown file and press `Space l ?`. It reports the server as ready.
+
 #### Setting up a server
 
-`rust-analyzer` is configured out of the box. For another language:
-
-1. Install the server so it is on `PATH`.
-2. Add it under `lsp` in the configuration file.
-3. Run `:config-reload`.
-4. Make sure the workspace allows language servers: answer the prompt shown
-   when it first opened, or run `:lsp-trust` (see
-   [Permission to run servers](language-support.md#permission-to-run-servers)). A reload does not
-   ask again.
-
-```yaml
-lsp:
-  enable: true
-  markdown:
-    command: marksman
-    args: ["server"]
-```
+Copy-ready definitions for the servers Runyte is tested with are in
+[docs/lsp/](../lsp/README.md). `:help lsp` repeats the steps above inside the
+editor. A server definition has these fields:
 
 | Field | Meaning |
 | --- | --- |
 | `command` | Executable name or absolute path |
 | `args` | Optional list of arguments. The server is started directly, not through a shell. |
-| `initialization_options` | Optional; passed verbatim as `initializationOptions` |
-| `roots` | Optional list of file names that mark a project root, such as `[pyproject.toml]`. Omitted, the language's built-in markers apply; `[]` roots every server at the workspace. See [Server roots](language-support.md#server-roots). |
+| `initialization_options` | Optional. Passed to the server as they are, as `initializationOptions` |
+| `roots` | Optional list of file names that mark a project root, such as `[pyproject.toml]`. See [Server roots](#server-roots). |
 
-**Language keys** are Runyte's language names, so a buffer's language is the
-same question for highlighting and for LSP: `rust`, `python`, `swift`, `c`,
-`cpp`, `javascript`, `typescript`, `tsx`, `html`, `css`, `go`, `bash`, `java`,
-`kotlin`, `json`, `jsonc`, `sql`, `lua`, `c-sharp`, `zig`, `cmake`, `proto`,
-`make`, `ini`, `toml`, `yaml`, and `markdown`. Other keys under `lsp` are
-rejected, apart from `enable` and the `servers` wrapper.
+The key under `lsp` is the language name Runyte also uses for highlighting:
+`rust`, `python`, `swift`, `c`, `cpp`, `javascript`, `typescript`, `tsx`,
+`html`, `css`, `go`, `bash`, `java`, `kotlin`, `json`, `jsonc`, `sql`, `lua`,
+`c-sharp`, `zig`, `cmake`, `proto`, `make`, `ini`, `toml`, `yaml` and
+`markdown`. Any other key under `lsp`, apart from `enable`, is an error.
+`lsp.servers.<language>` also works, but `lsp.<language>` is preferred.
 
-- `lsp.servers.<language>` is an accepted compatibility spelling of
-  `lsp.<language>`, which is preferred.
-- Copy-ready examples for the servers in Runyte's compatibility tests are in
-  [docs/lsp/](../lsp/README.md).
-- Server definitions are YAML-only. `Space o o` can only turn LSP on or off as
-  a whole.
-- `:help lsp` repeats this setup inside the editor.
-
-**Reloading and restarting:**
+Servers can only be defined in the YAML file. `Space o o` can only turn LSP on
+or off as a whole.
 
 | Command | Effect |
 | --- | --- |
-| `:config-reload` | Adopt new definitions; restart only languages whose definition changed |
-| `:lsp-restart [language]` | Restart a stopped server from the configuration already loaded, or every server of the named language. Each document's [root](language-support.md#server-roots) is found again. It does not re-read YAML, so it is the wrong command after editing the file. |
-| `:lsp-status` (`Space l ?`) | Report servers that started or failed. The report replaces the command's echo while that echo is still current; `:not` keeps the full report. |
-| `:service-health` | Show whether the active document has a configured and attached server |
+| `:config-reload` | Pick up changed definitions, restarting only the languages that changed |
+| `:lsp-restart [language]` | Restart a stopped server, or every server of one language. It doesn't re-read the configuration file, so use `:config-reload` after editing it. |
+| `:lsp-status` (`Space l ?`) | Report which servers started or failed. `:not` keeps the full report. |
+| `:service-health` | Show whether the active document has a server configured and attached |
 
-`lsp.enable` is decided at startup. To turn LSP on or off, reopen an ide-mode
-Runyte, or restart a persistent session with
-`runyte --session-restart [WORKSPACE]` (passing the same `--config PATH` if
-the host used a non-default one).
+`lsp.enable` is read at startup. After changing it, start ide-mode Runyte
+again, or restart a persistent session with
+`runyte --session-restart [WORKSPACE]` (with the same `--config PATH` if the
+session used one).
 
-**Failures cost only the language features.** A server that is missing,
-crashes, or answers slowly never makes the editor wait. Diagnostics from a
-stopped server are removed. A launch error appears in `:lsp-status` after the
-first start attempt and in the notification center.
+A server that is missing, crashes or answers slowly never makes the editor
+wait. You only lose its features. Diagnostics from a stopped server are
+removed, and a server that fails to start shows up in `:lsp-status` and in the
+notifications.
+
+#### Permission to run servers
+
+The first time a workspace opens with LSP enabled, Runyte asks whether
+language servers may run there.
+
+| Choice | Lasts |
+| --- | --- |
+| **Keep LSP disabled** (default) | - |
+| **Allow LSP once** | Until the ide-mode editor or the persistent session stops |
+| **Always allow LSP** | Remembered for this exact workspace |
+| `Esc` | Closes the question and changes nothing. On a first visit, LSP stays off |
+
+It asks because language servers can run project code, such as build scripts
+and plugins, with your permissions. Your answer covers every configured
+server and future changes to the code. It is permission to run those tools,
+not a security review or a sandbox. Editing, search and highlighting work
+either way.
+
+Holding a key down or replaying a macro can't answer the question, though in
+some terminals the first repeat of a held key
+[counts as a press](configuration.md#held-key-speed).
+
+`:lsp-trust` asks again, so you can change your mind. Disabling LSP there
+stops the servers at once, but can't undo code they already ran. In `mux`, the
+session owns the decision, so detaching and attaching again doesn't skip it.
+With `lsp.enable: false` Runyte never asks.
+
+The decisions are stored in `lsp-trust/` in Runyte's per-user cache directory,
+not in `.runyte/`. Clearing the cache makes Runyte ask again. A decision
+belongs to the real path of the workspace. A symlink to it shares the
+decision, but a clone, another worktree or a nested workspace asks again.
+
+If Runyte can't read or save decisions, LSP stays off, and the question
+explains why and offers only **Keep LSP disabled for now** and **Allow LSP
+once**. Run `:lsp-trust` again once the cache is fixed.
 
 #### Server roots
 
-A workspace can hold several projects for one language. For example, it can
-hold two Rust crates side by side, or a Python package inside a repository
-whose root holds something else. Each document's server is started at the root
-of the project the file belongs to, so the server reads that project's
-`Cargo.toml` or `pyproject.toml`. One server runs per language and root.
+A workspace can hold several projects in one language, such as two Rust
+crates side by side, or a Python package inside a bigger repository. Runyte
+starts each document's server at the root of the project the file belongs to,
+so the server reads the right `Cargo.toml` or `pyproject.toml`. One server
+runs per language and root.
 
-The root is found the way Helix finds it. Runyte walks up from the document's
-directory to the workspace root and takes the **top-most** directory holding
-one of the language's marker files. A member of a Cargo workspace is served
+Runyte finds the root the way Helix does. It walks up from the document's
+directory to the workspace root and takes the top-most directory holding
+one of the language's marker files. So a member of a Cargo workspace is served
 from the Cargo workspace, not from its own crate. A document with no marker
-above it, or one outside the workspace, uses the workspace root.
+above it, or outside the workspace, uses the workspace root.
 
 | Language | Built-in markers |
 | --- | --- |
@@ -373,146 +144,56 @@ above it, or one outside the workspace, uses the workspace root.
 | `php` | `composer.json`, `index.php` |
 | `elixir` | `mix.exs`, `mix.lock` |
 
-Other languages have none, and their servers run at the workspace root. `roots`
-in a server definition replaces the list. Each entry is a single file or
-directory name.
+Other languages have no markers, and their servers run at the workspace root.
+`roots` in a server definition replaces the list. Each entry is one file or
+directory name, and `[]` runs the server at the workspace root.
 
-- `:lsp-status` names a server rooted below the workspace with its directory,
-  as in `rust (tools): rust-analyzer (ready)`.
-- A root is looked up once per directory. A marker file created later takes
-  effect after `:lsp-restart` or `:config-reload`.
-- Permission covers the whole workspace, so every root inside it shares the
-  decision below.
-
-#### Permission to run servers
-
-The first time a workspace opens with LSP enabled, Runyte asks whether
-language servers may run there.
-
-| Choice | Lasts |
-| --- | --- |
-| **Keep LSP disabled** (default) | — |
-| **Allow LSP once** | Until the ide-mode editor or persistent host stops |
-| **Always allow LSP** | Remembered for this exact workspace |
-| Escape | Dismisses without changing permission; on a first visit LSP stays off |
-
-Editing, search, and highlighting work either way. Holding a key down or replaying
-a macro does not allow LSP, though in some terminals the first repeat of a held
-key [counts as a press](configuration.md#held-key-speed).
-
-**Why it asks.** Language servers can run project code, such as build scripts
-and plugins, with your permissions. Approval covers every configured server,
-custom ones included, and future code changes in the workspace. It is
-permission to run those tools, not a security review or a sandbox.
-
-**Changing your mind.** `:lsp-trust` reopens the choices, including
-revocation.
-
-- Disabling LSP there stops this host's servers and clears their editor state.
-  It cannot undo code already run.
-- A persistent host owns the permission, so detaching and reattaching cannot
-  bypass it. Other running editors keep their own decision until changed or
-  restarted.
-- Setting `lsp.enable: false` suppresses the question and keeps approval from
-  starting LSP.
-
-**Where decisions are stored.** Private `lsp-trust/` storage under Runyte's
-per-user platform cache, separate from `.runyte/`.
-
-- Clearing that cache makes Runyte ask again.
-- A workspace rooted at your home directory may use Runyte's standard cache
-  under it. Other project-local cache overrides are rejected.
-- Records use the canonical workspace root: symlinked aliases share a
-  decision, but nested workspaces, other worktrees, and clones elsewhere do
-  not.
-
-**When storage fails:**
-
-- An unreadable decision keeps LSP disabled and asks again.
-- If storage is unavailable, the prompt explains why and offers only **Keep
-  LSP disabled for now** and **Allow LSP once**.
-- A failed save keeps the prompt open with the error and those temporary
-  choices.
-- **Keep LSP disabled for now** stops this editor's servers without changing
-  any remembered decision.
-- **Allow LSP once** needs no new storage, but first removes an older
-  remembered decision. If that fails, the choice stays pending. The next launch
-  asks again.
-- Reopening `:lsp-trust` retries the store once it is repaired.
+`:lsp-status` names a server running below the workspace root with its
+directory, as in `rust (tools): rust-analyzer (ready)`. A marker file you
+create later takes effect after `:lsp-restart` or `:config-reload`.
+Permission covers the whole workspace, so every root inside it shares one
+decision.
 
 #### What a server is asked
 
-Runyte only sends requests for capabilities the server advertised in its
-handshake. Hover, completion, signature help, goto (definition, declaration,
-type definition, implementation), references, document and workspace symbols,
-rename, code actions, and formatting are gated independently.
+Runyte only asks a server for what it said it supports when it started:
+hover, completion, signature help, the goto commands, references, symbols,
+rename, code actions and formatting. If you ask for one the server doesn't
+support, the interaction line says it is unavailable. A server that claims a
+feature and then answers `Method not found` is reported as an error.
 
-- Asking for one the server never advertised reports it as unavailable on the
-  interaction line. It is not kept as a notification, because it is expected.
-  Typing near a trigger character a server does not support costs no round
-  trip.
-- A `Method not found` from a server that *did* advertise the capability is a
-  protocol violation, reported and kept as an ERROR.
-
-**Trigger characters** come from the server too:
-
-| Server | Completion after | Signature help |
-| --- | --- | --- |
-| clangd | `/`, `"` | Seven delimiters |
-| Pyright | `[`, `"` | Among its characters, names `)` but answers nothing there, closing the popup |
-| rust-analyzer | `'` | |
-| gopls | | Two delimiters |
-| sourcekit-lsp, Marksman | | None |
-| A server advertising the capability but naming no characters | `.`, `:` | `(`, `,` |
-
-- The table names only the characters discussed here, not each server's full
-  list. A blank cell means nothing is claimed.
-- Some servers name the closing `)`, so the inner `)` of `f(g(a), b)` asks
-  again and the popup stays. clangd and typescript-language-server answer with
-  the enclosing signature.
-- A server may name retrigger characters, active only while a popup shows.
-  Runyte advertises the `contextSupport` that allows them and tells the server
-  which character asked and whether a popup was open.
-- A server naming `)` neither way has the popup closed locally.
-- `tests/lsp_real_servers.rs` records what each server in the compatibility
-  matrix does.
+The characters that open completion and signature help also come from the
+server. A server that supports them but names no characters gets `.` and `:`
+for completion, and `(` and `,` for signature help. Some servers name the
+closing `)` too, so in `f(g(a), b)` the popup stays open after the inner `)`.
+`tests/lsp_real_servers.rs` records what each tested server does.
 
 #### Edits from a server
 
-- Servers may not create, rename, or delete files. Such operations in a
-  workspace edit are reported and skipped. Files that a rename touches are
-  opened as buffers, so nothing is written behind your back.
-- Text edits must name absolute local files inside the project and exact,
-  forward-ordered character boundaries. A malformed, remote, out-of-range, or
-  overlapping edit rejects the whole multi-file change.
-- Open target buffers are checked against the revisions the request was made
-  from, including targets other than the source buffer.
-- Versioned diagnostics are ignored once their document has moved on.
+Servers can't create, rename or delete files. Such parts of an edit are
+reported and skipped. Files that a rename changes are opened as buffers, so
+nothing is written behind your back. You save them when you are ready.
+
+An edit must stay inside the project and match the text it was made for. If
+any part doesn't, the whole edit is refused. Diagnostics for an older version
+of a document are ignored.
 
 #### Compatibility tests
 
-An opt-in Docker matrix tests real servers: Python (Pyright), Swift
-(SourceKit-LSP), C and C++ (clangd), JavaScript (typescript-language-server),
-Go (gopls), Rust (rust-analyzer), and Markdown (Marksman).
+Runyte is tested against real servers: Pyright (Python), SourceKit-LSP
+(Swift), clangd (C and C++), typescript-language-server (JavaScript), gopls
+(Go), rust-analyzer (Rust) and Marksman (Markdown). The tests run in Docker
+and are not part of an ordinary `cargo test`, because the image downloads
+several large toolchains:
 
 ```sh
 tests/lsp/run.sh
 ```
 
-- The image pins every server toolchain. Each test uses Runyte's production
-  stdio transport for the full handshake, in a disposable project.
-- After the first symbol and definition checks, each sends an unsaved change
-  with non-ASCII text and resolves a definition that exists only in the changed
-  document.
-- Fixtures then exercise completion, hover, signature help, references,
-  rename, formatting, code actions, and diagnostics, as far as each pinned
-  server meaningfully implements them. `tests/lsp_real_servers.rs` marks each
-  feature as tested, advertised-only, or unsupported per server.
-- Rust, Go, and JavaScript also resolve definitions across files.
-- Diagnostic fixtures check the reported range and the publication that clears
-  it after a fix.
-- Ordinary `cargo test` skips the matrix: building its image downloads several
-  large toolchains, and running it starts eight real servers.
+They check definitions, completion, hover, signature help, references,
+rename, formatting, code actions and diagnostics, as far as each server
+supports them. `tests/lsp_real_servers.rs` marks each feature as tested,
+advertised only, or unsupported for each server.
 
 ### Language features
 
@@ -531,20 +212,17 @@ tests/lsp/run.sh
 | `:format` | Format the buffer (typed equivalent of `Space l f`) |
 | `Tab` | Code actions for the selection |
 
-**Hover documentation** stays anchored to its source.
+`Space l h` opens the documentation in a popup next to the symbol. A short
+one closes on the next key, which then works as usual. When there are more
+than twelve lines, the title says how much was left out, and `Enter` opens the
+whole text in a read-only `[documentation]` buffer.
 
-- A short document is a peek: it closes and passes the next key on.
-- With more than twelve lines, the title says how much was left out, and Enter
-  opens the full text in a retained read-only `[documentation]` buffer.
+The goto keys jump straight to a single result. Several results open a list.
+Type to filter it, move with the arrows or `Ctrl-n` / `Ctrl-p`, press `Enter`
+to open a result and `Esc` to close the list.
 
-**Goto and pickers.** One result moves the selection to it. Several open a
-picker. Every picker filters as you type, moves with the arrows or
-`Ctrl-n`/`Ctrl-p`, opens with Enter, and closes with Escape.
-
-**Undo.** A completion that needs an import applies both edits as one undo
-step, and so does a rename across a file. Everything typed between entering
-Insert mode and returning to Normal is one undo step too. Undo and redo keep
-the caret in the right place.
+A completion that adds an import is undone in one step, and so is a rename
+across a file.
 
 #### Completion
 
@@ -553,67 +231,186 @@ Three sources share one popup:
 | Source | Appears | Needs |
 | --- | --- | --- |
 | Language server | After one of the server's trigger characters, on `Ctrl-x`, or with `Space l c` | A server |
-| Path | When the text before the caret is a valid directory followed by part of a name | Nothing |
-| Word | When a typed prefix reaches `editor.word_completion_minimum` characters (3) | Nothing |
+| Path | When the text before the cursor is a directory followed by part of a name | Nothing |
+| Word | When you have typed `editor.word_completion_minimum` characters of a word (3) | Nothing |
 
 | Key | Effect |
 | --- | --- |
 | `Tab` | Accept |
-| `Escape` | Dismiss |
-| Enter | Always inserts a newline and dismisses the popup |
+| `Esc` | Dismiss |
+| `Enter` | Always inserts a newline and dismisses the popup |
 
-**Why Enter never accepts.** A popup can open on its own, after a trigger
-character or any three-character word prefix. Enter keeps its usual meaning, so
-you never accept a candidate by accident at the end of a line.
+`Enter` never accepts, because the popup can open on its own after any three
+letters. That way you never accept a word by accident at the end of a line.
+For word completion, and in an editable explorer, `Esc` closes the popup
+and returns to Normal mode in one press.
 
-**Escape** dismisses the popup and returns to Normal mode in one press for
-automatic word completion. It does the same in an editable explorer, where a
-row's `/` can open path completion by itself.
+With a language server, `Ctrl-x` includes the word already before the cursor.
+The popup stays active until you type a space or newline, accept, or dismiss
+it. Typing narrows the list. If nothing matches, the popup hides, and comes
+back when you press `Backspace`. Moving the cursor ends it.
 
-**Language-server completion:**
+Path completion works on any path, not only after `/`, and also when you edit
+an existing path. Relative paths work from the active file's directory
+and from the project root. Directories end in `/`, and accepting one offers
+what is inside. A large directory shows its first few hundred names, but
+typing narrows against all of them. The command palette completes paths the
+same way.
 
-- An explicit `Ctrl-x` includes the identifier already before the caret and
-  uses the server's `filterText` and `sortText` when present. It stays active
-  until space, newline, acceptance, or dismissal.
-- Typing punctuation does not hand the session to word or path completion. A
-  trigger character refreshes the candidates for the new context.
-- If the prefix has no matches, the popup hides without ending the session, so
-  Backspace can bring matches back. Backspace and Delete keep it going. Moving
-  the caret or another editing command ends it.
-- `Ctrl-x` replaces a word popup as soon as the request is sent.
+Word completion offers words from every open buffer in the workspace,
+including file names in open explorers. Words from the current buffer come
+first, the most frequent first. A word is letters and numbers. A hyphen
+between two letters stays inside, so `up-to-date` is one word. It works in
+files, the scratch buffer and the commit message. Turn it off, or change how
+many letters start it, with `editor.word_completion` and
+`editor.word_completion_minimum` in `Space o o`.
 
-**Path completion:**
+### Syntax highlighting
 
-- It opens on any keystroke that leaves a valid directory plus part of a name
-  before the caret, not only on `/`. Editing an existing path shows hints just
-  like typing a new one.
-- Relative paths work from both the active file's parent and the project root.
-  `dir/`, `files/`, `./files/`, and `../files/` work from whichever makes them
-  valid.
-- Directories keep a trailing `/`. Accepting one offers its children.
-- A large directory shows its first few hundred names, but typing more narrows
-  against the whole directory, so every existing name is reachable.
-- A path in progress takes over from word completion as soon as `/` is typed,
-  unless an explicit LSP session is active.
-- Command palette path arguments work the same way.
+Grammars are compiled into Runyte. Nothing is fetched from the network or
+loaded from a grammar directory.
 
-**Word completion** offers words from every open buffer in the workspace,
-including the one being edited.
+#### Language detection
 
-- Every open buffer contributes, including explorers, whose entries are file
-  names.
-- It appears in file buffers, the scratch buffer, and the commit message.
-- A word is Unicode letters and numbers. A hyphen stays inside only when it
-  joins characters on both sides, so `up-to-date` stays whole. Other
-  punctuation is a boundary and never included.
-- Words from the current buffer come first, ordered by how often they occur
-  there, then words from every other buffer in the same order. The word being
-  typed is never offered to complete itself.
-- A background index keeps the list, so a candidate can be one keystroke
-  stale, but typing never waits for it.
-- It never overrides `Ctrl-x` or a path in progress.
-- Turn it off, or change the trigger length, with `editor.word_completion`
-  and `editor.word_completion_minimum` in `Space o o`.
+Runyte checks, in this order: the exact file name, a known file name prefix,
+the extension (in any case), and the `#!` line. Most languages are detected
+by their usual extension. Some less obvious ones:
+
+| Language name | Detected files include |
+| --- | --- |
+| `bash` | `.bashrc`, `.bash_profile`; `sh`, `bash`, `ebuild`, `eclass` extensions; `sh`, `bash`, `dash` shebangs |
+| `cmake` | `CMakeLists.txt` |
+| `make` | `Makefile`, `makefile`, `GNUmakefile` |
+| `lua` | `lua` shebangs |
+| `dockerfile` | `Dockerfile`, `Containerfile`, their lowercase names, dot-suffixed variants such as `Dockerfile.dev`, and `.dockerfile` / `.containerfile` |
+| `kotlin` | `.kt`, `.kts` |
+| `jsonc` | `.jsonc`, `tsconfig.json`, `jsconfig.json`, `devcontainer.json`, and `.devcontainer.json` |
+| `xml` | `.xml`, `.svg`, `.xsd`, `.xsl`, `.xslt`, `.wsdl`, `.xaml`, `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.resx`, and `.plist` |
+| `hcl` | `.hcl`, `.tf`, and `.tfvars`, including `terragrunt.hcl` and `production.auto.tfvars` |
+| `ruby` | `.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`, `Guardfile`, `Vagrantfile`, `Brewfile`, `Podfile`, `Fastfile`, `Appfile`, `.irbrc`, and `.pryrc`; `ruby` and `jruby` shebangs |
+| `php` | `.php`, `.phtml`, `.php3`, `.php4`, `.php5`, `.php7`, `.php8`, and `.phps`; `php` shebangs |
+| `elixir` | `.ex` and `.exs`, including `mix.exs`, `config.exs`, and `.formatter.exs` |
+
+Terraform's `.tf.json` files stay JSON.
+
+#### Notes by language
+
+| Language | Notes |
+| --- | --- |
+| INI | Both `;` and `#` start a comment. `toggle-comments` inserts `;`. |
+| JSONC | JSON with `//` and `/* */` comments. `toggle-comments` inserts `//`, and does nothing in plain JSON. Configure its server under `lsp.jsonc`, because one under `lsp.json` doesn't attach to JSONC files. Only the file names in the detection table count as JSONC, so `.vscode/settings.json` and `tsconfig.base.json` stay JSON. A trailing comma still highlights, but some folds around it go missing. |
+| Dockerfile | Commands and `RUN` heredocs are highlighted as Bash, even when `SHELL` picks another shell. Markdown fences use `dockerfile`. |
+| Kotlin | Multi-dollar strings and guarded `when` branches work. Context receivers don't yet, so in `context(Logger) fun …` a function text object starts at `fun`. |
+| XML | Uses its own grammar, not the HTML one. |
+| HCL | Markdown fences can use `hcl` or `tf`. |
+| Ruby | Local variables are told apart from method calls. In `object = Object.new; def object.greet; end`, the receiver `object` can still be coloured as a function. |
+| PHP | Code inside `<?php` and `<?=` is highlighted, and so is the HTML around it, with its JavaScript and CSS. A heredoc whose label names a language, such as `SQL` or `JSON`, is highlighted in that language. PHP in a Markdown fence needs an opening `<?php`. |
+| Elixir | Highlights without an Elixir install. EEx and HEEx templates are not detected as Elixir, and no Elixir language server is set up. |
+
+Dockerfile, XML, HCL, Ruby, PHP and Elixir have no outline, folds, syntax
+indentation, or function, class and parameter text objects. Selecting by
+syntax tree still works.
+
+#### Large files
+
+In files over 128 KB, code embedded in another language, such as a fenced
+block in Markdown, is not highlighted. Markdown's inline formatting counts as
+embedded too. Above the limit, headings, lists and quotes keep their colours,
+but emphasis, links and inline code don't. There is no other size limit on
+highlighting.
+
+#### Background parsing
+
+Parsing runs in the background, so a big file opens at once in plain colours
+and the highlighting appears a moment later, without moving the cursor or the
+view. While you type, the old colours stay until the new parse is ready. If
+parsing fails, the file stays editable as plain text, and `:service-health`
+says why.
+
+Outline, folds, matching brackets, text objects and syntax selection need an
+up-to-date parse. Until it arrives, `Space x` commands and `mm` are dimmed and
+report `Syntax is still parsing`. Editing, search, saving and language
+servers don't wait.
+
+### Rendered Markdown
+
+Press `?` in a Markdown document to read it as a formatted page. `?` again
+returns to the source. `:render` (also `:markdown`) does the same.
+
+| Source | Rendered page |
+| --- | --- |
+| `**strong**` | **strong** (bold) |
+| `*emphasis*` | *emphasis* (italic) |
+| `~~struck~~` | crossed out |
+| `# Heading` | Heading without hashes. The first level is underlined with a rule |
+| `- item` | `•`, then `◦` and `▪` by depth |
+| `1. item` | Keeps its number |
+| `- [ ]` / `- [x]` | `☐` / `☑` |
+| `> quote` | Marked in the margin with `▌` |
+| `---` | A rule |
+| A table | Re-aligned around `│` |
+| A fenced code block | Indented, without fences |
+| `[text](url)` | The text followed by its destination, underlined |
+| YAML front matter | Kept without its `---` fences, in the dimmed colour |
+
+Anything else is shown as written.
+
+Switching keeps your place. The cursor lands on the same text in the other
+form. On the page, `g f` on a link opens its destination, and `Space e` opens
+the source's directory.
+
+The page is a read-only buffer next to the document. You can search, select,
+split and copy in it. It shows unsaved edits, and updates when you come back
+to it after editing. Closing the document closes its page too.
+
+Each pane remembers whether you left a document as a page or as source.
+Opening the document again by name shows it the same way. Opening it at a
+position, such as a search result, a diagnostic or a definition, always shows
+the source.
+
+The scratch buffer renders too while `editor.scratch_markdown` is on. Its page
+is called `[rendered scratch]`.
+
+Rendered pages wrap long lines by default. Set
+`editor.always_wrap_rendered_markdown: false` to follow `editor.soft_wrap`
+(`Space p s`) instead. Tables fit the pane's width, wrapping long cells inside
+their column. If the pane is too narrow, the table scrolls sideways. Copying
+from a table copies the cell text, without the lines and padding.
+
+Bold and underline work in every terminal, italic in most. Each style also has
+a theme colour, the `markup.*` entries in
+[Syntax colours](themes.md#syntax-colours), so the difference shows even where
+an attribute doesn't.
+
+### Document preview
+
+In the desktop window, `:preview` shows the selected text, or the whole buffer
+when nothing is selected, as a formatted document. Markdown gets proportional
+type, HTML and SVG are drawn as graphics, JSON is pretty-printed, and YAML
+and source code are highlighted. It includes unsaved edits. In the terminal edition it
+tells you it needs `--window`.
+
+The page uses your theme's colours. Set `editor.preview_theme_colors: false`
+to keep a plain light page. HTML and SVG keep their own look.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, `h` / `l`, arrow keys | Scroll |
+| `gg` / `ge` | Go to the top / bottom |
+| `+` / `-`, `z1` | Zoom in / out, reset |
+| `Ctrl` with the mouse wheel (`Cmd` on macOS) | Zoom |
+| Drag with the left button, then `y` or `Ctrl-Shift-c` | Select and copy text |
+| `Esc` or `q` | Return to the source |
+
+The preview is static. Links show where they point but don't navigate,
+scripts and network access are off, and local images must be inside the
+document's directory. A preview holds at most 1 MiB, so select a part of a
+larger file. Run `:preview` again to refresh it.
+
+Desktop packages include the preview. The Linux desktop archives need glibc
+2.39 or newer. See the [desktop packaging guide](../../contrib/packaging/README.md),
+or the [preview instructions](../../crates/runyte-preview/README.md) for a
+build from source and the preview's limits.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Git](git.md) · [Next: Workspaces and persistent sessions](workspaces-and-persistent-sessions.md)

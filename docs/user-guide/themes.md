@@ -1,28 +1,35 @@
 ## Themes
 
-Runyte starts in `base16`. Pick another built-in theme, or define your own
-in the configuration file.
+Runyte comes with about ninety themes, dark and light, and starts in
+`base16`. You can switch themes at any time, and you can write your own in
+the configuration file.
 
 ### Choosing a theme
+
+#### Try it
+
+1. Press `Space o t`. The theme list opens.
+2. Move up and down. Each theme is previewed as you land on it.
+3. Press `Tab` to show only dark themes, again for light themes, and again for
+   all of them. Type to filter.
+4. Press `Enter` to keep the theme, or `Esc` to go back to the one you had.
+
+The theme you choose is saved to `theme:` in the configuration file, so Runyte
+starts in it next time.
 
 | How | What it does |
 | --- | --- |
 | `:theme mocha` | Switch to a theme by name. |
-| `Space o t` or `:theme` | Open the theme list. Moving through it previews each theme. |
+| `Space o t` or `:theme` | Open the theme list. |
 | `theme` row in `Space o o` | The same list, from the settings page. |
-| `theme: mocha` in the file | Set the theme directly, then run `:config-reload`. |
-
-- A theme chosen in the editor is written to `theme:` in the configuration
-  file, so Runyte starts in it next time.
-- In the theme list, `Tab` narrows to dark themes, then light themes, then
-  back to all. The popup title names the group shown. Typing filters within
-  the group.
-- Dark and light are judged from each theme's background, so your own themes
-  are grouped the same way.
+| `theme: mocha` in the file | Set the theme in the file, then run `:config-reload`. |
 
 ```yaml
 theme: everforest-dark-medium
 ```
+
+Whether a theme counts as dark or light depends on its background, so your
+own themes are grouped the same way.
 
 ### Built-in themes
 
@@ -57,138 +64,72 @@ theme: everforest-dark-medium
 
 #### About the themes
 
-**`graphite-dark` and `graphite-light`** are fully monochromatic, inspired by
-runyte.com's grayscale redesign. Select either with `:theme graphite-dark` or
-`:theme graphite-light`.
+Most themes come from well-known editor palettes. A few are Runyte's own.
 
-- Dark uses charcoal surfaces and silver text; light uses soft silver surfaces
-  and graphite text. Keywords and calls stand out while comments and strings
-  recede, with a ladder of grays without pure black or white.
-- Primary selections are lighter than secondary selections in dark, and darker
-  in light. Modes, diagnostics, jump labels and Git changes also differ by
-  brightness; use their labels and gutter symbols to identify their meaning.
-- Unlike the other built-ins, Git and jump roles have no semantic hues.
-  The sixteen themed ANSI slots are gray too. Programs that explicitly request
-  RGB or extended terminal colours keep those colours.
+**`graphite-dark` and `graphite-light`** are fully grayscale, inspired by
+runyte.com's design. Keywords and calls stand out, comments and strings step
+back. Modes, diagnostics, jump labels and Git changes differ only in
+brightness, so read their labels and gutter symbols. The sixteen terminal
+colours are gray too, but a program that asks for exact RGB or 256-colour
+values still gets them.
 
-**`ocean-dark` and `ocean-light`** share one palette, based on a breaking wave.
-Deep water is the background, the wave's turquoise face is the accent, and the
-palette lightens toward foam and sky.
+**`ocean-dark` and `ocean-light`** share one palette, taken from a breaking
+wave: deep water for the background, the wave's turquoise for the accent,
+foam and sky for the light tones. Both are soft on purpose - text reads at
+8.6:1 against the background, the same as `terafox-soft`. Modes are turquoise
+Normal, coral Insert, apricot Select, indigo Command and orchid Replace.
 
-- Every role is the same hue at the same contrast in both variants.
-- Both are deliberately soft: text reads at 8.6:1 against the background
-  rather than 13:1, the step `terafox-soft` takes. Keywords and strings sit
-  just below ordinary text, and comments at 3.9:1.
-- They cannot soften further without text becoming hard to read on the shared
-  Git diff grounds.
-- Mode carets and status labels use turquoise Normal, coral Insert, apricot
-  Select, indigo Command, and orchid Replace. Insert and Select take their
-  red/orange pairing from `terafox`, adjusted for the ocean grounds.
-- The other warm colours are the error red (also used by one-key jump labels),
-  the warning amber, and the Git gutter and diff colours shared by the other
-  coloured built-in themes.
+**`ember-dark` and `ember-light`** are Runyte's branded pair: red on a
+neutral gray. Modes are green Normal, red Insert, pink Select, purple Replace
+and blue Command. They are the only built-in themes that set `command`, so
+command names in the palette are blue.
 
-**`ember-dark` and `ember-light`** are Runyte's branded pair, named for the
-red they carry on a neutral gray ground.
+**`dark` and `light`** are the neutral pair, a plain readable option for each
+kind of terminal.
 
-- Modes: green Normal, red Insert, pink Select, purple Replace, blue Command.
-- They are the only built-in themes that set `command`, so palette command
-  names are blue while the accent stays on borders and headings.
-- Selections differ by hue alone: a blue secondary against a pink primary
-  that matches the Select caret.
-- The dark theme takes its surface, text, and accent from runyte.com's
-  earlier red-accented design. The light theme uses darker forms of the same
-  hues on light gray.
+**`matrix`** is a green-phosphor theme: almost black with a green cast, and
+a ladder of greens. Blue is rare on purpose, so functions, directories and
+Command mode stand out. Only errors and one-key jump labels are red.
 
-**`dark` and `light`** are the neutral pair: no palette identity, just a
-legible option for each kind of terminal.
+**`neon`** looks like a heads-up game menu: a near-black ground, red for
+structure (borders, keywords, errors, the resting caret), cyan for what you
+act on (calls, directories, the Insert caret), and acid green for strings.
 
-**`matrix`** is a green-phosphor terminal theme.
+**Nightfox themes** use the palettes from
+[Nightfox](https://github.com/EdenEast/nightfox.nvim). `nordfox-warm` is
+`nordfox` with brighter dimmed text and warmer selections. `terafox-soft` is
+Runyte's own: `terafox` with text lowered from 13.1:1 to 8.6:1 contrast, for
+long reading without glare.
 
-- An almost-black ground with a green cast, a saturated code green for
-  keywords and the accent, and a ladder of greens for everything else.
-- Blue is rare on purpose, so blue things stand out. Azure is for functions,
-  directories and Command mode. Cyan is for types. Indigo is for the Replace
-  caret.
-- Ordinary selections are deep green. The primary selection is blue.
-- Only errors and one-key jump labels are red, apart from the Git gutter and
-  diff colours the coloured built-in themes share.
+**Zenbones themes** use the palettes from
+[Zenbones](https://github.com/zenbones-theme/zenbones.nvim), including their
+own selection colours. `nordbones-dark-soft` is Runyte's own: `nordbones-dark`
+with text lowered from 10.6:1 to 7:1 contrast. Zenbones' `randombones` is not
+included.
 
-**`neon`** is a near-black ground under a red frame and a cyan interior, shaped
-like a heads-up game menu.
-
-- Red draws structure: pane borders, keywords, tags, errors, and the resting
-  caret.
-- Cyan marks what you act on: calls, directories, and the Insert caret.
-- Acid green is kept for strings.
-- Text reads at 9.7:1, about as bright as `ocean-dark`. The ratio is higher
-  only because the ground is darker.
-- The red stays darker than the other colours. Lightening a saturated red to
-  match them turns it pink and loses the frame.
-- The primary selection is a darker version of the Select caret's acid green.
-  It stays at the yellow end of green, so it doesn't look like a Git "added"
-  line. Ordinary selections are blue. A deep red selection was rejected because
-  it looked like a deleted line.
-
-**Nightfox themes** use the canonical palettes from
-[Nightfox](https://github.com/EdenEast/nightfox.nvim).
-
-- `nordfox` is a cool Nord-derived dark theme.
-- `nordfox-warm` keeps that base with brighter dimmed text, pink secondary
-  selections, and yellow primary selections.
-- `terafox` uses deep blue-green backgrounds and warm accents.
-- `terafox-soft` is Runyte's own variant: `terafox` with text lowered from
-  13.1:1 to 8.6:1 contrast, for long reading without glare. Identifiers,
-  operators, and punctuation move by the same amount. Everything else is
-  unchanged.
-
-**`atom-one-light`** follows Atom's official
+**`atom-one-light`** follows Atom's
 [One Light UI](https://github.com/atom/one-light-ui) and
 [One Light syntax](https://github.com/atom/one-light-syntax) palettes.
-
 **`github-light`** follows projekt0n's
 [GitHub Theme for Neovim](https://github.com/projekt0n/github-nvim-theme).
+`github-dark` is GitHub's default dark palette, `#0d1117`.
 
-**Zenbones themes** use the palettes and generated highlight colours from
-[Zenbones](https://github.com/zenbones-theme/zenbones.nvim).
+**Imported themes** keep their upstream background, text, syntax and
+terminal colours. Runyte adds what upstream has no equivalent for: the
+primary selection, mode carets and jump labels. Where a selection, caret or
+notification colour would be hard to see, Runyte adjusts it until it stands
+out. A few keep upstream's quirks on purpose: `solarized-light` text is below
+4.5:1 even on white, `oxocarbon-*` put their blue in the terminal's red slot,
+and `oxocarbon-light` has comments darker than its text.
 
-- Its dynamic `randombones` selector is intentionally not a Runyte theme.
-- `nordbones-dark-soft` is Runyte's own variant: `nordbones-dark` with text
-  lowered from 10.6:1 to 7:1 contrast. Its background, accents, and
-  selections are unchanged.
-- These themes keep their upstream Visual and Search selection backgrounds.
-
-**Imported families** (Ayu, Doom, Dracula, Flexoki, Gruvbox Material, Iceberg,
-Kanagawa, Night Owl, Nord, Oxocarbon, PaperColor, Rosé Pine, Solarized,
-Synthwave, Tomorrow, and the newer Nightfox, GitHub, Gruvbox and Atom members)
-keep their upstream background, text and syntax colours, and their terminal
-colours where upstream publishes a table.
-
-- Runyte supplies what upstream has no equivalent for: the primary selection,
-  mode carets, and jump labels. Selection grounds are usually Runyte's own tints:
-  one that sits too close to the background, or that its text cannot be read on,
-  is replaced. Carets and notification colours that would be hard to see move
-  until they stand out.
-- `github-dark` is GitHub's default dark palette, `#0d1117`.
-- `solarized-light`'s text is deliberately below 4.5:1 even on white, so its
-  selections and comparison rows keep most of its own contrast instead.
-- `oxocarbon-*` keeps upstream's terminal table, which puts its blue in the ANSI
-  red slot. `oxocarbon-light` also keeps upstream's comment colour, which is
-  darker than its text.
-
-**Mode colours in most other built-in themes** are blue Normal, red Insert,
-neon green Replace, orange Select, and purple Command. The Command and Replace
-colours are Runyte's own rather than taken from an upstream palette.
-
-**Selections in most of Runyte's original themes** pair a cool secondary
-selection with a warm primary one.
-
-**Directories** are usually dark blue in the built-in light themes and a
-lighter palette blue in the dark ones.
+In most other built-in themes, modes are blue Normal, red Insert, neon green
+Replace, orange Select and purple Command. Runyte's original themes pair a
+cool secondary selection with a warm primary one. Directories are usually
+dark blue in light themes and a lighter blue in dark ones.
 
 ### Writing a custom theme
 
-Declare a theme under `themes`, then select it with `theme`:
+Define a theme under `themes`, then select it with `theme`:
 
 ```yaml
 theme: midnight
@@ -204,9 +145,14 @@ themes:
       string: "#a3be8c"
 ```
 
-Every field is optional. An omitted field either takes a fixed default or
-borrows another role's colour. The
-[theme colour reference](themes.md#theme-colour-reference) says which.
+Every field is optional. A field you leave out takes a fixed default or
+borrows another role's colour - the [theme colour
+reference](themes.md#theme-colour-reference) says which. A custom theme is
+listed, previewed and sorted into dark or light just like a built-in one.
+
+You can also keep each theme in its own file, `themes.d/<name>.yaml`, beside
+the configuration. See [Themes and key bindings in their own
+files](configuration.md#themes-and-key-bindings-in-their-own-files).
 
 A theme that sets most roles:
 
@@ -258,19 +204,14 @@ themes:
       string: "#a3be8c"
 ```
 
-A custom theme is listed, previewed, and sorted into dark or light exactly
-like a built-in one.
-
 ### Colour values
 
-A colour is either:
+A colour is either `#rrggbb` or one of the terminal colour names `black`,
+`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `grey` and
+`dark-grey`.
 
-- `#rrggbb`, or
-- a terminal colour name: `black`, `red`, `green`, `yellow`, `blue`,
-  `magenta`, `cyan`, `white`, `grey`, or `dark-grey`.
-
-Runyte stores every colour as exact RGB and adapts it to the terminal when
-drawing:
+Runyte keeps every colour as exact RGB and adapts it to your terminal when it
+draws:
 
 | Terminal advertises (`COLORTERM` or `TERM`) | Colours drawn |
 | --- | --- |
@@ -278,26 +219,25 @@ drawing:
 | 256 colours | Nearest xterm cube or grayscale entry |
 | Anything less | Nearest basic ANSI colour |
 
-- The same adaptation applies to programs running in terminal panes.
-- In 256 colours, pane and popup grounds that would land on the same entry are
-  nudged apart, so the layers stay distinct.
-- A persistent session host keeps the exact theme. Each attached client adapts
-  it to its own terminal, so attaching from a lower-colour terminal does not
-  change the workspace theme.
+The same applies to programs running in terminal panes. With 256 colours,
+pane and popup backgrounds that would land on the same entry are nudged
+apart, so you can still tell them apart. In a persistent session, each
+attached client adapts the theme to its own terminal, so attaching from a
+terminal with fewer colours does not change the workspace theme.
 
 ### Terminal ANSI colours
 
-Terminal panes, frozen review and terminal previews use the active theme's
-sixteen ANSI colours by default. Switching themes or toggling
-`editor.terminal_theme_colors` in `Space o o` recolours existing output
-immediately. Set it to `false` to use the outer terminal's palette instead.
-Only indices 0–15 are remapped. Indices 16–255 and explicit RGB retain the
-program's colours, subject to the client's colour depth.
+Terminal panes use the theme's sixteen ANSI colours, so a shell or `ls`
+matches the rest of the editor. Switching theme recolours output that is
+already on screen. To use your outer terminal's palette instead, turn off
+`editor.terminal_theme_colors` in `Space o o`. Only colours 0-15 are
+replaced. Colours 16-255 and exact RGB stay as the program asked, within your
+terminal's colour depth.
 
-Custom themes can override any of these slots under `terminal`:
-`black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and each
-name prefixed with `bright_`. Unknown names and invalid colours are errors.
-For example, inside a theme definition:
+A custom theme can set any of the sixteen under `terminal`: `black`, `red`,
+`green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and each name with a
+`bright_` prefix. Unknown names and invalid colours are errors. Inside a
+theme definition:
 
 ```yaml
 terminal:
@@ -305,39 +245,38 @@ terminal:
   bright_red: "#f08a92"
 ```
 
-Omitted normal slots use `muted`, `error`, `change_added`, `warning`,
-`directory`, `change_modified`, `accent`, and `foreground`, respectively.
-Omitted bright slots take those roles a further 12% toward white on dark
-grounds or black on light grounds. Derived colours are moved toward the higher-contrast
-black or white extreme to reach at least 3:1 on the theme ground. Explicit overrides are used exactly.
-An override of a normal slot does not change an omitted bright slot.
+#### What you get when you leave them out
 
-Bundled third-party themes start from their upstream terminal palettes.
-Atom One Light and Atom One Dark use their official syntax hues. Low-contrast entries are moved
-toward white or black to reach 3:1 on the theme background, including neutral
-slots upstream intended as backgrounds. Runyte's original themes derive their
-palettes from the roles above. Upstream hues are retained, while Runyte's
-shared Git roles remain unchanged. ANSI green and Git added marks need not
-have identical RGB values.
+The normal colours, in the order above, take `muted`, `error`, `change_added`,
+`warning`, `directory`, `change_modified`, `accent` and `foreground`. The
+bright colours take the same roles moved 12% toward white on a dark theme, or
+toward black on a light one. Derived colours are moved further toward black or
+white until they reach 3:1 contrast with the background. Colours you set are
+used exactly, and setting a normal colour does not change its bright partner.
 
-A `reset` background still uses the theme palette. Its actual ground is
-unknown, so contrast cannot be guaranteed; disable the setting to defer to
-the outer terminal's palette. Named colour and `reset` overrides retain their
-normal terminal-owned meaning. OSC 4 palette queries and setters are ignored.
+Bundled third-party themes start from their upstream terminal palettes, and
+low-contrast entries are moved toward white or black to reach 3:1. Runyte's
+own themes derive theirs from the roles above.
+
+A theme with a `reset` background still uses its palette, but Runyte cannot
+know the real background, so it cannot promise contrast. Turn the setting off
+in that case. Named colours and `reset` in a program's output keep their
+usual terminal meaning. Programs cannot read or change the palette with OSC 4.
 
 ### Theme colour reference
 
-"Default" is what an omitted field becomes in a custom theme: a fixed colour,
-or another role's colour.
+"Default" is what an omitted field becomes: a fixed colour, or another role's
+colour.
 
-- The fixed defaults are tuned for dark backgrounds. A light custom theme
-  should set `selection`, `change_*`, `diff_*`, and `jump_label_*` itself, as
-  well as the base colours.
-- Setting `warning`, `info`, `change_*`, or `diff_*` to `null` uses a fallback
-  instead of the fixed default: `warning` borrows `change_modified` and `info`
-  borrows `change_added` (then terminal yellow and green). `change_*` use the
-  terminal's green, magenta, and red. `diff_*` leave lines unfilled, so only
-  the gutter marks show the comparison.
+The fixed defaults suit dark backgrounds. A light custom theme should set
+`selection`, `change_*`, `diff_*` and `jump_label_*` itself, as well as the
+base colours.
+
+Setting `warning`, `info`, `change_*` or `diff_*` to `null` uses a fallback
+instead of the fixed default. `warning` borrows `change_modified`, and `info`
+borrows `change_added` (then terminal yellow and green). `change_*` use the
+terminal's green, magenta and red. `diff_*` leave lines unfilled, so only the
+gutter marks show the comparison.
 
 #### Base colours
 
@@ -349,25 +288,25 @@ or another role's colour.
 | `accent` | Pane and popup borders, headings | `#7cafc2` |
 | `command` | Command names in the command palette | `accent` |
 | `directory` | Directory entries in explorers (files use `foreground`) | `accent` |
-| `whitespace` | The `·`, `→`, and `¬` markers | A dim step off `background`; `muted` if `background` is `reset` |
+| `whitespace` | The `·`, `→`, and `¬` markers | A dim step off `background`, or `muted` if `background` is `reset` |
 
 #### Mode carets
 
-Each colours the primary caret and the status line's mode label in its mode.
+Each one colours the primary caret and the status line's mode label in its
+mode.
 
 | Role | Mode | Default |
 | --- | --- | --- |
 | `cursor_normal` | Normal | `accent` |
 | `cursor_insert` | Insert | `error` |
-| `cursor_replace` | Replace | Saturated neon green, darker on light grounds; neon magenta if another mode colour is green |
+| `cursor_replace` | Replace | Saturated neon green, darker on light grounds. Neon magenta if another mode colour is green. |
 | `cursor_select` | Select | `warning` |
 | `cursor_command` | Command | `info` |
 | `cursor_secondary` | Secondary carets in a multi-selection | `foreground` |
 
-- The primary caret keeps its mode colour in a multi-selection, or the pending
-  replacement colour.
-- If the terminal draws `cursor_secondary` the same as a primary caret,
-  Runyte picks another available colour.
+The primary caret keeps its mode colour in a multi-selection. If your
+terminal would draw `cursor_secondary` the same as the primary caret, Runyte
+picks another colour.
 
 #### Selections and matches
 
@@ -378,31 +317,28 @@ Each colours the primary caret and the status line's mode label in its mode.
 | `fuzzy_match_secondary` | Individual characters of a scattered fuzzy match | `selection` |
 | `fuzzy_match_primary` | A contiguous fuzzy match | `selection_primary` |
 
-The fuzzy-match defaults make `Space s` matches use the same two colours as
-selections.
+By default, `Space s` matches use the same two colours as selections.
 
 #### Git and comparisons
 
 | Role | Colours | Default |
 | --- | --- | --- |
-| `change_added` | Git gutter mark; added lines in a diff buffer; count columns in the changed-file list | `#8ddb8c` |
+| `change_added` | Git gutter mark, added lines in a diff buffer, and count columns in the changed-file list | `#8ddb8c` |
 | `change_modified` | Git gutter mark | `#d2a8ff` |
-| `change_removed` | Git gutter mark; removed lines in a diff buffer; count columns in the changed-file list | `#ff7b72` |
+| `change_removed` | Git gutter mark, removed lines in a diff buffer, and count columns in the changed-file list | `#ff7b72` |
 | `diff_added` | Line background, side-by-side comparison | `#185435` |
 | `diff_removed` | Line background, side-by-side comparison | `#642830` |
 | `diff_changed` | Line background, side-by-side comparison | `#51316f` |
 
-- `change_*` are strong mark colours. `diff_*` are background tints, dark
-  enough on dark themes and light enough on light themes to keep text
-  readable.
-- Every built-in theme uses high-contrast green, purple, and red for these, so
-  a meaning keeps its hue everywhere. `atom-one-dark` and `solarized-dark` tint
-  rows of their own, because their text cannot be read on every shared row
-  background.
+`change_*` are strong mark colours. `diff_*` are background tints, dark on
+dark themes and light on light ones, so text stays readable. Every built-in
+theme uses the same high-contrast green, purple and red here, so a change
+looks the same everywhere. `atom-one-dark` and `solarized-dark` use their own
+row tints, because their text cannot be read on the shared ones.
 
 #### Destination types
 
-These colour the TYPE column of the Navigator, the buffer list, and the
+These colour the TYPE column of the Navigator, the buffer list and the
 terminal list.
 
 | Role | Type | Default |
@@ -441,16 +377,16 @@ These colour the `gw` (goto-word) labels.
 | `jump_label_secondary` | Second character of a two-key label | `#4ab7c6` |
 | `jump_text_muted` | Ordinary text in the active pane while labels are shown, and every pane while a command prompt is open | `muted` |
 
-- Built-in themes use one neon-cyan hue for both two-key characters. The
-  second is darker on dark backgrounds and lighter on light ones.
-- The Zenbones light themes use a darker pair. The mid-gray `seoulbones-dark`
-  and `zenburned-dark` use a brighter pair.
-- `light` and `paper` use lighter jump-only grays for `jump_text_muted`.
-- Dimming during command prompts covers `:` and the search, rename, and other
-  text-entry prompts. Pending keys such as `g` and `Space` change nothing.
-  Carets keep their mode colours, and the prompt and its completion list are
-  never dimmed. Turn
-  it off with `editor.command_mode_dim: false`.
+Built-in themes use one neon-cyan hue for both characters of a two-key
+label, with the second darker on dark backgrounds and lighter on light ones.
+The Zenbones light themes use a darker pair, and the mid-gray
+`seoulbones-dark` and `zenburned-dark` a brighter one. `light` and `paper` use
+lighter grays for `jump_text_muted`.
+
+Text is also dimmed while a prompt is open - `:`, search, rename and other
+prompts where you type - but not while a key such as `g` or `Space` waits for
+the next one. Carets keep their colours, and the prompt and its completion
+list are never dimmed. To turn this off, set `editor.command_mode_dim: false`.
 
 The look of `gw` is inspired by
 [`smoka7/hop.nvim`](https://github.com/smoka7/hop.nvim). Runyte's
@@ -474,26 +410,21 @@ themes:
       markup.heading: "#88c0d0"
 ```
 
-**Code scopes:** `attribute`, `comment`, `constant`, `constructor`,
-`function`, `keyword`, `label`, `namespace`, `number`, `operator`, `property`,
-`punctuation`, `string`, `tag`, `type`, and `variable`.
+| Kind | Scopes |
+| --- | --- |
+| Code | `attribute`, `comment`, `constant`, `constructor`, `function`, `keyword`, `label`, `namespace`, `number`, `operator`, `property`, `punctuation`, `string`, `tag`, `type`, `variable` |
+| Markdown | `markup.heading`, `markup.bold`, `markup.italic`, `markup.link.text`, `markup.link.url`, `markup.list`, `markup.quote`, `markup.raw`, `markup.strikethrough` |
+| Diagnostics | `diagnostic.error`, `diagnostic.warning` |
 
-**Markdown scopes:** `markup.heading`, `markup.bold`, `markup.italic`,
-`markup.link.text`, `markup.link.url`, `markup.list`, `markup.quote`,
-`markup.raw`, and `markup.strikethrough`.
+A scope you leave out uses `foreground`, except the two diagnostic scopes,
+which use `error` and `warning`. An unknown scope name is a configuration
+error. A tree-sitter capture uses the longest scope that starts it, so
+`keyword.control.return` takes the `keyword` colour. Built-in themes colour
+every Markdown scope.
 
-**Diagnostic scopes:** `diagnostic.error` and `diagnostic.warning`.
-
-- An omitted scope uses the theme's `foreground`, except `diagnostic.error`
-  and `diagnostic.warning`, which use `error` and `warning`.
-- An unknown scope name is a configuration error, not silently ignored.
-- Tree-sitter captures use the longest scope that prefixes them, so
-  `keyword.control.return` takes the `keyword` colour.
-- Built-in themes colour every Markdown scope.
-
-Some Markdown scopes also carry a text attribute, in rendered pages and in
-source alike. The attribute belongs to the scope, not the theme; a theme only
-picks the colour.
+Some Markdown scopes also carry a text style, in rendered pages and in the
+source alike. The style belongs to the scope, so a theme only picks the
+colour:
 
 | Scope | Attribute |
 | --- | --- |
@@ -504,17 +435,16 @@ picks the colour.
 
 ### Derived colours
 
-Some colours are computed from the theme, so every theme, custom or built-in,
-gets them:
+A few colours are computed from the theme, so every theme gets them:
 
-- **Inactive panes** use a ground halfway between `background` and the popup
-  ground.
-- **Popups** (pickers, choice lists, the command palette, action menus, key
-  hints, and language-server popups) use a ground one small step off
-  `background`: lighter on dark themes, darker on light ones. The step is
-  small enough that both still read as the same colour.
-- A theme whose `background` is `reset` leaves the ground to the terminal.
-  That cannot be stepped off, so its popups keep the same background.
+- **Popups** - pickers, choice lists, the command palette, action menus, key
+  hints and language-server popups - use a background one small step off
+  `background`: lighter on dark themes, darker on light ones.
+- **Inactive panes** use a background halfway between `background` and the
+  popup background.
+- A theme whose `background` is `reset` leaves the background to the
+  terminal. Runyte cannot step off a colour it doesn't know, so popups keep the
+  same background.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)
+[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Custom key bindings](custom-key-bindings.md)

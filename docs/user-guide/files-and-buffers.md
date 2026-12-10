@@ -1,415 +1,99 @@
 ## Files and buffers
 
+When you open a file, Runyte reads it into a **buffer** and shows the buffer
+in a pane. A buffer stays open when no pane shows it, so you can switch away
+and come back without losing unsaved edits or undo history. Buffers without a
+file, such as a scratch buffer, work the same way.
+
+To find files, press `Space f`. The **Finder** searches file names and
+contents across the whole workspace, and also your open buffers and
+terminals.
+
+Runyte also has its own file manager. Press `Space e` and the directory opens
+as an ordinary buffer. Rename a file by editing its name, delete it by
+deleting the line, then save. Runyte shows you what it is about to do and asks
+before it touches the disk. If you prefer a sidebar, `Space d t` shows a
+**directory tree** on the left.
+
+![The Runyte Finder searching file contents for "task", with a list of matching lines and a preview of the selected match.](https://runyte.com/images/screenshots/workspace-search.webp)
+
+#### Try it
+
+1. Press `Space f`, type a few letters of a file name, and press `Enter`.
+2. Press `Space f` again and press `Tab`. Now you are searching file contents.
+   Type a word, move to a match and press `Enter` to jump there.
+3. Press `Space e`. The file's directory opens, with the file selected.
+4. Add a new line with `o`, type `notes.md` and press `Esc`.
+5. Type `:w` and press `Enter`. Runyte lists the change (one new file). Press
+   `Enter` again to apply it.
+6. Move to `notes.md` and press `Enter` to open it.
+7. Press `Space b b` to see your open buffers, and `Enter` to go back to one.
+
 ### File and buffer keys
 
 | Key | Action |
 | --- | --- |
-| `Space f` or `Space / f` | Open the Finder over files, buffers, and terminals by name or content; `Tab` switches modes and `Ctrl-t` toggles preview |
-| `Space / a` | The same Finder over every file, ignore files not consulted |
-| `Space / p` | The same unfiltered Finder rooted at a typed path, inside the workspace or outside it |
-| `Tab f` in a directory | The same Finder rooted at the directory the explorer shows (`:directory-open-finder`) |
-| `:file-picker-directory` | Fuzzy-find a file or directory below the active file/explorer directory |
-| `:fuzzy-grep-directory` | Fuzzy-search contents below the active file/explorer directory |
-| `Space / /` | Search the workspace with a regular expression; see [Search](key-bindings.md#search) |
-| `g f` | Open the selected path or web link, or the complete target under the cursor; relative files are matched beside the active file/explorer and at the project root |
-| `Space e` | Open the active buffer's directory as an editable explorer; from a file, select that file |
-| `Space E` | Open the working directory (controlled by `:cd`) as an editable explorer |
-| `Space d t` / `Space d d` | Toggle the directory tree / reveal the active file in it |
-| `Space b b` | Open the buffer list; Enter visits, `Ctrl-t` toggles the preview and `Tab` shows valid actions |
-| `Space b c` | Close the active buffer safely (`:close`, `:c`) without changing the pane layout |
-| `Space b d` | Compare a fresh immutable disk revision with the active file buffer (`:diff-disk`) |
-| `Space b n` | Open a new scratch buffer in the current pane (`:buffer-new`, `:new`) |
-| `Space r` | Reload the active text file or refresh the active explorer or supported Git list |
-| `Space c y` / `Space c p` / `Space c P` | System clipboard yank / replace the selection, or paste after a bare caret / paste before |
-| `?` in a Markdown document or the scratchpad | Render it as formatted text, or return from that page to the source (`:render`) |
-| `Ctrl-s`, `:write`, or `:save` | Save |
+| `Space f` (`Space / f`) | Open the Finder over files, buffers and terminals |
+| `Space / a` | The Finder over every file, ignore files not used |
+| `Space / p` | The Finder over every file below a path you type |
+| `Space / /` | Search the workspace with a regular expression (see [Search](key-bindings.md#search)) |
+| `g f` | Open the file path or web link under the cursor |
+| `Space e` | Open the active file's directory, with the file selected |
+| `Space E` | Open the working directory (set with `:cd`) |
+| `Space d t` / `Space d d` | Toggle the directory tree / show the active file in it |
+| `Space b b` | List open buffers |
+| `Space b n` | Open a new scratch buffer (`:new`, `:buffer-new`) |
+| `Space b c` | Close the buffer, keeping the pane (`:close`, `:c`) |
+| `Space b d` | Compare the buffer with the file on disk (`:diff-disk`) |
+| `Space r` | Reload the file from disk, or refresh a directory or Git list |
+| `Ctrl-s` (`:write`, `:w`) | Save |
+| `Space c y` / `Space c p` / `Space c P` | Copy to / paste after / paste before from the system clipboard |
+| `?` in Markdown or the scratchpad | Show it as a formatted page, or go back to the source (`:render`) |
 
-Explorer keys are listed under [Explorer keys](files-and-buffers.md#explorer-keys), and tree keys
-under [Directory tree sidebar](files-and-buffers.md#directory-tree-sidebar).
-
-### Opening files and links
-
-`g f` opens what is under the cursor, or exactly what is selected.
-
-| Target | Opens |
-| --- | --- |
-| `https://…`, `http://…`, `www.…` | The default browser. `www.` addresses use HTTPS. |
-| A file path | The file in the editor. Relative paths are matched beside the active file or explorer and at the project root. Several matches open a picker. |
-| A Markdown link or image label | Its destination, including paths in angle brackets, in the source and in rendered `?` pages |
-| A link to `#heading` or `file.md#heading` | That heading |
-
-**Inferring the target** with a bare caret:
-
-- Surrounding Markdown wrappers and trailing prose punctuation are left out.
-  A path at the end of a sentence ignores trailing punctuation when the
-  literal name does not exist.
-- An inferred target stays within one buffer line.
-- An explicit selection is used exactly.
-
-**In terminal review** (`g f` in NORMAL/review mode):
-
-- It reads the frozen review text, and resolves relative paths against the
-  terminal's latest validated directory (or its launch directory) and the
-  project root.
-- Opening a file leaves the terminal process running. Opening a link keeps the
-  terminal view in place.
-- A bare caret anywhere on a web link follows the whole URL across rows joined
-  by the terminal's automatic wrapping.
-- An explicit newline ends a link, unless a program such as Codex or Claude
-  Code broke the link inside indented text. The link continues onto the next
-  row if that row is indented to the same text column and the link's row
-  reaches the right edge of its block. A link ending before that edge, or a row
-  starting at the left edge, is never joined.
-- Resizing the live terminal clears wrap information. An already captured
-  review keeps its original links.
-
-**Opening by command:** `:open <path>` (aliases `:e`, `:edit`) opens a file or
-directory in the active pane. See [Commands](commands.md#commands) for path
-completion.
-
-### Desktop edition
-
-Build the desktop edition with `cargo build -p runyte-desktop`.
-Launch `target/debug/runyte-desktop --window` in a workspace, or add `--editor` to work
-outside one. All existing editor keys and configured keymaps are dispatched by
-the same registry. The interface remains the editor's cell grid, without menus
-or toolbars. Window resizing changes the pane geometry and PTY dimensions.
-In standalone mode the window close button requests `:qa`, preserving
-unsaved-buffer and running-terminal refusal. In `--window --mux` it detaches,
-leaving all editor state and terminal sessions in the host.
-
-If the host cannot keep up and the bounded input queue fills, the window shows
-“Some input was lost. Click to dismiss.” The notice remains until clicked.
-Consecutive queued drags are merged into the latest position. Keys, clicks and
-paste keep their order.
-
-For the Runyte application icon on Wayland, register the desktop entry with
-`python3 contrib/packaging/package.py linux --binary target/debug/runyte-desktop` before
-opening a new window. X11 also receives an icon directly. A macOS `.app`
-packaging helper and the platform limitations are described in the
-[native desktop integration guide](../../contrib/packaging/README.md).
-
-PNG, JPEG, GIF, WebP, BMP, and PDF files open as read-only media in the
-destination pane. This works from `:open`, the explorer, the directory tree,
-and startup filenames. Other binary types keep the external-program prompt.
-Media never becomes an editable source file or a save target. Ordinary pane,
-buffer, jump, and close commands remain available. Titles identify PDFs with
-`[pdf]` and images with `[image]`. Images initially fit the pane while
-preserving aspect ratio. Zoom, pan, and selection belong to each pane, so split
-views of the same file can differ.
-
-Animated GIF and WebP images play automatically while visible, using their
-frame delays and loop counts. A finite animation stops on its last frame.
-Selecting a region pauses that pane on the displayed frame. `y` / `Ctrl-c`
-copies from that frame. Clearing the selection resumes playback. Split panes
-have independent playback and selection state. Hidden previews and minimized
-windows don't run animations. Restoring a preview continues without replaying
-missed frames. There are no separate pause, step, or restart bindings.
-
-Frame delays below 20 ms use 100 ms to prevent continuous redraws. Decoding is
-limited to 1024 frames and 32 MiB of retained raster data per animation, after
-reduction to 2048 pixels per axis. An animation exceeding either limit shows a
-clear error in its pane. For example, two 2048×2048 RGBA frames fill the 32 MiB
-budget. Animated WebP EXIF metadata is limited to 64 KiB. Single-frame files
-remain still images.
-
-PDFs have a read-only **page buffer** with one row per page. Once the displayed
-page is at fit size and has no selection, Escape reveals this buffer at the
-current page. Use normal editor motions, counts, or buffer search (`s` or `/`)
-to choose a row, then Enter displays that page. Moving the cursor in the page
-buffer does not display pages until Enter. `42gg` goes to page 42. `gg` and
-`ge`/`G` go to the first and last pages. Escape or `q` from the page buffer
-opens the source directory with the PDF selected. In Select mode, either key
-first clears the selection and returns to Normal mode.
-
-Images have no page buffer: leaving their preview opens the source directory.
-Escape first dismisses a pending overlay or key sequence. On zoomed-in media,
-the next press returns to fit size and keeps the selection. Later presses clear
-the selection and then leave the media view. This fit-then-clear order applies
-to images and PDFs alike. `Space e` goes to the source directory from either
-media type and selects the source file, as it does from a rendered Markdown
-document. `Space E` still opens the editor's working directory.
-
-In a PDF or image preview, `q` performs the same fit, clear-selection, and
-leave-preview action as Escape, in both Normal and Select mode. Overlays
-and pending key sequences keep their own bindings.
-
-| Input in a media pane | Action |
-| --- | --- |
-| `+` / `=` / `-` | Zoom in / out |
-| `z f` / `z 1` | Fit pane / actual raster pixels |
-| `z h`, `z j`, `z k`, `z l` | Pan left, down, up, right |
-| `h` / `l` | Pan horizontally |
-| `j` / `k`, vertical arrows, counts | In Normal mode, pan a zoomed PDF vertically; change pages at fit size. Images always pan. |
-| `Ctrl-f` / `Ctrl-d` / `Ctrl-n` / PageDown | Next PDF page at any zoom |
-| `Ctrl-b` / `Ctrl-u` / `Ctrl-p` / PageUp | Previous PDF page at any zoom |
-| `42gg` / `gg` / `ge` or `G` | Go directly to PDF page 42 / first page / last page |
-| `z z` | Center the media |
-| `v`, then `h/j/k/l` or arrows | Extend a PDF word/line selection or an image-region corner; `v` again stops extending |
-| `%` | Select all page text, or the whole image when there is no text |
-| `y` / `Ctrl-c` | Copy selected PDF text or selected image region to the system clipboard |
-| Escape | Dismiss overlay or pending keys; then fit → clear selection → PDF page buffer → explorer. Images go directly from cleared selection to explorer. |
-| Wheel / Shift-wheel | Pan vertically / horizontally; at fit size, vertical PDF scrolling changes pages |
-| Ctrl-wheel (Cmd-wheel on macOS) | Zoom around the pointer |
-| Middle-drag or right-drag | Pan |
-| Alt-left-drag | Move the pane using the pane drop outline |
-| Shift-Alt-left-drag | Extend the pane into neighbouring panes |
-| Left-drag on PDF text | Select words in reading order |
-| Left-drag on an image | Pan; double-click toggles fit / 2× fit |
-| Shift-left-drag | Select a rectangular image region, including on PDFs |
-
-Other keys that act on text are refused in a media pane with a message. That
-covers word and character motions, search, registers, selection and text-object
-commands, and editing. Pane, file, picker, session and jump-list keys keep
-working. `Space ?` and the key-hint popup list only the keys that work in the
-pane. The same is true in the focused directory tree and in a terminal pane.
-
-There is no separate PDF page picker or `g p` binding. The paragraph commands
-`goto-next-paragraph` and `goto-previous-paragraph` have no default keys, but
-you can bind them. `g p` and `g P` do not move between text paragraphs.
-
-Scanned PDFs without embedded text use rectangular selection. The desktop
-edition does not do OCR. Copying a region exports the base page or image,
-including alpha, and leaves the source file alone. PDF zoom does not increase
-the resolution of copied regions. PDF text selection uses Hayro glyph geometry
-and content-stream order. If glyphs lack Unicode mappings or usable geometry,
-extraction independently falls back to Poppler's `pdftotext`. If both fail, the
-page remains viewable and region selection stays available. Complex layout
-reading order is heuristic. This is not a full document-layout analysis.
-
-Prompts and key hints stay readable on top of the image or PDF. Opening them
-does not expose internal image placeholder rows or enter the PDF page buffer.
-
-PDF support includes Hayro 0.8, run in a disposable helper process of the same
-executable. Each page or refinement request automatically falls back to
-separately installed Poppler tools when Hayro fails or reports unsupported
-content. If both fail, the pane reports both errors. Hayro supports embedded
-fonts and its standard Latin substitutes, including recognized nonstandard font
-names. It does not use system fonts. Substitution can change glyph shapes and
-spacing. Other unavailable fonts require Poppler.
-
-Encrypted PDFs with an empty user password can open. Entering a PDF password is
-not supported. Rendering runs on one background worker and reports failures
-inside the pane.
-
-Only regular files open, up to 128 MiB. Decoded images can be up to 8192 pixels
-per axis and 64 MiB. PDFs can have up to 10,000 pages. Images are reduced to at
-most 2048 pixels per axis.
-
-PDF pages initially render at 1600 pixels on their longest axis. When that is
-insufficient for the current zoom or display pixel density, the visible region
-is rendered again in the background. The base page remains visible while
-sharper text and vector graphics load. Each refinement is limited to 4096
-pixels per axis and about eight million pixels. Very large or dense displays
-may need more detail than that.
-
-Eight base page/image results and eight visible-region refinements are cached
-separately using least-recently-used eviction. The base cache is also bounded
-to 256 MiB, enough for eight animations at their individual limit. GPU images
-no longer displayed by any pane are released. Zooming, panning, resizing, or
-leaving a pane cancels refinements that are no longer needed by any visible
-pane. After a PDF page loads, up to two pages on either side are loaded in the
-background. Requested pages take priority and interrupt speculative rendering.
-First loads and jumps beyond the warmed pages can still show a loading message.
-PDF subprocesses have a 15-second limit per invocation and are killed and
-reaped during cancellation. Hayro additionally has a 1 GiB address-space budget
-(on macOS, above the executable's initial mappings), a 15-second CPU limit, and
-bounded RGBA output. Its normal path uses no raster temporary files. Poppler
-fallback keeps its temporary PNG/XHTML files and existing limits.
-
-On Linux/macOS, `runyte --window --mux` creates or attaches to the same
-persistent sessions as `runyte --mux`. Only one interactive frontend attaches
-at a time. `:detach` closes the window and keeps the session. `:quit` from the
-last pane and `:quit-all` stop a clean session and reuse the window for the
-previously visited running session. If none is available, the window closes.
-Unsaved edits and live terminal children still refuse a stop. Session
-navigation uses the same `Space Space`, `Space 1`–`Space 9`, `Shift-Left` /
-`Shift-Right`, and `Ctrl-w a` bindings in either frontend.
-
-Media panes survive frontend handoff. A terminal client keeps their `[pdf]` or
-`[image]` title and shows
-`Media viewing needs the Runyte window: use the desktop edition with --window`
-in the body. Escape and `Space e` still reach the source directory. Opening a
-binary while the terminal client is attached uses the external-program prompt.
-A window attachment opens supported media in panes, with decoding and PDF
-rasterization performed by the window process.
-
-The window client needs the desktop edition. Either edition can serve the
-persistent host or attach as a terminal client. Every client, host, and
-integrated `runyte --wait` must use the same Runyte version. A protocol
-mismatch is refused at the handshake. Integrated Claude Code and Codex `Ctrl-g`
-edits work through this persistent host and survive detach and frontend
-handoff.
-
-The native window supports `ide`, `editor`, and `mux` modes. Host and lifecycle
-modes are CLI operations. The desktop window is not available on Windows. The
-window embeds JetBrainsMono Nerd Font in Medium, Medium Italic, Bold, and Bold
-Italic. Set `editor.font_size` in `Space o o` (8–48 logical pixels, default
-15). Each window reads the saved size when it opens, including when reattaching
-to a persistent session. Reopen the window after saving the setting. Ctrl-plus
-(also Ctrl-equals) and Ctrl-minus adjust the current window by one pixel
-without writing the configuration. Text, pointer targeting, panes and terminal
-dimensions scale together. No system font installation is required.
-
-Ctrl-Shift-c copies the editor selection, terminal review selection, or
-selected media to the system clipboard. Ctrl-Shift-v pastes clipboard text as
-literal input into Insert/Replace mode, a prompt, or an integrated terminal,
-like a terminal emulator's paste shortcut. Normal mode keeps ordinary modal
-paste commands (`Space c p` or Ctrl-v). Ctrl-c remains terminal child input.
-Native builds handle `Space c y`, Ctrl-v and the other system clipboard
-commands themselves. You don't need external clipboard helpers. The window's
-font and literal-paste shortcuts are listed in contextual help. You can't remap
-them with editor key bindings.
-
-On macOS, Cmd-c also copies, and Cmd-v also pastes literal clipboard text.
-Ctrl-Shift-c/v remain available. The Command modifier is displayed as `Cmd` in
-macOS help and key hints. Configuration accepts both `Cmd-c` and `Super-c` for
-the same key (and likewise for other Command keys), on every platform. Other
-Command shortcuts are left unchanged.
-
-Search within PDF page contents is not implemented. Image zoom and scanned PDF
-content remain limited by their source resolution. PDF text and vector graphics
-are rendered at the view resolution within the visible-region budget described
-above. PDF rendering uses a bundled Rust helper, with separately installed
-Poppler as fallback. There is no file watcher, so a change appears the next
-time a frame is drawn.
-
-macOS, Wayland, IME composition, and touchpad pinch gestures still need
-hands-on testing. Ctrl-wheel zoom is supported. Native pinch gestures are not
-available in this GPUI release.
-
-### Opening binary files
-
-A file whose bytes contain a NUL, or do not decode as UTF-8, is binary.
-Opening one asks which program should have it instead of loading it as text.
-
-| Key | Effect |
-| --- | --- |
-| Up / Down | Choose an offered program |
-| Enter | Open the file with it |
-| Tab on a remembered choice | Delete it, or make it the default selection |
-| Esc | Leave the file alone |
-
-- **Offered programs.** The prompt first selects the desktop's preferred
-  application: `xdg-open` on Linux, `open` on macOS, **System default** on
-  Windows. Recent explicit choices follow, most recent first, and the most
-  recent seeds the prompt.
-- **Typing a program.** Type a name on `PATH` or an absolute path. Explicit
-  choices are remembered.
-- **How it runs.** The program starts detached, with no terminal of its own.
-  Viewers and GUI applications work, but a terminal program can't take over the
-  screen.
-- **Detection.** An initial 8 KB probe avoids reading an obvious binary twice.
-  The final read still validates the whole file before it becomes a buffer.
-- **Where choices are kept.** Runyte's platform cache directory:
-  `$XDG_CACHE_HOME/runyte`, else `~/.cache/runyte` on Linux or
-  `~/Library/Caches/runyte` on macOS. Without an explicit `XDG_CACHE_HOME` on
-  Unix, `~` comes from the operating-system account, not `$HOME`. A privileged
-  launcher can't put cache files in another account's home.
-
-#### Opening binary files on Windows
-
-- Applications open in the background while editing stays responsive.
-- An explicit program is remembered only after Windows accepts its launch.
-- A launch still unresolved after five seconds reports that uncertainty and is
-  not retried. Acceptance does not prove the application displayed the file.
-- Viewers can stay open after Runyte exits, subject to restrictions imposed by
-  the process that started Runyte.
-- An explicit program uses native executable lookup and argument quoting.
-  Quote paths with spaces: `"C:\Program Files\Viewer\viewer.exe" --fit`. The
-  file is passed as one final argument.
-- Shell operators are literal arguments, and script wrappers are not found as
-  native programs.
-- The system-default handler needs an ordinary path shorter than 260 UTF-16
-  units. A viewer you choose yourself may support longer paths.
-- Opening from network shares is not part of the validated support.
-
-### Saving and closing
-
-| Command | Effect |
-| --- | --- |
-| `Ctrl-s`, `:write`, `:w`, `:save` | Save the active buffer |
-| `:write <path>` | Save as `<path>` |
-| `:write!` (`:w!`, `:save!`) | Save, replacing an existing file or one that changed on disk |
-| `:close[!]` or `:c[!]`, `Space b c` | Close the active buffer in place; `!` explicitly discards unsaved text; terminals are refused |
-| `:write-buffer-close` (`:wbc`) | Save and close the buffer in place |
-| `:window-close` or `:wc` | Close the active pane, but refuse the last pane |
-| `:quit[!]` or `:q[!]` | Close the active pane and its uniquely displayed buffer; from the last pane, exit ide mode or stop the persistent session and return to a previous running session, with unsaved-change protection. Floating panes, shown or hidden, do not count: the last docked pane is the last pane |
-| `:quit-all[!]` or `:qa[!]` | Exit ide mode or stop the persistent session and return to a previous running session regardless of pane count, with unsaved-change protection; never terminate terminals |
-| `:quit-all!!` or `:qa!!` | Discard unsaved buffers, terminate this workspace’s terminal processes, and quit or stop its persistent session; return to a previous running session when available |
-| `:quit-here[!]` or `:qh[!]` | Quit and let the shell wrapper change to the active explorer/file directory |
-| `:write-quit` (`:wq`) | Save, then close the pane or quit from the last one |
-
-- Closing a buffer keeps every pane. Each pane that showed it returns to its
-  own most recently used live buffer, or a scratch buffer when none remains.
-- Quitting in mux mode is described under
-  [Quitting and detaching](workspaces-and-persistent-sessions.md#quitting-and-detaching).
-- Only `:quit-all!!` (`:qa!!`) ends terminals as part of quitting. See
-  [Managing terminal sessions](terminals.md#managing-terminal-sessions).
-
-#### Line endings
-
-A line feed (LF) always ends a row. The file decides what a carriage return
-(CR) directly before one is:
-
-| Most rows end in | The file is read as | A CR directly before LF is |
-| --- | --- | --- |
-| CRLF | CRLF | Part of the line ending |
-| LF, or as many of each | LF | A character the cursor can stand on and edits can delete |
-
-- A file is read this way when it is opened and again when it is reloaded.
-  Editing in between does not change it.
-- A new buffer, or a file of one row, is decided by the first line break put
-  in it.
-- New rows get the file's ending. Saving writes every other row back with the
-  ending it had.
-- A CR that is a character is drawn as `^M`, whether or not whitespace markers
-  are on. Finder and list previews leave it out.
-- Pasting a register, the system clipboard, or text from the terminal writes
-  its line breaks with the buffer's ending. A CR elsewhere in the text is kept.
-- If a CRLF file has a row that ends in LF alone, deleting the text between a
-  CR and that LF makes the two one line ending.
-- Read-only Git patches always read CRLF as a line ending.
+Two more commands search below the active file's or directory's location:
+`:file-picker-directory` finds a file or directory by name, and
+`:fuzzy-grep-directory` searches file contents.
 
 ### The Finder
 
-`Space f` opens the Finder: one ranked list of files below the project root,
-open buffers, and terminal sessions. In [editor mode](workspaces-and-persistent-sessions.md#editor-mode) it
-covers the active file's or explorer's directory instead, and names it in the
-title.
+`Space f` opens the Finder: one ranked list of the files below the project
+root, your open buffers and your terminal sessions. In the
+[`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode) it covers the
+active file's directory instead, and its title says which.
 
-| Mode | Matches | Enter |
+| Mode | Matches | `Enter` |
 | --- | --- | --- |
-| Name (default) | Names and paths | Opens the file for editing, a directory in the explorer, or the buffer or terminal |
-| Content (`Tab`) | Lines in files, in-memory buffers (including pathless ones), and terminal scrollback plus the current screen | Opens the location; for a terminal, enters review at the matched row |
+| Names (default) | File names and paths, buffer names, terminal names | Opens the file, the directory, the buffer or the terminal |
+| Contents (`Tab`) | Lines in files, in buffers (also unsaved ones), and in terminal output | Opens that line; for a terminal, opens review at that row |
 
-`Tab` switches modes without clearing the query. `:fuzzy-grep` opens content
-mode directly. `:fuzzy-grep-directory` is a separate, files-only content search
-rooted at the active file's or explorer's directory.
+`Tab` switches modes and keeps what you typed. `:fuzzy-grep` opens the
+Finder straight in content mode.
 
 #### Finder keys
 
 | Key | Action |
 | --- | --- |
-| Up / Down, `Ctrl-p` / `Ctrl-n`, paging, Home / End | Move |
-| `Tab` | Switch name / content mode |
+| `Up` / `Down`, `Ctrl-p` / `Ctrl-n`, `PageUp` / `PageDown`, `Home` / `End` | Move |
+| `Tab` | Switch between names and contents |
 | `Shift-Tab` | Select the previous row |
-| `Ctrl-t` | Toggle the preview |
-| Enter | Open the selected result |
-| `Ctrl-s` / `Ctrl-v` | Open a file result in a horizontal / vertical split (files only) |
-| Escape or `Ctrl-c` | Close |
-| `Space` with an empty query | Close |
-| Backspace / Delete and prompt control keys | Edit the query |
+| `Ctrl-t` | Show or hide the preview |
+| `Enter` | Open the selected result |
+| `Ctrl-s` / `Ctrl-v` | Open a file in a horizontal / vertical split |
+| `Esc` or `Ctrl-c` | Close |
+| `Space` with nothing typed | Close |
 
-- `q`, `j`, `k`, and other printable letters are query text, not commands.
-- After a query has begun, `Space` separates terms. Every filterable list
-  follows this rule. A report has no filter, so it always closes on `Space`.
-- In other pickers (directory-scoped and fuzzy-content), `Tab` keeps moving to
-  the next row and `Shift-Tab` selects the previous one.
-- `Space b b` and `Space t t` remain the place for Save, Discard, Close,
-  Rename, and other actions. The Finder only opens things.
+Every letter you type is part of the query, `q`, `j` and `k` included. Once
+you have typed something, `Space` separates search terms. This is true of
+every list you can filter. The Finder only opens things: to save, close or
+rename, use `Space b b` or `Space t t`.
+
+In the other pickers (`:file-picker-directory` and `:fuzzy-grep-directory`),
+`Tab` and `Shift-Tab` move to the next and previous row.
 
 #### Writing a query
+
+The Finder matches loosely: the letters you type must appear in order, but
+not next to each other.
 
 | Query | Finds |
 | --- | --- |
@@ -420,99 +104,118 @@ rooted at the active file's or explorer's directory.
 | `term build` | Terminals first, then anything else matching `build` |
 | `Readme` | Case-sensitive, because of the capital |
 
-- **Subsequence.** A term matches when its characters appear in order.
-  Exact basenames, basename prefixes, consecutive characters, and
-  path-component boundaries rank highest.
-- **Spaces** split the query into terms, which must appear in the typed order.
-  Each term is as loose as a lone word, so `ab cd` accepts exactly what `abcd`
-  does. What changes is ranking: distance between terms is free, while the
-  same distance inside one term is a gap that lowers the score. Typing words
-  apart says you expect them apart.
-- **Highlighting.** Terms that match a contiguous span are emphasized as a
-  direct match. A term that had to spread out is shown in the secondary colour.
-- **Smart case.** One capital anywhere makes every term case-sensitive. Both
-  pickers and fuzzy grep use this rule.
-- **Type hints.** `file`, `terminal`, `term`, and `buffer` move that kind
-  first without hiding other matches.
+- Exact file names, the start of a name, letters in a row, and matches at the
+  start of a path part rank highest.
+- Spaces split the query into terms that must appear in the order typed. `ab
+  cd` finds the same things as `abcd`, but ranks results with the two parts
+  apart higher.
+- One capital letter anywhere makes the whole query case-sensitive.
+- `file`, `terminal`, `term` and `buffer` as a term put that kind of result
+  first, without hiding the others.
+- A term that matches as one piece is highlighted in the main match colour. A
+  term spread out over the name is highlighted in a softer colour.
 
-**What name mode searches:**
-
-- Files: absolute, project-relative, `~/`-relative, and basename spellings of
-  their paths.
-- Buffers: their structural name and path. A file that is open appears once, as
-  the live buffer. Unsaved text and names win over disk.
-- Terminals: assigned name, child title, launch program, number, current
-  reported directory, and initial directory.
+Files match by their absolute path, their path in the project, their `~/`
+path and their name. An open file appears once, as its buffer. Terminals match
+by name, title, program, number and directory.
 
 #### Previews
 
-`Ctrl-t` toggles the preview without changing the mode or query.
-
-- A text file: its first 64 KiB, even when the file is larger.
-- A directory: a one-level listing of its files and subdirectories.
-- A buffer: its in-memory text.
-- A terminal: the live screen in name mode, or a static numbered snippet around
-  the matching row in content mode.
-- A content match: surrounding lines filling the preview's height, resized
-  with the overlay, keeping the matching line visible. Up to 512 context lines
-  are kept, and the matching line shows its real line number.
-- A direct content match uses the primary match colour. That means a single
-  word on a contiguous span, or every term of a multi-word query on its own
-  span. A match with a gap inside a term fills its individual characters with
-  the secondary colour.
+`Ctrl-t` shows or hides the preview. It shows the start of a file (up to 64
+KiB), a directory's entries, a buffer's text, or a terminal's live screen. For
+a content match, it shows the lines around the match with real line numbers.
 
 #### What is scanned
 
-- Regular files and directories, found natively: no `git`, `find`, `fd`, or
-  external fuzzy finder.
-- Nested `.gitignore` and `.ignore` rules apply, including ancestor rules when
-  `:file-picker-directory` starts below the project root.
-- Symlinks are never followed. `.git`, `.runyte`, and the configured workspace
-  state directory are never scanned.
-- `editor.show_hidden_files` applies.
-- Content mode reads non-empty UTF-8 lines of ignore-aware files, shows
-  `path:line`, and skips files larger than 4 MiB. Unsaved buffers replace their
-  disk contents. Buffers with no path and terminal output are searched
-  directly.
+The Finder walks the project itself. It doesn't use `git`, `find`, `fd` or an
+external fuzzy finder.
 
-**Content search runs inside the scan.** Editing the query restarts the walk,
-which keeps only matching lines.
+- `.gitignore` and `.ignore` rules apply, including those in parent
+  directories.
+- Symbolic links are never followed. `.git`, `.runyte` and the workspace
+  state directory are never searched.
+- Dotfiles follow `editor.show_hidden_files`.
+- Content mode skips files over 4 MiB. Unsaved buffers are searched instead
+  of their files on disk.
 
-- The 50,000-candidate limit keeps ranking fast. It limits matches, not how
-  much of the project is read, so a match is found wherever it is.
-- Typing more after a complete scan narrows what is already loaded.
-- `result limit reached` in the title means more than 50,000 matches. Type a
-  longer query. On a 150,000-line project only a single-character query reaches
-  it.
-
-**Responsiveness.** Typing never waits for discovery, ranking, sorting,
-resource matching, or previews. The prompt updates on the next frame and a
-progress label stays until the rows match the query. Rows from the previous
-query may stay visible briefly so the overlay doesn't flash empty. You can't
-open them until the new ranking arrives. Results for older queries are
-discarded.
+Results stop at 50,000 matches. The title then says `result limit reached`.
+Type a longer query to narrow it down. Typing never waits for the search: the
+list catches up as soon as it can.
 
 #### Wider scopes
 
-| Finder | Ignore rules | Root | Title |
+| Finder | Ignore rules | Searches | Title |
 | --- | --- | --- | --- |
-| `Space f` | Applied | Project root | (none) |
-| `Space / a` | Off | Project root | `all files` |
-| `Space / p` | Off | A typed path, inside the workspace or not | `all files in <path>` |
-| `Tab f` in an explorer | Applied | The explorer's directory | That root's path, when below or outside the project root |
+| `Space f` | Used | The project | (none) |
+| `Space / a` | Not used | The project | `all files` |
+| `Space / p` | Not used | A path you type, inside the workspace or not | `all files in <path>` |
+| `Tab f` in a directory | Used | That directory | The path, if it isn't the project root |
 
-- With ignore rules off, build output, vendored trees, and generated code are
-  reachable. Every other exclusion (`.git`, `.runyte`, the state directory,
-  symlinks, `editor.show_hidden_files`) still applies.
-- `Space / p` completes the path as you type: `~` expands, a relative path
-  resolves against the working directory, and `Tab` accepts the selected row.
-  Enter also accepts a row while the typed text is not an existing entry, and
-  opens the Finder once it is.
-- An explorer inside the project keeps the ignore rules from the project root
-  down. One elsewhere reads ignore files from its own directory down. Dotfiles
-  follow `editor.show_hidden_files`.
-- The scope and title survive the `Tab` into content mode, so an ignored
-  file's lines are searchable too.
+Without ignore rules you can reach build output, vendored code and generated
+files. Every other exclusion still applies. `Space / p` completes the path as
+you type: `~` works, a relative path starts at the working directory, and
+`Tab` takes the selected suggestion. `Tab` into content mode keeps the scope.
+
+### Opening files and links
+
+`g f` opens what is under the cursor, or exactly what you selected.
+
+| Target | Opens |
+| --- | --- |
+| `https://…`, `http://…`, `www.…` | Your web browser (`www.` uses HTTPS) |
+| A file path | The file. Relative paths are looked up beside the active file and at the project root. Several matches open a picker |
+| A Markdown link or image | Its destination, in the source or on a rendered page |
+| A link to `#heading` or `file.md#heading` | That heading |
+
+Without a selection, `g f` leaves out Markdown punctuation around the path,
+and a full stop or comma at the end of a sentence. It never reads past the end
+of the line. To open a path from a terminal, see
+[Review mode](terminals.md#review-mode).
+
+`:open <path>` (`:e`, `:edit`) opens a file or directory in the active pane.
+See [Commands](commands.md#commands) for path completion.
+
+### Saving and closing
+
+| Command | Effect |
+| --- | --- |
+| `Ctrl-s`, `:write`, `:w`, `:save` | Save |
+| `:write <path>` | Save as `<path>` |
+| `:write!` (`:w!`, `:save!`) | Save even if the file exists or changed on disk |
+| `:close` (`:c`), `Space b c` | Close the buffer, keeping the pane; `:c!` throws away unsaved changes |
+| `:write-buffer-close` (`:wbc`) | Save and close the buffer |
+| `:window-close` (`:wc`) | Close the pane, but not the last one |
+| `:quit` (`:q`) | Close the pane and its buffer if no other pane shows it; in the last pane, quit |
+| `:write-quit` (`:wq`) | Save, then close the pane or quit |
+| `:quit-all` (`:qa`) | Quit, however many panes are open |
+| `:quit-all!!` (`:qa!!`) | Throw away unsaved changes, end this workspace's terminals, and quit |
+| `:quit-here` (`:qh`) | Quit, and let the shell wrapper change to the active directory |
+
+Closing a buffer keeps every pane. A pane that showed it goes back to the
+buffer it showed before, or to a scratch buffer.
+
+Quitting refuses while there are unsaved changes, and `!` overrides that
+(`:q!`, `:qa!`). Quitting also refuses while a terminal is running. Only
+`:qa!!` ends terminals (see
+[Managing terminal sessions](terminals.md#managing-terminal-sessions)).
+Floating panes don't count as panes for `:q`: the last docked pane is the
+last pane. In `mux`, quitting stops the persistent session and takes you
+back to the one you used before, if any (see
+[Quitting and detaching](workspaces-and-persistent-sessions.md#quitting-and-detaching)).
+
+#### Line endings
+
+Runyte keeps each file's line endings. A file where most lines end in CRLF is
+read as a CRLF file. Anything else is read as an LF file. This is decided
+when the file is opened or reloaded. A new buffer, or a file with one line,
+takes the ending of the first line break typed into it.
+
+- New lines get the file's ending. Other lines are saved with the ending they
+  had.
+- In an LF file, a stray CR before a line break is an ordinary character. It
+  is drawn as `^M`, and you can move onto it and delete it.
+- Pasted text, from a register, the clipboard or a terminal, gets the
+  buffer's line endings.
 
 ### Buffer list
 
@@ -521,54 +224,33 @@ discarded.
 
 | Key | Action |
 | --- | --- |
-| Enter | Visit the buffer, focusing a pane already showing it |
-| `Ctrl-t` | Toggle a bounded preview of its in-memory text |
-| `Tab` | Actions, starting with **Bring into active pane** |
+| `Enter` | Go to the buffer, in the pane already showing it if there is one |
+| `Ctrl-t` | Show or hide a preview |
+| `Delete` (`Fn-Delete` on macOS) | Close the buffer, after asking |
+| `Tab` | More actions |
 
-**Delete** (`Fn-Delete` on macOS) opens a confirmation for the selected buffer.
-Cancel is selected initially. Unsaved buffers offer **Save and close** and
-**Discard changes and close**. Untitled text asks for a path; a failed save keeps
-the buffer open. Discard closes the buffer without deleting its file. Changes to
-the captured buffer invalidate the confirmation. Directory proposals and commit
-messages offer discard and close; saving those uses their existing filesystem or
-Git workflow. Backspace edits the filter;
-clearing the entire filter has no default shortcut. These keys are
-[configurable](custom-key-bindings.md).
+The `Tab` actions are:
 
-**Tab actions:**
+| Action | Does |
+| --- | --- |
+| Bring into active pane | Show the buffer here |
+| Save / Discard changes | For a modified file; Discard asks you to press `Enter` once more |
+| Close | For a buffer without unsaved changes |
+| Close hidden buffers | Close every buffer that no pane shows and that has no unsaved changes, even if the list is filtered |
 
-- **Bring into active pane** shows the buffer here instead of focusing another
-  pane.
-- **Close hidden buffers** closes clean buffers not visible in any pane,
-  keeping unsaved edits and pending saves. It applies to the whole workspace
-  even when the list is filtered.
-- A modified file offers **Save** and **Discard changes**. Discard asks for a
-  separate Enter.
-- **Close** appears only once a buffer is clean, never discards edits, and
-  redirects every pane that shared the buffer.
-- Explorer buffers offer only **Bring into active pane** and **Close hidden
-  buffers**. Filesystem changes happen only by editing an explorer and
-  confirming its `:write` plan.
+`Delete` on a buffer with unsaved changes offers Save and close or Discard
+changes and close, with Cancel selected. Discarding never deletes the file.
 
-**Retention of special buffers.** The eight most recently active clean
-generated and special buffers, explorers included, are kept after their last
-pane moves away. Activating a ninth retires the least recently used detached
-one.
-
-- This keeps `Ctrl-o`/`Ctrl-i` and `Alt-o`/`Alt-i` useful without letting
-  `Space b b` or the Finder accumulate stale views.
-- A dirty special buffer stays open until saved or discarded.
-- A rendered Markdown page is not counted and stays while its document is open.
-  It closes with the document.
-- An empty, clean scratch buffer retires as soon as its last pane leaves,
-  unless a pane is reading its rendered page. Written scratch text is an
-  ordinary buffer.
+Runyte keeps the eight most recent generated buffers (directories, Git lists
+and so on) after you leave them, so `Ctrl-o` and `Ctrl-i` can take you back.
+Older ones close by themselves. An empty scratch buffer closes as soon as no
+pane shows it.
 
 ### Directory buffers
 
-Open a directory with `runyte <directory>`, `:open <directory>`, `Space e`, or
-`Space E`. It becomes an editable buffer: one relative path per line, with `/`
-after directories.
+Open a directory with `Space e`, `Space E`, `:open <directory>`, or
+`runyte <directory>`. It becomes an editable buffer, one entry per line, with
+`/` after directories. It works like a file manager such as oil.nvim.
 
 ```text
 docs/
@@ -579,169 +261,116 @@ README.md
 
 #### Editing entries
 
-Edit the listing with ordinary modal editing and multiple selections:
+Edit the listing like any text, with all the usual keys and multiple
+selections:
 
-| Edit | Filesystem change |
+| Edit | Change on disk |
 | --- | --- |
 | Change a name | Rename |
 | Delete a line | Delete |
 | Add a line | Create a file |
 | Add a line ending in `/` | Create a directory |
-| Add `docs/roadmap.md` | Create a file inside an existing subdirectory |
+| Add `docs/roadmap.md` | Create a file inside an existing directory |
 | Change a path | Move |
 | `x` then `y`, go to the destination, `p` | Copy |
 | `x` then `d`, go to the destination, `p` | Move (cut) |
 
-- **Copy and cut** work after navigating in the same pane or across split
-  panes. The register keeps the filesystem identity, so pasted entries keep
-  their contents and directories are copied or moved recursively.
-- **A pasted cut** is applied by writing the destination explorer. Writing the
-  source first is refused, because that would delete the move's source.
-- **Copying within one directory:** rename the pasted row before writing.
-- **Nothing happens until you write.** See [Applying changes](files-and-buffers.md#applying-changes).
+Nothing happens on disk until you save with `:w`.
 
-The directory `p` binding runs `directory-paste` then enters Normal. The action
-stages copy/move entries after each head row, or uses ordinary per-range paste
-for a text-only register, and preserves mode. `P` keeps the shared
-`paste-before-or-replace`, which stages the entries before each head row.
-Configured `paste-after-or-replace` refuses directory entry payloads; use
-`directory-paste` for those payloads. Clipboard text carries no entry identity.
+Copy and cut work across directories and across panes. Pasted entries keep
+their contents, and directories are copied or moved with everything in them.
+After a cut, save the destination directory, not the source. To copy within
+one directory, rename the pasted line before you save.
 
-**Rows that are not changes:**
+Whitespace at the end of a line, and blank lines, are ignored. A directory
+can't be moved inside itself. A directory holding a name the listing can't
+show faithfully (ending in a space, with a control character, or not valid
+UTF-8) won't open as a listing.
 
-- Trailing whitespace and whitespace-only rows are ignored. Writing a listing
-  with only those edits refreshes it to the canonical view.
-- Some names can't be told apart from the row syntax: names ending in
-  whitespace, containing a control character, or not valid UTF-8. A directory
-  holding one refuses to open as a listing. New rows are held to the same rule
-  before a confirmation opens.
-- A directory cannot be moved below itself: editing `dir/` into `dir/child`
-  is rejected by `:w` before any confirmation.
+For custom bindings: directory `p` runs `directory-paste`, and `P` runs
+`paste-before-or-replace`, both of which paste copied entries.
+`paste-after-or-replace` refuses them. Text from the system clipboard is only
+text, never entries.
 
 #### Applying changes
 
-`:w` or `:write` opens a plan listing every create, rename, move, copy, and
-delete.
+`:w` opens a plan that lists every create, rename, move, copy and delete.
 
 | Key | Effect |
 | --- | --- |
-| Enter | Apply, sending deletions to the operating-system trash |
-| `P` | Apply with permanent deletion |
-| Escape | Cancel |
-| Arrows, paging, Home, End | Scroll the plan |
+| `Enter` | Apply, sending deleted files to the trash |
+| `P` | Apply, deleting files permanently |
+| `Esc` | Cancel |
+| Arrows, `PageUp` / `PageDown`, `Home`, `End` | Scroll the plan |
 
-The confirmation shows each reviewed operation and the total. Holding Enter or
-`P` down does not apply the plan: press the key again. In some terminals the
-first repeat [counts as a press](configuration.md#held-key-speed) and does.
+Holding `Enter` or `P` down doesn't apply the plan: press it again. In some
+terminals the first repeat [counts as a press](configuration.md#held-key-speed).
 
-**Before applying**, the whole plan is rejected if:
+The whole plan is refused if the directory, or anything the plan moves,
+copies or deletes, changed on disk since you opened it. A move or copy never
+overwrites a file that appeared in the meantime.
 
-- the directory's visible entries changed on disk since it was opened;
-- an entry the plan moves, copies, or deletes changed;
-- anything changed below a directory the plan moves, copies, or deletes
-  (their complete trees are recorded when the plan is prepared).
+If an operation fails halfway, an error names it and everything already done.
+Note that a plan is not all or nothing: the operations before the failure,
+deletions included, stay done.
 
-Activity inside an unaffected child directory does not stale the explorer.
-
-**While applying:**
-
-- On Linux, macOS, and Windows, a move, rename, or copy refuses to overwrite
-  an entry that appeared after the plan was checked.
-- Creation and rollback need an empty destination name, even when the
-  competing entry is a dangling symlink.
-- A filesystem without exclusive rename is refused for operations that need it.
-  Runyte never falls back to an overwriting rename.
-- If an operation fails midway, an ERROR notification names it and every
-  operation already applied.
-
-**After applying:**
-
-- Other affected clean explorers refresh, and open files follow confirmed
-  renames and moves.
-- Affected explorers with unsaved edits are kept, with a warning.
-- Deleted open paths are reported as stale, not silently redirected.
-- The explorer that applied the plan keeps its edited row order, so a renamed
-  or new entry stays where you wrote it. Entering it again later restores the
-  sorted listing.
-
-**What is not guaranteed.** These checks prevent destination collisions. They
-do not make a plan atomic.
-
-- Earlier operations, including confirmed deletions, may already have
-  completed when a later one fails.
-- Concurrent replacement of a parent or source entry, changes during
-  recursive operations, and native trash path races are outside these
-  guarantees.
+After applying, other directory buffers and open files follow the renames and
+moves. Open files that were deleted are marked `[STALE]`. The directory you
+saved keeps your order of lines until you open it again.
 
 #### Recovering from a failed plan
 
-If rollback finds that an original name was recreated meanwhile, both entries
-are kept.
+If a failed move can't put an entry back because the original name has been
+taken in the meantime, Runyte keeps both. The error gives the original path and
+where the entry is now, inside a `.runyte-move-…` directory. A failed copy can
+leave a `.runyte-copy-…` directory in the same way. The notification history
+keeps these details.
 
-- The ERROR notification gives the original path and the absolute location of
-  the retained original inside a `.runyte-move-…` staging directory. Failed
-  copy cleanup can likewise leave a `.runyte-copy-…` directory, also named in
-  the notification.
-- The notification buffer keeps these details after the interaction line
-  moves on, within the notification history and size limits.
-- Staging directories can hold the only remaining copy of a file. Runyte does
-  not delete them on exit or when another plan runs.
-- Inspect both entries before restoring the retained one to a free name, and
-  refresh the explorer before preparing another plan.
+These directories can hold the only copy of a file, so Runyte never deletes
+them. Look at both entries, move the kept one to a free name, and refresh the
+directory before you make another plan.
 
 #### Explorer keys
 
 | Key | Action |
 | --- | --- |
-| Enter | Open the selected file or directory (the only key that opens; `e` stays the word-end motion) |
-| `-` or Backspace | Open the parent directory and select the child just left |
-| `r` or `Space r` | Refresh the listing |
+| `Enter` | Open the file or directory (the only key that opens; `e` is still a motion) |
+| `-` or `Backspace` | Go to the parent directory, with the one you left selected |
+| `r` or `Space r` | Refresh |
 | `.` | Show or hide dotfiles |
-| `?` | Toggle read-only permissions, owner, group, size, and modification-time columns |
-| `x y` / `x d`, then `p` | Copy / cut selected entries, then paste in the destination explorer |
-| `:w` or `:write` | Review a filesystem plan before applying edits |
-| `Tab` | Actions, including the ones below and the three display settings |
-| `Tab t` | Open a terminal in this pane, starting in the shown directory |
-| `Tab f` | Open the Finder rooted at the shown directory (`:directory-open-finder`) |
-| `Tab e` | Open the shown directory in the system file manager (`:directory-open-system`) |
-| `Tab c` | Change to this directory's workspace, making one if there is none (see [Changing workspace](workspaces-and-persistent-sessions.md#changing-workspace)) |
+| `?` | Show or hide details: permissions, owner, group, size, date |
+| `x y` / `x d`, then `p` | Copy / cut, then paste |
+| `:w` | Review and apply your changes |
+| `Tab` | Actions, including the ones below and the display settings |
+| `Tab t` | Open a terminal in this directory, in this pane |
+| `Tab f` | Open the Finder in this directory (`:directory-open-finder`) |
+| `Tab e` | Open this directory in the system file manager (`:directory-open-system`) |
+| `Tab c` | Change to this directory's workspace (see [Changing workspace](workspaces-and-persistent-sessions.md#changing-workspace)) |
 | `Tab s` | Open a persistent session here (see [Session and destination navigation](workspaces-and-persistent-sessions.md#session-and-destination-navigation)) |
 
-`Tab t`, `Tab f`, and `Tab e` use the directory the explorer shows, not the row
-under the cursor.
-
-- **`Tab t`** keeps the explorer behind the terminal, with any unsaved edits.
-- **`Tab e`** uses `xdg-open` on Linux and `open` on macOS. Unapplied edits
-  stay in Runyte. The file manager sees the directory as it is on disk.
+`Tab t`, `Tab f` and `Tab e` use the directory shown, not the line under the
+cursor. `Tab t` keeps the directory buffer, with any unsaved edits, behind the
+terminal. `Tab e` uses `xdg-open` on Linux and `open` on macOS, and the file
+manager sees the directory as it is on disk.
 
 #### Display settings
 
-| Setting | Toggle | Effect |
+| Setting | Key | Effect |
 | --- | --- | --- |
-| `editor.show_hidden_files` | `.` | List dotfiles or leave them out |
-| `editor.explorer_details` | `?` | Show detail columns before each entry |
-| `editor.explorer_sort` | (`Tab`) | The order rows appear in |
+| `editor.show_hidden_files` | `.` | Show dotfiles |
+| `editor.explorer_details` | `?` | Show detail columns before each name |
+| `editor.explorer_sort` | (`Tab`) | Sort order |
 
-- `Tab` offers all three. They are ordinary settings, so you can also find them
-  in `Space o o`. A choice here is written to `config.yaml`, so a listing stays
-  the way you set it next session.
-- A change re-reads every clean explorer, not only the active pane.
-- If the value can't be saved, it still applies to this session and the status
-  line says so. This happens when no configuration file was loaded, or when it
-  uses a construct Runyte won't patch.
-- An explorer with unsaved edits refuses a change to dotfiles or order,
-  because re-reading would discard them. Details only prefix existing rows, so
-  `?` keeps working.
+A change is saved to `config.yaml`, so a directory looks the same next time.
+You can also change these in `Space o o`. If the configuration can't be
+saved, the change still applies for this session and the status line says so.
+A directory with unsaved edits refuses a change to dotfiles or order, because
+reading it again would throw the edits away.
 
-**Details columns** show permissions, owner, group, human-readable size, and
-modification time.
+The details columns are for reading only: the name is the only text you can
+edit. Dates from other years show the year instead of the time.
 
-- They are presentation only. The file name stays the only editable text.
-- Entries from other years show the year instead of the time.
-- In a narrow pane, horizontal scrolling moves through the details first, then
-  the file name, so no column is permanently clipped.
-
-**Sort orders.** Directories always come first.
+`editor.explorer_sort` takes these values. Directories always come first.
 
 | Value | Order |
 | --- | --- |
@@ -749,257 +378,158 @@ modification time.
 | `modified` / `modified_descending` | Oldest / newest first |
 | `size` / `size_descending` | Smallest / largest first |
 
-A directory's own size describes how its entries are stored, not how much it
-holds, so a size order leaves directories in name order. Entries with equal
-keys keep name order, so nothing shifts between redraws.
+When sorting by size, directories stay in name order.
 
-**Hidden entries and plans.** A listing without its dotfiles is planned without
-them. An entry it never showed isn't deleted for being absent, and isn't
-reported when it appears. A new name that collides with a hidden one still
-stops the plan.
+When dotfiles are hidden, a plan leaves them alone: a file you can't see is never deleted for being absent. A new name that
+clashes with a hidden one still stops the plan.
 
-**Symlinks** are listed under their own name, followed by a muted
-`→ target` hint showing exactly what the link stores.
-
-- The hint is not buffer text: it cannot be selected, edited, or written.
-  Every hint in a listing starts in the same column.
-- Enter opens what the link points at, so you edit the file Git and the
-  language server know about. A broken link says so.
-- Rename, copy, cut, and delete act on the link itself.
+Symbolic links show their name, then a muted `→ target`. The target is not
+part of the text. `Enter` opens what the link points to. Rename, copy, cut and
+delete act on the link itself.
 
 #### Navigating and splitting
 
-- **One explorer per pane.** Each pane browses with one explorer, retargeted
-  as it walks. `Space b b` lists one directory buffer per pane, labelled
-  `[explorer] dirname` with its project-relative path (`.` for the project
-  root).
-- **Remembered rows.** A directory comes back on the row you left. Going to
-  the parent with `-` or Backspace selects the child just left, so Enter
-  returns to it. If that child is hidden by the dotfile filter, the parent's
-  remembered row stays selected.
-- **Unsaved edits.** Retargeting discards the listing, so refreshing or
-  navigating away from unsaved edits asks first.
-- **Splitting an explorer** works like splitting a file: the new pane shows
-  the same listing on the same row. Navigate it elsewhere and it gets an
-  explorer of its own, which is how copy and cut across two explorers work.
-- **Closing an explorer** retires its buffer and keeps every pane. Each pane
-  returns to its most recently used live buffer, then any live buffer, or a
-  scratch buffer. `:c` refuses unapplied edits; `:c!` drops the plan without
-  touching the filesystem.
+Each pane has one directory buffer that follows you as you move around, and a
+directory comes back on the line you left. `Space b b` shows it as
+`[explorer] dirname`. Moving to another directory with unsaved edits asks
+first, because the edits would be lost.
+
+Splitting a directory pane shows the same listing in both. Move one of them
+elsewhere and it gets its own buffer, which is how you copy and cut between
+two directories side by side.
+
+Closing a directory buffer keeps the pane, which goes back to the buffer it
+showed before. `:c` refuses unsaved edits, and `:c!` drops them without
+touching the disk.
 
 #### Changes made outside Runyte
 
-An explorer is watched like an ordinary file. When another process adds,
-removes, or renames an entry directly in its directory, every pane showing it
-gains `[STALE]`.
-
-- The listing is left alone: rows, selections, unsaved renames, and undo
-  history survive, since replacing them would discard edits not yet written.
-- A clean explorer attached to no pane refreshes automatically when brought
-  back into a pane. Unapplied edits are preserved and still require an explicit
-  refresh.
-- `Space r` or `:reload` re-reads the directory and clears the marker. So does
-  navigating elsewhere or writing a plan.
-- Entries hidden by the dotfile filter are not compared, so their changes go
-  unnoticed too.
+When another program adds, removes or renames something in a directory you
+have open, the pane shows `[STALE]`. Your lines, unsaved edits and undo stay
+as they are. `Space r` or `:reload` reads the directory again and clears the
+marker, and so does moving to another directory or applying a plan. A
+directory without unsaved edits refreshes by itself when you bring it back
+into a pane. Changes to hidden dotfiles go unnoticed.
 
 #### Names on Windows
 
-- Reserved device names, alternate data stream syntax, trailing spaces or
-  dots, and names differing only in case are rejected.
-- Renaming one entry by changing its case is supported.
-- Moves between volumes are refused before staging. Copy, check the copy, then
-  delete the source.
-- Quoted command paths keep literal backslashes, including UNC roots and a
-  trailing separator: `:open "C:\work files\note.txt"`.
+Windows device names (such as `CON`), alternate data streams, trailing spaces
+or dots, and names differing only in case are refused. Changing only the case
+of one name works. Moving between drives is refused: copy, check the copy,
+then delete the original. In commands, quote paths with spaces:
+`:open "C:\work files\note.txt"`.
 
 ### Directory tree sidebar
 
-The directory tree is a sidebar at the left of the editor area. It is not a
-pane or a buffer.
+The directory tree is a sidebar on the left of the editor, like the file tree
+in most IDEs. It is not a pane or a buffer.
 
 | Key | Action |
 | --- | --- |
 | `Space d t` | Show or hide the tree |
-| `Space d d` | Show and focus it, expand the active file's ancestors, and select the file |
-| `Ctrl-w h` / `Ctrl-w l` | Move focus across the tree boundary (`Ctrl-h` / `Ctrl-l` with `editor.fast_pane_keys`) |
-| Escape | Return to the previous pane, keeping the tree shown |
+| `Space d d` | Show the active file in the tree and focus it |
+| `Ctrl-w h` / `Ctrl-w l` | Move focus into or out of the tree (`Ctrl-h` / `Ctrl-l` with fast pane keys) |
+| `Esc` | Go back to the previous pane, leaving the tree shown |
 
-- `Space d d` refreshes those listings, so files created or moved outside the
-  editor can be revealed. A file outside the workspace, or a buffer with no
-  file, selects the workspace-root row.
-- The `[dir tree]` title sits above the root row. The tree stays rooted at the
-  workspace root when `:cd` moves within the workspace.
-- Expansion, selection, scroll position, legend visibility, and a resized
-  width survive hiding it.
-- Fullscreen and zen cover it temporarily. Terminals narrower than 36 columns
-  hide it.
+The tree stays at the workspace root, even after `:cd`. Hiding it keeps what
+was expanded and selected, and its width. Fullscreen and Zen cover it for the
+moment, and terminals narrower than 36 columns hide it.
 
 #### Moving in the tree
 
 | Key | Action |
 | --- | --- |
-| `j` / `k`, Down / Up | Next / previous row |
-| Home / End, `gg` / `ge` or `G` | First / last row |
-| PageUp / PageDown, `Ctrl-b` / `Ctrl-f` | Page up / down |
+| `j` / `k`, `Down` / `Up` | Next / previous row |
+| `gg` / `ge` or `G`, `Home` / `End` | First / last row |
+| `Ctrl-b` / `Ctrl-f`, `PageUp` / `PageDown` | Page up / down |
 | `Ctrl-u` / `Ctrl-d` | Half a page |
-| `gt` / `gc` / `gb`, `H` / `M` / `L` | Top / middle / bottom visible row |
-| `l` or Right | Expand a directory, or select its first child |
-| `h` or Left | Collapse a directory, or select its parent |
-| Enter on a directory | Toggle expansion |
+| `gt` / `gc` / `gb`, `H` / `M` / `L` | Top / middle / bottom of the screen |
+| `l` or `Right` | Expand a directory, or go to its first entry |
+| `h` or `Left` | Collapse a directory, or go to its parent |
+| `Enter` on a directory | Expand or collapse |
 | `Space r` | Refresh the selected directory |
-| Click | Select a row and focus the tree |
-| Double-click | Act as Enter: toggle a directory or open a file |
-| Wheel | Move the selection three rows |
-
-Digits choose destination panes (below), not counts. A double-click is two left
-presses on the same row within half a second. A third press starts a new pair.
+| Click / double-click | Select / act as `Enter` |
+| Wheel | Move three rows |
 
 #### Tree actions
 
 | Key | Action |
 | --- | --- |
-| `.` | Show or hide dotfiles in the tree. |
-| `/` | Search visible entry names with a regular expression. |
-| `gw` | Label onscreen entries; type a label to select its entry without opening it. |
-| `Ctrl-n` / `Ctrl-p` | Select the next/previous tree search match, wrapping. |
-| `n` | Create a file; end its relative path with `/` to create a directory. |
-| `d` | Delete the selected entry after `Delete <path>? [y/N]` in the interaction line. |
-| `m` | Move to a typed path; Tab completes paths in this prompt. |
-| `r` | Rename the selected entry. |
-| `v` | Open the selected file in a vertical split. |
-| `s` | Open the selected file in a horizontal split. |
-| Enter | Open the selected file in an existing pane. |
-| `1`–`9` | Open the selected file directly in that numbered pane. |
-| Tab | Toggle the dimmed key legend below the horizontal rule. |
+| `Enter` | Open the selected file |
+| `v` / `s` | Open the file in a vertical / horizontal split |
+| `1`–`9` | Open the file in that numbered pane |
+| `n` | Create a file; end the name with `/` for a directory |
+| `r` | Rename |
+| `m` | Move to a path you type (`Tab` completes) |
+| `d` | Delete, after `Delete <path>? [y/N]` |
+| `.` | Show or hide dotfiles |
+| `/` | Search the visible names with a regular expression |
+| `Ctrl-n` / `Ctrl-p` | Next / previous search match (`N` also goes back) |
+| `gw` | Jump to an entry by its label |
+| `Tab` | Show or hide the key legend |
 
-**Choosing a pane.** With one pane, Enter, `v`, and `s` act at once. With
-several:
+With one pane, `Enter`, `v` and `s` open the file at once. With several, the
+pane titles turn into numbers. Type the number of the pane to
+open the file there (or to split it), or press `Esc`.
 
-1. Pane titles are replaced by numbers from 1, top to bottom and left to
-   right. The tree is not numbered.
-2. Type a digit to open in that pane, or split it. With more than nine panes,
-   type a longer number. Enter accepts a number that is also a prefix of
-   another.
-3. Escape cancels and restores the titles.
+Create, move and rename in the tree happen as soon as you press `Enter`
+in the prompt. There is no plan to review. Delete needs `y` and sends the
+file to the trash. Open buffers follow the change. The tree never overwrites
+an existing file.
 
-Numbers are recalculated for each request.
+Tree search with `/` ignores case unless the pattern has `(?-i)`, and only looks
+at expanded directories. An empty search repeats the last one. It is separate
+from search in files.
 
-**Changing files.** Create, move, and rename apply as soon as you submit the
-prompt. Escape cancels the prompt. There is no review stage. Delete needs `y`.
-Enter, `n`, or Escape cancels. Deletion goes to the trash first. Every
-operation rechecks filesystem identities and destination collisions, refuses to
-overwrite, and updates affected open buffers. The safety and non-atomicity
-limits of [Applying changes](files-and-buffers.md#applying-changes) apply.
+While the tree has focus, `:q`, `:wc` and `:close` hide it.
+`:qa` quits as usual.
 
-**Jump labels** replace the markers before names: one key for nearby entries,
-two for farther ones. Only rows visible above the legend are labelled. Escape
-or an unmatched key cancels and keeps tree focus.
-
-**The legend** is shown by default and wraps to the tree width: `n: new`,
-`d: delete`, `m: move`, `r: rename`, `v: open in v-split`,
-`s: open in h-split`, `Tab: legend`, `.: hidden files`, `/: search`. Remapped
-keys show their live spellings.
-
-**Hidden files.** The tree starts with `editor.show_hidden_files`. The `.`
-override belongs to this workspace's tree and survives hiding it.
-
-- Hiding a selected dotfile, or a hidden ancestor, selects the nearest visible
-  ancestor.
-- Revealing a file can still show a hidden path. Toggling visibility clears
-  that exception.
-
-**Tree search.** `/` opens `tree search (regex):`.
-
-- Enter selects the next matching visible name. Matching ignores case unless
-  the pattern uses `(?-i)`.
-- Collapsed directories are not searched.
-- An empty prompt repeats the previous search, and Escape cancels without
-  moving.
-- `Ctrl-n` repeats forward; `Ctrl-p` and `N` repeat backward. `n` keeps its create action.
-- The tree mode binds `directory-tree-search`, `directory-tree-search-next` and
-  `directory-tree-search-previous`; these preserve mode and tree focus.
-- Tree searches do not affect buffer searches.
-
-**Quitting from the tree.** While the tree is focused, `:q`, `:wc`, and
-`:close` (and their long and `!` forms) hide it and return focus to the
-previous pane. Buffers, panes and terminal sessions stay. `:qa` quits the
-workspace as usual.
+The `.` setting starts from `editor.show_hidden_files` and is remembered for
+the workspace. `Space d d` can show a hidden file you asked for anyway.
 
 #### Width
 
-The preferred width is `editor.directory_tree_width`: 33 columns by default,
-12 to 240 allowed. Change it in `Space o o` or the configuration file.
-
-| To | Do |
-| --- | --- |
-| Resize for this workspace | Drag the tree's right border |
-| Widen / narrow from the tree | `:resize`, then `l` / `h`; Enter applies |
-| Narrow the tree from an adjacent pane | `:resize`, Tab to its left edge, then `h`; Enter applies |
-
-Other edges behave as for ordinary panes. The tree always leaves at least 24
-columns for the pane layout.
+The tree is `editor.directory_tree_width` columns wide: 33 by default, 12 to
+240 allowed. Change it in `Space o o` or the configuration file. To resize it
+for this workspace, drag its right border, or use `:resize` (`l` and `h`
+move the edge, `Enter` applies). The tree always leaves at least 24 columns for
+the panes.
 
 #### Refreshing the tree
 
-- Listings load in the background only as directories are expanded.
-- Directory symlinks are shown as links and never expanded recursively.
-- While the tree is shown, expanded directories are checked every two seconds.
-  Entries created, renamed, moved, or deleted outside Runyte appear
-  automatically.
-- The selected path stays selected while it exists. Otherwise the nearest
-  visible parent is selected.
-- Collapsed branches and a hidden sidebar are not scanned. Expanding a branch
-  refreshes it, and showing the sidebar resumes checking.
+Directories are read as you expand them. While the tree is shown, expanded
+directories are checked every two seconds, so files created, renamed or
+deleted outside Runyte appear by themselves. Directory links are shown as
+links and never expanded endlessly.
 
 ### Files changed outside Runyte
 
-Runyte watches the parent directory of every open file and the directory of
-every open explorer, in both modes, even while a persistent TUI is detached.
+Runyte watches every open file and directory, even while a persistent session
+is detached. When a file changes on disk:
 
-**When a path no longer agrees with the state accepted at open, save,
-reload, or refresh:**
+- Every pane showing it, and the status line, show `[STALE]`. With unsaved
+  edits of your own you see `[+] [STALE]`.
+- Your text, selections, undo and language server state stay as they are.
+- A warning appears once for each change.
 
-- Every pane showing it, and the status line, show `[STALE]`. The buffer list
-  marks hidden stale buffers too.
-- `[STALE]` is separate from `[+]`, so an edit that conflicts with disk reads
-  `[+] [STALE]`.
-- Text, selections, undo, and language-server state are kept.
-- The first observation of each disk revision creates one WARNING
-  notification.
-
-A stale file or explorer in no pane refreshes from disk when you bring it back,
-if it has no unsaved edits. A buffer shown in any pane keeps the behavior
-above, including when another pane is maximized. A terminal covering a buffer
-puts that buffer in the background. Deleted, unreadable, or binary replacements
-leave the retained contents and stale marker intact.
-
-**What you can do:**
+A buffer that no pane shows, and that has no unsaved edits, reloads
+when you bring it back.
 
 | Command | Effect |
 | --- | --- |
-| `Space b d` or `:diff-disk` | Open the disk version as `[disk] path [RO]` beside your buffer, in a live side-by-side comparison |
-| `Space r` or `:reload` | Reload. A clean buffer reloads at once; a dirty one asks first |
+| `Space b d` or `:diff-disk` | Show the file on disk beside your buffer, compared line by line |
+| `Space r` or `:reload` | Reload from disk; with unsaved edits, asks first |
 | `:write!` | Save over the changed file |
 
-- **`:diff-disk`** reads the path again. The disk version is on the left and
-  your editable buffer on the right. The comparison follows later edits.
-  Deleted, unreadable, and binary versions, and versions over the comparison
-  size limit, are refused without changing panes.
-- **`:reload` on a dirty buffer** names the path and the undo history that will
-  be discarded. Escape or `Ctrl-c` keeps the buffer. Enter applies only the
-  disk revision you reviewed. If the file changes again, the buffer is kept and
-  you need to review the new revision.
-- **`:write!`** is the explicit way to replace a changed file. An ordinary save
-  refuses a known conflicting revision before save hooks can edit the buffer.
-  `[STALE]` clears only after the written file is verified.
+`:diff-disk` puts the disk version, read-only, on the left and your buffer on
+the right. `:reload` on a modified buffer tells you what will be thrown away,
+undo history included. If the file changes again before you confirm, Runyte
+keeps your buffer and you review the new version. An ordinary save refuses to
+overwrite a changed file, and `:write!` is how you do it on purpose.
 
-**Resolving by itself:**
-
-- When your text and the disk text become equal, Runyte adopts the disk
-  version and marks the buffer clean, keeping usable undo history.
-- A deleted file stays stale, but an ordinary save may recreate it.
-- Binary and unreadable replacements are never loaded into a text buffer.
+If your text and the disk become the same, Runyte takes the disk version and
+marks the buffer clean. A deleted file stays stale until you save it again.
+A binary or unreadable file is never loaded into the buffer.
 
 ### Comparing two files
 
@@ -1007,66 +537,179 @@ leave the retained contents and stale marker intact.
 | --- | --- |
 | `:diff-this` (`:difft`, `:dt`) | Mark this buffer, or compare it with the one marked before |
 | `:diff-this` in the marked buffer | Take the mark back |
-| `:diff-off` (`:do`) | Close the comparison |
-| `:diff-disk`, `Space b d` | Compare with a fresh disk snapshot |
-| `:diff-remote` | Compare a provider document with a fresh remote snapshot |
-| `Space g D` | Compare the active file's Git versions; see [Git](git.md#git) |
+| `:diff-off` (`:do`) | End the comparison |
+| `:diff-disk`, `Space b d` | Compare with the file on disk |
+| `:diff-remote` | Compare a plugin document with the remote version |
+| `Space g D` | Compare the active file's Git versions (see [Git](git.md#diffs)) |
 
-**Example:**
+For example, open `old.rs` and run `:dt`, then open `new.rs` and run `:dt`
+again. `old.rs` appears on the left and `new.rs` on the right, in a new split
+if needed.
 
-1. Open `old.rs` and run `:dt`.
-2. Open `new.rs` and run `:dt` again.
+Matching lines sit level. Where one side has lines the other lacks, the other
+side shows a hatched filler row you can't move onto. The two sides scroll
+together, following the pane you are in.
 
-`old.rs` appears on the left and `new.rs` on the right. If `old.rs` was not on
-screen, the second command splits for it. If both were already in panes, those
-panes are used.
+Both files stay editable, and the comparison follows what you type. The
+gutter shows Added, Removed and Changed lines instead of Git marks. Soft wrap
+is off and folds are open while the comparison lasts, so the rows line up.
 
-**Alignment:**
+Closing either pane, or showing another buffer in it, ends the comparison.
 
-- Corresponding lines sit level. Where one side has lines the other lacks, the
-  other side shows a hatched filler row. It belongs to no line: it cannot be
-  clicked, labelled by `goto-word`, or moved onto, like the blank area past
-  the last line.
-- The two sides scroll together. The pane you are in leads, and the other
-  follows the matching line. That may be a different line number once the files
-  have drifted apart.
+### Opening binary files
 
-**Live changes.** Both files stay editable, and the comparison follows what you
-type.
+A file with a NUL byte, or that isn't valid UTF-8, is binary. Opening one asks which program
+should open it.
 
-| Shown as | Meaning |
+| Key | Effect |
 | --- | --- |
-| Added | Lines only the right side has |
-| Removed | Lines only the left side has |
-| Changed | Lines that answer to different lines on the other side |
+| `Up` / `Down` | Choose a program |
+| `Enter` | Open the file with it |
+| `Tab` on a remembered program | Forget it, or make it the default |
+| `Esc` | Leave the file alone |
 
-- Lines replaced by a different number of lines count as one change, not a
-  deletion plus an addition. The Git gutter does the same.
-- The gutter shows the comparison instead of Git marks while the comparison is
-  open.
-- Large buffers are compared in the background after an edit. Until it
-  catches up, change colours pause and the panes keep the known alignment,
-  adjusting for inserted or removed rows. A whole-buffer replacement without
-  an edit transaction may align rows by number meanwhile.
+The first offer is the desktop's own choice: `xdg-open` on Linux, `open` on
+macOS, **System default** on Windows. Programs you chose before follow, most
+recent first. To use another, type its name or full path. The program starts
+on its own, without a terminal, so viewers and desktop applications work but
+a terminal program can't take over the screen.
 
-**Display:**
+Your choices are kept in `$XDG_CACHE_HOME/runyte`, or else `~/.cache/runyte`
+on Linux or `~/Library/Caches/runyte` on macOS.
 
-- Soft wrap is off while a comparison is open, whatever `editor.soft_wrap`
-  says. It comes back afterwards. A wrapped line would take different numbers
-  of rows on each side.
-- Folded regions are expanded for the same reason.
+In the [desktop edition](#desktop-edition), images and PDFs open in the pane
+instead.
 
-**Ending it.** A comparison needs both panes and both buffers. Closing either
-pane, or showing a different buffer in one, ends it. The Git comparison from
-`Space g D` also owns the split it created. Closing either side or `:diff-off`
-collapses it and restores the previous buffer or the explorer.
+#### Opening binary files on Windows
+
+- The application opens in the background, and a program you typed is
+  remembered once Windows accepts it.
+- If Windows hasn't answered after five seconds, Runyte says it isn't sure
+  and doesn't retry.
+- Quote paths with spaces: `"C:\Program Files\Viewer\viewer.exe" --fit`. The
+  file is added as the last argument.
+- The system default needs a path shorter than 260 characters. Network shares
+  are not tested.
+
+### Desktop edition
+
+The desktop edition runs Runyte in its own window. Everything works as in the
+terminal, with the same keys and your own key bindings. In addition, it shows
+images and PDFs, and it needs no clipboard helper. It runs on Linux and macOS.
+
+To build and run it from source:
+
+```sh
+cargo build -p runyte-desktop
+target/debug/runyte-desktop --window
+```
+
+Add `--editor` to work outside a workspace, or use `--window --mux` (see
+below). The [packaging guide](../../contrib/packaging/README.md) has the
+macOS `.app` helper. On Wayland, register the desktop entry for the
+application icon with
+`python3 contrib/packaging/package.py linux --binary target/debug/runyte-desktop`.
+
+Closing the window runs `:qa`, so unsaved buffers and running terminals stop
+it as usual. With `--mux`, closing the window detaches instead.
+
+#### Fonts and clipboard
+
+The window has JetBrainsMono Nerd Font built in. Set `editor.font_size` in
+`Space o o` (8 to 48, default 15) and reopen the window. Ctrl-plus (or
+Ctrl-equals) and Ctrl-minus change the size of the current window by one
+pixel without saving it.
+
+| Key | Action |
+| --- | --- |
+| `Ctrl-Shift-c` | Copy the selection, terminal selection or selected media |
+| `Ctrl-Shift-v` | Paste clipboard text as typed text into Insert mode, a prompt or a terminal |
+| `Cmd-c` / `Cmd-v` | The same on macOS |
+
+These window keys can't be remapped. Normal mode keeps its usual paste keys,
+and `Ctrl-c` still goes to a terminal program. On macOS the Command key shows
+as `Cmd` in help. In the configuration, `Cmd-c` and `Super-c` mean the same
+key on every platform.
+
+#### Images and PDFs
+
+PNG, JPEG, GIF, WebP, BMP and PDF files open in the pane, read-only, from
+`:open`, the explorer, the tree or the command line. Their titles show
+`[image]` or `[pdf]`. They start fitted to the pane. Zoom, scroll position
+and selection belong to each pane, so two panes can show the same file
+differently. Animated GIF and WebP images play while visible.
+
+| Key in a media pane | Action |
+| --- | --- |
+| `+` / `=` / `-` | Zoom in / out |
+| `z f` / `z 1` | Fit the pane / actual pixels |
+| `h` / `l`, `z h` / `z l` | Pan left / right |
+| `j` / `k`, `z j` / `z k` | Pan down / up; on a fitted PDF, change page |
+| `Ctrl-f` / `Ctrl-b` (also `Ctrl-d` / `Ctrl-u`, `Ctrl-n` / `Ctrl-p`, `PageDown` / `PageUp`) | Next / previous PDF page |
+| `42gg` / `gg` / `ge` or `G` | PDF page 42 / first / last page |
+| `z z` | Centre |
+| `v`, then `h/j/k/l` | Select PDF text, or a region of an image |
+| `%` | Select all text on the page, or the whole image |
+| `y` / `Ctrl-c` | Copy the selected text or image region |
+| `Esc` or `q` | Fit, then clear the selection, then leave |
+| `Space e` | Go to the file's directory, with the file selected |
+
+With the mouse: the wheel pans (and changes PDF pages when fitted), Ctrl-wheel
+(Cmd-wheel on macOS) zooms, and a middle or right drag pans. A left drag
+selects PDF text or pans an image, and a double-click toggles fit and twice
+the fit. Shift-drag selects a region. Alt-drag and Shift-Alt-drag move and
+extend the pane as usual. Keys that edit or move through text are refused,
+and `Space ?` lists the keys that work.
+
+A PDF also has a **page buffer**. On a fitted PDF without a selection,
+`Esc` opens this read-only buffer, with one row per page. Move with the usual motions or search,
+and press `Enter` to show a page. `Esc` or `q` there goes to the PDF's
+directory. Images have no page buffer, so `Esc` takes you straight to the
+directory.
+
+Selecting a region of an animated image pauses the animation on that frame, so you
+can copy it. Clearing the selection plays it again. Hidden panes and minimized
+windows don't play. There are no pause or step keys.
+
+Copying from a PDF uses the text in it. Scanned PDFs have none, and
+Runyte doesn't do OCR, so select a region and copy it as an image. If the
+built-in PDF engine (Hayro) can't read a page or its text, Runyte tries
+Poppler (`pdftotext` and friends), if installed. Hayro uses the fonts inside
+the PDF and standard replacements, never system fonts, so a few PDFs look
+better through Poppler. PDFs protected by a password can't be opened, unless
+the password is empty. There is no search inside a PDF.
+
+A media file can be up to 128 MiB. Images can be up to 8192 pixels on a side,
+and PDFs up to 10,000 pages. Animations stop with an error past 1024 frames or 32 MiB of
+frames. Zooming into a PDF renders it again at the sharper size, up to a
+limit, and very dense displays can reach it.
+
+#### With persistent sessions
+
+`runyte --window --mux` creates or attaches to the same persistent sessions
+as `runyte --mux`, so you can move between the window and a terminal. Only one
+can be attached at a time. Session keys (`Space Space`, `Space 1` to
+`Space 9`, `Shift-Left` / `Shift-Right`, `Ctrl-w a`) work the same in both.
+`:detach` closes the window and keeps the session. Quitting the last session
+in the window reuses it for the session you visited before, if there is one.
+
+In a terminal, an image or PDF pane shows
+`Media viewing needs the Runyte window: use the desktop edition with --window`.
+`Esc` and `Space e` still work. Every client and host must be the same Runyte
+version.
+
+#### Known limitations
+
+The window is not available on Windows. Touchpad pinch zoom is not supported,
+but Ctrl-wheel is. macOS, Wayland and input methods (IME) have had less
+hands-on testing. Images and PDFs are not watched for changes, so a change on
+disk shows the next time the pane is drawn. If the editor falls behind with
+input, the window shows "Some input was lost. Click to dismiss."
 
 ### Shell pipes
 
-`:pipe <shell-command>` (or `:| <shell-command>`) replaces each selection with
-the command's output.
-
-On Unix:
+`:pipe <command>` (or `:| <command>`) sends each selection through a shell
+command and replaces it with the output, as `!` does in Vim.
 
 ```text
 :pipe sort
@@ -1074,85 +717,51 @@ On Unix:
 :pipe jq .
 ```
 
-| On | Runs | Syntax |
-| --- | --- | --- |
-| Unix | `/bin/sh -c`, one invocation per selection | Shell syntax: arguments, quotes, and pipelines |
-| Windows | Windows PowerShell with no profile, noninteractive, whatever `COMSPEC` says | PowerShell syntax |
-
-**How it works:**
-
-- Each selection is sent on stdin and replaced with stdout. Selected text is
-  never inserted into the command, and editor variables are not expanded.
-- Programs resolve through the inherited `PATH`.
-- The working directory is the workspace root when the command starts.
-- Stdout must be UTF-8 and is kept exactly, including trailing newlines. Empty
-  stdout deletes the selection.
-- All replacements are one undo step. Any failed invocation discards every
-  replacement and reports an error.
-- Commands can have side effects that undo and cancellation cannot reverse.
-
-**On Windows:**
+On Unix the command runs with `/bin/sh -c`, so quotes and pipelines work. On
+Windows it runs in Windows PowerShell, without a profile:
 
 ```text
 :pipe [Console]::Write([Console]::In.ReadToEnd().ToUpperInvariant())
 ```
 
-- That example uppercases each selection.
-- Console input, output, and native pipeline output are UTF-8 without a BOM.
-- Use `[Console]::In.ReadToEnd()` and `[Console]::Write(...)` when exact
-  newlines matter. PowerShell object pipelines format text their own way.
-- The workspace directory needs an ordinary Windows spelling shorter than 260
-  UTF-16 units.
-
-**Limits:**
+- Each selection goes to the command's input, and its output replaces the
+  selection exactly, trailing newline included. Empty output deletes the
+  selection.
+- The command starts in the workspace root. The selected text is never put
+  into the command line.
+- All replacements are one undo step. If any run fails, nothing is replaced
+  and you see the error. Note that undo can't reverse what the command itself
+  did.
+- You can keep editing while it runs. The result goes back to the buffer it
+  came from, and is refused if that buffer changed in the meantime.
+  `:pipe-cancel` stops it. Detaching from a persistent session doesn't stop
+  it.
+- On Windows, use `[Console]::In.ReadToEnd()` and `[Console]::Write(...)` when
+  exact newlines matter.
 
 | Limit | Value |
 | --- | --- |
-| Pipe jobs per workspace | 1 |
-| Selections per job | 256 |
-| Command text | 16 KiB |
-| Selected input | 8 MiB |
-| Combined stdout | 8 MiB |
-| Retained stderr | 16 KiB per invocation |
-| Whole-job deadline | 30 seconds |
-
-Selections run one after another.
-
-**While it runs:**
-
-- Editing and rendering continue.
-- The result goes to the buffer it came from, even after switching panes. It
-  is refused if that buffer changed (including an edit then undo), closed, or
-  became read-only. Moving selections does not retarget it.
-- `:pipe-cancel` cancels the job.
-- The workspace host owns the job in both modes, so detaching and reattaching
-  does not restart or cancel it. Host shutdown cancels it.
-
-**Cleanup.** Cancellation, timeout, failure, and completion kill the owned
-process tree.
-
-- Unix uses a process group and reaps the shell. Processes that deliberately
-  leave the group are outside its cleanup.
-- Windows uses a job that forbids breakaway. Inherited output pipes cannot keep
-  a finished shell's job alive indefinitely.
+| Pipes running at once, per workspace | 1 |
+| Selections | 256 |
+| Input and output | 8 MiB each |
+| Time | 30 seconds |
 
 There is no default key. The bare `|` key is reserved.
 
 ### System clipboard
 
-`Space c y`, `Space c p`, `Space c P`, `Ctrl-v`, and `Alt-v` use the system
+`Space c y`, `Space c p`, `Space c P`, `Ctrl-v` and `Alt-v` use the system
 clipboard through:
 
 | Platform | Helper |
 | --- | --- |
 | macOS | `pbcopy` / `pbpaste` |
-| Windows | Native Unicode APIs |
-| Linux and other Unix | The first available of `wl-clipboard`, `xclip`, or `xsel` |
+| Windows | Built in |
+| Linux and other Unix | The first of `wl-clipboard`, `xclip` or `xsel` that is installed |
 
-A missing helper gives an actionable status message and does not affect
-Runyte's own registers.
-
-Pasted line breaks take the buffer's [line ending](files-and-buffers.md#line-endings).
+If none is installed, Runyte says so, and its own registers keep working. The
+desktop edition needs no helper. Pasted line breaks follow the buffer's
+[line endings](#line-endings).
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Key bindings](key-bindings.md) · [Next: Panes](panes.md)
+[Contents](README.md) · [Previous: The Vim-style preset](vim-preset.md) · [Next: Panes](panes.md)

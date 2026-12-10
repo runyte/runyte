@@ -1,32 +1,155 @@
 ## Install and run
 
-Runyte comes in a terminal edition and a desktop edition. Both have the same
-editor, configuration, plugins and persistent sessions. The desktop edition
-adds a window and media viewing, and it can also run in a terminal.
+Runyte comes in two editions:
 
-Both editions install as `runyte`. `--window` needs the desktop edition.
-Clients and hosts in a persistent session must use the same Runyte version.
+- terminal edition - runs in your terminal of choice
+- desktop edition - runs in its own native window, and can also run in a
+  terminal (Linux and macOS)
 
-Start with the [README quick start](../../README.md#installation). The
-[installation guide](../../INSTALLATION.md) covers choosing an edition,
-dependencies, platform-specific steps, shell setup and updates.
+Both have the same editor, configuration, plugins, and persistent sessions,
+and both install a program called `runyte`. The desktop edition adds the
+window, which `runyte --window` opens, and can show images and PDFs. If you are
+not sure, start with the terminal edition - you can switch later.
 
-### Install and update with curl
+<a id="install-and-update-with-curl"></a>
 
-The [install script instructions](../../INSTALLATION.md#install-script-linux-and-macos)
-cover the terminal edition, checksum verification, version selection and custom
-install directories. The script preserves existing desktop installations.
+### Install
 
-### Manual download and source installation
+On Linux or macOS, install or update the terminal edition with one command:
 
-See [release archives](../../INSTALLATION.md#release-archives) for terminal downloads,
-[Cargo installation](../../INSTALLATION.md#install-with-cargo) for crates.io, and
-[desktop installation](../../INSTALLATION.md#desktop-edition) for the window edition.
+```sh
+curl -fsSL https://raw.githubusercontent.com/runyte/runyte/main/install.sh | sh
+```
 
-### Building from a clone
+For the desktop edition, add `--desktop`:
 
-See [building from source](../../INSTALLATION.md#build-from-source) for prerequisites,
-package names, build commands and installation of the resulting executable.
+```sh
+curl -fsSL https://raw.githubusercontent.com/runyte/runyte/main/install.sh | sh -s -- --desktop
+```
+
+The script verifies the release checksum and installs `runyte` and `runed` in
+`~/.local/bin` without sudo. Add that directory to your `PATH` if it is not
+there already. To update, run the same command again. The script keeps the
+edition it finds installed.
+
+On Windows, download the x86-64 ZIP from
+[GitHub Releases](https://github.com/runyte/runyte/releases) and follow the
+[Windows instructions](../../INSTALLATION.md#windows). Read
+[Windows support](#windows-support) below for what works differently there.
+
+Then go to a project and start it:
+
+```sh
+cd path/to/your/project
+runyte
+```
+
+[First steps](first-steps.md#first-steps) walks you through the rest.
+
+After an update, save your work and restart Runyte and any persistent
+sessions that are still running. A client and a host must be the same Runyte
+version to work together.
+
+<a id="manual-download-and-source-installation"></a>
+<a id="building-from-a-clone"></a>
+
+#### Other ways to install
+
+The [installation guide](../../INSTALLATION.md) covers every method: the
+[install script options](../../INSTALLATION.md#install-script-linux-and-macos),
+[release archives](../../INSTALLATION.md#release-archives),
+[Cargo](../../INSTALLATION.md#install-with-cargo) (`cargo install runyte --locked`),
+the [desktop edition](../../INSTALLATION.md#desktop-edition) including the
+macOS disk image, and
+[building from source](../../INSTALLATION.md#build-from-source). It also
+explains shell setup, updates, and uninstalling.
+
+### Starting Runyte
+
+| Command | What opens |
+| --- | --- |
+| `runyte` | The read-only about page |
+| `runyte .` | The current directory in the explorer |
+| `runyte file.txt` | That file |
+| `runyte a.md src/main.rs` | Both files; the first is active |
+| `runyte +12:4 notes.md` | `notes.md` with the caret on line 12, column 4 |
+| `runyte -- +draft.md -notes.md` | Files whose names start with `+` or `-` |
+| `runyte --editor /etc/fstab`, `runed /etc/fstab` | That file in the [`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode), with no workspace |
+| `runyte --help` | Command-line options |
+
+Runyte starts in `ide` by default. `runyte --mux` starts a persistent
+session, and `runed` (or `runyte --editor`) edits a file with no workspace. See [Workspaces and persistent sessions](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions).
+
+You can start editing from the first frame, and syntax highlighting appears
+when the file has been parsed. A new persistent session starts on the about
+page too.
+
+#### Which workspace you get
+
+Where you start Runyte decides the workspace in the `ide` and `mux` run modes:
+
+| Where you start it | What happens |
+| --- | --- |
+| Inside a project | The project is the workspace. `runyte FILE` opens the file there. |
+| A directory that is not in any project | It becomes the workspace, if the file you open is inside it. |
+| Your home directory exactly | A home workspace, with its state kept in the per-user state area. |
+| A temporary or shared directory, the filesystem root, or with a file elsewhere | `ide` refuses and suggests `runyte --init DIRECTORY`. Use `runed FILE` to edit without a workspace. |
+
+A directory argument to `ide` opens an explorer. To choose a different
+workspace, use `cd DIRECTORY && runyte`, or `:cd DIRECTORY` once Runyte is
+open. `runyte --mux DIRECTORY` chooses one directly. Quote paths that contain
+spaces or shell characters. See
+[Finding the workspace](workspaces-and-persistent-sessions.md#starting-a-workspace).
+
+#### Files on the command line
+
+Runyte opens every text file you give it and makes the first one active.
+
+Put `+LINE` or `+LINE:COLUMN` right before a file to place its caret when the
+buffer is first shown. Lines and columns start at 1, and columns count Unicode
+characters, not bytes: `runyte +12:4 "notes with spaces.md" src/main.rs`. Put
+`--` before paths that start with `-` or `+`.
+
+Different spellings of the same path share one buffer. A save-as refuses a
+path that another open buffer already owns. Close that buffer first if you
+really want to take over the path.
+
+Binary files open the external-program prompt described in
+[Opening binary files](files-and-buffers.md#opening-binary-files). Open them one
+at a time, so that none is skipped without you noticing.
+
+Reading from standard input (`runyte -`) is not supported yet. Before `--`, a
+lone `-` exits with an explanation.
+
+### Graphical launchers
+
+The macOS app and the Linux application-menu entry start Runyte in your home
+directory, in the run mode you configured. From there, `:cd` or the explorer's
+`Tab c` takes you to a project. In `mux`, closing the window detaches. Launch
+again and you're back in the same persistent session. Only one window or
+terminal can be attached to a session at a time.
+
+If the launcher receives files in `ide` or `mux`, the first file's directory
+chooses the workspace. A directory argument chooses that directory. Editor
+mode opens files without a workspace, including new files whose parent
+directory doesn't exist yet. Relative paths start from the directory the
+launcher was started in. Opening files from the macOS Finder is not supported
+yet.
+
+### When startup is refused
+
+When a workspace launch refuses, the message tells you:
+
+- the mode, and whether a flag or the `mode` setting selected it
+- the directory it searched
+- for `ide`, why that directory was not made a workspace
+- commands to open a project, create a workspace, or (in `ide`) edit without
+  one
+
+In the native window, a refusal stays on screen until you close the window.
+Invalid configuration shows its error with the default appearance settings.
+The requested mode does not change, and workspace services do not start. If
+the system can't create a window at all, the error can only go to stderr.
 
 ### Windows support
 
@@ -35,7 +158,7 @@ Terminal. The rest of this guide applies to Windows too. This section lists
 what is missing, what is limited, and what works differently.
 
 See [Windows installation](../../INSTALLATION.md#windows) for release ZIPs,
-checksums, the Visual C++ runtime and source-build prerequisites.
+checksums, the Visual C++ runtime, and source-build prerequisites.
 
 #### Not available on Windows
 
@@ -79,131 +202,22 @@ When one of these fails, recoverable edits are preserved.
 
 #### Differences from Linux and macOS
 
-- **Configuration** defaults to `%APPDATA%\runyte\config.yaml`. A nonempty
-  `XDG_CONFIG_HOME` takes precedence, and `--config` selects an explicit file.
-- **Terminals** use ConPTY and start `%COMSPEC%`, falling back to `cmd.exe`.
-  Command lines use native Windows quoting. See
-  [Windows terminals](terminals.md#windows-terminals).
-- **`:pipe`** runs Windows PowerShell rather than `/bin/sh`. See
-  [Shell pipes](files-and-buffers.md#shell-pipes).
-- **`:quit-here`** needs the PowerShell 5.1 wrapper
-  [runyte.ps1](../../contrib/runyte.ps1). See
-  [change the shell directory on exit](workspaces-and-persistent-sessions.md#change-the-shell-directory-on-exit).
-- **Git** is enabled when `git.exe` or `git.com` is found on an absolute `PATH`
-  entry accepted by `PATHEXT`. Without Git, Git commands are disabled with a
-  reason and editing still works. Restart Runyte after installing Git or
-  changing `PATH`.
-- **Paste:** Windows Terminal keeps `Ctrl-v` for its own paste action. Some
-  versions send an empty paste event for an image, and Runyte recognizes it,
-  even in the middle of a multi-key command. If the terminal sends nothing, use
-  `Alt-v`. Bracketed paste arrives as text in every mode, so pasted lines never
-  run editor commands.
-- **Saves** replace existing files with `ReplaceFileW`, which keeps their
-  metadata. Another program opening the file during a save can briefly get a
-  missing-file or sharing error. The `wrote` message means the whole document
-  is on disk.
-- **Two hosts for one project** can run at the same time. The session
-  manager and the session strip show them as separate rows. Selecting one by
-  path or ID is refused as ambiguous, so use its name or pick the row.
-- **`:session-clean`** is available inside the editor. On Linux and macOS use
-  `runyte --session-clean`.
-- **A bare `runyte`** with `mode: mux` attaches only to a project it can
-  discover, including the exact home-directory fallback. Otherwise it refuses
-  and creates nothing, as a bare `-a` does. `-a DIRECTORY` makes that directory
-  a workspace. `--init` only creates one.
-- **`--serve`** stops the host when the process that launched it exits.
-- **Plugins** can request the `processes` capability for managed native helper
-  processes.
-- **`workspace.state_anchor`** chooses where retained state lives; see
-  [Windows state anchor](configuration.md#windows-state-anchor).
-- **External programs** for binary files open differently. See
-  [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows).
-
-### Starting Runyte
-
-| Command | What opens |
+| Area | On Windows |
 | --- | --- |
-| `runyte` | The read-only about page |
-| `runyte .` | The current directory in the explorer |
-| `runyte file.txt` | That file |
-| `runyte a.md src/main.rs` | Both files; the first is active |
-| `runyte +12:4 notes.md` | `notes.md` with the caret on line 12, column 4 |
-| `runyte -- +draft.md -notes.md` | Files whose names start with `+` or `-` |
-| `runyte --editor /etc/fstab`, `runed /etc/fstab` | That file in [editor mode](workspaces-and-persistent-sessions.md#editor-mode), with no workspace |
-| `runyte --help` | Command-line options |
-
-Details:
-
-- **Workspaces.** `runyte FILE` opens the file in the workspace the current
-  directory belongs to. Outside any workspace, the current directory becomes
-  one if the file is inside it. In your home directory exactly, ide and mux use
-  a home workspace and keep its state in the per-user state area. In a
-  temporary or shared directory, in the filesystem root, or for a file
-  elsewhere, ide refuses and suggests `runyte --init DIRECTORY`. Use
-  `runed FILE` to edit without a workspace. See
-  [Finding the workspace](workspaces-and-persistent-sessions.md#starting-a-workspace).
-
-- **About page.** A new persistent session starts on the about page too.
-  You'll see it after `runyte -a` if nothing has been opened in that workspace.
-- **Several files.** Runyte opens every text file you give it and makes the
-  first one active. Editor and ide launches show a stable `Opening workspace…`
-  screen while they load.
-- **Editable at once.** You can edit from the first frame. Syntax highlighting
-  appears when parsing finishes.
-- **Caret position.** Put `+LINE` or `+LINE:COLUMN` right before a file to place
-  its caret when the buffer is first shown. Lines and columns start at 1.
-  Columns count Unicode characters, not bytes:
-  `runyte +12:4 "notes with spaces.md" src/main.rs`.
-- **Same file twice.** Different spellings of the same path share one buffer,
-  at startup and later, in either mode. A save-as refuses a path that another
-  live buffer already owns. Close that buffer first if you really want to take
-  over the path.
-- **Leading `-` or `+`.** Put `--` before such paths.
-- **Binary files** open the external-program prompt described in
-  [Opening binary files](files-and-buffers.md#opening-binary-files). Open them
-  one at a time, so that none is skipped without you noticing.
-- **Standard input.** `runyte -` (piped/stdin scratch input) is not supported
-  yet, because Crossterm owns stdin for terminal events. Before `--`, a lone
-  `-` exits with an explanation.
-
-When a workspace launch refuses, the message tells you:
-
-- the mode, and whether a flag or the `mode` setting selected it
-- the directory it searched
-- for ide, why that directory was not made a workspace
-- commands to open a project, create a workspace, or (in ide mode) edit without
-  one
-
-A directory argument to ide opens an explorer. To choose a different workspace,
-use `cd DIRECTORY && runyte`, or `:cd DIRECTORY` once Runyte is open. Mux can choose one directly with
-`runyte --mux DIRECTORY`. Replace `DIRECTORY` with the directory you want, and
-quote paths that contain spaces or shell characters.
-
-### Graphical launchers
-
-The macOS app and the Linux application-menu entry start in your home directory
-in the configured `mode`. IDE and mux use the home workspace with integrated
-terminals; `:cd` or the explorer's `Tab c` moves to another. `mode: editor` stays in editor mode. Close a mux window and launch
-again to get back to the same persistent session. A host accepts one
-interactive frontend at a time.
-
-In IDE and mux, if the graphical launcher receives files, the first file's
-directory chooses the workspace. A directory argument chooses that directory.
-Editor mode opens files without a workspace, including new files whose parent
-directory doesn't exist yet. Relative paths still start from the directory the
-launcher was started in. Files open with the same caret, duplicate-path and
-native-media rules as other window launches. Commands typed in a terminal still
-choose the workspace from the current directory. Finder file-open Apple Events
-are not integrated yet.
-
-A startup refusal stays visible until you close the window. Invalid
-configuration shows its error using default presentation settings. The
-requested mode does not change, and workspace services do not start after a
-refusal. If the system can't create a window at all, the error can only go to
-stderr.
-
-Inside the editor, press `Space` then `?` for contextual help. See
-[Help, hints, and the tutorial](the-screen.md#help-hints-and-the-tutorial).
+| Configuration | Defaults to `%APPDATA%\runyte\config.yaml`. A nonempty `XDG_CONFIG_HOME` takes precedence, and `--config` selects an explicit file. |
+| Terminals | Use ConPTY and start `%COMSPEC%`, falling back to `cmd.exe`. Command lines use native Windows quoting. See [Windows terminals](terminals.md#windows-terminals). |
+| `:pipe` | Runs Windows PowerShell, not `/bin/sh`. See [Shell pipes](files-and-buffers.md#shell-pipes). |
+| `:quit-here` | Needs the PowerShell 5.1 wrapper [runyte.ps1](../../contrib/runyte.ps1). See [change the shell directory on exit](workspaces-and-persistent-sessions.md#change-the-shell-directory-on-exit). |
+| Git | Enabled when `git.exe` or `git.com` is found on an absolute `PATH` entry accepted by `PATHEXT`. Without Git, Git commands are disabled with a reason and editing still works. Restart Runyte after installing Git or changing `PATH`. |
+| Paste | Windows Terminal keeps `Ctrl-v` for its own paste. Some versions send an empty paste event for an image, and Runyte recognizes it, even in the middle of a multi-key command. If the terminal sends nothing, use `Alt-v`. Bracketed paste arrives as text in every mode, so pasted lines never run editor commands. |
+| Saves | Replace existing files with `ReplaceFileW`, which keeps their metadata. Another program opening the file during a save can briefly get a missing-file or sharing error. The `wrote` message means the whole document is on disk. |
+| Two hosts for one project | Can run at the same time. The session manager and the session strip show them as separate rows. Selecting one by path or ID is refused as ambiguous, so use its name or pick the row. |
+| `:session-clean` | Available inside the editor. On Linux and macOS use `runyte --session-clean`. |
+| A bare `runyte` with `mode: mux` | Attaches only to a project it can discover, including the exact home-directory fallback. Otherwise it refuses and creates nothing, as a bare `-a` does. `-a DIRECTORY` makes that directory a workspace. `--init` only creates one. |
+| `--serve` | Stops the host when the process that launched it exits. |
+| Plugins | Can request the `processes` capability for managed native helper processes. |
+| `workspace.state_anchor` | Chooses where retained state lives. See [Windows state anchor](configuration.md#windows-state-anchor). |
+| External programs | Programs for binary files open differently. See [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows). |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Overview](overview.md) · [Next: The screen](the-screen.md)
+[Contents](README.md) · [Previous: Overview](overview.md) · [Next: First steps](first-steps.md)
