@@ -64,15 +64,25 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows
+    # Formatting, Clippy, every test target except the library unit tests,
+    # and the native acceptance steps. The library unit tests run in
+    # windows-unit; the required "Native Windows" check (windows-result)
+    # passes only when both jobs pass.
+    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows integration
     runs-on: windows-latest
-    # A cold dependency cache must leave time for the full native suite.
-    timeout-minutes: 90
+    # A cold dependency cache on a slow runner must still fit.
+    timeout-minutes: 60
     env:
       # Match native acceptance's resource envelope. Tests that verify process
       # overlap create their own concurrent children within this runner limit.
+      # Only the compile and lint steps raise CARGO_BUILD_JOBS; every step that
+      # runs tests keeps this envelope.
       CARGO_BUILD_JOBS: 1
       RUST_TEST_THREADS: 2
+      # Line tables keep file and line numbers in backtraces while linking
+      # far smaller MSVC debug information.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - name: Record native diagnostic start
         run: '"RUNYTE_WINDOWS_TEST_START=$([DateTimeOffset]::UtcNow.ToString(''o''))" >> $env:GITHUB_ENV'
@@ -82,16 +92,33 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          key: windows-msvc
+          # One cache for every Windows job. This job builds the superset of
+          # dependencies, so it is the one that saves.
+          shared-key: windows-msvc
+          # A pull request's cache is scoped to its merge ref, where no other
+          # run can restore it; saving it costs minutes and evicts main's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check formatting
         run: cargo fmt --check
       - name: Check keymap build identity freshness
         run: python3 contrib/check_keymap_build_identity.py
 
       - name: Lint
+        env:
+          CARGO_BUILD_JOBS: 4
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Compile native tests
-        run: cargo test --locked --no-run --timings
+        env:
+          CARGO_BUILD_JOBS: 4
+        # Every default `cargo test` target except the library unit tests,
+        # which windows-unit builds and runs, and the examples below.
+        run: cargo test --locked --no-run --timings --bins --test '*'
+      - name: Compile native examples
+        env:
+          CARGO_BUILD_JOBS: 4
+        # A plain `cargo test` builds the examples without running them;
+        # `cargo test --examples` would instead build them as test harnesses.
+        run: cargo build --locked --timings --examples
       - name: Retain Windows build timings
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -102,7 +129,14 @@ jobs:
       - name: Test native editing, Git and ConPTY
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/runyte-test-config
-        run: cargo test --locked --no-fail-fast
+        # `--doc` cannot be combined with other target selections, so the
+        # documentation tests run second and both results decide the step.
+        run: |
+          cargo test --locked --no-fail-fast --bins --test '*'
+          $targets = $LASTEXITCODE
+          cargo test --locked --doc
+          if ($targets -ne 0) { exit $targets }
+          exit $LASTEXITCODE
       - name: Require successful restart and characterize save visibility
         if: ${{ !cancelled() }}
         # Restart provisions a nested breakaway job inside a non-breakaway
@@ -140,25 +174,6 @@ jobs:
           }
           if ($failures.Count -ne 0) {
             throw ($failures -join [Environment]::NewLine)
-          }
-      - name: Accept isolated native clipboard operations
-        if: ${{ !cancelled() }}
-        # Named private window stations require administrator privileges;
-        # hosted Windows runners provide them. Never use the user's clipboard.
-        run: |
-          $cases = @(
-            'clipboard::windows::tests::native_clipboard_round_trip',
-            'clipboard::windows::image_tests::native_images_use_the_bounded_worker_on_an_isolated_desktop',
-            'clipboard::windows::tests::concurrent_fixture_children_keep_distinct_clipboards'
-          )
-          foreach ($case in $cases) {
-            cargo test --locked --lib $case -- --ignored --exact 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/native-clipboard-acceptance.log"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $acceptance = Get-Content -Raw "$env:RUNNER_TEMP/native-clipboard-acceptance.log"
-            $required = 'test ' + [regex]::Escape($case) + ' \.\.\. ok'
-            if ($acceptance -notmatch $required) {
-              throw "Required native clipboard acceptance did not run: $case"
-            }
           }
       - name: Provision the required native language server
         run: |
@@ -213,6 +228,151 @@ jobs:
       # Windows coverage is provisional and has no measured baseline yet.
       # The Linux/macOS jobs continue enforcing the unchanged 89% floor.
 
+  windows-unit:
+    # A failed source resolver must fail required checks, not skip them green.
+    if: ${{ !cancelled() }}
+    needs: source
+    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows unit tests (${{ matrix.shard.name }})
+    runs-on: windows-latest
+    # A cold dependency cache on a slow runner must still fit.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The library unit tests are the longest single test binary. The two
+        # filters are complements, so every unit test runs in exactly one
+        # shard: libtest selects names containing the filter, and --skip
+        # excludes exactly those names.
+        shard:
+          - name: app
+            filter: 'app::tests::'
+          - name: rest
+            filter: '--skip app::tests::'
+    env:
+      # The same envelope as the integration job: only compilation raises
+      # CARGO_BUILD_JOBS, and the unit tests keep two test threads.
+      CARGO_BUILD_JOBS: 1
+      RUST_TEST_THREADS: 2
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - name: Record native diagnostic start
+        run: '"RUNYTE_WINDOWS_TEST_START=$([DateTimeOffset]::UtcNow.ToString(''o''))" >> $env:GITHUB_ENV'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: windows-msvc
+          # Restore only: the integration job saves the shared cache.
+          save-if: false
+      - name: Compile native unit tests
+        env:
+          CARGO_BUILD_JOBS: 4
+        run: cargo test --locked --no-run --timings --lib
+      - name: Retain Windows build timings
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-cargo-timings-unit-${{ matrix.shard.name }}
+          path: target/cargo-timings/*.html
+          retention-days: 7
+      - name: Test native units
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/runyte-test-config
+        # A filter that matches nothing must fail rather than pass empty.
+        run: |
+          cargo test --locked --no-fail-fast --lib -- ${{ matrix.shard.filter }} 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/native-unit-tests.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Get-Content -Raw "$env:RUNNER_TEMP/native-unit-tests.log"
+          if ($result -notmatch 'test result: ok\. [1-9][0-9]* passed') {
+            throw 'The ${{ matrix.shard.name }} unit-test shard ran no tests'
+          }
+      - name: Accept isolated native clipboard operations
+        if: ${{ !cancelled() && matrix.shard.name == 'rest' }}
+        # Named private window stations require administrator privileges;
+        # hosted Windows runners provide them. Never use the user's clipboard.
+        run: |
+          $cases = @(
+            'clipboard::windows::tests::native_clipboard_round_trip',
+            'clipboard::windows::image_tests::native_images_use_the_bounded_worker_on_an_isolated_desktop',
+            'clipboard::windows::tests::concurrent_fixture_children_keep_distinct_clipboards'
+          )
+          foreach ($case in $cases) {
+            cargo test --locked --lib $case -- --ignored --exact 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/native-clipboard-acceptance.log"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $acceptance = Get-Content -Raw "$env:RUNNER_TEMP/native-clipboard-acceptance.log"
+            $required = 'test ' + [regex]::Escape($case) + ' \.\.\. ok'
+            if ($acceptance -notmatch $required) {
+              throw "Required native clipboard acceptance did not run: $case"
+            }
+          }
+      - name: Report native crash metadata
+        if: failure()
+        run: |
+          # Keep only fault metadata, never process dumps, environment or input.
+          $matched = 0
+          try {
+            $events = Get-WinEvent -FilterHashtable @{
+              LogName = 'Application'
+              ProviderName = 'Application Error'
+              Id = 1000
+              StartTime = [DateTimeOffset]::Parse($env:RUNYTE_WINDOWS_TEST_START).LocalDateTime
+            } -ErrorAction Stop
+            foreach ($event in $events) {
+              $data = @{}
+              ([xml]$event.ToXml()).Event.EventData.Data | ForEach-Object {
+                $data[$_.Name] = $_.'#text'
+              }
+              $app = [IO.Path]::GetFileName($data['AppName'])
+              if ($app -ne 'runyte.exe' -and $app -notmatch '^windows_wait-[0-9a-f]+\.exe$') {
+                continue
+              }
+              $matched++
+              [ordered]@{
+                time = $event.TimeCreated.ToUniversalTime().ToString('o')
+                executable = $app
+                module = [IO.Path]::GetFileName($data['ModuleName'])
+                exception = $data['ExceptionCode']
+                offset = $data['FaultingOffset']
+              } | ConvertTo-Json -Compress
+            }
+          } catch {
+            Write-Host "Crash event lookup unavailable: $($_.Exception.GetType().Name)"
+          }
+          if ($matched -eq 0) {
+            Write-Host 'No matching Runyte or wait-fixture Application Error event.'
+          }
+
+  windows-result:
+    # A failed source resolver must fail required checks, not skip them green.
+    if: ${{ !cancelled() }}
+    needs: [source, windows, windows-unit]
+    # The ruleset requires this name. It passes only when the integration job
+    # and every unit-test shard pass, so the split leaves the gate unchanged.
+    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Like every merge gate, resolve the tested source: a failed resolver
+      # leaves the all-zero ref, and this checkout fails.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Require every native Windows job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "A native Windows job ended with: $result"
+              exit 1
+            fi
+          done
+
   security:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
@@ -266,6 +426,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: coverage-ubuntu-latest
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check CI policy and artifact handling
         run: |
@@ -318,6 +479,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: plugin-conformance-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check user guide navigation and links
         run: python3 contrib/check_user_guide.py
@@ -591,6 +753,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: coverage-macos-latest
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # PTY handling and terminal emulation are where macOS and Linux diverge,
       # so the suite runs in full here rather than just building.
@@ -620,6 +783,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: lifecycle-stress-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # This is a burn-in gate, not a retry: `bash -e` stops on the first
       # failure, so every invocation and every attempt must pass. The suites
@@ -664,6 +828,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: performance
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Wall-clock budgets cannot distinguish a regression from sibling tests
       # taking the runner's CPU. Release mode is the user-facing build, and one
@@ -687,6 +852,8 @@ jobs:
           persist-credentials: false
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Linux release artifacts are built on 22.04 so they inherit its glibc
       # 2.35 floor. This job is the early warning that the image still builds:
@@ -717,6 +884,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: msrv
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Keeps `rust-version = "1.89"` in Cargo.toml honest.
       - name: Check

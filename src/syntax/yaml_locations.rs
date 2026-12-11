@@ -1,11 +1,37 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Best-effort YAML mapping source locations, separate from configuration semantics.
-use std::collections::BTreeMap;
-use tree_house_bindings::{Node, Parser};
+use std::{cell::Cell, collections::BTreeMap, ops::ControlFlow};
+use tree_house_bindings::{Input, Node, ParseOptions, Parser, RopeInput};
+
+const MAX_BYTES: usize = 1024 * 1024;
+/// What parsing one source may cost. A step is a hundred operations of the parser,
+/// or one piece of the source that it reads, of at most a kilobyte. This limits
+/// work rather than time, so that the same source has the same lines however busy
+/// the machine is. The larger built-in preset, of 72 kB, takes fewer than a thousand.
+const MAX_STEPS: usize = 16 * 1024;
+
+/// Counts the pieces that the parser reads.
+struct CountedInput<'a> {
+    input: RopeInput<'a>,
+    steps: &'a Cell<usize>,
+}
+
+impl<'a> Input for CountedInput<'a> {
+    type Cursor = <RopeInput<'a> as Input>::Cursor;
+
+    fn cursor_at(&mut self, offset: u32) -> &mut Self::Cursor {
+        self.steps.set(self.steps.get() + 1);
+        self.input.cursor_at(offset)
+    }
+
+    fn eq(&mut self, left: std::ops::Range<u32>, right: std::ops::Range<u32>) -> bool {
+        self.input.eq(left, right)
+    }
+}
 
 pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
     let mut result = BTreeMap::new();
-    if source.len() > 1024 * 1024 {
+    if source.len() > MAX_BYTES {
         return result;
     }
     let mut parser = Parser::new();
@@ -19,9 +45,20 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
         return result;
     }
     let rope = ropey::Rope::from_str(source);
-    let Some(tree) =
-        parser.parse_with_timeout(rope.slice(..), None, std::time::Duration::from_millis(100))
-    else {
+    let steps = Cell::new(0);
+    let input = CountedInput {
+        input: RopeInput::new(rope.slice(..)),
+        steps: &steps,
+    };
+    let mut check = |_: &_| {
+        steps.set(steps.get() + 1);
+        if steps.get() > MAX_STEPS {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let Some(tree) = parser.parse_with_options(input, None, ParseOptions::new(&mut check)) else {
         return result;
     };
     let lines = source
@@ -74,4 +111,25 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
         0,
     );
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_has_its_lines_however_long_parsing_takes() {
+        let source: String = (1..=20_000).map(|key| format!("k{key}: value\n")).collect();
+        let locations = mapping_locations(&source);
+        assert_eq!(locations.len(), 20_000);
+        assert_eq!(locations[&vec!["k20000".to_owned()]], 20_000);
+    }
+
+    #[test]
+    fn a_source_that_costs_too_much_has_no_lines() {
+        let source = format!("key: [{}]", "a,".repeat(MAX_BYTES / 2 - 8));
+        assert!(serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok());
+        assert!(source.len() <= MAX_BYTES);
+        assert_eq!(mapping_locations(&source), BTreeMap::new());
+    }
 }

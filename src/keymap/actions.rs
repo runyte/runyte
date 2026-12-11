@@ -1460,6 +1460,30 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
     ]
 }
 
+/// What a colon command is and how a binding passes it an argument.
+const COLON_COMMANDS_INTRO: &str = "
+## Colon commands
+
+Colon commands are the commands you type after `:` in the command palette,
+such as `:open` or `:git-log`. You can bind them to keys like any other action,
+in Normal and Select modes.
+
+Many of them take arguments. In the palette you type the arguments after the
+name, as in `:open src/main.rs`. In a binding you give them as `arg`, as in
+`F5: { action: open, arg: src/main.rs }`.
+
+The Arguments column shows what each command takes. A name in angle brackets,
+such as `<path>`, must be given, in a binding as well as in the palette. One in
+square brackets, such as `[path]`, may be left out. `—` means the command takes
+none.
+
+A command that can open a prompt or works in the background must be the last
+step of a program, even when you give it `arg`.
+
+| Command | Arguments | Description |
+| --- | --- | --- |
+";
+
 /// Generated from the same mode admission and continuation policy as compilation.
 pub fn reference() -> String {
     use std::fmt::Write;
@@ -1506,15 +1530,24 @@ pub fn reference() -> String {
             );
         }
     }
-    out.push_str("\n## Colon commands\n\nThese accept the same arguments as the command palette, supplied separately\nas `{ action: name, arg: text }`. They are available in Normal and\nSelect modes. Prompt and background effects must end a sequence; supplying prompt input removes only that prompt. Required arguments must be supplied.\n\n| Command | Usage | Description |\n| --- | --- | --- |\n");
+    out.push_str(COLON_COMMANDS_INTRO);
     for spec in command::COMMANDS {
         if matches!(spec.id, CommandId::Colon(_)) {
+            let arguments = spec
+                .usage
+                .strip_prefix(spec.name)
+                .unwrap_or(spec.usage)
+                .trim();
+            let arguments = if arguments.is_empty() {
+                "—".to_owned()
+            } else {
+                // Markdown tables split on `|` even inside backticks.
+                format!("`{}`", arguments.replace('|', "&#124;"))
+            };
             let _ = writeln!(
                 out,
-                "| `{}` | `{}` | {} |",
+                "| `{}` | {arguments} | {} |",
                 spec.name,
-                // Markdown tables split on `|` even inside backticks.
-                spec.usage.replace('|', "&#124;"),
                 spec.description.replace('|', "&#124;")
             );
         }

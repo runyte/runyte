@@ -31,6 +31,14 @@ pub(super) async fn on_command_line<T>(
     termination: &mut TerminationSignals,
 ) -> Result<T> {
     let interrupted = async { super::terminated(termination.recv().await) };
+    on_command_line_until(start, interrupted).await
+}
+
+/// The same for a command that more than a signal can end.
+pub(super) async fn on_command_line_until<T>(
+    start: impl Future<Output = Result<T>>,
+    interrupted: impl Future<Output = anyhow::Error>,
+) -> Result<T> {
     until_interrupted(start, interrupted, NOTICE_DELAY, || {
         // Standard output belongs to the caller's script. `eprintln!` would
         // panic if the terminal has gone.

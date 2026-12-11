@@ -171,8 +171,11 @@ const MEDIA_REFUSED_VIEWS: &[C] = &[
     C::PreviewDocument,
 ];
 
-/// What the focused directory tree handles itself.
+/// What the focused directory tree handles itself. Steps that only apply a
+/// count do nothing there, so the rest of their binding decides.
 const TREE: &[C] = &[
+    C::ExtendByCount,
+    C::GotoCountedLine,
     C::ToggleDirectoryTree,
     C::FocusDirectoryTree,
     C::DirectoryTreeUp,
@@ -242,12 +245,14 @@ const TERMINAL: &[C] = &[
     C::CollapseSelection,
     C::CopySelectionDown,
     C::CopySelectionUp,
+    C::ExtendByCount,
     C::ExtendLineAbove,
     C::ExtendLineBelow,
     C::FindNextChar,
     C::FindPreviousChar,
     C::FindTillNextChar,
     C::FindTillPreviousChar,
+    C::GotoCountedLine,
     C::GotoFile,
     C::GotoNextParagraph,
     C::GotoPreviousParagraph,
@@ -266,6 +271,7 @@ const TERMINAL: &[C] = &[
     C::MoveDown,
     C::MoveFileEnd,
     C::MoveFileStart,
+    C::MoveFirstNonBlank,
     C::MoveFirstNonWhitespace,
     C::MoveLeft,
     C::MoveLeftOnLine,

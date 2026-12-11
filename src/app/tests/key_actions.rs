@@ -293,11 +293,6 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
     assert_eq!(text(&app), "Zbc def");
     assert_eq!(app.mode, Mode::Normal);
 
-    // It takes no count: repeating a replacement would only replace the copy,
-    // so a count would look accepted while doing nothing.
-    assert!(!crate::command::EditorCommand::ReplaceWithRegister.accepts_count());
-    assert!(crate::command::EditorCommand::PasteAfter.accepts_count());
-
     select(&mut app, Range::new(4, 6));
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     assert_eq!(text(&app), "Zbc Z");
@@ -305,6 +300,13 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
     assert_eq!(app.active().selection.primary(), Range::new(4, 4));
     // The register is left alone, so it can replace one range after another.
     assert_eq!(app.registers[&'"'].text, "Z");
+
+    // A count is the number of copies, as in Helix, in one undo step.
+    press(&mut app, '3');
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    assert_eq!(text(&app), "Zbc ZZZ");
+    press(&mut app, 'u');
+    assert_eq!(text(&app), "Zbc Z");
 }
 
 #[test]
@@ -3430,4 +3432,27 @@ fn line_character_find_repeat_preserves_legacy_cross_line_till_endpoints() {
     app.find_character('x', false, true);
     app.repeat_character_find(false, 1);
     assert_eq!(app.active().selection.primary(), Range::point(3));
+}
+
+/// `extend-by-count` extends by one less than its count, in a mode that does
+/// not extend too.
+#[test]
+fn extend_by_count_extends_a_caret_or_a_selection_in_any_mode() {
+    for mode in [Mode::Normal, Mode::Select] {
+        let mut app = configured(
+            "bind:\n  normal:\n    F6: extend-by-count\n  select:\n    F6: extend-by-count\n",
+        );
+        seed(&mut app, "abcdefg\nhi");
+        app.set_editing_role(mode);
+        for expected in [
+            Range::new(0, 2),
+            Range::new(0, 4),
+            Range::new(0, 6),
+            Range::new(0, 6),
+        ] {
+            press(&mut app, '3');
+            key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+            assert_eq!(app.active().selection.primary(), expected, "{mode:?}");
+        }
+    }
 }

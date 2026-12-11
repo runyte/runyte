@@ -9,10 +9,10 @@ use crate::pasted_image::ImageFormat;
 // Application-module dependencies:
 use super::MacroReplayIdentity;
 use super::{
-    App, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand,
+    App, Assoc, BindingScope, BindingTarget, DEFAULT_MACRO_REGISTER, EditorCommand,
     MACRO_REPLAY_BATCH_INPUTS, MAX_MACRO_REPLAY_ATOMIC_REPETITIONS, MAX_MACRO_REPLAY_DEPTH,
     MAX_MACRO_REPLAY_WORK, MacroReplay, MacroReplayAction, MacroReplayCommand, MacroReplayFrame,
-    Mode, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
+    Mode, Offset, Position, Range, Register, Result, SearchMode, SearchQuery, SearchRegion,
     SearchSelectionPresentation, Selection, SelectionSemantics, Transaction, ViewAlignment,
     buffer_language, move_projected_start_backward, next_offset, next_visible_row, offsets_after,
     offsets_before, previous_offset, previous_visible_row, primary_match, project_visible_rows,
@@ -849,34 +849,14 @@ impl App {
     }
 
     pub(super) fn undo(&mut self) {
-        let buffer_id = self.active().buffer;
-        self.commit_edit_checkpoint(buffer_id);
-        let diff_before = self
-            .diffs
-            .iter()
-            .any(|session| session.has_buffer(buffer_id))
-            .then(|| self.buffers[buffer_id].text().clone());
-        let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
-        let panes = self.panes_on_text_rows(buffer_id);
-        if let Some(transactions) = self.buffers[buffer_id].undo_with_transactions() {
-            if let Some(before) = diff_before.as_ref() {
-                let after = self.buffers[buffer_id].text();
-                for session in &mut self.diffs {
-                    session.note_history(buffer_id, before, after, &transactions);
-                }
-            }
-            self.map_transaction_views(buffer_id, &transactions);
-            self.resync_replaced_buffer(buffer_id, language_before);
-            self.normalize_buffer(buffer_id);
-            self.keep_carets_on_text_rows(buffer_id, &panes);
-            self.status("undo");
-            self.report_new_registry_errors();
-        } else {
-            self.status("nothing to undo");
-        }
+        self.step_history(false);
     }
 
     pub(super) fn redo(&mut self) {
+        self.step_history(true);
+    }
+
+    fn step_history(&mut self, redo: bool) {
         let buffer_id = self.active().buffer;
         self.commit_edit_checkpoint(buffer_id);
         let diff_before = self
@@ -886,22 +866,88 @@ impl App {
             .then(|| self.buffers[buffer_id].text().clone());
         let language_before = buffer_language(&self.buffers[buffer_id], &self.registry);
         let panes = self.panes_on_text_rows(buffer_id);
-        if let Some(transactions) = self.buffers[buffer_id].redo_with_transactions() {
-            if let Some(before) = diff_before.as_ref() {
-                let after = self.buffers[buffer_id].text();
-                for session in &mut self.diffs {
-                    session.note_history(buffer_id, before, after, &transactions);
-                }
-            }
-            self.map_transaction_views(buffer_id, &transactions);
-            self.resync_replaced_buffer(buffer_id, language_before);
-            self.normalize_buffer(buffer_id);
-            self.keep_carets_on_text_rows(buffer_id, &panes);
-            self.status("redo");
-            self.report_new_registry_errors();
+        let transactions = if redo {
+            self.buffers[buffer_id].redo_with_transactions()
         } else {
-            self.status("nothing to redo");
+            self.buffers[buffer_id].undo_with_transactions()
+        };
+        let Some(transactions) = transactions else {
+            self.status(if redo {
+                "nothing to redo"
+            } else {
+                "nothing to undo"
+            });
+            return;
+        };
+        if let Some(before) = diff_before.as_ref() {
+            let after = self.buffers[buffer_id].text();
+            for session in &mut self.diffs {
+                session.note_history(buffer_id, before, after, &transactions);
+            }
         }
+        self.map_transaction_views(buffer_id, &transactions);
+        self.resync_replaced_buffer(buffer_id, language_before);
+        self.normalize_buffer(buffer_id);
+        self.keep_carets_on_text_rows(buffer_id, &panes);
+        self.last_undo = changed_span(&transactions).map(|changed| LastUndo {
+            pane: self.active_pane,
+            buffer: buffer_id,
+            revision: self.buffers[buffer_id].revision(),
+            changed,
+            redo,
+        });
+        self.status(if redo { "redo" } else { "undo" });
+        self.report_new_registry_errors();
+    }
+
+    /// Moves to where the change just undone or redone began, as Vim does: to
+    /// the place its edits started, or when that is not beside what changed,
+    /// to the first row that did.
+    pub(super) fn move_to_undone_change(&mut self) {
+        let last = self.last_undo.take();
+        let buffer = self.active_buffer();
+        let Some(last) = last.filter(|last| {
+            last.pane == self.active_pane
+                && last.buffer == self.active().buffer
+                && last.revision == buffer.revision()
+        }) else {
+            return;
+        };
+        let rows = buffer.offset_to_row(last.changed.0)..=buffer.offset_to_row(last.changed.1);
+        // A caret already after a final line break can stay there.
+        let last_row = self
+            .last_caret_row(buffer)
+            .max(buffer.offset_to_row(self.active().selection.primary().head));
+        let first = *rows.start();
+        let near = |row: usize| row + 1 >= first && row <= *rows.end() + 1 && row <= last_row;
+        let at = |position: Position| {
+            let column = position.col.min(buffer.line_len(position.row));
+            Range::point(buffer.clamp_offset(buffer.line_to_offset(position.row) + column, false))
+        };
+        let carets = self.active().selection.ranges().len();
+        let selection = match buffer.last_edit_start(last.redo) {
+            // Several carets go back only together.
+            Some(start) if carets > 1 => {
+                if carets != start.positions.len()
+                    || start.positions.iter().any(|start| start.row > last_row)
+                {
+                    return;
+                }
+                let positions = start.positions.iter().copied();
+                Selection::new(positions.map(at).collect(), start.primary)
+            }
+            None if carets > 1 => return,
+            Some(start) if near(start.positions[start.primary].row) => {
+                Selection::single(at(start.positions[start.primary]))
+            }
+            _ => Selection::point(super::movement::first_non_blank(
+                buffer,
+                first.min(last_row),
+            )),
+        };
+        self.active_mut().preserve_scroll = false;
+        self.active_mut().replace_selection(selection);
+        self.reveal_active_selection_from_folds();
     }
 
     /// Keeps pane selections and remembered jumps attached to their logical
@@ -1533,4 +1579,35 @@ impl App {
         }
         pane.preserve_scroll = true;
     }
+}
+
+/// The last undo or redo, for `move-to-undone-change`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LastUndo {
+    pane: usize,
+    buffer: usize,
+    revision: u64,
+    /// The first and last offset of what it changed.
+    changed: (Offset, Offset),
+    redo: bool,
+}
+
+/// The span of everything `transactions` changed, in the text they leave.
+fn changed_span(transactions: &[Transaction]) -> Option<(Offset, Offset)> {
+    let mut span: Option<(Offset, Offset)> = None;
+    for transaction in transactions {
+        let (Some(first), Some(last)) =
+            (transaction.changes().first(), transaction.changes().last())
+        else {
+            continue;
+        };
+        let (from, to) = span.map_or((first.from, last.to), |(from, to)| {
+            (from.min(first.from), to.max(last.to))
+        });
+        span = Some((
+            transaction.map_offset(from, Assoc::Before),
+            transaction.map_offset(to, Assoc::After),
+        ));
+    }
+    span
 }

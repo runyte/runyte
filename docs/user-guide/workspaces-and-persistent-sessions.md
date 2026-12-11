@@ -282,8 +282,9 @@ Each of these starts a persistent session for a directory, or attaches to the
 one already running there. The session you came from keeps running.
 
 - `Ctrl-o` in the session manager opens a directory chooser with recent
-  directories, sibling Git worktrees, typed paths and browsing. Recent
-  directories and worktrees are Unix-only for now.
+  directories, sibling Git worktrees, typed paths and browsing. On Windows, a
+  recent directory opens the exact session the manager lists. Worktrees need
+  Git and are left out without it.
 - `Tab s` in an explorer offers **Open persistent session here**.
 - A terminal's `Tab` menu can open the directory its shell last reported.
 - `Ctrl-e` in the manager shows what the selected session has open, and takes
@@ -388,6 +389,11 @@ After about 15 seconds, Runyte gives up starting a host and shows what that
 wrote to standard error. It also gives up switching to a session and takes
 you back. It doesn't give up when you launch it for a session that is already
 running, as with `runyte -a` or `--wait`: a busy host may answer yet.
+
+In an integrated terminal, `--wait` waits for the session that the terminal is
+in. What you type there, including `Ctrl-C`, reaches the command only once that
+session answers. `runyte -a` gives up there if the session doesn't answer
+within 2 seconds.
 
 A host that Runyte was starting is stopped if it isn't ready yet. A host that
 was already running is left alone, so you can attach later. The message names

@@ -1208,6 +1208,11 @@ ordinary text buffer in Normal, rather than on every reachable path. Each is
 checked again when it runs, and one that is impossible in what opened ends the
 binding with a message.
 
+Amendment (after 0.5, [#255](https://github.com/runyte/runyte/issues/255)): the
+steps after one with `continue-on-failure` also run when it fails, so they are
+checked in the mode it started in as well. A completion program the binding has
+not reached does not run then, and is not checked there.
+
 History-restoring steps, including syntax shrink and selection undo/redo,
 join every named mode they can restore. A mode-specific tail therefore needs
 an explicit `mode-enter` to narrow those possibilities first.

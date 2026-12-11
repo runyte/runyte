@@ -86,6 +86,9 @@ jobs:
         with:
           key: native-window
           env-vars: MACOSX_DEPLOYMENT_TARGET
+          # A pull request's cache is scoped to its merge ref, where no other
+          # run can restore it; saving it costs minutes and evicts main's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format and lint
         run: |
           cargo fmt --all --check

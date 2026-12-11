@@ -25,6 +25,9 @@ pub use crate::protocol::{
 };
 
 #[cfg(test)]
+use super::accept::Starved;
+use super::accept::{Accept, Acceptor};
+#[cfg(test)]
 use super::transport_shared::{
     CONNECTION_WRITE_STALL, MAX_MESSAGE_BYTES, RESPONSE_CAPACITY, request_allowed_for_role,
     write_message_with_timeout,
@@ -1859,7 +1862,13 @@ pub struct LocalServer {
 
 impl LocalServer {
     pub async fn bind(endpoint: &LocalEndpoint) -> Result<Self> {
-        let listener = endpoint.bind().await?;
+        Ok(Self::serve(endpoint, endpoint.bind().await?))
+    }
+
+    fn serve<L>(endpoint: &LocalEndpoint, listener: L) -> Self
+    where
+        L: Accept + std::os::fd::AsRawFd + Send + Sync + 'static,
+    {
         let project_root_bytes = encode_path(&endpoint.project_root);
         let (events_tx, events) = mpsc::channel(EVENT_CAPACITY);
         let (shutdown, mut shutdown_rx) = oneshot::channel();
@@ -1867,19 +1876,18 @@ impl LocalServer {
             let mut next_id = 1_u64;
             let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
             let mut slot_wait = CONNECTION_SLOT_WAIT;
+            let mut acceptor = Acceptor::new("session");
             loop {
                 let accepted = async {
-                    let (stream, _) = listener.accept().await?;
+                    let stream = acceptor.accept(&listener).await;
                     // The kernel keeps the ones behind it queued.
                     let slot = connections.clone().acquire_owned();
                     let slot = tokio::time::timeout(slot_wait, slot).await;
-                    std::io::Result::Ok((stream, slot))
+                    (stream, slot)
                 };
-                let accepted = tokio::select! {
+                let (stream, slot) = tokio::select! {
                     biased;
                     _ = &mut shutdown_rx => {
-                        use std::os::fd::AsRawFd;
-
                         // Closing a listener with a connection queued in the
                         // kernel can leave that socket connectable briefly on
                         // some platforms. Shut the socket down while this task
@@ -1891,9 +1899,6 @@ impl LocalServer {
                         break;
                     },
                     accepted = accepted => accepted,
-                };
-                let Ok((stream, slot)) = accepted else {
-                    break;
                 };
                 let Ok(Ok(permit)) = slot else {
                     slot_wait = Duration::ZERO;
@@ -1912,13 +1917,13 @@ impl LocalServer {
                 });
             }
         });
-        Ok(Self {
+        Self {
             events,
             task,
             shutdown: Some(shutdown),
             endpoint: endpoint.clone(),
             cleanup_on_drop: true,
-        })
+        }
     }
 
     pub async fn recv(&mut self) -> Option<ServerEvent> {
@@ -2902,8 +2907,13 @@ mod tests {
     }
 
     async fn bind_or_skip(endpoint: &LocalEndpoint) -> Option<LocalServer> {
-        match LocalServer::bind(endpoint).await {
-            Ok(server) => Some(server),
+        let listener = listener_or_skip(endpoint).await?;
+        Some(LocalServer::serve(endpoint, listener))
+    }
+
+    async fn listener_or_skip(endpoint: &LocalEndpoint) -> Option<UnixListener> {
+        match endpoint.bind().await {
+            Ok(listener) => Some(listener),
             Err(error)
                 if error.chain().any(|cause| {
                     cause
@@ -4226,6 +4236,46 @@ mod tests {
         ));
         drop(client);
         drop(held);
+        endpoint.cleanup().unwrap();
+        drop(root);
+    }
+
+    #[tokio::test]
+    async fn a_failed_accept_is_tried_again_until_the_server_stops() {
+        use std::sync::atomic::Ordering;
+
+        let (root, endpoint) = endpoint("accept-failure");
+        let Some(listener) = listener_or_skip(&endpoint).await else {
+            drop(root);
+            return;
+        };
+        let (listener, failures) = Starved::new(listener);
+        let mut server = LocalServer::serve(&endpoint, listener);
+        let mut clients = Vec::new();
+        for _ in 0..2 {
+            failures.store(3, Ordering::SeqCst);
+            let client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+                .await
+                .unwrap();
+            let event = tokio::time::timeout(Duration::from_secs(10), server.recv())
+                .await
+                .unwrap();
+            assert!(matches!(&event, Some(ServerEvent::Connected { .. })));
+            assert_eq!(failures.load(Ordering::SeqCst), 0);
+            clients.push((client, event));
+        }
+
+        failures.store(usize::MAX, Ordering::SeqCst);
+        let _client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+            .await
+            .unwrap();
+        while failures.load(Ordering::SeqCst) == usize::MAX {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::timeout(Duration::from_secs(10), server.stop_abruptly())
+            .await
+            .expect("a failing accept kept the server from stopping");
+        assert!(UnixStream::connect(endpoint.socket()).await.is_err());
         endpoint.cleanup().unwrap();
         drop(root);
     }

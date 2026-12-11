@@ -356,6 +356,99 @@ fn selection_conditions_reject_non_text_owners_but_allow_generated_text() {
 }
 
 #[test]
+fn a_step_that_continues_on_failure_leaves_the_mode_it_started_in_too() {
+    let tail = "{if: {mode: select}, then: [yank], else: [insert-newline]}";
+    for search in ["action: search", "action: search, arg: zz"] {
+        accepts(&format!("[{{{search}}}, {tail}]"));
+        accepts(&format!(
+            "[{{{search}, continue-on-failure: false}}, {tail}]"
+        ));
+        rejects(
+            &format!("[{{{search}, continue-on-failure: true}}, {tail}]"),
+            "step 2.else.1: insert-newline is unavailable in",
+        );
+        // However far away the step is.
+        rejects(
+            &format!(
+                "[{{if: read-only, then: [], else: [{{{search}, continue-on-failure: true}}]}}, yank, {tail}]"
+            ),
+            "step 3.else.1: insert-newline is unavailable in",
+        );
+        for tail in [
+            "{action: mode-enter, arg: insert}, insert-newline",
+            "{if: {mode: select}, then: [yank], else: [select-all]}",
+        ] {
+            accepts(&format!(
+                "[{{{search}, continue-on-failure: true}}, {tail}]"
+            ));
+        }
+    }
+    // The last step has nothing after it to run.
+    accepts("{action: search, arg: zz, continue-on-failure: true}");
+    rejects(
+        "[{action: mode-enter, arg: insert, continue-on-failure: true}, insert-newline]",
+        "step 2: insert-newline is unavailable in",
+    );
+}
+
+#[test]
+fn a_failure_in_a_temporary_mode_may_have_ended_it() {
+    // Select lines, which is temporary, and press F6. The search ends that and
+    // finds nothing.
+    let tail = "{if: {mode: select}, then: [yank], else: [insert-newline]}";
+    for (option, accepted) in [("", true), (", continue-on-failure: true", false)] {
+        let result = compile(&format!(
+            "keys: {{bind: {{select: {{F6: [{{action: search, arg: zz{option}}}, {tail}]}}}}}}"
+        ));
+        assert_eq!(result.errors.is_empty(), accepted, "{:?}", result.errors);
+    }
+}
+
+#[test]
+fn a_completion_program_follows_failures_of_its_own_steps_only() {
+    let compiled = |after_each: &str, binding: &str| {
+        compile(&format!(
+            "modes: {{waiting: {{after-each: [{after_each}]}}}}\nkeys:\n  bind:\n    normal: {{F6: {{action: mode-enter, arg: waiting}}}}\n    waiting: {{F7: {binding}}}\n"
+        ))
+        .errors
+    };
+    let search = "{action: search, arg: zz, continue-on-failure: true}";
+    let tail = "{if: {mode: select}, then: [yank], else: [insert-newline]}";
+    let errors = compiled(&format!("{search}, {tail}"), "yank");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("step after-each.2.else.1: insert-newline")),
+        "{errors:?}"
+    );
+    assert!(compiled(&format!("{{action: search, arg: zz}}, {tail}"), "yank").is_empty());
+    // A match leaves the mode, and the program does not run after a failure.
+    let errors = compiled("insert-newline", &format!("[{search}, yank]"));
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(!compiled("insert-newline", "yank").is_empty());
+}
+
+#[test]
+fn a_list_step_that_continues_on_failure_keeps_the_list_reachable() {
+    let compiled =
+        |program: &str| compile(&format!("keys: {{bind: {{list: {{F6: {program}}}}}}}")).errors;
+    // Once the list has closed, its actions are impossible.
+    assert!(!compiled("[list-close, list-next]").is_empty());
+    assert!(!compiled("[list-accept, view-align-center, list-previous]").is_empty());
+    for program in [
+        "[{action: list-close, continue-on-failure: true}, list-next]",
+        "[{action: list-accept, continue-on-failure: true}, list-previous]",
+        "[list-accept, {action: view-align-center, continue-on-failure: true}, list-previous]",
+    ] {
+        let errors = compiled(program);
+        assert!(errors.is_empty(), "{program}: {errors:?}");
+    }
+    assert!(
+        !compiled("[{action: list-close, continue-on-failure: true}, insert-newline]").is_empty()
+    );
+}
+
+#[test]
 fn buffer_guard_follows_a_programs_focus_destination() {
     accepts(
         "[directory-tree-focus, {if: {buffer-type: directory-tree}, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [insert-newline]}]",

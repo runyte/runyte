@@ -84,8 +84,103 @@ class WorkflowPolicyTests(unittest.TestCase):
         for suite in ('local_protocol', 'diagnostic_log', 'persistent_host', 'workspace_bulk'):
             self.assertIn('cargo test --locked --test ' + suite, commands)
         self.assertEqual(stress['strategy']['matrix']['os'], ['ubuntu-latest', 'macos-latest'])
-        self.assertEqual(self.ci['jobs']['windows']['env']['CARGO_BUILD_JOBS'], '1')
-        self.assertEqual(self.ci['jobs']['windows']['env']['RUST_TEST_THREADS'], '2')
+        # Tests run with one Cargo job and two test threads. Only Clippy and
+        # steps that compile without running anything may build with four.
+        raised = {'windows': ['Lint', 'Compile native tests', 'Compile native examples'],
+                  'windows-unit': ['Compile native unit tests']}
+        for name, expected in raised.items():
+            job = self.ci['jobs'][name]
+            self.assertEqual(job['env']['CARGO_BUILD_JOBS'], '1', name)
+            self.assertEqual(job['env']['RUST_TEST_THREADS'], '2', name)
+            for profile in ('CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG'):
+                self.assertEqual(job['env'][profile], 'line-tables-only', name)
+            steps = []
+            for step in job['steps']:
+                env = step.get('env', {})
+                self.assertNotIn('RUST_TEST_THREADS', env, step.get('name'))
+                if 'CARGO_BUILD_JOBS' not in env:
+                    continue
+                self.assertEqual(env['CARGO_BUILD_JOBS'], '4', step['name'])
+                command = step['run']
+                self.assertNotIn('\n', command, step['name'])
+                self.assertTrue(command.startswith(('cargo clippy ', 'cargo build '))
+                                or (command.startswith('cargo test ') and ' --no-run ' in command),
+                                step['name'])
+                steps.append(step['name'])
+            self.assertEqual(steps, expected, name)
+
+    def test_native_windows_gate_requires_every_split_part(self):
+        jobs = self.ci['jobs']
+        gate = jobs['windows-result']
+        self.assertEqual(gate['name'],
+                         "${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows")
+        self.assertEqual(set(gate['needs']), {'source', 'windows', 'windows-unit'})
+        check = [s for s in gate['steps'] if 'run' in s]
+        self.assertEqual(len(check), 1)
+        self.assertEqual(check[0]['env']['RESULTS'], "${{ join(needs.*.result, ' ') }}")
+        self.assertIn('!= success', check[0]['run'])
+        for name, job in jobs.items():
+            if name != 'windows-result':
+                self.assertFalse(job['name'].endswith('}}Native Windows'), name)
+        for name in ('windows', 'windows-unit'):
+            self.assertEqual(jobs[name]['timeout-minutes'], '60', name)
+
+        # The parts together build and run every default `cargo test` target
+        # once: binaries, integration tests and documentation tests here, the
+        # examples built without running, and the library in windows-unit.
+        integration = [s.get('run', '').strip() for s in jobs['windows']['steps']]
+        self.assertIn("cargo test --locked --no-run --timings --bins --test '*'", integration)
+        self.assertIn('cargo build --locked --timings --examples', integration)
+        integration = '\n'.join(integration)
+        self.assertIn("cargo test --locked --no-fail-fast --bins --test '*'\n", integration)
+        self.assertIn('cargo test --locked --doc', integration)
+        self.assertNotIn('--examples', integration.replace('cargo build --locked --timings --examples', ''))
+        self.assertNotIn('--lib', integration)
+        unit = jobs['windows-unit']
+        shards = {s['name']: s['filter'] for s in unit['strategy']['matrix']['shard']}
+        self.assertEqual(shards, {'app': 'app::tests::', 'rest': '--skip app::tests::'})
+        self.assertEqual(unit['strategy']['fail-fast'], 'false')
+        commands = '\n'.join(s.get('run', '') for s in unit['steps'])
+        self.assertIn('cargo test --locked --no-run --timings --lib', commands)
+        self.assertIn('cargo test --locked --no-fail-fast --lib -- ${{ matrix.shard.filter }}',
+                      commands)
+        self.assertIn(r"-notmatch 'test result: ok\. [1-9][0-9]* passed'", commands)
+        clipboard = [s for s in unit['steps']
+                     if s.get('name') == 'Accept isolated native clipboard operations']
+        self.assertEqual(len(clipboard), 1)
+        self.assertEqual(clipboard[0]['if'], "${{ !cancelled() && matrix.shard.name == 'rest' }}")
+
+        uploads = [s['with']['name'] for name in ('windows', 'windows-unit')
+                   for s in jobs[name]['steps']
+                   if s.get('uses', '').startswith('actions/upload-artifact@')]
+        self.assertEqual(uploads, ['windows-cargo-timings',
+                                   'windows-cargo-timings-unit-${{ matrix.shard.name }}'])
+        for name in ('windows', 'windows-unit'):
+            reports = [s for s in jobs[name]['steps'] if s.get('name') == 'Report native crash metadata']
+            self.assertEqual(len(reports), 1, name)
+            self.assertEqual(reports[0]['if'], 'failure()', name)
+
+    def test_rust_caches_save_only_from_the_branch_they_serve(self):
+        # A pull request's cache is scoped to its merge ref, where no other run
+        # can restore it. Development checks run only on dev and exp pushes.
+        main = "${{ github.ref == 'refs/heads/main' }}"
+        caches = 0
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            workflow = read(path.relative_to(ROOT))
+            expected = "${{ github.ref == 'refs/heads/dev' }}" if path.name == 'development.yml' else main
+            for name, job in workflow['jobs'].items():
+                for step in job.get('steps', []):
+                    if not step.get('uses', '').startswith('Swatinem/rust-cache@'):
+                        continue
+                    caches += 1
+                    save = step.get('with', {}).get('save-if')
+                    if path.name == 'ci.yml' and name == 'windows-unit':
+                        self.assertEqual(save, 'false', name)
+                    else:
+                        self.assertEqual(save, expected, f'{path.name}: {name}')
+                    if path.name == 'ci.yml' and name in ('windows', 'windows-unit'):
+                        self.assertEqual(step['with']['shared-key'], 'windows-msvc', name)
+        self.assertGreater(caches, 0)
 
     def test_artifacts_stay_in_run_and_consumers_cannot_rebuild(self):
         for name in ('ru-time', 'frozen-plugin'):

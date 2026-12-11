@@ -6222,10 +6222,10 @@ async fn run_parent_request(
         "Runyte parent context is stale; return to its persistent session or open a fresh terminal",
     )?;
     let directory = std::env::current_dir()?;
-    let mut control = tokio::time::timeout(Duration::from_secs(3), connect_control(&endpoint))
-        .await
-        .context("owning Runyte host did not answer")??;
     if arguments.mode == LaunchMode::Persistent {
+        let mut control = tokio::time::timeout(Duration::from_secs(3), connect_control(&endpoint))
+            .await
+            .context("owning Runyte host did not answer")??;
         let state = Config::load(arguments.config.as_deref())?.0.workspace.state;
         let selector = parent_attach_selector(
             arguments.workspace_selector.as_deref(),
@@ -6256,6 +6256,8 @@ async fn run_parent_request(
             ),
         }
     }
+    let launching_parent =
+        launching_parent.context("parent wait launch has no lifecycle watcher")?;
     let mut termination = TerminationSignals::new()?;
     let mut terminal_loss = TerminalLoss::new()?;
     let paths = arguments
@@ -6270,22 +6272,43 @@ async fn run_parent_request(
         })
         .map(|path| encode_path(&path))
         .collect();
-    control
-        .send(&ClientRequest::ParentWait {
-            terminal: context.terminal,
-            capability: context.capability,
-            paths,
-        })
-        .await?;
-    let token = match tokio::time::timeout(Duration::from_secs(3), control.recv())
-        .await
-        .context("parent editor did not accept the request")??
-    {
-        Some(HostResponse::WaitCreated { token, .. }) => token,
-        Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
-            anyhow::bail!(message)
+    let created = async {
+        let mut control = connect_control_unhurried(&endpoint).await?;
+        control
+            .send(&ClientRequest::ParentWait {
+                terminal: context.terminal,
+                capability: context.capability,
+                paths,
+            })
+            .await?;
+        match control.recv().await? {
+            Some(HostResponse::WaitCreated { token, .. }) => Ok((control, token)),
+            Some(HostResponse::Error { message } | HostResponse::Refused { message }) => {
+                anyhow::bail!(message)
+            }
+            _ => anyhow::bail!("owning host did not create an external editor request"),
         }
-        _ => anyhow::bail!("owning host did not create an external editor request"),
+    };
+    let ended = async {
+        tokio::select! {
+            biased;
+            signal = termination.recv() => terminated(signal),
+            parent = launching_parent.recv() => parent.map_or_else(
+                |error| error.context("failed while watching the wait client's launching process"),
+                |()| anyhow::anyhow!("wait request lost its launching process before completion"),
+            ),
+            loss = terminal_loss.recv() => {
+                loss.map_or_else(|error| error, |()| WaitTerminalLost.into())
+            }
+        }
+    };
+    // Interrupting this closes the connection, and the host cancels a request
+    // whose connection has closed, so the token is not needed for that.
+    let (mut control, token) = match host_wait::on_command_line_until(created, ended).await {
+        Err(error) if error.downcast_ref::<WaitTerminalLost>().is_some() => {
+            return Err(terminal_loss_error(&mut termination).await);
+        }
+        created => created?,
     };
     let outcome = wait_for_completion(
         &mut control,
@@ -6294,7 +6317,7 @@ async fn run_parent_request(
         token,
         &mut termination,
         &mut terminal_loss,
-        launching_parent.context("parent wait launch has no lifecycle watcher")?,
+        launching_parent,
         true,
     )
     .await;
@@ -6976,15 +6999,10 @@ async fn run_native_control_cli(
         arguments.project_root.is_none(),
         "--project-root is not available in this workspace mode"
     );
-    if arguments.mode == LaunchMode::StopSession {
-        anyhow::ensure!(
-            arguments.workspace_selector.is_some(),
-            "--session-stop on Windows requires an explicit workspace selector"
-        );
-    }
-    // Root selection belongs to this invocation, not to an inferred cwd
-    // project. A missing launch directory still permits IDs, names and
-    // absolute selectors to reach a complete captured catalog.
+    // Root selection belongs to this invocation. Only an omitted selector
+    // stands for the launch directory's project; a missing launch directory
+    // still permits IDs, names and absolute selectors to reach a complete
+    // captured catalog.
     let launch_directory = match std::env::current_dir() {
         Ok(path) => Some(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -7063,11 +7081,11 @@ async fn run_native_control_cli(
         }
         LaunchMode::RestartSession => {
             let discovered = if arguments.workspace_selector.is_none() {
-                let directory = launch_directory.as_deref().context(
-                    "--session-restart requires a workspace selector or current project",
-                )?;
-                Some(project_root::discover_with_home_safety(directory, &config.workspace.state, &safety)?.map(|workspace| workspace.root).context(
-                    "--session-restart requires a workspace selector or discoverable current project",
+                Some(current_project_selector(
+                    "--session-restart",
+                    launch_directory.as_deref(),
+                    &config.workspace.state,
+                    &safety,
                 )?)
             } else {
                 None
@@ -7144,10 +7162,24 @@ async fn run_native_control_cli(
             }
         }
         LaunchMode::StopSession => {
+            // An omitted selector stands for the launch directory's project,
+            // resolved as its path: several live publications of that project
+            // are refused and named, exactly as for an explicit path.
+            let discovered = if arguments.workspace_selector.is_none() {
+                Some(current_project_selector(
+                    "--session-stop",
+                    launch_directory.as_deref(),
+                    &config.workspace.state,
+                    &safety,
+                )?)
+            } else {
+                None
+            };
             let selector = arguments
                 .workspace_selector
                 .as_deref()
-                .expect("checked explicit selector");
+                .or(discovered.as_deref())
+                .expect("stop has a selector or discovered project");
             let selected = controls.select(UserSelector {
                 selector,
                 working_directory: launch_directory.as_deref(),
@@ -7176,6 +7208,30 @@ async fn run_native_control_cli(
         _ => unreachable!("native CLI dispatch selected a control mode"),
     }
     Ok(())
+}
+
+/// The project a selectorless lifecycle command acts on: the one discovered
+/// from the launch directory. Without one it refuses and touches nothing.
+#[cfg(windows)]
+fn current_project_selector(
+    command: &str,
+    launch_directory: Option<&Path>,
+    configured_state: &Path,
+    safety: &crate::workspace_state::StartupSafety,
+) -> Result<PathBuf> {
+    let directory = launch_directory.with_context(|| {
+        format!(
+            "{command} without a workspace needs the launch directory, which no longer exists; name the workspace by ID, name, or path"
+        )
+    })?;
+    project_root::discover_with_home_safety(directory, configured_state, safety)?
+        .map(|workspace| workspace.root)
+        .with_context(|| {
+            format!(
+                "{command} without a workspace found no project in {} or any directory above it; name the workspace by ID, name, or path",
+                directory.display()
+            )
+        })
 }
 
 #[cfg(windows)]

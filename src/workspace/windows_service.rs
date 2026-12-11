@@ -48,20 +48,24 @@ enum Target {
         working_directory: Option<PathBuf>,
     },
     SelectedRow(WorkspaceSelection),
+    /// One exact live publication known by identity rather than from a
+    /// displayed row, such as the host this editor runs in. It is found in a
+    /// fresh complete observation and never resolved again from its path.
+    Publication(WorkspaceSelection),
 }
 
 impl Target {
     fn path(&self) -> &Path {
         match self {
             Self::UserSelector { selector, .. } => selector,
-            Self::SelectedRow(selection) => selection.project_root(),
+            Self::SelectedRow(selection) | Self::Publication(selection) => selection.project_root(),
         }
     }
 
     fn selection(&self) -> Option<WorkspaceSelection> {
         match self {
             Self::UserSelector { .. } => None,
-            Self::SelectedRow(selection) => Some(selection.clone()),
+            Self::SelectedRow(selection) | Self::Publication(selection) => Some(selection.clone()),
         }
     }
 }
@@ -565,6 +569,27 @@ impl WorkspaceServiceHandle {
         self.submit(Request::Stop {
             generation,
             target,
+            force,
+        })
+    }
+
+    /// Stops exactly this live publication, found in a fresh complete
+    /// observation. Another publication of the same project is never chosen
+    /// in its place, and no displayed session list is needed.
+    pub fn try_stop_publication(
+        &self,
+        generation: u64,
+        selection: WorkspaceSelection,
+        force: bool,
+    ) -> Result<(), &'static str> {
+        self.check_open()?;
+        validate_selection(&selection)?;
+        if selection.publication_key().is_none() {
+            return Err("stopped session has no live publication");
+        }
+        self.submit(Request::Stop {
+            generation,
+            target: Target::Publication(selection),
             force,
         })
     }
@@ -1172,6 +1197,17 @@ impl Worker {
                         working_directory: working_directory.as_deref(),
                     })
             }
+            Target::Publication(selection) => {
+                // Neither a cached display row nor the project path: only the
+                // exact publication key in a complete observation made now.
+                self.snapshot = Some(self.observe_cancellable(self.include_hidden).await?);
+                self.snapshot
+                    .as_ref()
+                    .expect("complete observation installed")
+                    .history()
+                    .select_selection(selection)?
+                    .context("this session is no longer published in the native catalog")
+            }
         }
     }
 
@@ -1589,11 +1625,19 @@ impl Worker {
                 let selection = target.selection();
                 let result = async {
                     let index = self.select_target(&target).await?;
-                    self.snapshot
-                        .as_ref()
-                        .expect("selected snapshot")
-                        .stop(index, force)
-                        .await
+                    // A host that stops itself through its own catalog shuts
+                    // this worker down before its process can exit. Waiting
+                    // for that exit would only hold the host's teardown for
+                    // the whole stop budget, so shutdown abandons the wait.
+                    // Nothing is retired without the exit receipt.
+                    let mut stop = self.stop.clone();
+                    ensure!(!*stop.borrow(), "native catalog is shutting down");
+                    let snapshot = self.snapshot.as_ref().expect("selected snapshot");
+                    tokio::select! {
+                        biased;
+                        _ = stop.changed() => anyhow::bail!("native catalog is shutting down"),
+                        outcome = snapshot.stop(index, force) => outcome,
+                    }
                 }
                 .await;
                 let result = match result {

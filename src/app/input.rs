@@ -3077,7 +3077,19 @@ impl App {
                 }
                 Condition::BufferType(_) => condition.matches_buffer_type(self.key_binding_scope()),
                 Condition::RegisterEmpty => self.register_is_empty(self.grammar.pending_register()),
-                Condition::SelectionHasText | Condition::MultipleSelections => {
+                Condition::SelectionLinewise
+                    if matches!(
+                        self.key_binding_scope(),
+                        crate::keymap::BindingScope::Media
+                            | crate::keymap::BindingScope::DirectoryTree
+                            | crate::keymap::BindingScope::SessionManager
+                    ) =>
+                {
+                    false
+                }
+                Condition::SelectionHasText
+                | Condition::MultipleSelections
+                | Condition::SelectionLinewise => {
                     let selection = if let Some(id) = self.active_terminal() {
                         self.terminals
                             .get(id)
@@ -3090,6 +3102,7 @@ impl App {
                         Condition::SelectionHasText => {
                             selection.ranges().iter().any(|range| !range.is_empty())
                         }
+                        Condition::SelectionLinewise => selection.is_linewise(),
                         _ => selection.len() > 1,
                     })
                 }
@@ -3376,12 +3389,13 @@ impl App {
                         self.note_change_count_key();
                         self.status(format!("{count} …"));
                     }
-                    GrammarNotice::CountOverflow => {
-                        self.action_failed("count product exceeds 999999")
-                    }
                     GrammarNotice::SequenceCancelled => {
                         self.note_change_sequence_cancelled();
                         self.status("key sequence cancelled");
+                        // Backspace over the last key only takes it back.
+                        if self.grammar.dropped_prefixes() {
+                            self.leave_failed_submode();
+                        }
                     }
                     GrammarNotice::NoBinding(sequence) => {
                         self.error_unretained(format!("No binding: {sequence}"));
@@ -3406,6 +3420,7 @@ impl App {
                     }
                     GrammarNotice::CharacterInputCancelled => {
                         self.status("character input cancelled");
+                        self.leave_failed_submode();
                     }
                     GrammarNotice::ExpectedCharacter => self.action_failed("expected a character"),
                     GrammarNotice::InvalidRegister {
@@ -5024,6 +5039,12 @@ impl App {
             Command::MoveLineEnd => self.motion(Motion::LineEnd),
             Command::MoveLineEndDown => self.move_line_end_down(count),
             Command::MoveFirstNonWhitespace => self.motion(Motion::FirstNonWhitespace),
+            Command::MoveFirstNonBlank => self.motion(Motion::FirstNonBlank),
+            Command::MoveFirstNonBlankDown => self.move_first_non_blank_down(count),
+            Command::MoveToPastedText => self.move_to_pasted_text(),
+            Command::MoveToUndoneChange => self.move_to_undone_change(),
+            Command::GotoCountedLine => self.goto_counted_line(address),
+            Command::ExtendByCount => self.extend_by_count(count),
             // The file boundaries are the two motions that can cross an
             // arbitrary distance, so they are the two that record a jump.
             Command::MoveFileStart => {
@@ -5175,7 +5196,7 @@ impl App {
                 self.paste_count(super::editing::Paste::After, linewise_extent, count)
             }
             Command::ReplaceWithRegister => {
-                self.paste(super::editing::Paste::Replace, linewise_extent)
+                self.paste_count(super::editing::Paste::Replace, linewise_extent, count)
             }
             Command::PasteBefore => {
                 self.paste_count(super::editing::Paste::Before, linewise_extent, count)
@@ -5309,10 +5330,24 @@ impl App {
             }
             Command::SelectInsideTag => self.select_tag_object(TextObjectPart::Inside, count),
             Command::SelectAroundTag => self.select_tag_object(TextObjectPart::Around, count),
-            Command::SelectInsideWord => self.select_word_object(false, TextObjectPart::Inside),
-            Command::SelectAroundWord => self.select_word_object(false, TextObjectPart::Around),
-            Command::SelectInsideLongWord => self.select_word_object(true, TextObjectPart::Inside),
-            Command::SelectAroundLongWord => self.select_word_object(true, TextObjectPart::Around),
+            Command::SelectInsideWord => {
+                self.select_word_object(false, TextObjectPart::Inside, count, false)
+            }
+            Command::SelectAroundWord => {
+                self.select_word_object(false, TextObjectPart::Around, count, false)
+            }
+            Command::SelectAroundWordKeepIndent => {
+                self.select_word_object(false, TextObjectPart::Around, count, true)
+            }
+            Command::SelectInsideLongWord => {
+                self.select_word_object(true, TextObjectPart::Inside, count, false)
+            }
+            Command::SelectAroundLongWord => {
+                self.select_word_object(true, TextObjectPart::Around, count, false)
+            }
+            Command::SelectAroundLongWordKeepIndent => {
+                self.select_word_object(true, TextObjectPart::Around, count, true)
+            }
             Command::SelectInsideParagraph => self.select_paragraph(TextObjectPart::Inside),
             Command::SelectAroundParagraph => self.select_paragraph(TextObjectPart::Around),
             Command::SelectAroundClosestDelimiter => {
@@ -5368,8 +5403,8 @@ impl App {
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
             Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
-            Command::JoinLines => self.join_lines(1),
-            Command::JoinLinesDown => self.join_lines(count),
+            Command::JoinLines => self.join_lines(),
+            Command::JoinLinesDown => self.join_lines_down(count),
             Command::FormatTable => self.format_selected_tables(),
             Command::Search => {
                 self.open_step_prompt(command, PromptKind::Search(SearchMode::Insensitive))
@@ -7105,7 +7140,9 @@ impl App {
             return Ok(());
         }
 
-        if command == EditorCommand::MoveLastLine {
+        if command == EditorCommand::MoveLastLine
+            || (command == EditorCommand::GotoCountedLine && self.active_terminal().is_none())
+        {
             return self.with_selection_action(|app| {
                 app.execute_editor_command_with_address(command, 1, execution.count())
             });
@@ -7114,7 +7151,9 @@ impl App {
         if let Some(line) = execution.count()
             && matches!(
                 command,
-                EditorCommand::MoveFileStart | EditorCommand::MoveFileEnd
+                EditorCommand::MoveFileStart
+                    | EditorCommand::MoveFileEnd
+                    | EditorCommand::GotoCountedLine
             )
         {
             if let Some(id) = self.active_terminal() {
@@ -7170,6 +7209,7 @@ impl App {
                 | EditorCommand::SelectLinesDownForOperator
                 | EditorCommand::SelectLinesUpForOperator
                 | EditorCommand::MoveLineEndDown
+                | EditorCommand::MoveFirstNonBlankDown
                 | EditorCommand::JoinLinesDown
                 | EditorCommand::CutCharacters
                 | EditorCommand::CutCharactersForChange
@@ -7187,10 +7227,18 @@ impl App {
                 | EditorCommand::TerminalPaste
                 | EditorCommand::TerminalClipboardPasteText
                 | EditorCommand::DirectoryPaste
+                | EditorCommand::ReplaceWithRegister
                 | EditorCommand::PasteAfterOrReplace
                 | EditorCommand::PasteBeforeOrReplace
                 | EditorCommand::PasteBefore
                 | EditorCommand::PasteAfter
+                | EditorCommand::SelectInsideWord
+                | EditorCommand::SelectAroundWord
+                | EditorCommand::SelectAroundWordKeepIndent
+                | EditorCommand::SelectAroundLongWordKeepIndent
+                | EditorCommand::SelectInsideLongWord
+                | EditorCommand::SelectAroundLongWord
+                | EditorCommand::ExtendByCount
                 | EditorCommand::ClipboardPasteAfter
                 | EditorCommand::ClipboardPasteBefore
         ) {
@@ -7211,8 +7259,22 @@ impl App {
         } else {
             execution.repetitions()
         };
+        // Where an earlier command's undo was made is no longer of interest.
+        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) {
+            self.last_undo = None;
+        }
+        let mut state = (repetitions > 1)
+            .then(|| self.repeated_motion_state(command))
+            .flatten();
         for _ in 0..repetitions {
             self.execute_editor_command(command)?;
+            if state.is_some() {
+                let next = self.repeated_motion_state(command);
+                if state == next {
+                    break;
+                }
+                state = next;
+            }
             if self.atomic_program_replay
                 && (self.status_error
                     || self.sequence_halted
@@ -7232,6 +7294,74 @@ impl App {
             self.defer_macro_command(invocation, deferred);
         }
         Ok(())
+    }
+
+    /// Everything a repeated motion, undo or redo acts on. A repetition that
+    /// leaves it as it was would do so however often it ran.
+    fn repeated_motion_state(&self, command: EditorCommand) -> Option<impl PartialEq + use<>> {
+        let repeats = matches!(
+            command,
+            EditorCommand::Undo
+                | EditorCommand::Redo
+                | EditorCommand::MoveLeft
+                | EditorCommand::MoveRight
+                | EditorCommand::MoveUp
+                | EditorCommand::MoveDown
+                | EditorCommand::MoveLeftOnLine
+                | EditorCommand::MoveRightOnLine
+                | EditorCommand::MoveWordForward
+                | EditorCommand::MoveWordBackward
+                | EditorCommand::MoveWordEnd
+                | EditorCommand::MoveWordEndBackward
+                | EditorCommand::MoveWordEndForward
+                | EditorCommand::MoveLongWordForward
+                | EditorCommand::MoveLongWordBackward
+                | EditorCommand::MoveLongWordEnd
+                | EditorCommand::MoveLongWordEndBackward
+                | EditorCommand::MoveLongWordEndForward
+                | EditorCommand::MoveWordOrEmptyRowForward
+                | EditorCommand::MoveWordOrEmptyRowBackward
+                | EditorCommand::MoveLongWordOrEmptyRowForward
+                | EditorCommand::MoveLongWordOrEmptyRowBackward
+                | EditorCommand::GotoNextParagraph
+                | EditorCommand::GotoPreviousParagraph
+                | EditorCommand::GotoNextParagraphBoundary
+                | EditorCommand::GotoPreviousParagraphBoundary
+                | EditorCommand::PageUp
+                | EditorCommand::PageDown
+                | EditorCommand::HalfPageUp
+                | EditorCommand::HalfPageDown
+        );
+        let review = self.active_terminal().and_then(|id| {
+            let session = self.terminals.get(id)?;
+            let (generation, selection) = session.review_selection_state()?;
+            Some((generation, selection.clone(), session.scroll()))
+        });
+        if !repeats
+            || self.block_corner().is_some()
+            || (review.is_none() && !self.text_selection_surface())
+        {
+            return None;
+        }
+        let pane = self.active();
+        Some((
+            review,
+            (
+                self.active_pane,
+                pane.buffer,
+                pane.scroll_row,
+                pane.scroll_wrap,
+            ),
+            self.active_buffer().revision(),
+            (pane.selection.clone(), pane.selection_semantics()),
+            (
+                self.mode,
+                self.current_binding_mode(),
+                self.line_select.is_some(),
+            ),
+            pane.folds.collapsed.clone(),
+            self.kept_vertical_goals().to_vec(),
+        ))
     }
 
     fn defer_replayed_character_repetitions(
@@ -7352,9 +7482,7 @@ impl App {
                 #[cfg(windows)]
                 match selector {
                     Some(selector) => self.stop_session_selector(selector),
-                    None => {
-                        self.action_failed("session-stop needs an explicit selector on Windows")
-                    }
+                    None => self.stop_current_session(),
                 }
                 Ok(())
             }

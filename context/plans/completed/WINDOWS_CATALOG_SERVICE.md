@@ -8,8 +8,9 @@ acceptance boundaries. Native manager controls are accepted. Public attachment,
 foreground host supervision and parent-terminal authorization were delivered
 later in Windows Phase 2; see
 [`PLAN_WINDOWS_PHASE2.md`](PLAN_WINDOWS_PHASE2.md). The recent-root and worktree
-shortcuts in the directory chooser remain unavailable on Windows and are tracked
-in [#214](https://github.com/runyte/runyte/issues/214).
+shortcuts in the directory chooser followed in
+[#214](https://github.com/runyte/runyte/issues/214); a recent root opens its
+exact catalog row.
 
 ## Recommended implementation order
 

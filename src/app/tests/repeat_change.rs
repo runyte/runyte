@@ -688,7 +688,7 @@ fn a_repeat_runs_to_the_end_of_its_change() {
         ("vim", "r z"),
         ("vim", "d f o"),
         ("vim", "d / t w o Enter"),
-        ("vim", "d 2 Esc l"),
+        ("vim", "d i Backspace l"),
         ("vim", "3 i x Esc"),
         ("vim", "R x x Esc"),
         ("vim", "Ctrl-v j l c x Esc"),

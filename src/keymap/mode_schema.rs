@@ -55,7 +55,7 @@ pub const PROPERTIES: &[Property] = &[
         name: "leave-on-failure",
         values: "true, false; null inherits",
         default: "inherited value, or false",
-        meaning: "Return from a submode after failed, no-op or unbound input, without running its hook.",
+        meaning: "Return from a submode after failed, no-op, unbound or cancelled input, without running its hook.",
     },
     Property {
         name: "insert-exit-previous",
@@ -68,6 +68,12 @@ pub const PROPERTIES: &[Property] = &[
         values: "true, false; null inherits",
         default: "inherited value, or false",
         meaning: "Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection.",
+    },
+    Property {
+        name: "escape-runs-after-count",
+        values: "true, false; null inherits",
+        default: "inherited value, or false",
+        meaning: "Escape after a count runs its binding. Otherwise the first Escape only drops the count.",
     },
     Property {
         name: "after-each",

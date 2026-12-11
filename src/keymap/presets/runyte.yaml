@@ -900,11 +900,11 @@ keys:
         - action: mode-enter
           arg: normal
       m i w:
-        - select-inside-word
+        - {action: select-inside-word, count: none}
         - action: mode-enter
           arg: select
       m i W:
-        - select-inside-long-word
+        - {action: select-inside-long-word, count: none}
         - action: mode-enter
           arg: select
       m i p:
@@ -973,11 +973,11 @@ keys:
         - action: mode-enter
           arg: select
       m a w:
-        - select-around-word
+        - {action: select-around-word, count: none}
         - action: mode-enter
           arg: select
       m a W:
-        - select-around-long-word
+        - {action: select-around-long-word, count: none}
         - action: mode-enter
           arg: select
       m a p:

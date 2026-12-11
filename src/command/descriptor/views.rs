@@ -45,10 +45,17 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::MoveFileStart | C::MoveFileEnd => {
             views!(Terminal: "Move to the captured output boundary", Media: "Select a PDF page by address or move to its first or last page")
         }
+        C::ExtendByCount => {
+            views!(Terminal: "Extend the selection of captured output", DirectoryTree: "Do nothing")
+        }
+        C::GotoCountedLine => {
+            views!(Terminal: "Go to the start of the captured line the count names", DirectoryTree: "Do nothing")
+        }
         C::MoveLineStart
         | C::MoveLineEnd
         | C::MoveLineEndDown
         | C::MoveFirstNonWhitespace
+        | C::MoveFirstNonBlank
         | C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd

@@ -237,6 +237,7 @@ impl App {
                 self.leave_directory_tree();
                 self.set_editing_role(Mode::Normal);
             }
+            Command::ExtendByCount | Command::GotoCountedLine if self.directory_tree.focused => {}
             _ if self.directory_tree.focused => {
                 // Document edits and terminal commands cannot reach the
                 // covered pane. Help reads the same rule and leaves them out.

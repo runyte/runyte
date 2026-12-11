@@ -86,31 +86,53 @@ fn class_at(text: &Text, offset: Offset, long: bool) -> Option<WordClass> {
 /// follows on the line; around a run of whitespace adds the word after it, or
 /// the one before it at a line's end.
 /// Nothing crosses a line break, and a caret on one has no word.
-pub fn word(text: &Text, offset: Offset, long: bool, part: Part) -> Option<Span> {
-    let class = class_at(text, offset, long)?;
-    if class == WordClass::LineEnding {
-        return None;
-    }
-    let inner = run(text, offset, long);
-    if part == Part::Inside {
-        return Some(inner);
-    }
-    let after = class_at(text, inner.to, long);
-    let before = inner
-        .from
-        .checked_sub(1)
-        .and_then(|at| class_at(text, at, long));
-    let joins = |neighbour: Option<WordClass>| match neighbour {
-        None | Some(WordClass::LineEnding) => false,
-        Some(WordClass::Blank) => class != WordClass::Blank,
-        Some(_) => class == WordClass::Blank,
+///
+/// A `count` takes that many of these in a row. Inside, a run of whitespace
+/// counts as one. A count that goes past the line's end stops there.
+pub fn word(text: &Text, offset: Offset, long: bool, part: Part, count: usize) -> Option<Span> {
+    // The run at an offset, and whether it is whitespace.
+    let run_at = |at: Offset| {
+        let class = class_at(text, at, long).filter(|class| *class != WordClass::LineEnding)?;
+        Some((run(text, at, long), class == WordClass::Blank))
     };
-    Some(if joins(after) {
-        Span::new(inner.from, run(text, inner.to, long).to)
-    } else if joins(before) {
-        Span::new(run(text, inner.from - 1, long).from, inner.to)
-    } else {
-        inner
+    let (inner, blank) = run_at(offset)?;
+    let mut to = inner.to;
+    // Whether the last object taken has both its word and its whitespace.
+    let mut whole = false;
+    if let Some((next, next_blank)) = run_at(to)
+        && part == Part::Around
+        && next_blank != blank
+    {
+        to = next.to;
+        whole = true;
+    }
+    for _ in 1..count {
+        let Some((next, next_blank)) = run_at(to) else {
+            break;
+        };
+        to = next.to;
+        whole = false;
+        if let Some((after, after_blank)) = run_at(to)
+            && part == Part::Around
+            && after_blank != next_blank
+        {
+            to = after.to;
+            whole = true;
+        }
+    }
+    let before = inner.from.checked_sub(1).and_then(run_at);
+    Some(match before {
+        // Whitespace, with no word after it, takes the word before only when
+        // that is the whole of what was asked for.
+        Some((before, before_blank))
+            if part == Part::Around
+                && !whole
+                && before_blank != blank
+                && (!blank || to == inner.to) =>
+        {
+            Span::new(before.from, to)
+        }
+        _ => Span::new(inner.from, to),
     })
 }
 
@@ -338,7 +360,7 @@ mod tests {
 
     fn word_at(source: &str, offset: Offset, long: bool, part: Part) -> Option<String> {
         let text = text(source);
-        word(&text, offset, long, part).map(|span| slice(&text, span))
+        word(&text, offset, long, part, 1).map(|span| slice(&text, span))
     }
 
     #[test]

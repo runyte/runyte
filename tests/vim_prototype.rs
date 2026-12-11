@@ -11072,6 +11072,2411 @@ fn a_failed_reindent_leaves_every_cursor_a_caret() {
     assert_eq!(editor.active_text(), "b\nd\n");
 }
 
+/// Escape while an operator waits for the rest of its motion or object drops
+/// the operator, its counts and its register (#262). The results are Vim's.
+#[test]
+fn escape_cancels_an_operator_that_waits_for_a_key() {
+    let text = "one two three four\nb\n";
+    for keys in [
+        "d f",
+        "d t",
+        "d F",
+        "c T",
+        "d i",
+        "c a",
+        "y i",
+        "g U i",
+        "> a",
+        "d g",
+        "g u g",
+        "d 2",
+        "2 d 3",
+        "2 d f",
+        "d 3 f",
+        "2 d 3 i",
+        "\" a d f",
+        "2 \" a 3 d i",
+    ] {
+        let (_root, mut editor) = editor(text, 4);
+        press(&mut editor, &format!("{keys} Esc"));
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        press(&mut editor, "w x");
+        assert_eq!(editor.active_text(), "one two hree four\nb\n", "{keys}");
+    }
+    for (keys, expected) in [
+        // The register goes too.
+        (
+            "\" a Y w \" a d f Esc d w \" a P",
+            "one two three four\none two four\nb\n",
+        ),
+        (
+            "\" a Y w 2 \" a 3 d i Esc d w \" a P",
+            "one two three four\none two four\nb\n",
+        ),
+        // The last change stays the one `.` repeats.
+        ("x d f Esc w .", "one wo hree four\nb\n"),
+        ("x 2 d 3 Esc w .", "one wo hree four\nb\n"),
+        ("q q d f Esc w x q @ q", "one two hree our\nb\n"),
+        ("q q d i Esc w x q @ q", "one two hree our\nb\n"),
+        // Insert's Ctrl-o has had its one command.
+        ("i Ctrl-o d f Esc X Esc", "one Xtwo three four\nb\n"),
+        ("i Ctrl-o 2 d 3 i Esc X Esc", "one Xtwo three four\nb\n"),
+        // Backspace takes the key back instead.
+        ("d i Backspace w", "one three four\nb\n"),
+    ] {
+        let (_root, mut editor) = editor(text, 4);
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+    }
+}
+
+/// The text before, the caret's offset, the keys, and Vim's text and cursor, as
+/// a row and a column.
+type CursorCase = (
+    &'static str,
+    usize,
+    &'static str,
+    &'static str,
+    (usize, usize),
+);
+
+/// Vim's results (#253).
+const CURSOR_CASES: &[CursorCase] = &[
+    // Linewise deletes.
+    ("one\n  two\nthree\n", 0, "d d", "  two\nthree\n", (0, 2)),
+    ("one\n  two\nthree\n", 0, "2 d d", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 0, "d j", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 0, "d G", "", (0, 0)),
+    ("one\n  two\nthree\n", 0, "V d", "  two\nthree\n", (0, 2)),
+    ("one\n  two\nthree\n", 0, "V j d", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 0, "V x", "  two\nthree\n", (0, 2)),
+    ("one\n  two\nthree\n", 0, "d d .", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 0, "d d d d", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "d d", "one\nthree\n", (1, 0)),
+    ("one\n  two\nthree\n", 6, "2 d d", "one\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "d k", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "d j", "one\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "d g g", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "V k d", "three\n", (0, 0)),
+    ("one\n  two\nthree\n", 6, "d d d d d d", "", (0, 0)),
+    ("one\n  two\nthree\n", 12, "d d", "one\n  two\n", (1, 2)),
+    ("one\n  two\nthree\n", 12, "d k", "one\n", (0, 0)),
+    ("one\n  two\nthree\n", 12, "d G", "one\n  two\n", (1, 2)),
+    ("one\n  two\nthree\n", 12, "V d", "one\n  two\n", (1, 2)),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        8,
+        "2 d d",
+        "  one x\n    \nlast\n",
+        (1, 3),
+    ),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        9,
+        "2 d d",
+        "  one x\n    \nlast\n",
+        (1, 3),
+    ),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        12,
+        "d d",
+        "  one x\ntwo\n    \nlast\n",
+        (2, 3),
+    ),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        9,
+        "V j j d",
+        "  one x\nlast\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "d i p",
+        "\nthree\n",
+        (0, 0),
+    ),
+    ("one two\n  two x\n\nthree\n", 2, "d a p", "three\n", (0, 0)),
+    ("one two\n  two x\n\nthree\n", 0, "2 D", "\nthree\n", (0, 0)),
+    ("one\n  two\nthree\n", 4, "2 D", "one\n", (0, 0)),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        0,
+        "d d",
+        "  e\u{301}a b\nc\n",
+        (0, 2),
+    ),
+    ("a\n  b", 0, "d d", "  b", (0, 2)),
+    ("a\n  b", 3, "d d", "a", (0, 0)),
+    // Joins.
+    ("one\ntwo\nthree\n", 0, "J", "one two\nthree\n", (0, 3)),
+    ("one\ntwo\nthree\n", 0, "2 J", "one two\nthree\n", (0, 3)),
+    ("one\ntwo\nthree\n", 0, "3 J", "one two three\n", (0, 7)),
+    ("one\ntwo\nthree\n", 0, "9 J", "one two three\n", (0, 7)),
+    ("one\ntwo\nthree\n", 0, "V J", "one two\nthree\n", (0, 3)),
+    ("one\ntwo\nthree\n", 0, "V j J", "one two\nthree\n", (0, 3)),
+    ("one\ntwo\nthree\n", 0, "v j j J", "one two three\n", (0, 7)),
+    (
+        "one\ntwo\nthree\n",
+        0,
+        "Ctrl-v j J",
+        "one two\nthree\n",
+        (0, 3),
+    ),
+    ("one\ntwo\nthree\n", 0, "J x", "onetwo\nthree\n", (0, 3)),
+    ("one\ntwo\nthree\n", 0, "J .", "one two three\n", (0, 7)),
+    ("one\ntwo\nthree\n", 0, "J . .", "one two three\n", (0, 7)),
+    ("a  \n  b\n", 0, "J", "a  b\n", (0, 3)),
+    ("a\t\nb\n", 0, "J", "a\tb\n", (0, 2)),
+    ("a\n)b\n", 0, "J", "a)b\n", (0, 1)),
+    ("a\n\nb\n", 0, "3 J", "a b\n", (0, 1)),
+    ("a\n\nb\n", 0, "J", "a\nb\n", (0, 0)),
+    ("   \nb\n", 0, "J", "   b\n", (0, 3)),
+    ("\n  b\n", 0, "J", "b\n", (0, 0)),
+    ("one\ntwo", 0, "J", "one two", (0, 3)),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        0,
+        "J",
+        "日本 x e\u{301}a b\nc\n",
+        (0, 4),
+    ),
+    ("a\nbc", 2, "J x", "a\nc", (1, 0)),
+    // Pastes.
+    ("  one\ntwo\n", 2, "y y j p", "  one\ntwo\n  one\n", (2, 2)),
+    ("a\n  b\nc\n", 2, "y y j P", "a\n  b\n  b\nc\n", (2, 2)),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y y p",
+        "one two\none two\n  two x\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y y P",
+        "one two\none two\n  two x\n\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "2 y y p",
+        "one two\none two\n  two x\n  two x\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y y 2 p",
+        "one two\none two\none two\n  two x\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w p",
+        "oone ne two\n  two x\n\nthree\n",
+        (0, 4),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w P",
+        "one one two\n  two x\n\nthree\n",
+        (0, 3),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w 2 p",
+        "oone one ne two\n  two x\n\nthree\n",
+        (0, 8),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w 2 P",
+        "one one one two\n  two x\n\nthree\n",
+        (0, 7),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "v j y p",
+        "oone two\n ne two\n  two x\n\nthree\n",
+        (0, 1),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "v j y P",
+        "one two\n one two\n  two x\n\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "v j y 2 p",
+        "oone two\n one two\n ne two\n  two x\n\nthree\n",
+        (0, 1),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "x p",
+        "noe two\n  two x\n\nthree\n",
+        (0, 1),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "x P",
+        "one two\n  two x\n\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "x p x",
+        "ne two\n  two x\n\nthree\n",
+        (0, 1),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "d d p",
+        "  two x\none two\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "d d P",
+        "one two\n  two x\n\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "d w w p",
+        "two\n  tone wo x\n\nthree\n",
+        (1, 6),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y j j p",
+        "one two\n  two x\none two\n  two x\n\nthree\n",
+        (2, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w p .",
+        "oone one ne two\n  two x\n\nthree\n",
+        (0, 8),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y y p .",
+        "one two\none two\none two\n  two x\n\nthree\n",
+        (2, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "V y p",
+        "one two\none two\n  two x\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w w v p",
+        "one one wo\n  two x\n\nthree\n",
+        (0, 7),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y y j V p",
+        "one two\none two\n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w j V p",
+        "one two\none \n\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "Ctrl-v j y p",
+        "oone two\n   two x\n\nthree\n",
+        (0, 1),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "Ctrl-v j y P",
+        "oone two\n   two x\n\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one two\n  two x\n\nthree\n",
+        0,
+        "y w $ p",
+        "one twoone \n  two x\n\nthree\n",
+        (0, 10),
+    ),
+    ("a\n  b", 3, "y y P", "a\n  b\n  b", (1, 2)),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        0,
+        "y l p",
+        "日日本 x\n  e\u{301}a b\nc\n",
+        (0, 1),
+    ),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        0,
+        "2 y l 2 p",
+        "日日本日本本 x\n  e\u{301}a b\nc\n",
+        (0, 4),
+    ),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        9,
+        "y l p",
+        "日本 x\n  e\u{301}aa b\nc\n",
+        (1, 5),
+    ),
+    (
+        "日本 x\n  e\u{301}a b\nc\n",
+        9,
+        "y y p",
+        "日本 x\n  e\u{301}a b\n  e\u{301}a b\nc\n",
+        (2, 2),
+    ),
+    // Shifts.
+    ("  one\ntwo\n", 4, "> >", "    one\ntwo\n", (0, 4)),
+    ("  one\ntwo\n", 0, "$ > >", "    one\ntwo\n", (0, 4)),
+    ("x\n  y\n", 0, "v j >", "  x\n    y\n", (0, 2)),
+    ("x\n  y\n", 4, "v k >", "  x\n    y\n", (0, 2)),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> >",
+        "  one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "2 > >",
+        "  one\n    two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> j",
+        "  one\n    two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> k",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> G",
+        "  one\n    two\n  three\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> i p",
+        "  one\n    two\n  three\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "< <",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "2 < <",
+        "one\ntwo\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "< k",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "V >",
+        "  one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "V j >",
+        "  one\n    two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "V 2 >",
+        "    one\n  two\nthree\n",
+        (0, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "v l >",
+        "  one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "V <",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> > .",
+        "    one\n  two\nthree\n",
+        (0, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "2 > > j .",
+        "  one\n      two\n  three\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "> j j .",
+        "  one\n      two\n  three\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two\nthree\n",
+        0,
+        "V j > j .",
+        "  one\n      two\n  three\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> >",
+        "one\n    two\nthree\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "2 > >",
+        "one\n    two\n  three\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> j",
+        "one\n    two\n  three\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> k",
+        "  one\n    two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> G",
+        "one\n    two\n  three\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> i p",
+        "  one\n    two\n  three\n",
+        (0, 2),
+    ),
+    ("one\n  two\nthree\n", 7, "< <", "one\ntwo\nthree\n", (1, 0)),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "2 < <",
+        "one\ntwo\nthree\n",
+        (1, 0),
+    ),
+    ("one\n  two\nthree\n", 7, "< k", "one\ntwo\nthree\n", (0, 0)),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V >",
+        "one\n    two\nthree\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V j >",
+        "one\n    two\n  three\n",
+        (1, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V 2 >",
+        "one\n      two\nthree\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "v l >",
+        "one\n    two\nthree\n",
+        (1, 4),
+    ),
+    ("one\n  two\nthree\n", 7, "V <", "one\ntwo\nthree\n", (1, 0)),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> > .",
+        "one\n      two\nthree\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "2 > > j .",
+        "one\n    two\n  three\n",
+        (2, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "> j j .",
+        "one\n    two\n  three\n",
+        (2, 4),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V j > j .",
+        "one\n    two\n    three\n",
+        (2, 4),
+    ),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        13,
+        "> >",
+        "  one x\ntwo\n    three\n    \nlast\n",
+        (2, 4),
+    ),
+    (
+        "  one x\ntwo\n\tthree\n    \nlast\n",
+        17,
+        "< <",
+        "  one x\ntwo\nthree\n    \nlast\n",
+        (2, 0),
+    ),
+    // Yanks and case.
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y y",
+        "one\n  two\nthree\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "2 y y",
+        "one\n  two\nthree\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y j",
+        "one\n  two\nthree\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y k",
+        "one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y G",
+        "one\n  two\nthree\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y g g",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "g U j",
+        "one\n  TWO\nTHREE\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "g u k",
+        "one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "g ~ G",
+        "one\n  TWO\nTHREE\n",
+        (1, 3),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "g U U",
+        "one\n  TWO\nthree\n",
+        (1, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V y",
+        "one\n  two\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V j y",
+        "one\n  two\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V k y",
+        "one\n  two\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V Y",
+        "one\n  two\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V U",
+        "one\n  TWO\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V j u",
+        "one\n  two\nthree\n",
+        (1, 0),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "V k ~",
+        "ONE\n  TWO\nthree\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two\nthree\n",
+        7,
+        "y i p",
+        "one\n  two\nthree\n",
+        (0, 0),
+    ),
+    // Columns.
+    ("abc\na\nabcdef\n", 0, "$ j j x", "abc\na\nabcde\n", (2, 4)),
+    ("abc\na\nabcdef\n", 0, "$ j j", "abc\na\nabcdef\n", (2, 5)),
+    (
+        "abc\na\nabcdef\n",
+        0,
+        "$ j k j j",
+        "abc\na\nabcdef\n",
+        (2, 5),
+    ),
+    ("abc\na\nabcdef\n", 2, "j j", "abc\na\nabcdef\n", (2, 2)),
+    ("abc\na\nabcdef\n", 2, "j j k k", "abc\na\nabcdef\n", (0, 2)),
+    ("abc\na\nabcdef\n", 2, "2 j", "abc\na\nabcdef\n", (2, 2)),
+    ("abc\na\nabcdef\n", 1, "j 0 j", "abc\na\nabcdef\n", (2, 0)),
+    ("abc\na\nabcdef\n", 1, "j x j", "abc\n\nabcdef\n", (2, 0)),
+    (
+        "abcdef\n\nabc\nabcdef\n",
+        4,
+        "j j j",
+        "abcdef\n\nabc\nabcdef\n",
+        (3, 4),
+    ),
+    (
+        "abcdef\n\nabc\nabcdef\n",
+        0,
+        "$ 3 j",
+        "abcdef\n\nabc\nabcdef\n",
+        (3, 5),
+    ),
+    (
+        "abcdef\n\nabc\nabcdef\n",
+        0,
+        "2 $ j j",
+        "abcdef\n\nabc\nabcdef\n",
+        (3, 5),
+    ),
+    (
+        "abcdef\n\nabc\nabcdef\n",
+        4,
+        "v j j j y",
+        "abcdef\n\nabc\nabcdef\n",
+        (0, 4),
+    ),
+    (
+        "abcdef\n\nabc\nabcdef\n",
+        4,
+        "A Z Esc j j j",
+        "abcdefZ\n\nabc\nabcdef\n",
+        (3, 5),
+    ),
+    (
+        "abcdef\nab\nabc\nabcdef\n",
+        0,
+        "$ h j j j",
+        "abcdef\nab\nabc\nabcdef\n",
+        (3, 4),
+    ),
+    (
+        "abcdef\nab\nabc\nabcdef\n",
+        4,
+        "j w b j",
+        "abcdef\nab\nabc\nabcdef\n",
+        (2, 0),
+    ),
+    (
+        "日本語\na\n日本語\n",
+        2,
+        "j j",
+        "日本語\na\n日本語\n",
+        (2, 2),
+    ),
+    (
+        "ab\n\ne\u{301}e\u{301}\n",
+        1,
+        "j j",
+        "ab\n\ne\u{301}e\u{301}\n",
+        (2, 2),
+    ),
+    ("abcdef\na\nabcdef\n", 4, "d j", "abcdef\n", (0, 0)),
+    ("abcdef\na\nabcdef\n", 4, "v $ j j d", "abcd\n", (0, 3)),
+];
+
+/// Vim's results for counts (#254). The first Visual of a Vim session.
+const COUNT_CASES: &[CursorCase] = &[
+    // Words.
+    (
+        "one two three four\nfive\n",
+        0,
+        "1 d i w",
+        " two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 1 i w",
+        "onetwo three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d i w",
+        "  one two  . four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d i W",
+        "  one two   four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "1 d a w",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 1 a w",
+        "one three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d a w",
+        "  one two. four\nx\n",
+        (0, 9),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "1 d a W",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 2 i w",
+        "one three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d i w",
+        "  one two   four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d i W",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d a w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 2 a w",
+        "one four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d a w",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "2 d a W",
+        "  one two\nx\n",
+        (0, 8),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "3 d i w",
+        " three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 3 i w",
+        "onethree four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d i w",
+        "  one two  four\nx\n",
+        (0, 11),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d i W",
+        "  one two  \nx\n",
+        (0, 10),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "3 d a w",
+        "four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 3 a w",
+        "one\nfive\n",
+        (0, 2),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "3 d a w",
+        "  one two\nx\n",
+        (0, 8),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "4 d i w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        3,
+        "d 4 i w",
+        "one four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "  one two  three. four\nx\n",
+        11,
+        "4 d i w",
+        "  one two  \nx\n",
+        (0, 10),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "4 d a w",
+        "\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        8,
+        "2 d a w",
+        "one two\nfive\n",
+        (0, 6),
+    ),
+    (
+        "one two three four\nfive\n",
+        4,
+        "3 d a w",
+        "one\nfive\n",
+        (0, 2),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "7 d i w",
+        "\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        4,
+        "5 d i w",
+        "one \nfive\n",
+        (0, 3),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 c i w X Esc",
+        "Xtwo three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 y i w P",
+        "one one two three four\nfive\n",
+        (0, 3),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "g U 2 i w",
+        "ONE two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 g U a w",
+        "ONE TWO three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w .",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d i w 3 .",
+        " four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "2 d 2 i w",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "v 2 i w d",
+        "two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "v 2 a w d",
+        "three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "\" a 2 d a w \" a P",
+        "one two three four\nfive\n",
+        (0, 7),
+    ),
+    (
+        "日本 語 e\u{301}a b\n",
+        0,
+        "2 d i w",
+        "語 e\u{301}a b\n",
+        (0, 0),
+    ),
+    (
+        "日本 語 e\u{301}a b\n",
+        0,
+        "2 d a w",
+        "e\u{301}a b\n",
+        (0, 0),
+    ),
+    ("日本 語 e\u{301}a b\n", 3, "3 d i w", "日本  b\n", (0, 3)),
+    // Visual paste.
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v 2 p",
+        "one one one wo three four\nfive\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v e 3 p",
+        "one one one one  three four\nfive\n",
+        (0, 15),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w V 2 p",
+        "one \none \nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y V 2 p",
+        "one two three four\none two three four\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y j V 2 p",
+        "one two three four\none two three four\none two three four\n",
+        (1, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y w w v 2 P",
+        "one one one wo three four\nfive\n",
+        (0, 11),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y l V 3 P",
+        "o\no\no\nfive\n",
+        (0, 0),
+    ),
+    (
+        "one two three four\nfive\n",
+        0,
+        "y y V 2 p u",
+        "one two three four\nfive\n",
+        (0, 0),
+    ),
+    ("a\nb", 2, "k y y j V 2 p", "a\na\na", (1, 0)),
+    ("a\nb", 2, "y l V 2 p", "a\nb\nb", (1, 0)),
+    // Visual counts.
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v d",
+        "def\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "2 V d",
+        "  jkl\nmnop\n",
+        (0, 2),
+    ),
+    ("abcdef\nghi\n  jkl\nmnop\n", 0, "3 V d", "mnop\n", (0, 0)),
+    ("abcdef\nghi\n  jkl\nmnop\n", 0, "9 V d", "", (0, 0)),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v l d",
+        "ef\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 V k d",
+        "  jkl\nmnop\n",
+        (0, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "2 V y P",
+        "abcdef\nghi\nabcdef\nghi\n  jkl\nmnop\n",
+        (0, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        0,
+        "3 v y P",
+        "abcabcdef\nghi\n  jkl\nmnop\n",
+        (0, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        8,
+        "2 v d",
+        "abcdef\ng\n  jkl\nmnop\n",
+        (1, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        8,
+        "2 V d",
+        "abcdef\nmnop\n",
+        (1, 0),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        20,
+        "3 V d",
+        "abcdef\nghi\n  jkl\n",
+        (2, 2),
+    ),
+    (
+        "abcdef\nghi\n  jkl\nmnop\n",
+        20,
+        "2 v d",
+        "abcdef\nghi\n  jkl\nmno\n",
+        (3, 2),
+    ),
+    // Products.
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 \" a 2 d d", "", (0, 0)),
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 d 2 d", "", (0, 0)),
+    ("a\nb\nc\n", 0, "9 9 9 9 9 9 d 9 9 9 j x", "", (0, 0)),
+    ("abc\nd\n", 0, "9 9 9 9 9 9 \" a 2 x x", "\nd\n", (0, 0)),
+];
+
+/// Vim's results. A doubled case change, and what comes after one that fails.
+const COUNTED_CASE_CASES: &[CursorCase] = &[
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U d b",
+        "one\n  two ree four\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g U U d w",
+        "one\n  two thfour\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g u u d b",
+        "one\n  two ree four\n",
+        (1, 6),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "2 g ~ ~ x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "g U U x",
+        "one\n  WO THREE FOUR\n",
+        (1, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        12,
+        "3 g U g U x",
+        "one\n  two thee four\n",
+        (1, 8),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g U U",
+        "ONE\n  TWO THREE FOUR\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g U g U",
+        "ONE\n  TWO THREE FOUR\n",
+        (0, 2),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "2 g u u x",
+        "on\n  two three four\n",
+        (0, 1),
+    ),
+    (
+        "one\n  two three four\n",
+        2,
+        "9 g ~ ~ x",
+        "ON\n  TWO THREE FOUR\n",
+        (0, 1),
+    ),
+    (
+        "one\n  two three four\n",
+        4,
+        "g U U",
+        "one\n  TWO THREE FOUR\n",
+        (1, 0),
+    ),
+];
+
+/// Vim's results. The cursor after undo and redo.
+const UNDO_CASES: &[CursorCase] = &[
+    ("a\nb\nc\nd\n", 2, "y y p u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "3 J u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "J u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "y y P u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "2 d d u d d", "a\nc\nd\n", (1, 0)),
+    (
+        "a\nb\nc\nd\n",
+        2,
+        "y y p u Ctrl-r d d",
+        "a\nb\nc\nd\n",
+        (1, 0),
+    ),
+    ("a\nb\nc\nd\n", 2, "d d . 2 u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d . u u Ctrl-r d d", "a\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d j d d 2 u x", "a\n\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "o X Esc u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "O X Esc u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "y y 3 p u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "V j d u d d", "a\nc\nd\n", (1, 0)),
+    ("a\nb\nc\nd\n", 2, "d d G 9 u x", "", (0, 0)),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "2 d d G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d k G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "y y p G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "o X Esc G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "O X Esc G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "A X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 8),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "a X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 7),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "i X Y Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "X G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 5),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "D u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "C X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d b u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 2),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "J G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "3 J u Ctrl-r",
+        "  one two\n  abc def xyz uvw last row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "> k u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "2 g U U u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "g U k u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 0),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V k d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "V > u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 0),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "v k d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "c i w X Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "d G u Ctrl-r",
+        "  one two\n",
+        (0, 2),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "y w p u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x j x u",
+        "  one two\n  abc ef\nxyz uvw\nlast row\n",
+        (2, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "Ctrl-v k h d u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (0, 5),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "R X Y Esc u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        16,
+        "x x x G u",
+        "  one two\n  abc f\nxyz uvw\nlast row\n",
+        (1, 6),
+    ),
+    (
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        12,
+        "Ctrl-v j l d G u",
+        "  one two\n  abc def\nxyz uvw\nlast row\n",
+        (1, 2),
+    ),
+];
+
+/// Vim's results. Escape in Visual.
+const ESCAPE_CASES: &[CursorCase] = &[
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 3 Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l i Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l f Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 2 f Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l g Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l \" a Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "v l 3 i Esc d",
+        "c def\nghi jkl\nmno\n",
+        (0, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "V j 3 Esc d d",
+        "abc def\nmno\n",
+        (1, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "V j 3 Esc x",
+        "abc def\nhi jkl\nmno\n",
+        (1, 0),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "Ctrl-v j l 2 Esc x",
+        "abc def\ngi jkl\nmno\n",
+        (1, 1),
+    ),
+    (
+        "abc def\nghi jkl\nmno\n",
+        0,
+        "2 v 3 Esc x",
+        "ac def\nghi jkl\nmno\n",
+        (0, 1),
+    ),
+];
+
+/// Vim's results. `aw` and `^` in and after indentation.
+const INDENT_CASES: &[CursorCase] = &[
+    ("\tthree four\n", 3, "2 d a w", "\t\n", (0, 0)),
+    ("\tthree four\n", 3, "d a w", "\tfour\n", (0, 1)),
+    ("\tthree four\n", 3, "c 2 a w Z Esc", "\tZ\n", (0, 1)),
+    ("\tthree four\n", 3, "v 2 a w d", "\t\n", (0, 0)),
+    ("\tthree four\n", 3, "2 d a W", "\t\n", (0, 0)),
+    ("x\n  one two\n", 4, "2 d a w", "x\n  \n", (1, 1)),
+    ("x\n  one two\n", 4, "d a w", "x\n  two\n", (1, 2)),
+    ("x\n  one two\n", 4, "c 2 a w Z Esc", "x\n  Z\n", (1, 2)),
+    ("x\n  one two\n", 4, "v 2 a w d", "x\n  \n", (1, 1)),
+    ("x\n  one two\n", 4, "2 d a W", "x\n  \n", (1, 1)),
+    ("  one\n", 3, "d a w", "  \n", (0, 1)),
+    ("  one\n", 3, "c a w Z Esc", "  Z\n", (0, 2)),
+    ("  one\n", 3, "v a w d", "  \n", (0, 1)),
+    ("  one\n", 3, "y a w P", "  oneone\n", (0, 4)),
+    ("  one\n", 3, "d a W", "  \n", (0, 1)),
+    (" one two\n", 0, "d a w", " two\n", (0, 0)),
+    ("x one\n", 3, "d a w", "x\n", (0, 0)),
+    ("a\n   \nb\n", 3, "^", "a\n   \nb\n", (1, 2)),
+    ("a\n   \nb\n", 3, "d ^", "a\n  \nb\n", (1, 1)),
+    ("a\n   \nb\n", 3, "v ^ d", "a\n \nb\n", (1, 0)),
+    ("a\n   \nb\n", 3, "c ^ X Esc", "a\n X \nb\n", (1, 1)),
+    ("  ab\n", 3, "^", "  ab\n", (0, 2)),
+    ("  ab\n", 3, "d ^", "  b\n", (0, 2)),
+    ("  ab\n", 3, "2 ^ x", "  b\n", (0, 2)),
+];
+
+/// Vim's results. The column vertical motions keep, after `zz` and for `yk`.
+const GOAL_CASES: &[CursorCase] = &[
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ 3 z z j x",
+        "abcdefgh\na\nabcdefghij\nabcdefghijk\n",
+        (3, 10),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 2 z z j x",
+        "abcdefgh\na\nabcdeghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ 2 z z",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 z z x",
+        "abcdefgh\na\nbcdefghij\nabcdefghijkl\n",
+        (2, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 z z j x",
+        "abcdefgh\na\nabcdefghij\nabcdeghijkl\n",
+        (3, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j y k x",
+        "abcdefg\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 6),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j y k x",
+        "abcdegh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j j y k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j j y 2 k x",
+        "abcdegh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j j g U k x",
+        "abcdefgh\n\nABCDEFGHIJ\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 3 z t k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        8,
+        "g U k",
+        "\tX\n日本語 DEF\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        15,
+        "g U k",
+        "\tx\n日本語 DEF\nABC\tDEF\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 3),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (0, 1),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        17,
+        "g U k",
+        "\tx\n日本語 DEF\nABC\tDEF\n\t\tab\n",
+        (1, 3),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "y k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (2, 4),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "y 2 k",
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        (1, 2),
+    ),
+    (
+        "\tx\n日本語 def\nabc\tdef\n\t\tab\n",
+        21,
+        "g U k",
+        "\tx\n日本語 def\nABC\tDEF\n\t\tAB\n",
+        (2, 4),
+    ),
+];
+
+/// Vim's results. Visual whole rows keep the column too.
+const VISUAL_GOAL_CASES: &[CursorCase] = &[
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ V j j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 9),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "2 j 5 l V k k y",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "$ j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 9),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V 2 j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l v j V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j v j d",
+        "abcdeghij\nabcdefghijkl\n",
+        (0, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l V j j Esc k x",
+        "abcdefgh\n\nabcdefghij\nabcdefghijkl\n",
+        (1, 0),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l 2 V j Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 2 V Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (2, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l j 3 V Esc",
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        (3, 5),
+    ),
+    (
+        "abcdefgh\na\nabcdefghij\nabcdefghijkl\n",
+        0,
+        "5 l Ctrl-v j Esc j x",
+        "abcdefgh\na\nbcdefghij\nabcdefghijkl\n",
+        (2, 0),
+    ),
+    (
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        5,
+        "V j j Esc",
+        "ab\tcdef\n\tx\n日本語 def\nabcdefghijklmnop\n",
+        (2, 3),
+    ),
+];
+
+fn check_cursor_cases(cases: &[CursorCase]) {
+    let mut failures = Vec::new();
+    for &(text, start, keys, expected, cursor) in cases {
+        let (_root, mut editor) = editor(text, start);
+        press(&mut editor, keys);
+        let after = editor.active_text();
+        let range = editor.active_selection().primary();
+        let before: String = after.chars().take(range.head).collect();
+        let row = before.matches('\n').count();
+        let column = before.chars().rev().take_while(|ch| *ch != '\n').count();
+        if (after.as_str(), (row, column)) != (expected, cursor)
+            || !range.is_empty()
+            || editor.mode_display_name() != N
+        {
+            failures.push(format!(
+                "{keys:?} from {start} in {text:?} gave {after:?} at {:?}, expected {expected:?} at {cursor:?}; {}",
+                (row, column),
+                editor.status()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+fn the_cursor_ends_where_vim_leaves_it() {
+    check_cursor_cases(CURSOR_CASES);
+}
+
+#[test]
+fn counts_do_what_vims_do() {
+    check_cursor_cases(COUNT_CASES);
+}
+
+#[test]
+fn counts_and_undo_accepted_as_differing_from_vims() {
+    check_cursor_cases(&[
+        // A word object stays in its row. Vim goes on to the next, or fails.
+        ("a b\nc d\n", 2, "2 d i w", "a \nc d\n", (0, 1)),
+        ("a b\nc d\n", 2, "9 d a w", "a\nc d\n", (0, 0)),
+        // Other objects ignore a count.
+        ("((a))\n", 2, "2 d i (", "(())\n", (0, 2)),
+        // Vim takes the line break too, as with `v $`.
+        ("ab\ncd\n", 0, "9 v d", "\ncd\n", (0, 0)),
+        // Undo goes back to the column `dd` was typed in, not to the first
+        // non-blank, where Vim's `dd` goes before it deletes.
+        ("  a b\nc\n", 4, "d d u", "  a b\nc\n", (0, 4)),
+        // The second Visual is three characters, not three times two.
+        ("abcdefgh\n", 0, "2 v y 3 v d", "defgh\n", (0, 0)),
+    ]);
+}
+
+#[test]
+fn a_count_on_visual_block_is_its_width() {
+    let (_root, mut editor) = editor("abcd\nefgh\n", 0);
+    press(&mut editor, "3 Ctrl-v j d");
+    assert_eq!(editor.active_text(), "d\nh\n");
+}
+
+#[test]
+fn a_doubled_case_change_starts_where_vims_does_and_fails_cleanly() {
+    check_cursor_cases(COUNTED_CASE_CASES);
+}
+
+#[test]
+fn undo_and_redo_return_to_where_the_change_began() {
+    check_cursor_cases(UNDO_CASES);
+}
+
+/// Several cursors go back to where each edit began. Extra cursors dropped
+/// since do not come back.
+#[test]
+fn undo_returns_each_cursor_that_made_the_change() {
+    for (keys, expected) in [
+        ("3 J u", vec![0, 6]),
+        ("3 J u Ctrl-r", vec![0, 6]),
+        ("J Esc u", vec![0]),
+    ] {
+        let (_root, mut editor) = editor("a\nb\nc\nd\ne\nf\n", 0);
+        editor.set_active_selection(Selection::new(vec![Range::point(0), Range::point(6)], 0));
+        press(&mut editor, keys);
+        assert_eq!(carets(&editor), expected, "{keys}");
+    }
+}
+
+#[test]
+fn default_preset_undo_still_keeps_the_cursor_in_its_text() {
+    for (keys, expected) in [("x d u", 4), ("x y p u", 2), ("J u", 2)] {
+        let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let (_root, mut editor) = editor_with(config, "a\nb\nc\nd\n", 2);
+        press(&mut editor, keys);
+        assert_eq!(
+            editor.active_selection().primary().from(),
+            expected,
+            "{keys}"
+        );
+    }
+}
+
+#[test]
+fn escape_after_a_count_leaves_visual() {
+    check_cursor_cases(ESCAPE_CASES);
+}
+
+#[test]
+fn word_objects_keep_indentation() {
+    check_cursor_cases(INDENT_CASES);
+}
+
+#[test]
+fn vertical_motions_keep_their_column_across_counted_commands() {
+    check_cursor_cases(GOAL_CASES);
+    check_cursor_cases(VISUAL_GOAL_CASES);
+}
+
+/// `Ctrl-v` starts a block from the cursor's own column, not the one vertical
+/// motions kept or the row ends after `$`. Vim carries those in; a block that
+/// did would take more text than Vim's after `o` and across tabs.
+#[test]
+fn a_block_starts_from_the_cursors_own_column() {
+    let rows = "abcdefgh\na\nabcdefghij\nabcdefghijkl\n";
+    let mut failures = Vec::new();
+    for (text, start, keys, expected) in [
+        (
+            "abcdefgh\nabcd\nabcdefghij\nabcdefghijkl\n",
+            9,
+            "$ Ctrl-v o j x",
+            "abcdefgh\nabc\nabcefghij\nabcdefghijkl\n",
+        ),
+        (
+            "abcdefghijklmnopqrst\n\tx\nabcdefghijklmnopqrst\n",
+            0,
+            "5 l j Ctrl-v j d",
+            "abcdefghijklmnopqrst\n\t\nabcdfghijklmnopqrst\n",
+        ),
+        (
+            rows,
+            0,
+            "5 l j Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (
+            rows,
+            0,
+            "5 l j v Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (rows, 0, "5 l v j Ctrl-v j d", "gh\n\nghij\nabcdefghijkl\n"),
+        (rows, 0, "5 l V j Ctrl-v j d", "gh\n\nghij\nabcdefghijkl\n"),
+        (
+            rows,
+            0,
+            "$ j Ctrl-v j d",
+            "abcdefgh\n\nbcdefghij\nabcdefghijkl\n",
+        ),
+        (
+            rows,
+            0,
+            "$ Ctrl-v j j d",
+            "abcdefg\na\nabcdefgij\nabcdefghijkl\n",
+        ),
+        // A `v` or `V` after the block goes on from its cursor too.
+        (
+            rows,
+            0,
+            "5 l Ctrl-v j v j d",
+            "abcdebcdefghij\nabcdefghijkl\n",
+        ),
+    ] {
+        let mut config = config();
+        config.editor.soft_wrap = false;
+        config.editor.tab_width = 4;
+        let (_root, mut editor) = editor_with(config, text, start);
+        press(&mut editor, keys);
+        if editor.active_text() != expected {
+            failures.push(format!(
+                "{keys:?} in {text:?} gave {:?}",
+                editor.active_text()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// The largest count stops at the text's edge instead of running on there.
+#[test]
+fn a_huge_count_on_a_motion_stops_at_the_edge() {
+    let started = std::time::Instant::now();
+    for motion in [
+        "l", "h", "j", "k", "w", "b", "e", "}", "{", "Ctrl-d", "Ctrl-u", "u", "Ctrl-r",
+    ] {
+        for prefix in ["", "d ", "v "] {
+            let (_root, mut editor) = editor("one two\n\nthree four\n", 0);
+            press(&mut editor, &format!("{prefix}9 9 9 9 9 9 {motion}"));
+        }
+    }
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+/// With a count these go to that row first, in the same column.
+#[test]
+fn a_count_on_a_view_alignment_is_a_row() {
+    let text: String = (1..=60).map(|row| format!("  row {row}\n")).collect();
+    for (keys, row, column) in [
+        ("2 0 z z", 19, 4),
+        ("5 z t", 4, 4),
+        ("9 9 z b", 59, 4),
+        ("z z", 0, 4),
+        ("2 0 z z z t", 19, 4),
+        ("2 0 z z Ctrl-o", 0, 4),
+    ] {
+        let (_root, mut editor) = editor(&text, 4);
+        press(&mut editor, keys);
+        let head = carets(&editor)[0];
+        let start: usize = text.split_inclusive('\n').take(row).map(str::len).sum();
+        assert_eq!(head, start + column, "{keys}");
+    }
+    let (_root, mut editor) = editor(&text, 4);
+    press(&mut editor, "v 2 z z d");
+    assert!(editor.active_text().starts_with("  ro 2\n"));
+}
+
+/// A closed fold is one row to a counted `$`.
+#[test]
+fn a_counted_line_end_takes_a_closed_fold_as_one_row() {
+    let (root, mut editor) = editor("", 0);
+    let path = root.path().join("fold.rs");
+    let text = "fn outer() {\n    let value = 1;\n}\nlast\nend\n";
+    std::fs::write(&path, text).unwrap();
+    editor
+        .execute(runyte::command::parse_colon_command("open fold.rs").unwrap())
+        .unwrap();
+    editor.snapshot(100, 30);
+    press(&mut editor, "Space x f j");
+    let below = carets(&editor)[0];
+    press(&mut editor, "g g 2 $");
+    let row = text[..below].matches('\n').count();
+    let end = text
+        .split_inclusive('\n')
+        .take(row + 1)
+        .map(str::len)
+        .sum::<usize>();
+    assert!(row > 1, "nothing was folded");
+    assert_eq!(carets(&editor), [end - 2]);
+}
+
+#[test]
+fn default_preset_word_objects_still_ignore_a_count() {
+    let run = |keys: &str| {
+        let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let (_root, mut editor) = editor_with(config, "one two three\n", 0);
+        press(&mut editor, keys);
+        editor.active_selection()
+    };
+    for object in ["i w", "i W", "a w", "a W"] {
+        assert_eq!(
+            run(&format!("2 m {object}")),
+            run(&format!("m {object}")),
+            "{object}"
+        );
+    }
+}
+
+fn carets(editor: &HeadlessEditor) -> Vec<usize> {
+    let selection = editor.active_selection();
+    assert!(selection.ranges().iter().all(Range::is_empty));
+    selection.ranges().iter().map(|range| range.head).collect()
+}
+
+#[test]
+fn every_cursor_ends_where_vim_would_leave_it() {
+    for (text, start, keys, expected, heads) in [
+        ("a\n  b\nc\n  d\n", [0, 6], "d d", "  b\n  d\n", vec![2, 6]),
+        (
+            "  a\nb\n  c\nd\n",
+            [2, 8],
+            "> >",
+            "    a\nb\n    c\nd\n",
+            vec![4, 12],
+        ),
+        (
+            "ab\ncd\nef\ngh\n",
+            [1, 7],
+            "J",
+            "ab cd\nef gh\n",
+            vec![2, 8],
+        ),
+        // These join the same rows.
+        ("ab\ncd\nef\n", [0, 3], "J", "ab cd ef\n", vec![5]),
+        // The second has no row to join.
+        ("ab\ncd\nef\n", [0, 7], "J", "ab cd\nef\n", vec![2, 7]),
+        (
+            "  ab\ncd\n  ef\n",
+            [3, 11],
+            "y y p",
+            "  ab\n  ab\n  ef\ncd\n  ef\n  ab\n  ef\n",
+            vec![7, 25],
+        ),
+        (
+            "abcd\na\nabcd\nb\nabcd\n",
+            [2, 9],
+            "j j",
+            "abcd\na\nabcd\nb\nabcd\n",
+            vec![9, 16],
+        ),
+        (
+            "abc\na\nabcd\n",
+            [0, 4],
+            "$ j",
+            "abc\na\nabcd\n",
+            vec![4, 9],
+        ),
+        ("  ab\n  cd\n", [3, 8], "y y", "  ab\n  cd\n", vec![3, 8]),
+    ] {
+        let (_root, mut editor) = editor(text, 0);
+        editor.set_active_selection(Selection::new(start.map(Range::point).to_vec(), 0));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys} in {text:?}");
+        assert_eq!(carets(&editor), heads, "{keys} in {text:?}");
+    }
+}
+
+#[test]
+fn a_macro_and_undo_work_from_vims_cursor() {
+    for (text, start, keys, expected) in [
+        ("a\n  b\n  c\nd\n", 0, "q q d d x q @ q", "  \nd\n"),
+        ("ab\ncd\nef\n", 0, "q q J x q @ q", "abcdef\n"),
+        ("abc\n", 0, "q q x p q @ q", "bca\n"),
+        ("a\n  b\n", 0, "d d x u u", "a\n  b\n"),
+        ("one\ntwo\n", 1, "J u", "one\ntwo\n"),
+        ("one\n", 0, "y y p u", "one\n"),
+    ] {
+        let (_root, mut editor) = editor(text, start);
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys} in {text:?}");
+    }
+}
+
+/// `D` and `X` have no mode to leave, and `C`, `S` and `c` do not reach Insert.
+#[test]
+fn a_refused_edit_leaves_the_cursor_where_it_was() {
+    for keys in [
+        "D", "2 D", "X", "C", "2 C", "S", "2 S", "c c", "c j", "c w", "d d", "x", "J", "p",
+    ] {
+        let (_root, mut editor) = editor("", 0);
+        editor
+            .execute(runyte::command::parse_colon_command("help").unwrap())
+            .unwrap();
+        editor.snapshot(100, 30);
+        let text = editor.active_text();
+        // The third character of a row that has a longer row below.
+        let start = text
+            .match_indices('\n')
+            .map(|(byte, _)| text[..byte].chars().count() + 3)
+            .find(|start| {
+                let rest: String = text.chars().skip(*start).collect();
+                rest.lines().take(2).all(|row| row.chars().count() > 8)
+            })
+            .unwrap();
+        editor.set_active_selection(Selection::point(start));
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), text, "{keys}");
+        assert_eq!(editor.mode_display_name(), N, "{keys}");
+        let head = carets(&editor)[0];
+        let rows = |offset: usize| text.chars().take(offset).filter(|ch| *ch == '\n').count();
+        assert_eq!(rows(head), rows(start), "{keys}");
+    }
+}
+
+/// Only the column `j` and `k` keep is shared with the default preset.
+#[test]
+fn default_preset_cursor_after_row_edits_is_unchanged() {
+    for (text, start, keys, expected, head) in [
+        ("a\n  b\nc\n", 0, "x d", "  b\nc\n", 0),
+        ("a  \n  b\n", 0, "J", "a b\n", 0),
+        ("  a\nb\n", 2, "x y ; j p", "  a\nb\n  a\n", 4),
+        ("abc\na\nabc\n", 2, "j j", "abc\na\nabc\n", 8),
+        ("abc\na\nabcde\n", 0, "$ j j", "abc\na\nabcde\n", 8),
+    ] {
+        let config = serde_yaml::from_str("editor: {scratch_markdown: false}\n").unwrap();
+        let (_root, mut editor) = editor_with(config, text, start);
+        press(&mut editor, keys);
+        assert_eq!(editor.active_text(), expected, "{keys}");
+        assert_eq!(editor.active_selection().primary().head, head, "{keys}");
+    }
+}
+
+/// With wrapping, `$` goes to the end of the whole row, and `j` after it to the
+/// end of the next.
+#[test]
+fn row_ends_are_kept_across_wrapped_rows() {
+    let config: Config = serde_yaml::from_str(&format!(
+        "editor: {{scratch_markdown: false, soft_wrap: true}}\n{VIM}"
+    ))
+    .unwrap();
+    let long = "word ".repeat(60);
+    let text = format!("ab\n{long}x\nabc\n");
+    let (_root, mut editor) = editor_with(config, &text, 0);
+    press(&mut editor, "$ j");
+    assert_eq!(carets(&editor), [3 + long.len()]);
+    press(&mut editor, "j");
+    assert_eq!(carets(&editor), [3 + long.len() + 4]);
+    press(&mut editor, "k k");
+    assert_eq!(carets(&editor), [1]);
+}
+
 /// Vim, with 'nomodifiable', returns to Normal at the start of the operand.
 #[test]
 fn an_operator_refused_in_a_read_only_buffer_leaves_a_caret() {
@@ -11090,6 +13495,13 @@ fn an_operator_refused_in_a_read_only_buffer_leaves_a_caret() {
         "= =",
         "= k",
         "y j",
+        "D",
+        "2 D",
+        "X",
+        "C",
+        "S",
+        "c c",
+        "c j",
         "V j d",
         "v j x",
         "V j >",
@@ -11915,7 +14327,10 @@ fn leaving_visual_line_leaves_a_caret_at_each_cursor() {
         ("V Esc", Selection::point(6)),
         ("V V", cursors()),
         ("V Ctrl-\\", cursors()),
-        ("V Y", cursors()),
+        (
+            "V Y",
+            Selection::new(vec![Range::point(0), Range::point(5)], 1),
+        ),
         ("V Ctrl-a", Selection::point(0)),
     ] {
         let (_root, mut editor) = editor("abcd\nefgh\nijkl\n", 0);
@@ -12059,13 +14474,13 @@ fn cursors_with_no_row_to_move_to_are_dropped_by_a_linewise_operator() {
         (&[0, 12], "2 d d", "ef\ngh\nij\n", &[0]),
         (&[0, 12], "d k", "ab\ncd\nef\n", &[6]),
         (&[0, 12], "c j X Esc", "X\nef\ngh\nij\n", &[0]),
-        (&[0, 12], "> j", "  ab\n  cd\nef\ngh\nij\n", &[8]),
+        (&[0, 12], "> j", "  ab\n  cd\nef\ngh\nij\n", &[2]),
         (&[0, 6, 12], "y j", original, &[0, 6]),
         (
             &[0, 12],
             "2 Y P",
             "ab\ncd\nab\ncd\nef\ngh\nab\ncd\nij\n",
-            &[6, 24],
+            &[0, 18],
         ),
         // Operands that share a row are taken once.
         (&[0, 3, 12], "d j", "gh\nij\n", &[0]),

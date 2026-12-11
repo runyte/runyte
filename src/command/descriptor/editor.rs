@@ -93,7 +93,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
-        C::MoveLineEndDown => ActionPolicy {
+        C::MoveLineEndDown | C::MoveFirstNonBlankDown => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Interpret,
@@ -110,6 +110,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MoveFirstNonWhitespace
+        | C::MoveFirstNonBlank
         | C::KeepPrimarySelection
         | C::RemovePrimarySelection
         | C::CopySelectionDown
@@ -399,7 +400,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::ReplaceWithRegister => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
-            count: CountBehavior::Reject,
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
@@ -548,7 +549,11 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectAll | C::CollapseSelection | C::SelectLinesForDelete => ActionPolicy {
+        C::SelectAll
+        | C::CollapseSelection
+        | C::SelectLinesForDelete
+        | C::MoveToPastedText
+        | C::MoveToUndoneChange => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,
@@ -598,15 +603,26 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::SelectInsideSingleQuotes
         | C::SelectAroundBackticks
         | C::SelectInsideBackticks
-        | C::SelectInsideWord
-        | C::SelectAroundWord
-        | C::SelectInsideLongWord
-        | C::SelectAroundLongWord
         | C::SelectAroundClosestDelimiter
         | C::SelectInsideClosestDelimiter => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SelectInsideWord
+        | C::SelectAroundWord
+        | C::SelectAroundWordKeepIndent
+        | C::SelectAroundLongWordKeepIndent
+        | C::SelectInsideLongWord
+        | C::SelectAroundLongWord
+        | C::ExtendByCount
+        | C::GotoCountedLine => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,

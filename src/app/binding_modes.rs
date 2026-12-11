@@ -640,7 +640,7 @@ impl App {
             && !self.active().selection.mode_imposed_linewise()
         {
             let selection = self.active().selection.clone().with_mode_linewise();
-            self.active_mut().replace_selection(selection);
+            self.active_mut().replace_selection_extent(selection);
         }
     }
 
@@ -660,7 +660,7 @@ impl App {
             && !self.has_input_overlay()
         {
             let selection = self.active().selection.clone().without_mode_linewise();
-            self.active_mut().replace_selection(selection);
+            self.active_mut().replace_selection_extent(selection);
         }
     }
 

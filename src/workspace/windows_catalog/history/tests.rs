@@ -410,7 +410,18 @@ fn same_project_publications_stay_distinct_ambiguous_and_unnumbered() {
         );
         let mut result = result.unwrap();
         assert_eq!(result.entries().len(), 2);
-        assert!(result.select(left.project_root(), None).is_err());
+        // The project path an omitted selector stands for is refused the same
+        // way, and the refusal names every candidate rather than picking one.
+        let ambiguous = result
+            .select(left.project_root(), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            ambiguous.contains("matches multiple native publications")
+                && ambiguous.contains("first")
+                && ambiguous.contains("second"),
+            "{ambiguous}"
+        );
         assert!(result.select(Path::new(&a.metadata().id), None).is_err());
         let first = result
             .entries()

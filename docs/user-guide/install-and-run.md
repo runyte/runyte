@@ -107,10 +107,6 @@ checksums, the Visual C++ runtime, and source-build prerequisites.
 
 #### Not available on Windows
 
-- The recent-root and worktree shortcuts in the session manager's `Ctrl-o`
-  directory chooser. The chooser itself accepts drive paths and backslashes.
-- `:session-stop` and `--session-stop` without a workspace. Name the workspace
-  by ID, name, or path.
 - Git and language servers installed as `.cmd`, `.bat`, or `.ps1` wrappers.
   Only native `.exe` and `.com` executables are used. To run a script-based
   language server, configure its interpreter as the executable and pass the
@@ -156,7 +152,7 @@ When one of these fails, recoverable edits are preserved.
 | Git | Enabled when `git.exe` or `git.com` is found on an absolute `PATH` entry accepted by `PATHEXT`. Without Git, Git commands are disabled with a reason and editing still works. Restart Runyte after installing Git or changing `PATH`. |
 | Paste | Windows Terminal keeps `Ctrl-v` for its own paste. Some versions send an empty paste event for an image, and Runyte recognizes it, even in the middle of a multi-key command. If the terminal sends nothing, use `Alt-v`. Bracketed paste arrives as text in every mode, so pasted lines never run editor commands. |
 | Saves | Replace existing files with `ReplaceFileW`, which keeps their metadata. Another program opening the file during a save can briefly get a missing-file or sharing error. The `wrote` message means the whole document is on disk. |
-| Two hosts for one project | Can run at the same time. The session manager and the session strip show them as separate rows. Selecting one by path or ID is refused as ambiguous, so use its name or pick the row. |
+| Two hosts for one project | Can run at the same time. The session manager and the session strip show them as separate rows. Selecting one by path or ID is refused as ambiguous, so use its name or pick the row. The refusal names each session. `--session-stop` without a workspace is refused the same way. `:session-stop` without one stops the editor's own host. |
 | `:session-clean` | Available inside the editor. On Linux and macOS use `runyte --session-clean`. |
 | A bare `runyte` with `mode: mux` | Attaches only to a project it can discover, including the exact home-directory fallback. Otherwise it refuses and creates nothing, as a bare `-a` does. `-a DIRECTORY` makes that directory a workspace. `--init` only creates one. |
 | `--serve` | Stops the host when the process that launched it exits. |

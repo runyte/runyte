@@ -144,7 +144,7 @@ fn text_objects_and_word_ends_cover_whole_characters() {
 
     let document = crate::text::Text::from_str("cafe\u{301} x");
     let word =
-        crate::text_object::word(&document, 4, false, crate::text_object::Part::Inside).unwrap();
+        crate::text_object::word(&document, 4, false, crate::text_object::Part::Inside, 1).unwrap();
     assert_eq!((word.from, word.to), (0, 5));
 
     let app = app_with("👍🏽 x\n");

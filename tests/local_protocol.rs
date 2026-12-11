@@ -2262,6 +2262,68 @@ async fn wait_for_host_start(child: Child, endpoint: &LocalEndpoint) -> Option<C
     }
 }
 
+/// A host without descriptors to spare goes on, and is reached again once it
+/// has some.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_host_that_cannot_accept_a_connection_goes_on_until_it_can() {
+    fn set_descriptor_limit(pid: u32, new: u64) -> u64 {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        let pid = pid as libc::pid_t;
+        // SAFETY: `limit` outlives the calls, and `pid` names a process this
+        // test started and has not reaped.
+        unsafe {
+            let read = libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit);
+            assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+            let previous = limit.rlim_cur;
+            limit.rlim_cur = new;
+            let set = libc::prlimit(pid, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut());
+            assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+            previous
+        }
+    }
+
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host_opening(&root, &endpoint, None).await else {
+        return;
+    };
+    let pid = host.0.as_ref().unwrap().id();
+    // With nothing attached, a host whose listener stops ends at once.
+    let previous = set_descriptor_limit(pid, 3);
+    let mut client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), client.recv())
+            .await
+            .is_err(),
+        "the host accepted a connection, or ended"
+    );
+    assert_eq!(host.0.as_mut().unwrap().try_wait().unwrap(), None);
+    let log = fs::read_to_string(root.join(".runyte/host.log")).unwrap();
+    assert_eq!(
+        log.matches("cannot accept a connection").count(),
+        1,
+        "{log}"
+    );
+
+    set_descriptor_limit(pid, previous);
+    let welcome = receive_response(&mut client, "reaching the host again").await;
+    assert!(matches!(welcome, HostResponse::Welcome { .. }));
+    client.send(&ClientRequest::Shutdown).await.unwrap();
+    assert!(wait_child(host.0.as_mut().unwrap()).await.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Every process-group signal a host sends names a group it still owns.
 ///
 /// A negative PID is recycled the moment its leader is reaped, so a signal
@@ -5636,6 +5698,12 @@ async fn integrated_parent_wait_outlasts_a_host_that_stops_answering() {
     exercise_parent_wait_route("suspended-host").await;
 }
 
+/// Such as a host that is saving to a slow disk when a commit asks for its message.
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_is_busy_when_it_starts() {
+    exercise_parent_wait_route("busy-host").await;
+}
+
 async fn exercise_parent_wait_route(route: &str) {
     let root = project();
     let outside = project();
@@ -5643,6 +5711,8 @@ async fn exercise_parent_wait_route(route: &str) {
     fs::write(&prompt, "original\n").unwrap();
     let result_path = root.join("parent-result");
     let error_path = root.join("parent-error");
+    let started_path = root.join("parent-started");
+    let go_path = root.join("parent-go");
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
         &root.join(".runyte"),
         &root,
@@ -5686,8 +5756,17 @@ async fn exercise_parent_wait_route(route: &str) {
             parent_shell_quote(Path::new(env!("CARGO_BIN_EXE_runyte")))
         ),
     };
+    let before = if route == "busy-host" {
+        format!(
+            ": > {}; until [ -e {} ]; do sleep 0.1; done; ",
+            parent_shell_quote(&started_path),
+            parent_shell_quote(&go_path)
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
-        "cd {}; {} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
+        "cd {}; {before}{} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
         parent_shell_quote(&outside),
         editor,
         parent_shell_quote(&prompt),
@@ -5703,6 +5782,19 @@ async fn exercise_parent_wait_route(route: &str) {
         )),
     )
     .await;
+    if route == "busy-host" {
+        let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+        while !started_path.exists() {
+            assert!(Instant::now() < deadline, "the terminal never started");
+            tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+        }
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        fs::write(&go_path, []).unwrap();
+        host_wait::wait_for_command_line_notice(&error_path).await;
+        // A wait that gives its connection and its request three seconds fails.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        drop(suspended);
+    }
     let mut control = connect_control(&endpoint).await;
     parent_wait_pending(&mut control).await;
     assert!(
@@ -5791,7 +5883,8 @@ async fn exercise_parent_wait_route(route: &str) {
         );
         invoke_parent_test_command(&mut interactive, "q", None).await;
     } else {
-        invoke_parent_test_command(&mut interactive, route, None).await;
+        let command = if route == "busy-host" { "wq" } else { route };
+        invoke_parent_test_command(&mut interactive, command, None).await;
     }
     control.send(&ClientRequest::Health).await.unwrap();
     let completed_health = response(&mut control).await;

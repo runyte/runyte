@@ -66,6 +66,14 @@ impl<'a> GrammarContext<'a> {
             })
     }
 
+    fn escape_runs_after_count(self) -> bool {
+        self.binding_mode.is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.escape_runs_after_count(id))
+        })
+    }
+
     fn lookup(self, sequence: &KeySequence) -> Lookup<'a> {
         if let Some(mode) = self.binding_mode {
             self.keymap.lookup_named(mode, sequence)
@@ -146,7 +154,6 @@ pub enum GrammarNotice {
     PendingSequence(KeySequence),
     Count(usize),
     SequenceCancelled,
-    CountOverflow,
     NoBinding(KeySequence),
     AwaitingCharacter(EditorCommand),
     /// The first operand of a two-character command has arrived and the
@@ -648,6 +655,9 @@ impl ActiveGrammar {
     }
 }
 
+/// The largest count, typed or multiplied.
+const MAX_COUNT: usize = 999_999;
+
 /// Runyte's compatibility policy for counts that repeat a key-bound command.
 /// This is deliberately separate from semantic count acceptance: for example,
 /// `42gg` addresses line 42 rather than executing `gg` 42 times.
@@ -819,12 +829,9 @@ impl RunyteGrammar {
             .filter(|_| !context.explicit_register)
             .unwrap_or((context.selected_register, context.explicit_register));
         if let Some(carried) = self.carried_count.take() {
-            let count = carried.checked_mul(self.count.unwrap_or(1));
-            if !count.is_some_and(|count| count <= 999_999) {
-                self.reset();
-                return Ok(vec![EditorIntent::Notice(GrammarNotice::CountOverflow)]);
-            }
-            self.count = count;
+            // A product stops where a typed count does.
+            let count = carried.saturating_mul(self.count.unwrap_or(1));
+            self.count = Some(count.min(MAX_COUNT));
         }
         if let Some(mac) = &binding.macro_binding {
             return Ok(vec![EditorIntent::Macro(
@@ -1200,12 +1207,15 @@ impl RunyteGrammar {
         if prefix_action == Some(crate::keymap::ui::Action::Cancel)
             && (!self.pending.is_empty() || self.count.is_some())
         {
+            let runs = self.pending.is_empty() && context.escape_runs_after_count();
             self.pending.clear();
             self.count = None;
             self.count_keys.clear();
-            return Ok(GrammarOutput::one(EditorIntent::Notice(
-                GrammarNotice::SequenceCancelled,
-            )));
+            if !runs {
+                return Ok(GrammarOutput::one(EditorIntent::Notice(
+                    GrammarNotice::SequenceCancelled,
+                )));
+            }
         }
         if prefix_action == Some(crate::keymap::ui::Action::Back) && !self.pending.is_empty() {
             self.pending.pop();
@@ -1230,7 +1240,7 @@ impl RunyteGrammar {
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(digit)
-                .min(999_999);
+                .min(MAX_COUNT);
             self.count = Some(count);
             self.count_keys.push(key);
             return Ok(GrammarOutput::one(EditorIntent::Notice(

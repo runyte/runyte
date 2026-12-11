@@ -643,7 +643,9 @@ publication and accepts digits for numbered running rows while its filter is
 empty. Explorer `Tab s`, the manager
 directory chooser, a terminal's validated reported directory, and Git worktree
 open/create visit or start an exact directory's session through the native
-handoff. Direct `-a`
+handoff. The chooser's recent-root rows are the exception: each is frozen from
+one catalog row when the chooser opens and opens that row's exact identity,
+like the manager, never its path or cached name. Direct `-a`
 attachment uses the host's exact publication. The Windows strip uses the bound
 host's exact publication for current emphasis and click comparison, keeping
 same-project publications distinct. It observes the native catalog asynchronously

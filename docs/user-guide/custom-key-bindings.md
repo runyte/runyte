@@ -79,7 +79,36 @@ notification and keeps the built-in key.
 ### How key bindings work
 
 Runyte's keys are built from a few parts. Knowing them makes the rest of this
-chapter easy to follow.
+chapter easy to follow. Here they all are in one configuration, and each part
+is explained below it:
+
+```yaml
+keys:
+  preset: runyte                       # the preset: the keys you start from
+  bind:                                # your own keys, one table per mode
+    normal:                            # keys for Normal mode
+      Ctrl-p: open-file-picker         # an action
+      F6: [select-all, clipboard-yank] # a program: actions run in order
+      F7: { macro-keys: "xd" }         # a macro: keys replayed as if typed
+      F8: { action: mode-enter, arg: delete-pending } # enter a submode
+    select:                            # Select inherits Normal's keys...
+      F6: clipboard-yank               # ...unless it binds the key itself
+    modal-keys:                        # a shared table: Normal and Select
+      F9: open-navigator               # in almost every buffer type
+    directory:                         # a directory listing, a buffer type
+      F10: directory-toggle-hidden-files # with a mode of its own
+    delete-pending:                    # keys for the submode declared below
+      d: select-line
+modes:                                 # modes you declare, beside keys
+  delete-pending:                      # a submode: "delete what?"
+    inherits: normal                   # keys it lacks come from Normal
+    display-name: DEL                  # shown in the status line
+    after-each: [cut-selection, { action: mode-enter, arg: normal }]
+```
+
+With this configuration, `F7` presses `x` and `d` for you, so it deletes the
+line. `F8` asks "delete what?", and the next key answers: `w` deletes a word,
+`d` the line, and `Esc` nothing.
 
 An **action** is one operation with a name, such as `move-word-forward`,
 `yank` or `save`. The [Bindable action
@@ -104,9 +133,10 @@ Three shared tables sit above the modes. `common` holds keys for every mode,
 `modal-keys` for Normal and Select in almost every buffer type, and `insert-keys` for
 Insert, Replace and terminal input.
 
-A **submode** is a short-lived mode that you enter for a few keys and leave
-automatically, such as a "delete what?" mode after pressing `d`. You can
-declare your own. See [Submodes and completion
+A **submode** is a mode you enter for a moment, such as `delete-pending`
+above. Runyte remembers where you came from, and `Esc` takes you back. Its
+`after-each` program runs after each key binding that finishes in it, and here
+it deletes what that binding selected and returns to Normal. See [Submodes and completion
 programs](#submodes-and-completion-programs).
 
 A **buffer type** is the kind of content a pane shows: text, terminal,
@@ -124,6 +154,41 @@ bindings go on top of it.
 each of its settings comes from.
 
 ### The keys section
+
+Everything about keys lives under `keys`, except the declarations of modes and
+buffer types, which sit beside it at the top of the file. A configuration that
+uses each part once looks like this:
+
+```yaml
+keys:
+  preset: runyte             # start from Runyte's keys
+  leader: Space              # the leader prefix, Space by default
+  window: Ctrl-w             # the window prefix, Ctrl-w by default
+  rebind:                    # move a built-in key: the Git menu to Space G
+    Space g: Leader G
+  bind:                      # your own keys, one table per mode
+    normal:
+      F6: [select-all, clipboard-yank]
+      J: null                # J no longer joins lines
+    insert:
+      Ctrl-s: save
+  macros:                    # keys to replay, bound with { macro: name }
+    greeting: "ihello<Esc>"
+  pointer:                   # mouse gestures
+    pane-move: [Ctrl-Alt-LeftDrag]
+  ui:                        # keys in prompts, menus and popups
+    completion:
+      next: [Ctrl-j]
+modes:                       # declare a mode of your own
+  writing:
+    inherits: markdown       # Markdown's Normal keys, and more
+    display-name: WRT
+buffer-types:                # Markdown starts in it
+  markdown: writing
+```
+
+Only write the parts you change. A configuration with only `keys.bind` is
+fine, and so is one with no `keys` at all.
 
 | Key | What it does |
 | --- | --- |
@@ -493,12 +558,43 @@ each other.
 
 ### Replacing a menu in one mode
 
-Binding a key in a child mode replaces inherited bindings that start with it.
-For example, `keys.bind.insert: {Ctrl-w: delete-word-backward}` makes `Ctrl-w`
-delete a word in Insert mode, while Normal, Select and terminal input keep the
-window menu. Binding both a key and longer sequences starting with it in the
-same table is an error. `keys.window` moves the window menu, but it doesn't
-move a bare `Ctrl-w` you bound in a mode.
+A menu is a key that starts longer sequences, such as `Ctrl-w` for the window
+menu or `Space g` for the Git menu. Binding that key to an action in one mode
+replaces the whole menu there, and the other modes keep it:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-w: delete-word-backward # as in a shell
+```
+
+| Where | What `Ctrl-w` does |
+| --- | --- |
+| Insert mode | Deletes the word before the caret |
+| Normal, Select, Replace and terminal input | Opens the window menu, as before |
+
+This works because Insert inherits the window menu from `insert-keys`, and a
+binding in a mode replaces what it inherits. A mode that inherits from Insert
+gets the new `Ctrl-w` too.
+
+You can't keep part of the menu in the same table. A key either runs an action
+or starts longer sequences, so this is an error:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-w: delete-word-backward
+      Ctrl-w l: pane-focus-right   # error: Ctrl-w already runs an action
+```
+
+To keep a few window keys in Insert, give them a key of their own, such as
+`Alt-l: pane-focus-right`.
+
+`keys.window` moves the window menu, but it doesn't move a bare `Ctrl-w` you
+bound in a mode. With `window: Ctrl-a`, the menu moves to `Ctrl-a` everywhere,
+and `Ctrl-w` still deletes a word in Insert.
 
 ### Mode properties
 
@@ -518,9 +614,10 @@ and `Space h k` shows which mode supplied a key.
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
 | `include-empty-row-break` | true, false; null inherits | inherited value, or false | Cutting, changing, yanking or replacing a characterwise selection that ends on an empty row takes that row's line break, except the last row's. |
 | `stop-at-final-line-break` | true, false; null inherits | inherited value, or false | Motions, whole-row deletions, undo, jumps and clicks keep carets on the text's rows, off the empty row shown after a final line break. A caret already there stays. |
-| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op or unbound input, without running its hook. |
+| `leave-on-failure` | true, false; null inherits | inherited value, or false | Return from a submode after failed, no-op, unbound or cancelled input, without running its hook. |
 | `insert-exit-previous` | true, false; null inherits | inherited value, or false | When fitting a pass-to-buffer mode's carets for Normal, move back one whole grapheme on the same row. |
 | `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
+| `escape-runs-after-count` | true, false; null inherits | inherited value, or false | Escape after a count runs its binding. Otherwise the first Escape only drops the count. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
 | `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
@@ -575,42 +672,113 @@ Vim does.
 | `include-empty-row-break` | When a characterwise selection ends on an empty row, `cut-selection`, `cut-selection-for-change`, `cut-selection-or-lines-for-change`, `delete-selection`, `yank` and a replacing paste take that row's line break too, except the last row's. | Visual |
 | `stop-at-final-line-break` | Runyte shows an empty row after a final line break, where Vim has none. No motion, whole-row deletion, undo, jump or click puts a caret there. A caret already there, for example after typing, stays. | Normal, Visual, operators |
 | `collapse-on-prompt-cancel` | Cancelling a prompt opened in this mode, such as the command palette, ends the selection, so the next command doesn't act on it. A command run from the prompt still gets the selection. | Visual |
+| `escape-runs-after-count` | One `Esc` leaves the mode even after a count was typed. `Esc` in an unfinished key sequence still cancels only the sequence. | Visual |
 | `insert-exit-previous` | See [Counted insertion](#counted-insertion). | Insert |
 
 ### Submodes and completion programs
 
-A mode that isn't one of the buffer type's four role modes is a **submode**.
-Entering one remembers where you came from, and the status line shows its
-`display-name`. The first `Esc` cancels any pending key or character. The next
-one goes back without changing the selection. An `Esc` binding you write in the submode wins over these
-rules.
+Some keys ask a question before they act. Vim's `d` asks "delete what?", and
+the next key answers it: `w` for a word, `d` for the line. In Runyte you build
+such a key from a submode and a completion program. A third part, temporary
+entry, is easy to confuse with them. This section and the next explain all
+three:
 
-`after-each` is a **completion program**. It runs once after each complete
-key binding that started and ended in the mode. This is how you build an
-operator like Vim's `d`:
+| Part | What it is | Where you write it |
+| --- | --- | --- |
+| Submode | A mode you enter for a moment, such as "delete what?". | A mode under `modes`, entered with `mode-enter` |
+| Completion program | A program a mode runs after each key binding that finishes in it. A submode uses it to act and leave. | The mode's `after-each` property |
+| Temporary entry | A way of entering any mode so that Runyte brings you back by itself. | `temporary` on a `mode-enter` step, see [Temporary modes](#temporary-modes) |
+
+`after-each` is a setting that any mode can have. It is most useful in a
+submode.
+
+This is how the three relate, using the "delete what?" mode below as the
+submode:
+
+```text
+ A buffer type gives four of its modes a role:
+
+   normal        select        insert        replace
+     |
+     | d          mode-enter, arg: delete-pending
+     v
+   delete-pending              a submode: Runyte remembers normal
+     |
+     | w, d, i w ...           a key binding selects the text,
+     |                         then after-each cuts it and
+     |                         runs mode-enter, arg: normal
+     | Esc                     or go back with nothing done
+     v
+   normal
+
+ Temporary entry returns by itself, without after-each:
+
+   normal  -- x ------>  select   temporary: true
+           <-- j ------           a motion returns first
+
+   insert  -- Ctrl-o -->  normal  temporary: command
+           <-- g g ----           after one complete command
+```
+
+#### What makes a mode a submode
+
+Each buffer type gives four of its modes a role: the modes it uses for
+Normal, Select, Insert and Replace. Any other mode you enter with `mode-enter`
+is a submode.
+
+| While you are in a submode | What happens |
+| --- | --- |
+| Its keys | Come from its own table first, then from the mode it inherits, as for any mode |
+| How it edits | As the role mode it inherits from in this buffer type, or as Normal if it inherits none. `delete-pending` inherits `normal`, so it edits as Normal. Its other settings, such as `motions`, come from its own declaration and the modes it inherits, as for any mode |
+| The status line | Shows its `display-name` |
+| `Esc` | The first `Esc` cancels a pending key, count or character, and the next one goes back to where you came from. With `leave-on-failure: true`, one `Esc` does both. An `Esc` you bind in the submode wins over both rules |
+| A key that fails | Leaves you in the submode, unless it has `leave-on-failure: true` |
+| A `mode-enter` step | Leaves it for the mode named. This is how a submode usually ends, from its `after-each` |
+
+A submode has no time limit. Without `after-each` or `leave-on-failure`, you
+stay in it until you press `Esc` or a key that enters another mode, or move to
+another pane, buffer or buffer type. A reload that changes the submode's role
+also ends it.
+
+#### An operator like Vim's `d`
+
+`after-each` is a **completion program**. It runs once after each complete key
+binding that started and ended in the mode. Here it cuts what the key selected
+and returns to Normal:
 
 ```yaml
 modes:
   delete-pending:
-    inherits: normal
-    motions: extend
+    inherits: normal                 # edit as Normal, and use its keys
+    motions: extend                  # w, b, e and so on select from the caret
+    display-name: DEL                # shown in the status line
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
 keys:
   bind:
     normal:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
     delete-pending:
-      d: select-line
-      i: null
-      i w: select-inside-word
+      d: select-line                 # so d d deletes a line
+      i: null                        # i no longer enters Insert here...
+      i w: select-inside-word        # ...so it can start i w
 ```
 
-Here `3d2w` deletes six words, `dd` deletes a line, `diw` deletes the word
-under the cursor, `d3d` deletes three lines, and `"add` deletes a line into
-register `a`. `d` then `Esc` changes nothing. `i: null` removes the `i`
-inherited from Normal in this submode only. It's needed because a key that runs
-an action can't also start a longer sequence such as `i w` (see [How bindings
-are resolved](#how-bindings-are-resolved)).
+Step by step, with the caret at the start of a word:
+
+1. Press `d`. The status line shows `DEL`, and nothing is deleted yet.
+2. Press `w`. The key selects up to the next word, then `after-each` cuts the
+   selection and enters Normal. The status line shows `NOR` again.
+3. Press `d` and then `Esc`. You are back in Normal and nothing changed.
+
+The same mode handles more. `dd` deletes a line, `diw` deletes the word under
+the caret, `3d2w` deletes six words, `d3d` deletes three lines, and `"add`
+deletes a line into register `a`.
+
+`i: null` removes the `i` inherited from Normal in this submode only. It's
+needed because a key that runs an action can't also start a longer sequence
+such as `i w` (see [How bindings are resolved](#how-bindings-are-resolved)).
+Keys the submode doesn't bind still come from Normal, so `a` enters Insert,
+which leaves the submode without deleting anything.
 
 #### Carrying a count and register into a submode
 
@@ -618,8 +786,8 @@ are resolved](#how-bindings-are-resolved)).
 register prefix into the next binding, including its `after-each` program.
 `keep-count` also works on `register-select`. With
 `'"': {action: register-select, keep-count: true}` in Normal, `3"add` deletes
-three lines into `a`. A carried count multiplies a newly typed one. If the product is above
-999999, the binding fails before any action runs.
+three lines into `a`. A carried count multiplies a newly typed one, up to
+999999.
 
 Later steps in the same binding can't use what you carry. The next binding
 uses it up, even if it doesn't need it. `Esc`, a failed or unbound key, a
@@ -643,7 +811,7 @@ without deleting anything.
 A failed, no-op or unbound key skips it and stays in the submode. With
 `leave-on-failure: true`, Runyte goes back to where you came from instead,
 without running it or replaying the key. Pending counts, prefixes and
-characters keep waiting. A motion
+characters keep waiting, and cancelling one with `Esc` goes back too. A motion
 that moves only part of its count still succeeds. `leave-on-failure` is
 inherited, and `false` turns it off again.
 
@@ -699,19 +867,54 @@ at least one action.
 
 #### Temporary modes
 
-`{action: mode-enter, arg: select, temporary: true}` starts a temporary
-selection. An action that isn't about selecting first returns to the mode you
-came from, and selection actions carry on. A plain `mode-enter` ends the
-temporary selection, and so does changing pane, buffer, terminal session or
-buffer type. A condition at the start of the next key's program sees the mode
-after it has ended. A condition later in a program sees the mode the earlier
-steps left.
+A temporary mode is a way of entering a mode: add `temporary` to a
+`mode-enter` step, and Runyte brings you back to where you were without an
+`after-each` or an `Esc`. There are two kinds.
 
-`{action: mode-enter, arg: normal, temporary: command}` enters a mode for one
-complete command, then returns. The Vim preset binds it to `Ctrl-o` in Insert
-for one Normal command. Counts, registers, characters, submodes, prompts and
-macros all belong to that one command, and a failed, unbound or cancelled key
-ends it too. A Visual command lasts until its edit or cancellation. If the
+`temporary: true` lasts while you keep selecting lines. Runyte's own `x` works
+this way. It selects the line and enters Select temporarily:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6:
+        - select-line
+        - {action: mode-enter, arg: select, temporary: true}
+```
+
+Press `F6` and the status line shows `SEL`. Press `x` to add the next line,
+and you are still in Select. Press `j`, and Runyte goes back to Normal before
+it moves, so `j` moves the caret instead of extending the selection.
+
+| The next action | What happens |
+| --- | --- |
+| Selecting lines or paragraphs, such as `x`, `X` or `m i p`, or selection undo and redo | The temporary selection goes on, in Select |
+| Some actions on the selection, such as `cut-selection`, `yank` or a paste, or making a new selection, such as `select-all` | The temporary selection ends and you stay in Select. That's why Runyte's `d` ends with its own `mode-enter` to Normal |
+| Most other actions, such as a motion or `indent` | Runyte returns to the mode you came from, then runs it |
+
+A plain `mode-enter` ends the temporary selection, and so does changing pane,
+buffer, terminal session or buffer type.
+A condition at the start of the next key's program sees the mode after it has
+ended. A condition later in a program sees the mode the earlier steps left.
+
+`temporary: command` lasts for one complete command:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
+```
+
+While typing, press `Ctrl-o` and then `g g`. The caret goes to the start of
+the file, and you are back in Insert, ready to type there. The Vim preset
+binds `Ctrl-o` this way.
+
+Counts, registers, characters, submodes, prompts and macros all belong to that
+one command, so `Ctrl-o d w` in a configuration with the `delete-pending` mode
+above deletes a word and returns to Insert. A failed, unbound or cancelled key
+ends the command too. A Visual command lasts until its edit or cancellation. If the
 command enters Insert or Replace, you stay there. Changing pane, buffer,
 terminal session or buffer type cancels the return.
 
@@ -734,14 +937,16 @@ character, never onto the previous row. The property is inherited, and
 
 When the configuration loads, Runyte follows every step that can run, after
 inheritance and `null`s are applied. It works out which modes each branch can
-end in, and checks that the next step is allowed in all of them.
+end in, and checks that the next step is allowed in all of them. A step with
+`continue-on-failure: true` can also leave you in the mode it started in.
 Selection undo and redo and syntax shrink can go back to an earlier mode, so
 put a `mode-enter` before steps that need one particular mode.
 
 An error names the buffer type, mode, key and step. A bad binding is rejected
 on its own. A bad change to the modes puts back the preset's modes and keeps
 your valid keys. Read-only buffers, terminal state and missing language
-servers are checked when the key runs. They stop the program.
+servers are checked when the key runs. They stop the program unless the step
+sets `continue-on-failure: true`.
 
 ### Action sequences
 
@@ -1039,8 +1244,8 @@ succeeds without moving: forward selects the current character, and backward
 gives an empty range. An empty exclusive cut keeps the register, and an empty
 yank clears it.
 
-An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start`
-or `move-first-non-whitespace` that can't move counts
+An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start`,
+`move-first-non-whitespace` or `move-first-non-blank` that can't move counts
 as an empty range, not a no-op. A submode's `after-each` still runs on it. A
 cut deletes nothing, a change still enters Insert, and an indent shifts the
 row. Images, PDFs, the directory tree and terminals don't support `exclusive`.

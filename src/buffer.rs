@@ -359,6 +359,20 @@ impl EditorMarks {
     }
 }
 
+/// One undo or redo step: the transactions in the order they apply.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Checkpoint {
+    transactions: Vec<Transaction>,
+    start: Option<EditStart>,
+}
+
+/// Where the edits of one undo step started, one position for each selection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EditStart {
+    pub positions: Vec<Position>,
+    pub primary: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Buffer {
     text: Text,
@@ -379,8 +393,10 @@ pub struct Buffer {
     ///
     /// Scratch and generated buffers may have no saved baseline.
     saved_text: Option<Text>,
-    undo: Vec<Vec<Transaction>>,
-    redo: Vec<Vec<Transaction>>,
+    undo: Vec<Checkpoint>,
+    redo: Vec<Checkpoint>,
+    /// Where the edits of the open checkpoint, or of the next one, start.
+    edit_start: Option<EditStart>,
     /// Inverse transactions collected during one Insert-mode action.
     ///
     /// They are kept newest-last while the action is live, then reversed into
@@ -1971,6 +1987,7 @@ impl Buffer {
             saved_text: Some(Text::new()),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2014,6 +2031,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2235,6 +2253,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2291,6 +2310,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2333,6 +2353,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2421,6 +2442,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2453,6 +2475,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2485,6 +2508,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2517,6 +2541,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2554,6 +2579,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2585,6 +2611,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2616,6 +2643,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2659,6 +2687,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2691,6 +2720,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2725,6 +2755,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -2758,6 +2789,7 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
             marks: EditorMarks::default(),
             revision_guards: Vec::new(),
@@ -3232,10 +3264,8 @@ impl Buffer {
         if let Some(group) = &mut self.undo_group {
             group.push(inverse);
         } else {
-            self.undo.push(vec![inverse]);
-            if self.undo.len() > HISTORY_LIMIT {
-                self.undo.remove(0);
-            }
+            let start = self.edit_start.take();
+            self.push_checkpoint(vec![inverse], start);
         }
         self.redo.clear();
         self.update_dirty();
@@ -3264,10 +3294,33 @@ impl Buffer {
             return;
         }
         group.reverse();
-        self.undo.push(group);
+        let start = self.edit_start.take();
+        self.push_checkpoint(group, start);
+    }
+
+    fn push_checkpoint(&mut self, transactions: Vec<Transaction>, start: Option<EditStart>) {
+        self.undo.push(Checkpoint {
+            transactions,
+            start,
+        });
         if self.undo.len() > HISTORY_LIMIT {
             self.undo.remove(0);
         }
+    }
+
+    /// Notes where the next edit starts. Within a checkpoint that already has
+    /// edits, the first of them decides.
+    pub(crate) fn note_edit_start(&mut self, start: Option<EditStart>) {
+        if self.undo_group.as_ref().is_none_or(Vec::is_empty) {
+            self.edit_start = start;
+        }
+    }
+
+    /// Where the edits of the change last undone, or with `redone` last
+    /// redone, started.
+    pub(crate) fn last_edit_start(&self, redone: bool) -> Option<&EditStart> {
+        let history = if redone { &self.undo } else { &self.redo };
+        history.last()?.start.as_ref()
     }
 
     /// Characters of text retained by the undo and redo stacks.
@@ -3278,7 +3331,7 @@ impl Buffer {
         self.undo
             .iter()
             .chain(&self.redo)
-            .flatten()
+            .flat_map(|checkpoint| &checkpoint.transactions)
             .chain(self.undo_group.iter().flatten())
             .map(Transaction::footprint)
             .sum()
@@ -3335,7 +3388,10 @@ impl Buffer {
             return None;
         }
         self.commit_undo_group();
-        let group = self.undo.pop()?;
+        let Checkpoint {
+            transactions: group,
+            start,
+        } = self.undo.pop()?;
         let mut redo = Vec::with_capacity(group.len());
         for transaction in &group {
             let directory_before = self.is_directory().then(|| self.text.to_string());
@@ -3348,7 +3404,10 @@ impl Buffer {
             redo.push(revert.into_transaction());
         }
         redo.reverse();
-        self.redo.push(redo);
+        self.redo.push(Checkpoint {
+            transactions: redo,
+            start,
+        });
         self.update_dirty();
         Some(group)
     }
@@ -3363,7 +3422,10 @@ impl Buffer {
             return None;
         }
         self.commit_undo_group();
-        let group = self.redo.pop()?;
+        let Checkpoint {
+            transactions: group,
+            start,
+        } = self.redo.pop()?;
         let mut undo = Vec::with_capacity(group.len());
         for transaction in &group {
             let directory_before = self.is_directory().then(|| self.text.to_string());
@@ -3376,7 +3438,10 @@ impl Buffer {
             undo.push(revert.into_transaction());
         }
         undo.reverse();
-        self.undo.push(undo);
+        self.undo.push(Checkpoint {
+            transactions: undo,
+            start,
+        });
         self.update_dirty();
         Some(group)
     }

@@ -283,6 +283,15 @@ impl App {
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
             }
+            WorkspaceEvent::DirectoryWorktrees { generation, result } => {
+                if generation == self.session_navigation.generation
+                    && self.session_directory_chooser_open()
+                    && let Ok(roots) = result
+                {
+                    self.session_navigation.worktrees = roots;
+                    self.refresh_session_directory_chooser();
+                }
+            }
             WorkspaceEvent::WorktreePrepared {
                 generation,
                 path,
@@ -524,6 +533,37 @@ impl App {
             Ok(()) => {
                 self.workspace_pending_selection = None;
                 self.workspace_pending_selector = Some(generation);
+                self.status("stopping session…");
+            }
+            Err(error) => self.action_failed(error),
+        }
+    }
+
+    /// `:session-stop` without a workspace stops the host this editor runs
+    /// in. Its own publication is the target: resolving the project path
+    /// again could reach another host serving the same project.
+    #[cfg(windows)]
+    pub(super) fn stop_current_session(&mut self) {
+        let Some(current) = self.current_native_publication.clone() else {
+            self.action_failed(if self.persistent_session {
+                "this session is not published yet; name the workspace by ID, name, or path"
+            } else {
+                "session-stop without a workspace needs mux mode; name the workspace by ID, name, or path"
+            });
+            return;
+        };
+        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
+        let generation = self.workspace_generation;
+        let result = self
+            .ports
+            .workspace_service
+            .as_ref()
+            .ok_or("session service is unavailable")
+            .and_then(|service| service.try_stop_publication(generation, current.clone(), false));
+        match result {
+            Ok(()) => {
+                self.workspace_pending_selector = None;
+                self.workspace_pending_selection = Some((generation, current));
                 self.status("stopping session…");
             }
             Err(error) => self.action_failed(error),
@@ -1045,26 +1085,34 @@ impl App {
             self.action_failed("selected session changed; choose it again");
             return;
         }
+        self.queue_native_selection(selection);
+    }
+
+    /// Queues one exact native row that the current catalog rows still show
+    /// in the same state, for the manager and the directory chooser's
+    /// recent-root shortcuts alike. The host proves it again before attaching.
+    #[cfg(windows)]
+    pub(super) fn queue_native_selection(&mut self, selection: WorkspaceSelection) -> bool {
         if !self.persistent_session {
             self.action_failed("visiting sessions needs a persistent editor");
-            return;
+            return false;
         }
         let Ok(Some(index)) = self.workspace_row_index(&selection) else {
             self.action_failed("selected session changed; choose it again");
-            return;
+            return false;
         };
         let row = &self.workspace_rows[index];
         if row.running && selection.publication_key().is_none() {
             self.action_failed("selected session changed; choose it again");
-            return;
+            return false;
         }
         if !row.running && selection.publication_key().is_some() {
             self.action_failed("selected session changed; choose it again");
-            return;
+            return false;
         }
         if row.incompatible_protocol.is_some() {
             self.action_failed("this session uses an unsupported protocol");
-            return;
+            return false;
         }
         let running_only = row.running;
         self.invalidate_unsubmitted_merge_review();
@@ -1077,6 +1125,7 @@ impl App {
         });
         self.list = None;
         self.session_action_menu = None;
+        true
     }
 
     #[cfg(unix)]
@@ -1692,7 +1741,7 @@ pub(super) struct SessionNavigationState {
     health_unknown: bool,
     directory: Option<SessionDirectoryChooser>,
     pub(super) pending_cycle: Option<bool>,
-    generation: u64,
+    pub(super) generation: u64,
     worktrees: Vec<PathBuf>,
     inventory: Option<SessionInventory>,
 }
@@ -1715,7 +1764,35 @@ struct SessionDirectoryChooser {
     root: PathBuf,
     query: String,
     paths: Vec<PathBuf>,
+    /// Parallel to `paths`: the exact native catalog row each Windows
+    /// recent-root shortcut opens. Every other row is a directory.
+    #[cfg(windows)]
+    selections: Vec<Option<WorkspaceSelection>>,
+    /// The native catalog rows the chooser opened with, by display name.
+    /// Frozen so that a later catalog observation cannot move the selection
+    /// from one shortcut onto another row; opening one checks it again.
+    #[cfg(windows)]
+    recent: Vec<(String, WorkspaceSelection)>,
     previous_mode: super::Mode,
+}
+
+/// One chooser row's destination: a directory, and on Windows the exact
+/// catalog row when the destination is a recent-root shortcut.
+#[derive(Clone, Debug, PartialEq)]
+struct SessionDirectoryTarget {
+    path: PathBuf,
+    #[cfg(windows)]
+    selection: Option<WorkspaceSelection>,
+}
+
+impl SessionDirectoryChooser {
+    fn target(&self, index: usize) -> Option<SessionDirectoryTarget> {
+        Some(SessionDirectoryTarget {
+            path: self.paths.get(index)?.clone(),
+            #[cfg(windows)]
+            selection: self.selections.get(index).cloned().flatten(),
+        })
+    }
 }
 
 impl App {
@@ -1735,18 +1812,33 @@ impl App {
             root: self.working_directory.clone(),
             query: String::new(),
             paths: Vec::new(),
+            #[cfg(windows)]
+            selections: Vec::new(),
+            #[cfg(windows)]
+            recent: self
+                .workspace_rows
+                .iter()
+                .map(|row| (row.display_name(), row.selection()))
+                .collect(),
             previous_mode: self.mode,
         });
         self.session_action_menu = None;
         self.reset_program_input();
         self.session_navigation.generation = self.session_navigation.generation.wrapping_add(1);
         self.session_navigation.worktrees.clear();
+        // Discovery failures, including a missing Git, leave the shortcuts out
+        // rather than reporting an error over a chooser that still works.
         #[cfg(unix)]
         if let Some(service) = self.ports.workspace_service.as_ref() {
             let _ = service.try_directory_worktrees(
                 self.session_navigation.generation,
                 self.project_root.clone(),
             );
+        }
+        #[cfg(windows)]
+        if let Some(service) = self.ports.workspace_service.as_ref() {
+            let _ = service
+                .try_directory_worktrees(self.session_navigation.generation, &self.project_root);
         }
         self.refresh_session_directory_chooser();
     }
@@ -1758,30 +1850,22 @@ impl App {
         }
     }
 
+    fn selected_session_directory_target(&self) -> Option<SessionDirectoryTarget> {
+        let index = self.list.as_ref()?.selected_item()?.index;
+        self.session_navigation.directory.as_ref()?.target(index)
+    }
+
     fn refresh_session_directory_chooser(&mut self) {
-        let selected = self
-            .list
-            .as_ref()
-            .and_then(|picker| picker.selected_item())
-            .and_then(|item| {
-                self.session_navigation
-                    .directory
-                    .as_ref()?
-                    .paths
-                    .get(item.index)
-            })
-            .cloned();
+        let selected = self.selected_session_directory_target();
         self.rebuild_session_directory_chooser();
-        if let Some(path) = selected {
+        if let Some(target) = selected {
             let index = self
                 .session_navigation
                 .directory
                 .as_ref()
                 .and_then(|chooser| {
-                    chooser
-                        .paths
-                        .iter()
-                        .position(|candidate| candidate == &path)
+                    (0..chooser.paths.len())
+                        .position(|index| chooser.target(index).as_ref() == Some(&target))
                 });
             if let (Some(index), Some(picker)) = (index, self.list.as_mut())
                 && let Some(selected) = picker
@@ -1844,6 +1928,8 @@ impl App {
             }
         }
         let children = children_start..paths.len();
+        #[cfg(windows)]
+        let mut selections = vec![None; paths.len()];
         #[cfg(unix)]
         if query.is_empty() {
             for row in &self.workspace_rows {
@@ -1852,9 +1938,34 @@ impl App {
                     labels.push(format!("{} · recent root", row.display_name()));
                 }
             }
+        }
+        // A native recent root names one catalog row, not its directory: two
+        // live publications may share a project, and its name is display
+        // only. The shortcut opens that exact row, and a directory this list
+        // already offers keeps its ordinary path row instead.
+        #[cfg(windows)]
+        if query.is_empty() {
+            for (name, selection) in &chooser.recent {
+                let path = selection.project_root();
+                if !paths[..children.end].iter().any(|listed| listed == path)
+                    && !selections
+                        .iter()
+                        .flatten()
+                        .any(|listed| listed == selection)
+                {
+                    paths.push(path.to_path_buf());
+                    selections.push(Some(selection.clone()));
+                    labels.push(format!("{name} · recent root"));
+                }
+            }
+        }
+        #[cfg(any(unix, windows))]
+        if query.is_empty() {
             for path in &self.session_navigation.worktrees {
                 if !paths.contains(path) {
                     paths.push(path.clone());
+                    #[cfg(windows)]
+                    selections.push(None);
                     labels.push("Git worktree".to_owned());
                 }
             }
@@ -1881,7 +1992,12 @@ impl App {
             .retain(|item| !children.contains(&item.index) || visible.contains(&item.index));
         self.list = Some(picker);
         self.list_actions.clear();
-        self.session_navigation.directory.as_mut().unwrap().paths = paths;
+        let chooser = self.session_navigation.directory.as_mut().unwrap();
+        chooser.paths = paths;
+        #[cfg(windows)]
+        {
+            chooser.selections = selections;
+        }
     }
 
     pub(super) fn handle_session_directory_key(
@@ -1928,19 +2044,8 @@ impl App {
                 }
             }
             (Some(Action::EnterDirectory | Action::Accept), _) => {
-                let path = self
-                    .list
-                    .as_ref()
-                    .and_then(|picker| picker.selected_item())
-                    .and_then(|item| {
-                        self.session_navigation
-                            .directory
-                            .as_ref()?
-                            .paths
-                            .get(item.index)
-                    })
-                    .cloned();
-                if let Some(path) = path {
+                if let Some(target) = self.selected_session_directory_target() {
+                    let path = target.path;
                     if !path.is_dir() {
                         self.action_failed("that directory is no longer available");
                         return Ok(());
@@ -1950,9 +2055,19 @@ impl App {
                         chooser.root = path;
                         chooser.query.clear();
                         self.rebuild_session_directory_chooser();
-                    } else if self
-                        .request_workspace_switch_for_platform(path, cfg!(any(unix, windows)))
-                    {
+                        return Ok(());
+                    }
+                    // Never resolve a recent root again through its directory
+                    // or cached name: either would reach whichever publication
+                    // holds that directory now.
+                    #[cfg(windows)]
+                    if let Some(selection) = target.selection {
+                        if self.queue_native_selection(selection) {
+                            self.session_navigation.directory = None;
+                        }
+                        return Ok(());
+                    }
+                    if self.request_workspace_switch_for_platform(path, cfg!(any(unix, windows))) {
                         self.session_navigation.directory = None;
                         self.list = None;
                     }

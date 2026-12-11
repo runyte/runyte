@@ -16,6 +16,7 @@ pub enum Condition {
     BufferType(String),
     SelectionHasText,
     MultipleSelections,
+    SelectionLinewise,
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
@@ -39,6 +40,7 @@ impl Condition {
             | Self::BufferType(_)
             | Self::RegisterEmpty
             | Self::ReadOnly
+            | Self::SelectionLinewise
             | Self::RecordingMacro => true,
             Self::SelectionHasText | Self::MultipleSelections => !matches!(
                 scope,
@@ -74,6 +76,7 @@ impl Condition {
             Self::BufferType(name) => format!("buffer-type: {name}"),
             Self::SelectionHasText => "selection-has-text".into(),
             Self::MultipleSelections => "multiple-selections".into(),
+            Self::SelectionLinewise => "selection-linewise".into(),
             Self::RegisterEmpty => "register-empty".into(),
             Self::ReadOnly => "read-only".into(),
             Self::RecordingMacro => "recording-macro".into(),
@@ -457,6 +460,11 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "multiple-selections",
         "Two or more selection ranges",
         "Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners",
+    ),
+    (
+        "selection-linewise",
+        "The selection takes whole lines, because of the mode or of the action that made it; false without an ordinary text selection",
+        "Everywhere programs execute; excludes UI owners",
     ),
     (
         "register-empty",

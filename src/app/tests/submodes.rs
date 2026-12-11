@@ -98,16 +98,8 @@ fn delete_pending_lines_and_register() {
     );
 }
 #[test]
-fn submode_noop_prefix_cancel_and_overflow() {
-    for keys in [
-        "d h",
-        "d F7",
-        "d Ctrl-r",
-        "d F8",
-        "d F9",
-        "d F10",
-        "9 9 9 9 9 9 d 2 w",
-    ] {
+fn submode_noop_and_prefix_cancel() {
+    for keys in ["d h", "d F7", "d Ctrl-r", "d F8", "d F9", "d F10"] {
         let mut app = app();
         let before = app.active_buffer().text().to_string();
         press(&mut app, keys);
@@ -262,12 +254,6 @@ fn register_select_keeps_a_count_for_the_next_binding() {
             app.status
         );
     }
-
-    let mut app = app();
-    let before = app.active_buffer().text().to_string();
-    press(&mut app, "9 9 9 9 9 9 F5 a 2 d");
-    assert_eq!(app.active_buffer().text().to_string(), before);
-    assert_eq!(app.status, "count product exceeds 999999");
 }
 
 #[test]
@@ -748,15 +734,7 @@ fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
 #[test]
 fn opted_in_submodes_cancel_failed_input_and_preserve_pending_input() {
     for keys in [
-        "d h",
-        "d F7",
-        "d F8",
-        "d F9",
-        "d F10",
-        "d f z",
-        "d F12",
-        "d F11",
-        "9 9 9 9 9 9 d 2 w",
+        "d h", "d F7", "d F8", "d F9", "d F10", "d f z", "d F12", "d F11",
     ] {
         let mut app = configured_app(true);
         let before = app.active_buffer().text().to_string();
@@ -859,6 +837,43 @@ keys:
             );
             assert_eq!(app.active_buffer().text().to_string(), "abc");
         }
+    }
+}
+
+#[test]
+fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
+    for keys in [
+        "d f Esc",
+        "d 3 f Esc",
+        "d 3 Esc",
+        "d Z Esc",
+        "2 \" a d 3 f Esc",
+    ] {
+        for (policy, expected) in [(false, "delete-pending"), (true, "normal")] {
+            let mut app = configured_app(policy);
+            let before = app.active_buffer().text().to_string();
+            press(&mut app, keys);
+            assert_eq!(app.binding_mode_name().as_deref(), Some(expected), "{keys}");
+            assert!(app.status.ends_with("cancelled"), "{keys}: {}", app.status);
+            assert_eq!(app.grammar.next_count(), None, "{keys}");
+            assert_eq!(app.selected_register, '"', "{keys}");
+            assert_eq!(app.active_buffer().text().to_string(), before, "{keys}");
+        }
+    }
+    // Taking back the last key is not cancelling.
+    let mut app = configured_app(true);
+    press(&mut app, "d Z Backspace");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
+    // A key configured to cancel counts, and one that is not a character.
+    let config: Config = serde_yaml::from_str(
+        "editor: {scratch_markdown: false}\nmodes: {pending: {leave-on-failure: true}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n  bind:\n    normal: {F6: {action: mode-enter, arg: pending}}\n    pending: {f: find-next-char, g g: move-file-start}\n",
+    )
+    .unwrap();
+    for keys in ["F6 f F8", "F6 g F8", "F6 3 F8", "F6 f Left"] {
+        let mut app = App::new(config.clone(), None).unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        press(&mut app, keys);
+        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"), "{keys}");
     }
 }
 

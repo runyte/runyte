@@ -103,11 +103,11 @@ fn commands_leave_the_caret_on_the_last_row() {
         ("ab\ncd\n", 0, "d G", 0),
         ("\n", 0, "d d", 0),
         // Rows put into the emptied text.
-        ("ab\ncd\n", 0, "d G p", 3),
+        ("ab\ncd\n", 0, "d G p", 0),
         ("ab\n", 0, "d d P", 0),
         // Undo and redo.
         ("ab\ncd\n", 3, "y y p j u", 3),
-        ("ab\ncd\n", 0, "d G u", 3),
+        ("ab\ncd\n", 0, "d G u", 0),
         ("ab\ncd\n", 3, "y y p u j Ctrl-r G u G Ctrl-r", 3),
         // A jump and the last Visual area, both on a deleted last row.
         ("ab\ncd\nef\n", 6, "g g j d j Ctrl-o", 0),
@@ -443,11 +443,11 @@ fn a_caret_that_insert_left_past_the_end_stays_usable() {
         ("i X Esc", "ab\ncd\nX", 6),
         ("o X Esc", "ab\ncd\n\nX", 7),
         // Vim's dd on an empty last row removes the break before it.
-        ("d d", "ab\ncd", 4),
-        ("d d u", "ab\ncd\n", 4),
+        ("d d", "ab\ncd", 3),
+        ("d d u", "ab\ncd\n", 3),
         ("x", "ab\ncd\n", 6),
-        ("p", "ab\ncd\n\nab\n", 10),
-        ("P", "ab\ncd\nab\n", 9),
+        ("p", "ab\ncd\n\nab\n", 7),
+        ("P", "ab\ncd\nab\n", 6),
     ] {
         let mut app = editor("ab\ncd\n", 0);
         prepare(&mut app);
