@@ -820,6 +820,12 @@ async fn a_parent_wait_without_an_answer_ends_with_what_started_it() {
                 );
             let (client, terminal, _) = spawn_in_pty_with_terminal_ownership(&mut command, false);
             let mut client = ChildGuard(Some(client));
+            // A client that ends prints its error, with a backtrace when
+            // RUST_BACKTRACE is set, and blocks once that fills a PTY nobody
+            // reads; Darwin's PTY holds far less than Linux's. The drain keeps
+            // its own copy of the terminal, so a case that loses the terminal
+            // goes without one.
+            let _drain = (loss != Loss::Terminal).then(|| capture_terminal_output(&terminal));
 
             // The hosts of other tests ask about this session too.
             let process = Some(client.0.as_ref().unwrap().id());
