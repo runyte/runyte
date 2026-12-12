@@ -2000,7 +2000,7 @@ impl App {
                     crate::git::MergePreviewOutcome::FastForward => "fast-forward completed; no merge commit was created".into(),
                     _ => "merge applied; resolve conflicts if present, then explicitly continue and commit".into(),
                 },
-                GitMutation::ResolveConflict(plan) => format!("staged reviewed resolution of {}", crate::git::display_path(&plan.path)),
+                GitMutation::ResolveConflict(plan) => format!("staged reviewed resolution of {}", crate::git::display_path(&plan.entry.path)),
                 GitMutation::CommitMerge { .. } => "merge committed".into(),
                 GitMutation::AbortMerge(_) => "active merge aborted".into(),
                 GitMutation::Stage(_) => format!("staged {} path(s)", applied_paths.len()),

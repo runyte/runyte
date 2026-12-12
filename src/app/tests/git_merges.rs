@@ -695,11 +695,12 @@ fn merge_ui_region_resolution_staging_preserves_undo_and_drops_resolved_row() {
     app.apply_git_mutation_result(
         mutation,
         vec![path],
-        Some("resolved".into()),
+        None,
         None,
         GitServiceState::Completed,
         None,
     );
+    assert_eq!(app.status, "staged reviewed resolution of file");
     let _ = operations.recv_timeout(Duration::from_secs(1)).unwrap();
     let id = app.merge_ui.conflict_read.as_ref().unwrap().0;
     app.receive_conflict_inventory(Some(id), fixture.provider().conflicts(&repository).unwrap());
