@@ -8,6 +8,7 @@
 
 mod classification;
 mod editor;
+mod hints;
 mod views;
 
 use super::{

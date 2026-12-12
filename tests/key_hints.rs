@@ -232,7 +232,7 @@ fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
             let mut group = groups[0].clone();
             group.apply_capabilities(&app.command_capabilities());
             assert!(group.unavailable_reason.is_some());
-            assert!(key_hint_description(&group).contains("persistent only"));
+            assert!(key_hint_description(&group).contains("· persistent only"));
             assert!(key_hint_description(&group).width() <= 44);
         }
     }
@@ -272,7 +272,7 @@ fn prefix_popup_is_readable_at_standard_and_wide_sizes() {
         let mut screen = render(width, height, &mut app, &hints);
         assert!(screen.contains("Keys: Space"));
         assert!(screen.contains("Space 1-9"));
-        assert!(screen.contains("Attach to persistent session"));
+        assert!(screen.contains("Attach to a session · persistent only"));
         assert!(!screen.contains("Space 2 "));
         // On a narrow terminal, later namespaces remain readable by scrolling.
         for _ in 0..hint_metrics(&app, &hints).2.len() {
@@ -459,8 +459,11 @@ fn unavailable_language_and_syntax_namespaces_are_dimmed_but_navigable() {
     );
     let language = render(160, 30, &mut app, &hints);
     assert!(language.contains("Keys: Space l"), "{language}");
-    assert!(language.contains("lsp status"), "{language}");
-    assert!(language.contains("no LSP"), "{language}");
+    assert!(
+        language.contains("Report language server state"),
+        "{language}"
+    );
+    assert!(language.contains("· no LSP"), "{language}");
 }
 
 #[test]
@@ -484,8 +487,8 @@ fn unavailable_git_namespace_is_dimmed_but_navigable() {
     );
     let git = render(160, 30, &mut app, &hints);
     assert!(git.contains("Keys: Space g"), "{git}");
-    assert!(git.contains("git status"), "{git}");
-    assert!(git.contains("no Git"), "{git}");
+    assert!(git.contains("Open the changed-file list"), "{git}");
+    assert!(git.contains("· no Git"), "{git}");
 }
 
 #[test]
@@ -501,7 +504,7 @@ fn the_search_namespaces_and_their_prompts_are_discoverable_on_screen() {
     let space = render(160, 40, &mut app, &hints);
     assert!(space.contains("Look past this buffer \u{203a}"), "{space}");
     assert!(space.contains("Selections \u{203a}"), "{space}");
-    assert!(space.contains("open finder"), "{space}");
+    assert!(space.contains("Open the finder"), "{space}");
 
     hints.observe(
         stroke(KeyCode::Char('s'), Modifiers::NONE),
@@ -510,12 +513,12 @@ fn the_search_namespaces_and_their_prompts_are_discoverable_on_screen() {
     );
     let selections = render(100, 40, &mut app, &hints);
     for entry in [
-        "Place a cursor at the end",
-        "Place a cursor at the start",
+        "Place a cursor at the end of each line",
+        "Place a cursor at the start of each line",
         "Drop every selection except the primary",
-        "selections keep matching",
-        "selections remove matching",
-        "selections align",
+        "Keep selections matching a regex",
+        "Remove selections matching a regex",
+        "Align the cursors with spaces",
     ] {
         assert!(
             selections.contains(entry),
@@ -556,11 +559,11 @@ fn the_search_namespaces_and_their_prompts_are_discoverable_on_screen() {
     );
     let project = render(100, 40, &mut app, &hints);
     for entry in [
-        "search workspace regex",
+        "Search the workspace with a regex",
         "Search the workspace, ignoring case",
-        "open finder",
-        "open all files picker",
-        "open path file picker",
+        "Open the finder",
+        "Open the finder, including ignored files",
+        "Open the finder in a chosen path",
     ] {
         assert!(project.contains(entry), "missing {entry:?}: {project}");
     }
@@ -611,7 +614,7 @@ fn a_key_column_separates_the_sequence_from_its_description() {
     );
 
     let screen = render(160, 50, &mut app, &hints);
-    assert!(screen.contains("Space e      directory open"));
+    assert!(screen.contains("Space e      Open file explorer in the buffer's directory"));
     assert!(!screen.contains("Space eOpen"));
 }
 

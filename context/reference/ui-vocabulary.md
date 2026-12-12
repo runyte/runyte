@@ -486,7 +486,13 @@ is open the selection follows that command, and if it has gone, completion
 refuses instead of taking the row's new occupant.
 
 Key hints and help keep their own presentation, dimming by capability with a
-reason, and the manual still documents the full registry.
+reason, and the manual still documents the full registry. A key hint has 44
+cells. It shows the action's registry description, or the shorter wording in
+`src/command/descriptor/hints.rs` where the description does not fit. An
+unavailable action keeps its wording and adds the reason after ` · `, in full or
+shortened, as in `Open the changed-file list · no Git`. Every action in the
+preset's menus needs a wording that fits beside its reason; an action without
+one shows its capitalized name.
 
 ## Key legend
 

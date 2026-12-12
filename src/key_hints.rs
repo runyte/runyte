@@ -40,6 +40,8 @@ pub struct KeyHintRow {
     pub alias_mode_labels: Option<String>,
     pub target: Option<BindingTarget>,
     pub description: std::borrow::Cow<'static, str>,
+    /// The registry's shorter wording of `description`, when it has one.
+    pub short_description: Option<&'static str>,
     pub availability: BindingAvailability,
     pub capability: Option<CommandCapability>,
     pub unavailable_reason: Option<String>,
@@ -50,6 +52,11 @@ pub struct KeyHintRow {
 
 impl KeyHintRow {
     fn from_binding(binding: &Binding, exact: bool) -> Self {
+        let description = binding.discovery_description();
+        // A program can be described by its first action too.
+        let short_description = (description == binding.target.description())
+            .then(|| binding.target.id().hint_description())
+            .flatten();
         Self {
             sequence: binding.sequence.clone(),
             grouped_keys: None,
@@ -58,7 +65,8 @@ impl KeyHintRow {
             alias_mode_labels: None,
             target: (!binding.configured_actions && binding.is_plain_action())
                 .then_some(binding.target),
-            description: binding.discovery_description(),
+            description,
+            short_description,
             availability: binding.availability,
             capability: binding.action_capability(),
             unavailable_reason: None,
@@ -77,6 +85,7 @@ impl KeyHintRow {
             alias_mode_labels: None,
             target: None,
             description: namespace.description.into(),
+            short_description: None,
             availability: BindingAvailability::Implemented,
             capability: namespace.capability,
             unavailable_reason: None,
@@ -97,6 +106,7 @@ impl KeyHintRow {
             alias_mode_labels: None,
             target: None,
             description: fold_label(members).into(),
+            short_description: None,
             availability: BindingAvailability::Implemented,
             capability: None,
             unavailable_reason: None,
@@ -158,31 +168,34 @@ pub fn key_hint_keys(row: &KeyHintRow) -> String {
 
 /// The complete visible description of one hint row.
 ///
-/// Command descriptions remain authoritative. When their explanatory form is
-/// too wide for discovery, the semantic command name supplies compact
-/// hint-specific wording; availability then falls back to a short reason only
-/// if the full active-buffer reason would still exceed the invariant.
+/// The registry's description is shown where it fits, and its shorter wording
+/// where only that does. An action that is unavailable keeps its wording and
+/// gives the full reason, or a short one, after it. Only an action with no
+/// wording that fits is shown by its name.
 pub fn key_hint_description(row: &KeyHintRow) -> String {
     let marker = format!(
         "{}{}",
         if row.namespace { " ›" } else { "" },
         if row.exact { "=" } else { "" }
     );
-    let full_availability = match (&row.unavailable_reason, row.availability) {
-        (Some(reason), _) => {
-            format!("  unavailable: {reason}")
-        }
+    let full_reason = match (&row.unavailable_reason, row.availability) {
+        (Some(reason), _) => format!(" · unavailable: {reason}"),
         (_, BindingAvailability::Implemented) => String::new(),
-        (_, BindingAvailability::Planned(reason)) => format!("  planned: {reason}"),
-        (_, BindingAvailability::Unsupported(reason)) => {
-            format!("  unsupported: {reason}")
-        }
+        (_, BindingAvailability::Planned(reason)) => format!(" · planned: {reason}"),
+        (_, BindingAvailability::Unsupported(reason)) => format!(" · unsupported: {reason}"),
     };
-    let compose =
-        |description: &str, availability: &str| format!("{description}{marker}{availability}");
-    let full = compose(&row.description, &full_availability);
-    if UnicodeWidthStr::width(full.as_str()) <= KEY_HINT_MAX_DESCRIPTION_WIDTH {
-        return full;
+    let short_reason = short_reason(row).map_or_else(String::new, |reason| format!(" · {reason}"));
+    let compose = |text: &str, reason: &str| format!("{text}{marker}{reason}");
+    let fits =
+        |text: &String| UnicodeWidthStr::width(text.as_str()) <= KEY_HINT_MAX_DESCRIPTION_WIDTH;
+    let wordings = [Some(row.description.as_ref()), row.short_description];
+    for reason in [&full_reason, &short_reason] {
+        for wording in wordings.into_iter().flatten() {
+            let text = compose(wording, reason);
+            if fits(&text) {
+                return text;
+            }
+        }
     }
 
     // Configured action lists and arguments have no shorter semantic name.
@@ -190,7 +203,7 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
     // fixed-width hint cell, rather than replacing it with the first action.
     if row.target.is_none() && !row.namespace && row.grouped_keys.is_none() {
         let mut abbreviated = String::new();
-        for character in full.chars() {
+        for character in compose(&row.description, &full_reason).chars() {
             if UnicodeWidthStr::width(abbreviated.as_str())
                 + unicode_width::UnicodeWidthChar::width(character).unwrap_or(0)
                 >= KEY_HINT_MAX_DESCRIPTION_WIDTH
@@ -202,71 +215,65 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
         abbreviated.push('…');
         return abbreviated;
     }
-    let compact = row.target.map_or_else(
-        || row.description.to_string(),
-        |target| match target {
-            BindingTarget::Editor(EditorCommand::OpenFilePicker) => "open finder".to_owned(),
-            BindingTarget::Editor(EditorCommand::OpenTerminalSelectedDirectory) => {
-                "terminal in selected dir".to_owned()
-            }
-            BindingTarget::Editor(EditorCommand::ResolveConflictLiteralMarkers) => {
-                "resolve literal markers".to_owned()
-            }
-            BindingTarget::Plugin(_) => row
-                .description
-                .split(" — ")
-                .next()
-                .unwrap_or("plugin")
-                .to_owned(),
-            _ => target.name().replace('-', " "),
-        },
-    );
-    let with_compact_command = compose(&compact, &full_availability);
-    if UnicodeWidthStr::width(with_compact_command.as_str()) <= KEY_HINT_MAX_DESCRIPTION_WIDTH {
-        return with_compact_command;
-    }
-
-    let compact_availability = match (&row.unavailable_reason, row.availability) {
-        (Some(reason), _) if reason == crate::service_health::EDITOR_MODE_REASON => " no workspace",
-        (Some(_), _) => match row.capability {
-            Some(crate::command::CommandCapability::Syntax) => {
-                if row.unavailable_reason.as_deref() == Some("Syntax is still parsing") {
-                    " parsing"
-                } else {
-                    " no syntax"
-                }
-            }
-            Some(
-                crate::command::CommandCapability::LspDocument
-                | crate::command::CommandCapability::LspManager,
-            ) => " no LSP",
-            Some(
-                crate::command::CommandCapability::GitProject
-                | crate::command::CommandCapability::GitRefresh,
-            ) => " no Git",
-            Some(
-                crate::command::CommandCapability::GitFetchBranch
-                | crate::command::CommandCapability::GitMergeContinue
-                | crate::command::CommandCapability::GitMergeActive
-                | crate::command::CommandCapability::GitConflict
-                | crate::command::CommandCapability::GitConflictWhole,
-            ) => " unavailable",
-            Some(crate::command::CommandCapability::PersistentSession) => " persistent only",
-            Some(crate::command::CommandCapability::SessionControls) => " session controls",
-            Some(crate::command::CommandCapability::Workspace) => " no workspace",
-            Some(crate::command::CommandCapability::Terminals) => " unavailable",
-            None => " unavailable",
-        },
-        (_, BindingAvailability::Implemented) => "",
-        (_, BindingAvailability::Planned(_)) => " planned",
-        (_, BindingAvailability::Unsupported(_)) => " unsupported",
+    let name = match row.target {
+        None => row.description.to_string(),
+        Some(BindingTarget::Plugin(_)) => row
+            .description
+            .split(" — ")
+            .next()
+            .unwrap_or("plugin")
+            .to_owned(),
+        Some(target) => capitalized(&target.name().replace('-', " ")),
     };
-    let compact = compose(&compact, compact_availability);
+    let text = compose(&name, &short_reason);
     debug_assert!(
-        UnicodeWidthStr::width(compact.as_str()) <= KEY_HINT_MAX_DESCRIPTION_WIDTH,
-        "key-hint description exceeds {KEY_HINT_MAX_DESCRIPTION_WIDTH} cells: {compact}"
+        fits(&text),
+        "key-hint description exceeds {KEY_HINT_MAX_DESCRIPTION_WIDTH} cells: {text}"
     );
-    compact
+    text
+}
+
+/// What fits beside a wording when the full reason does not.
+fn short_reason(row: &KeyHintRow) -> Option<&'static str> {
+    use crate::service_health::{EDITOR_MODE_REASON, PERSISTENT_SESSION_STANDALONE_REASON};
+    let Some(reason) = row.unavailable_reason.as_deref() else {
+        return match row.availability {
+            BindingAvailability::Implemented => None,
+            BindingAvailability::Planned(_) => Some("planned"),
+            BindingAvailability::Unsupported(_) => Some("unsupported"),
+        };
+    };
+    Some(match (reason, row.capability) {
+        (EDITOR_MODE_REASON, _) | (_, Some(CommandCapability::Workspace)) => "no workspace",
+        ("Syntax is still parsing", Some(CommandCapability::Syntax)) => "parsing",
+        (_, Some(CommandCapability::Syntax)) => "no syntax",
+        (_, Some(CommandCapability::LspDocument | CommandCapability::LspManager)) => "no LSP",
+        (_, Some(CommandCapability::GitProject | CommandCapability::GitRefresh)) => "no Git",
+        (_, Some(CommandCapability::PersistentSession))
+        | (PERSISTENT_SESSION_STANDALONE_REASON, Some(CommandCapability::SessionControls)) => {
+            "persistent only"
+        }
+        (
+            _,
+            Some(
+                CommandCapability::GitFetchBranch
+                | CommandCapability::GitMergeContinue
+                | CommandCapability::GitMergeActive
+                | CommandCapability::GitConflict
+                | CommandCapability::GitConflictWhole
+                | CommandCapability::SessionControls
+                | CommandCapability::Terminals,
+            )
+            | None,
+        ) => "unavailable",
+    })
+}
+
+fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
 }
 
 /// Rows for the continuations of `prefix` that no declared namespace claims.
@@ -388,6 +395,7 @@ fn collapse_session_hints(rows: &mut Vec<KeyHintRow>, prefix: &KeySequence) {
     group.grouped_keys = Some(format!("{prefix} 1-9"));
     group.target = None;
     group.description = "Attach to persistent session".into();
+    group.short_description = Some("Attach to a session");
     indices.sort_unstable();
     for index in indices.into_iter().rev() {
         rows.remove(index);
@@ -1107,6 +1115,7 @@ mod tests {
                 alias_mode_labels: None,
                 target: Some(target),
                 description: target.description().into(),
+                short_description: target.id().hint_description(),
                 availability: BindingAvailability::Implemented,
                 capability: target.id().capability(),
                 unavailable_reason: None,
@@ -1138,6 +1147,191 @@ mod tests {
         variants.capability = None;
         variants.unavailable_reason = Some("a dynamically reported capability failure".to_owned());
         assert_fits(&variants);
+    }
+
+    /// Every capability unavailable: in an editor with a workspace, while
+    /// syntax is parsing, and in editor mode, which does offer syntax.
+    fn unavailable_capabilities() -> [AppCapabilitySnapshot; 3] {
+        use crate::service_health::{EDITOR_MODE_REASON, PERSISTENT_SESSION_STANDALONE_REASON};
+        const SERVICE: &str = "the service is not attached to this workspace";
+        const SYNTAX: &str = "syntax is unavailable for this buffer";
+        [
+            (SYNTAX, SERVICE, PERSISTENT_SESSION_STANDALONE_REASON),
+            (
+                "Syntax is still parsing",
+                SERVICE,
+                "session service is unavailable",
+            ),
+            (SYNTAX, EDITOR_MODE_REASON, EDITOR_MODE_REASON),
+        ]
+        .map(|(syntax, reason, session)| {
+            let reason = || CommandAvailability::Unavailable(reason.to_owned());
+            let session = || CommandAvailability::Unavailable(session.to_owned());
+            AppCapabilitySnapshot {
+                syntax: CommandAvailability::Unavailable(syntax.to_owned()),
+                lsp_manager: reason(),
+                lsp_document: reason(),
+                git_project: reason(),
+                git_refresh: reason(),
+                git_fetch_branch: reason(),
+                git_merge_active: reason(),
+                git_merge_continue: reason(),
+                git_conflict: reason(),
+                git_conflict_whole: reason(),
+                persistent_session: session(),
+                session_controls: session(),
+                workspace: reason(),
+                terminals: reason(),
+                contexts: Default::default(),
+            }
+        })
+    }
+
+    #[test]
+    fn preset_menus_show_every_action_by_its_description_or_shorter_wording() {
+        let mut unseen = Vec::new();
+        let mut checked = 0;
+        for fast in [false, true] {
+            let keymap = crate::keymap::keymap_for(fast);
+            let prefixes = keymap
+                .bindings()
+                .iter()
+                .flat_map(|binding| {
+                    let keys = binding.sequence.as_slice();
+                    (1..keys.len()).map(|end| KeySequence::new(keys[..end].iter().copied()))
+                })
+                .collect::<std::collections::HashSet<_>>();
+            for prefix in &prefixes {
+                let mut hints = KeyHintState::default();
+                for &key in prefix.as_slice() {
+                    hints.push(key);
+                }
+                for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
+                    for &scope in BindingScope::ALL {
+                        for mut row in hints.rows_in(&keymap, mode, scope) {
+                            for capabilities in [None]
+                                .into_iter()
+                                .chain(unavailable_capabilities().map(Some))
+                            {
+                                if let Some(capabilities) = &capabilities {
+                                    row.apply_capabilities(capabilities);
+                                }
+                                let shown = key_hint_description(&row);
+                                checked += 1;
+                                let worded = shown.starts_with(row.description.as_ref())
+                                    || row
+                                        .short_description
+                                        .is_some_and(|short| shown.starts_with(short));
+                                if !worded || shown.ends_with('…') {
+                                    unseen.push(format!("{}: {shown}", row.sequence));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        unseen.sort();
+        unseen.dedup();
+        assert!(checked > 0);
+        assert!(unseen.is_empty(), "{unseen:#?}");
+    }
+
+    #[test]
+    fn every_action_starts_with_a_capital_and_shorter_wordings_are_shorter() {
+        use unicode_width::UnicodeWidthStr as _;
+
+        for id in EditorCommand::ALL
+            .iter()
+            .copied()
+            .map(CommandId::Editor)
+            .chain(COMMANDS.iter().map(|spec| spec.id))
+        {
+            let target = match id {
+                CommandId::Editor(command) => BindingTarget::Editor(command),
+                CommandId::Colon(command) => BindingTarget::Colon(command),
+                CommandId::Plugin(_) => continue,
+            };
+            let mut row = KeyHintRow::from_binding(
+                &Binding::implemented(&[Mode::Normal], KeySequence::from(Key::char('x')), target),
+                false,
+            );
+            assert_eq!(row.short_description, id.hint_description());
+            if let Some(short) = id.hint_description() {
+                assert!(short.width() < target.description().width(), "{short}");
+                assert!(short.width() <= KEY_HINT_MAX_DESCRIPTION_WIDTH, "{short}");
+            }
+            for capabilities in [None]
+                .into_iter()
+                .chain(unavailable_capabilities().map(Some))
+            {
+                if let Some(capabilities) = &capabilities {
+                    row.apply_capabilities(capabilities);
+                }
+                let shown = key_hint_description(&row);
+                assert!(shown.starts_with(char::is_uppercase), "{shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unavailable_action_keeps_its_wording_beside_a_short_reason() {
+        let keymap = default_keymap();
+        let row = |keys: &str| {
+            let sequence = KeySequence::parse(keys).unwrap();
+            let mut hints = KeyHintState::default();
+            for &key in &sequence.as_slice()[..sequence.len() - 1] {
+                hints.push(key);
+            }
+            hints
+                .rows(keymap, Mode::Normal)
+                .into_iter()
+                .find(|row| row.sequence == sequence)
+                .unwrap()
+        };
+        let [unavailable, parsing, editor] = unavailable_capabilities();
+        for (keys, available, reasons) in [
+            (
+                "Space g g",
+                "Open the changed-file list",
+                ["no Git", "no Git", "no workspace"],
+            ),
+            (
+                "Ctrl-w a",
+                "Go to the previous session",
+                ["persistent only", "persistent only", "no workspace"],
+            ),
+            (
+                "Space x s",
+                "Shrink the syntax selection",
+                ["no syntax", "parsing", "no syntax"],
+            ),
+        ] {
+            let mut row = row(keys);
+            assert_eq!(key_hint_description(&row), available);
+            for (capabilities, reason) in [&unavailable, &parsing, &editor].into_iter().zip(reasons)
+            {
+                row.apply_capabilities(capabilities);
+                assert_eq!(
+                    key_hint_description(&row),
+                    format!("{available} · {reason}")
+                );
+            }
+        }
+        // The shorter wording is for the reason alone, and a reason that fits
+        // is given in full.
+        let mut manager = row("Space Space");
+        manager.apply_capabilities(&unavailable);
+        assert_eq!(
+            key_hint_description(&manager),
+            "Open the session manager · persistent only"
+        );
+        let mut symbol = row("Space l r");
+        symbol.unavailable_reason = Some("no server".to_owned());
+        assert_eq!(
+            key_hint_description(&symbol),
+            "Rename symbol · unavailable: no server"
+        );
     }
 
     fn event(character: char) -> KeyStroke {
