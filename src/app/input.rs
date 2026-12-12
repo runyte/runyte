@@ -2306,7 +2306,7 @@ impl App {
         } else {
             key
         };
-        if self.merge_ui.review.is_some() {
+        if self.merge_review_reads_keys() {
             return self.handle_merge_review_key(key);
         }
         if self.directory_tree_delete.is_some() {
@@ -2534,11 +2534,12 @@ impl App {
         {
             return false;
         }
-        if self
-            .merge_ui
-            .review
-            .as_ref()
-            .is_some_and(super::git_merge_review::MergeReview::input_focused)
+        if self.merge_review_reads_keys()
+            && self
+                .merge_ui
+                .review
+                .as_ref()
+                .is_some_and(super::git_merge_review::MergeReview::input_focused)
         {
             return true;
         }
@@ -2605,7 +2606,9 @@ impl App {
         if text.is_empty() {
             return Ok(());
         }
-        if let Some(review) = self.merge_ui.review.as_mut() {
+        if self.merge_review_reads_keys()
+            && let Some(review) = self.merge_ui.review.as_mut()
+        {
             if review.input_focused() {
                 insert_confirmation_text(&mut review.acknowledgment, &mut review.cursor, text);
             }

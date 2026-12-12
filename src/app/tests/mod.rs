@@ -243,6 +243,7 @@ mod search_region_boundaries;
 mod search_region_cost;
 mod selection_history;
 mod session_navigation;
+mod standalone_overlays;
 mod surround;
 mod terminal_input;
 mod terminal_previews;

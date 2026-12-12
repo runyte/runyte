@@ -776,6 +776,14 @@ impl App {
             self.action_failed("the originating view changed; review again");
             return;
         }
+        if self
+            .merge_ui
+            .editor_area
+            .is_some_and(|area| !crate::merge_review_layout::merge_review_fits(area))
+        {
+            self.action_failed("make the window larger to approve this review");
+            return;
+        }
         if review.detail.is_some() || !review.approval_available() {
             self.action_failed("the reviewed operation cannot be approved in its current state");
             return;
