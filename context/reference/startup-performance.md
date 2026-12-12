@@ -18,6 +18,47 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-12 — less mode-flow work per configuration
+
+[#297](https://github.com/runyte/runyte/issues/297): a mode that inherits all
+of `vim-normal` and stays active after its `after-each` went past the limit of
+2,000,000 analysed states. The limit is the same; the analysis does less:
+
+- A binding is followed again from a state only when the destinations or the
+  temporary modes it read have grown. Before, every growth repeated all the
+  bindings that might read them, and a scrolling motion counted as one.
+- At the last step before an `after-each`, only destinations in the hook's own
+  mode are followed. The others end the key and are already known. They were
+  most of the work in modes with a hook.
+
+| Configuration | States before | States after |
+| --- | ---: | ---: |
+| Vim preset | 884,952 | 375,406 |
+| and a mode with `after-each: [move-right]` | 2,063,662 | 503,851 |
+| and a mode with `after-each: [selection-undo]` | 2,464,361 | 536,817 |
+| and a mode that cuts and returns to Normal | 1,965,776 | 499,552 |
+
+Each added mode has `inherits: vim-normal`. The counts are for the default pane
+keys and no limit. Reachable states and failures are identical to those of the
+uncached analysis, which tests compare.
+
+Release medians in milliseconds, from ten alternating fresh-process rounds of
+`config_reload --verification-baseline`, on Linux x86-64
+(AMD Ryzen AI 9 365), commit `65279e0b` with the fix for #298 as the baseline.
+The one-minute load was 2 to 3:
+
+| Case | First construction before | After | Flow before | After |
+| --- | ---: | ---: | ---: | ---: |
+| `vim-preset` | 649.0 | 377.1 | 566.8 | 294.3 |
+| `vim-defaults-on` | 240.6 | 221.6 | 65.9 | 46.1 |
+| `preview` | 101.6 | 93.3 | 38.1 | 29.7 |
+| `vim-large-mode` | 3061.9 | 469.0 | 2890.8 | 383.1 |
+| `vim-large-operator` | 1377.8 | 465.7 | 1251.8 | 380.1 |
+
+`vim-large-mode` has the `move-right` mode, and `vim-large-operator` the one
+that cuts. Both cases were added to the baseline's benchmark too. The baseline
+rejects `vim-large-mode` after several analyses that reach the limit. Peak memory of the whole run stayed at about 100 MB.
+
 ## 2026-12-06 — Cross-process keymap verification: CI duration and rebuild cost
 
 These close the measurements the

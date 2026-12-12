@@ -172,7 +172,9 @@ impl Tables {
                 .any(|property| has(&person.modes, &[name(id), property]))
         };
         let mode = self.mistaken_mode(failure);
-        if failure.in_hook() && declares(mode, &["after-each"]) {
+        if (failure.in_hook() && declares(mode, &["after-each"]))
+            || (failure.too_large && has(&person.modes, &[name(mode)]))
+        {
             return vec![(Section::Modes, name(mode).into())];
         }
         let modes = self
@@ -875,8 +877,7 @@ fn apply_candidate(
         // rejected for it.
         let binding = &candidate.bindings[failure.binding];
         let tables = candidate.overrides.1.as_ref().expect("named graph");
-        (binding.configured_actions && !tables.fails_by_modes(binding, failure))
-            || failure.reason.contains("work bound")
+        !failure.too_large && binding.configured_actions && !tables.fails_by_modes(binding, failure)
     })
     .map(|failure| failure.violation(&candidate))
     .collect::<Vec<_>>();

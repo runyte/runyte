@@ -76,15 +76,24 @@ pub struct CompiledKeymap {
 /// One accumulator covers every candidate, retry and fast-pane variant.
 /// A discarded raw failure must still prevent recording a verification marker.
 pub(crate) enum FlowCheck {
-    Verify { ran: bool, clean: bool },
+    Verify {
+        ran: bool,
+        clean: bool,
+        work_limit: usize,
+    },
     Trusted,
 }
 
 impl FlowCheck {
     pub(crate) fn verifying() -> Self {
+        Self::verifying_within(super::flow::MAX_WORK)
+    }
+
+    pub(super) fn verifying_within(work_limit: usize) -> Self {
         Self::Verify {
             ran: false,
             clean: true,
+            work_limit,
         }
     }
 
@@ -93,13 +102,14 @@ impl FlowCheck {
             self,
             Self::Verify {
                 ran: true,
-                clean: true
+                clean: true,
+                ..
             }
         )
     }
 
     fn observe(&mut self, failures: &[super::flow::Failure]) {
-        if let Self::Verify { ran, clean } = self {
+        if let Self::Verify { ran, clean, .. } = self {
             *ran = true;
             *clean &= failures.is_empty();
         }
@@ -113,10 +123,10 @@ impl FlowCheck {
     }
 
     fn reusing(&mut self, map: &Keymap, admission: &Keymap) -> Vec<super::flow::Failure> {
-        if matches!(self, Self::Trusted) {
+        let Self::Verify { work_limit, .. } = *self else {
             return Vec::new();
-        }
-        let failures = super::flow::failures_reusing(map, admission);
+        };
+        let failures = super::flow::failures_reusing(map, admission, work_limit);
         self.observe(&failures);
         failures
     }
@@ -126,10 +136,10 @@ impl FlowCheck {
         map: &mut Keymap,
         admission: Arc<Keymap>,
     ) -> Vec<super::flow::Failure> {
-        if matches!(self, Self::Trusted) {
+        let Self::Verify { work_limit, .. } = *self else {
             return Vec::new();
-        }
-        let failures = super::flow::failures_remembered(map, admission);
+        };
+        let failures = super::flow::failures_remembered(map, admission, work_limit);
         self.observe(&failures);
         failures
     }
