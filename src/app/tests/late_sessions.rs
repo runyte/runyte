@@ -59,7 +59,13 @@ fn answered(app: &App, path: PathBuf, change: Change, fails: bool) -> WorkspaceE
         },
         Change::Forget => WorkspaceEvent::Forgotten {
             generation,
-            path,
+            path: app
+                .workspace_pending_forget
+                .as_ref()
+                .unwrap()
+                .1
+                .project_root()
+                .to_path_buf(),
             result: result.map(|()| true),
         },
     }
@@ -194,6 +200,14 @@ fn a_session_change_reports_how_it_went() {
     }
 }
 
+/// Whether the notifications say that the request failed.
+fn told(app: &App) -> bool {
+    app.notifications()
+        .render()
+        .text
+        .contains("the session is busy")
+}
+
 /// Only the latest of two requests can still be on the message line.
 #[test]
 fn an_answer_to_an_earlier_session_command_leaves_the_line_alone() {
@@ -207,8 +221,10 @@ fn an_answer_to_an_earlier_session_command_leaves_the_line_alone() {
         &format!("session-rename {} topic", path.display()),
     );
     let shown = app.displayed_status_message().to_owned();
+    assert!(!told(&app));
     app.apply_workspace_event(first);
     assert_eq!(app.displayed_status_message(), shown);
+    assert!(told(&app));
     let second = answered(&app, path, Change::Rename, false);
     app.apply_workspace_event(second);
     let shown = app.displayed_status_message();
@@ -216,6 +232,150 @@ fn an_answer_to_an_earlier_session_command_leaves_the_line_alone() {
         shown.starts_with(":session-rename (renamed session for "),
         "{shown}"
     );
+}
+
+/// After a second request for another session, the failure of the first names
+/// its own. The second is the one on the message line, and needs no name. The
+/// list is read again soon after a success that nobody waits for.
+#[test]
+fn the_failure_of_a_replaced_request_names_its_session() {
+    for fails in [false, true] {
+        let (mut app, root, _requests) = manager("late-session-replaced");
+        keys(&mut app, &[KeyCode::Escape]);
+        let [a, b] = ["current", "stopped"].map(|name| root.0.join(name));
+        run_command(&mut app, &format!("session-stop {}", a.display()));
+        let first = answered(&app, a.clone(), Change::Stop, fails);
+        run_command(&mut app, &format!("session-stop {}", b.display()));
+        let second = answered(&app, b.clone(), Change::Stop, true);
+        let named = |path: &Path| format!("session for {}: the session is busy", path.display());
+        app.next_workspace_status_poll = Instant::now() + Duration::from_secs(60);
+        app.apply_workspace_event(first);
+        assert_eq!(
+            app.notifications().render().text.contains(&named(&a)),
+            fails
+        );
+        assert_eq!(app.next_workspace_status_poll <= Instant::now(), !fails);
+        assert_eq!(
+            app.displayed_status_message(),
+            ":session-stop (stopping session…)"
+        );
+        app.apply_workspace_event(second);
+        assert!(
+            app.displayed_status_message()
+                .contains("the session is busy")
+        );
+        assert!(!app.notifications().render().text.contains(&named(&b)));
+    }
+}
+
+/// Reading the list of sessions again is no answer, and takes nothing away
+/// from the request before it.
+#[test]
+fn a_session_change_is_reported_after_the_list_was_read_again() {
+    for (ask, change, spelling, expected) in cases() {
+        for fails in [false, true] {
+            let case = format!("{change:?} {spelling:?}, fails {fails}");
+            let (mut app, root, _requests) = manager("late-session-refresh");
+            let path = root.0.join("current");
+            ask(&mut app, &path);
+            let event = answered(&app, path, change, fails);
+            app.request_workspace_refresh();
+            app.apply_workspace_event(event);
+            let shown = app.displayed_status_message();
+            let expected = if fails {
+                "the session is busy"
+            } else {
+                expected
+            };
+            assert!(shown.contains(expected), "{case}: {shown:?}");
+            assert_eq!(app.displayed_status_message_is_error(), fails, "{case}");
+            assert_eq!(told(&app), fails, "{case}");
+        }
+    }
+}
+
+/// A request that the session service never took on has no answer to wait
+/// for, so the one before it keeps its place.
+#[test]
+fn a_refused_request_does_not_hide_the_answer_to_the_one_before() {
+    let (mut app, root, requests) = manager("late-session-refused");
+    let path = root.0.join("current");
+    keys(&mut app, &[KeyCode::Escape]);
+    run_command(&mut app, &format!("session-stop {}", path.display()));
+    let event = answered(&app, path.clone(), Change::Stop, true);
+    drop(requests);
+    run_command(
+        &mut app,
+        &format!("session-rename {} topic", path.display()),
+    );
+    assert!(app.displayed_status_message_is_error());
+    let shown = app.displayed_status_message().to_owned();
+    app.apply_workspace_event(event);
+    assert_eq!(app.displayed_status_message(), shown);
+    assert!(told(&app));
+    assert!(app.status.contains("the session is busy"), "{}", app.status);
+}
+
+/// Removing a worktree stops its session and forgets its record on the way.
+/// These steps have an owner of their own.
+#[test]
+fn the_steps_of_a_worktree_removal_leave_a_session_command_alone() {
+    for forgets in [false, true] {
+        let (mut app, root, _requests) = manager("late-session-removal");
+        let path = root.0.join("current");
+        keys(&mut app, &[KeyCode::Escape]);
+        run_command(&mut app, &format!("session-stop {}", path.display()));
+        let event = answered(&app, path, Change::Stop, false);
+        let other = root.0.join("stopped");
+        let step = if forgets {
+            app.forget_workspace(other)
+        } else {
+            app.request_session_stop(other, false)
+        };
+        assert!(step.is_some());
+        app.apply_workspace_event(event);
+        let shown = app.displayed_status_message();
+        assert!(
+            shown.starts_with(":session-stop (stopped session for "),
+            "{shown}"
+        );
+    }
+}
+
+/// The answer closes the action menu that sent the request. One that was
+/// opened since is about something else.
+#[test]
+fn an_answer_closes_only_the_action_menu_that_asked() {
+    for reopened in [false, true] {
+        for refreshed in [false, true] {
+            for fails in [false, true] {
+                let case = format!("reopened {reopened}, refreshed {refreshed}, fails {fails}");
+                let (mut app, root, _requests) = manager("late-session-menu");
+                let path = root.0.join("stopped");
+                keys(
+                    &mut app,
+                    &[
+                        KeyCode::Down,
+                        KeyCode::Tab,
+                        KeyCode::Down,
+                        KeyCode::Down,
+                        KeyCode::Enter,
+                    ],
+                );
+                assert!(app.session_action_menu.is_some(), "{case}");
+                let event = answered(&app, path, Change::Forget, fails);
+                if reopened {
+                    keys(&mut app, &[KeyCode::Escape, KeyCode::Up, KeyCode::Tab]);
+                }
+                if refreshed {
+                    app.request_workspace_refresh();
+                }
+                app.apply_workspace_event(event);
+                assert_eq!(app.session_action_menu.is_some(), reopened, "{case}");
+                assert!(app.list.is_some(), "{case}");
+            }
+        }
+    }
 }
 
 /// Going to the next session looks for the running ones first when none is

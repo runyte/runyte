@@ -2230,6 +2230,8 @@ struct SessionActionMenu {
     actions: Vec<SessionAction>,
     selected: usize,
     force_armed: bool,
+    /// The last request sent from this menu. Its answer closes the menu.
+    request: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3512,9 +3514,9 @@ pub struct App {
         HashMap<crate::workspace::WorkspaceSelection, Result<SessionPreview, String>>,
     #[cfg(any(unix, windows))]
     workspace_pending_selection: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_forget: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_selector: Option<u64>,
     #[cfg(windows)]
     workspace_pending_clean: Option<u64>,
@@ -4334,9 +4336,9 @@ impl App {
             workspace_previews: HashMap::new(),
             #[cfg(any(unix, windows))]
             workspace_pending_selection: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_forget: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_selector: None,
             #[cfg(windows)]
             workspace_pending_clean: None,
