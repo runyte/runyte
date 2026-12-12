@@ -144,7 +144,7 @@ impl App {
     }
 
     /// Whether the next key goes to the editor.
-    fn editor_reads_keys(&self) -> bool {
+    pub(super) fn editor_reads_keys(&self) -> bool {
         !self.should_quit
             && self.workspace_switch.is_none()
             && !self.has_input_overlay()

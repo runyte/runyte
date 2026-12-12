@@ -3546,6 +3546,9 @@ impl App {
         if self.git_worktree_removal.is_some() {
             return Some(Owner::TextConfirmation);
         }
+        if self.list_close.is_some() {
+            return Some(Owner::ListClose);
+        }
         self.buffer_discard_confirmation
             .map(|_| Owner::Confirmation)
     }

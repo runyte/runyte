@@ -632,17 +632,28 @@ impl App {
         entry: crate::git::ConflictEntry,
         sides: [BaseContent; 3],
     ) {
-        if request != self.merge_ui.details_request
-            || request.is_none()
-            || self
-                .merge_ui
-                .details_origin
-                .as_ref()
-                .is_none_or(|origin| !origin.matches(self))
-        {
+        if request != self.merge_ui.details_request || request.is_none() {
             return;
         }
         self.merge_ui.details_request = None;
+        let Some(origin) = self.merge_ui.details_origin.clone() else {
+            return;
+        };
+        if !origin.matches(self) {
+            self.merge_ui.details_origin = None;
+            self.merge_ui.details_inventory = None;
+            self.action_failed(
+                "the originating view changed before the sides were ready; ask for them again",
+            );
+            return;
+        }
+        // Without a review to show them in, the sides open one of their own.
+        if self.merge_ui.review.is_none() && self.review_would_take_keys(&origin) {
+            self.merge_ui.details_origin = None;
+            self.merge_ui.details_inventory = None;
+            self.report_unopened_review(&origin);
+            return;
+        }
         let path = Some(crate::git::display_path(&entry.path));
         let mut lines = Vec::new();
         let captured_inventory = self

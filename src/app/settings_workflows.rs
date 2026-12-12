@@ -1323,6 +1323,29 @@ impl App {
         true
     }
 
+    /// Whether there has been no input since `action`.
+    pub(super) fn is_latest_action(&self, action: u64) -> bool {
+        action.wrapping_add(1).max(1) == self.next_action_id
+    }
+
+    /// Puts the failure of `action` on the message line even when a later
+    /// action has its echo there. A failure already shown stays.
+    pub(super) fn show_failure_over_echo(&mut self, action: Option<u64>, message: &str) {
+        if let Some(id) = action
+            && !self
+                .action_feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.is_error)
+        {
+            self.action_feedback = Some(ActionFeedback {
+                id,
+                spelling: String::new(),
+                text: message.to_owned(),
+                is_error: true,
+            });
+        }
+    }
+
     /// Applies what background work answered to `action`, and shows whatever
     /// it reports on the message line. That line holds the echo of the latest
     /// action rather than the status, so nobody would see the answer there
@@ -1351,7 +1374,7 @@ impl App {
             self.mark_action_feedback_failed(action, &message);
         } else if echoed {
             self.update_action_feedback(action, &message);
-        } else if id.wrapping_add(1).max(1) == self.next_action_id {
+        } else if self.is_latest_action(id) {
             // A prompt or a picker leaves no echo of its own.
             self.action_feedback = Some(ActionFeedback {
                 id,

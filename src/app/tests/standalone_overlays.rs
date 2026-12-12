@@ -398,29 +398,15 @@ fn a_typed_acknowledgment_shows_its_text_cursor_and_rejected_paste() {
     drawn.assert_shows("Clean merge");
 }
 
-/// The review opens when Git answers, which can be after the person has moved
-/// on to something else. It reads the keys from then on, so it is what shows.
+/// Something can still open over a review, or stay on screen when one opens.
+/// The review reads the keys, so it is what shows.
 #[test]
-fn a_review_that_opens_over_another_surface_is_the_one_drawn() {
-    for surface in ["finder", "actions", "prompt", "hover", "hints"] {
+fn a_review_over_another_surface_is_the_one_drawn() {
+    for surface in ["finder", "actions", "hover", "hints"] {
         let fixture = MergeFixture::new(true, false);
         let (mut app, operations) = fixture.app();
-        MergeFixture::drain_background(&operations);
-        app.prepare_branch_merge();
-        let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
-        let GitOperation::PrepareMerge {
-            repository,
-            source,
-            guard,
-        } = &operation
-        else {
-            panic!("expected a merge")
-        };
-        let plan = fixture
-            .provider()
-            .prepare_merge(repository, source, guard.clone())
-            .unwrap();
-        let id = app.merge_ui.pending.as_ref().unwrap().id;
+        fixture.review(&mut app, &operations);
+        let review = app.merge_ui.review.take();
         let mut hints = KeyHintState::default();
         match surface {
             "finder" => {
@@ -432,7 +418,6 @@ fn a_review_that_opens_over_another_surface_is_the_one_drawn() {
                 key(&mut app, KeyCode::Tab, Modifiers::NONE);
                 assert!(app.context_action_menu.is_some());
             }
-            "prompt" => press(&mut app, ':'),
             "hover" => {
                 app.hover = Some(HoverState {
                     lines: vec!["an answer".into()],
@@ -440,13 +425,7 @@ fn a_review_that_opens_over_another_surface_is_the_one_drawn() {
             }
             _ => hints.push(KeyStroke::char(' ')),
         }
-        completed(
-            &mut app,
-            id,
-            operation,
-            GitResponse::PreparedMerge(Box::new(plan)),
-        );
-        assert!(app.merge_ui.review.is_some(), "{surface}");
+        app.merge_ui.review = review;
         let mut host = WorkspaceHost::new(app);
         draw_review(&mut host, &hints, (80, 22)).assert_shows("[A]pprove merge");
         press(host.app_mut(), 'c');
@@ -454,6 +433,43 @@ fn a_review_that_opens_over_another_surface_is_the_one_drawn() {
         if surface == "finder" {
             draw(&mut host, &hints, (80, 22), false).assert_shows("Finder");
         }
+    }
+}
+
+/// A review that is ready too late leaves the screen to what is being typed.
+#[test]
+fn a_review_that_does_not_open_leaves_the_screen_alone() {
+    let fixture = MergeFixture::new(true, false);
+    let (mut app, operations) = fixture.app();
+    MergeFixture::drain_background(&operations);
+    app.prepare_branch_merge();
+    let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+    let GitOperation::PrepareMerge {
+        repository,
+        source,
+        guard,
+    } = &operation
+    else {
+        panic!("expected a merge")
+    };
+    let plan = fixture
+        .provider()
+        .prepare_merge(repository, source, guard.clone())
+        .unwrap();
+    let id = app.merge_ui.pending.as_ref().unwrap().id;
+    press(&mut app, ' ');
+    press(&mut app, 'f');
+    completed(
+        &mut app,
+        id,
+        operation,
+        GitResponse::PreparedMerge(Box::new(plan)),
+    );
+    let mut host = WorkspaceHost::new(app);
+    for attached in [false, true] {
+        let drawn = draw(&mut host, &KeyHintState::default(), (80, 22), attached);
+        drawn.assert_shows("Finder");
+        drawn.assert_hides("[A]pprove merge");
     }
 }
 

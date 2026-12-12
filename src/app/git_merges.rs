@@ -38,6 +38,13 @@ pub(super) struct ReviewOrigin {
     pane: usize,
     revision: u64,
     selection: Selection,
+    /// A terminal or a focused directory tree reads the keys instead of the
+    /// buffer.
+    terminal: Option<crate::terminal::TerminalId>,
+    tree_focused: bool,
+    mode: Option<String>,
+    /// The action that asked.
+    action: Option<u64>,
 }
 impl ReviewOrigin {
     pub(super) fn matches(&self, app: &App) -> bool {
@@ -45,6 +52,8 @@ impl ReviewOrigin {
             && self.pane == app.active_pane
             && self.revision == app.active_buffer().revision()
             && self.selection == app.active().selection
+            && self.terminal == app.active_terminal()
+            && self.tree_focused == app.directory_tree.focused
     }
 }
 
@@ -237,6 +246,9 @@ impl App {
         {
             let (_, origin) = self.merge_ui.commit_preflight.take().unwrap();
             if !origin.matches(self) {
+                self.action_failed(
+                    "the originating view changed before the commit was ready; ask for it again",
+                );
                 return;
             }
             let active_merge =
@@ -244,7 +256,7 @@ impl App {
             let ordinary_commit = matches!(inventory.operation, git::RepositoryOperation::Idle);
             self.merge_ui.inventory = Some(inventory);
             if active_merge {
-                self.request_merge_completion(ReviewIntent::Continue);
+                self.request_merge_completion_from(ReviewIntent::Continue, origin);
             } else if ordinary_commit {
                 self.request_commit_open_refresh();
             } else {
@@ -310,8 +322,38 @@ impl App {
             pane: self.active_pane,
             revision: self.active_buffer().revision(),
             selection: self.active().selection.clone(),
+            terminal: self.active_terminal(),
+            tree_focused: self.directory_tree.focused,
+            mode: self.binding_mode_name(),
+            action: self.active_action_id,
         }
     }
+
+    /// Whether a review that Git has just prepared would take a key meant for
+    /// something else, so that the key could approve it by accident.
+    ///
+    /// Without input since the request, the person is still where they asked
+    /// from, whatever that mode does with a key. Later, a mode entered since
+    /// or one that types text has a use of its own for it.
+    pub(super) fn review_would_take_keys(&self, origin: &ReviewOrigin) -> bool {
+        !self.editor_reads_keys()
+            || self.macro_replay.is_some()
+            || self.grammar.command_in_progress()
+            || self.change_register_prefix.is_some()
+            || !origin.action.is_some_and(|id| self.is_latest_action(id))
+                && (self.command_mode.is_some()
+                    || self.binding_mode_name() != origin.mode
+                    || self.accepts_text_input())
+    }
+
+    /// Says that such a review was dropped. Whatever has the keys has put its
+    /// own echo on the message line, which would hide the reason.
+    pub(super) fn report_unopened_review(&mut self, origin: &ReviewOrigin) {
+        let reason = "the review did not open while keys went elsewhere; ask for it again";
+        self.action_warning("Merge review did not open", reason);
+        self.show_failure_over_echo(origin.action, reason);
+    }
+
     pub(super) fn merge_scope(&self) -> Option<crate::keymap::BindingScope> {
         use crate::keymap::BindingScope as Scope;
         if let Some(review) = &self.merge_ui.review {
@@ -448,6 +490,10 @@ impl App {
     }
 
     pub(super) fn request_merge_completion(&mut self, intent: ReviewIntent) {
+        self.request_merge_completion_from(intent, self.review_origin());
+    }
+
+    fn request_merge_completion_from(&mut self, intent: ReviewIntent, origin: ReviewOrigin) {
         let capabilities = self.command_capabilities();
         let availability = if intent == ReviewIntent::Continue {
             capabilities.git_merge_continue
@@ -475,7 +521,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin,
                 guard,
                 intent,
             });
@@ -507,6 +553,12 @@ impl App {
             plan.invalidate();
             pending.guard.invalidate();
             self.action_failed(refusal);
+            return;
+        }
+        if self.review_would_take_keys(&pending.origin) {
+            plan.invalidate();
+            pending.guard.invalidate();
+            self.report_unopened_review(&pending.origin);
             return;
         }
         if let ReviewPlan::Completion(p, _) = &plan

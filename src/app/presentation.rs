@@ -1844,13 +1844,6 @@ impl App {
         if self.context_overlay_active() {
             return self.context_input_requires_presented_approval(*key);
         }
-        if self.list_close.is_some() {
-            return self
-                .keymap
-                .ui()
-                .lookup(crate::keymap::ui::Owner::ListClose, *key)
-                == Some(crate::keymap::ui::Action::Accept);
-        }
         if self.provider_ui_owner().is_some() {
             return self.provider_accept_key(*key);
         }
@@ -1907,6 +1900,9 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         Some(match self.confirmation_ui_owner()? {
             Owner::TreeDestination => false,
+            Owner::ListClose => {
+                self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Accept)
+            }
             Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
             Owner::FilesystemConfirmation => {
                 self.confirmation_action(key) == Some(Action::Accept)

@@ -212,6 +212,7 @@ mod markdown_list_continuation;
 mod markdown_page_memory;
 mod markdown_positions;
 mod markdown_tables;
+mod merge_review_keys;
 mod mouse_autoscroll;
 mod navigation_and_files;
 mod owner_program;
