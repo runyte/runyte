@@ -9,6 +9,8 @@ pub(super) struct ProgramUndo {
     first: Option<usize>,
     inherited_insert: Option<usize>,
     others: Vec<usize>,
+    /// The binding has run an undo or redo step.
+    stepped_history: bool,
 }
 
 impl ProgramUndo {
@@ -28,7 +30,19 @@ impl App {
             inherited_insert: (self.accepts_text_input() && self.active_terminal().is_none())
                 .then(|| self.active().buffer),
             others: Vec::new(),
+            stepped_history: false,
         });
+    }
+
+    /// Whether an undo or redo that starts now is the first of its binding.
+    /// One that no binding runs, such as a colon command, always is.
+    pub(super) fn first_history_step(&mut self) -> bool {
+        match self.program_undo.as_mut() {
+            Some(owner) if self.executing_program => {
+                !std::mem::replace(&mut owner.stepped_history, true)
+            }
+            _ => true,
+        }
     }
 
     pub(super) fn finish_program_undo(&mut self, continue_insert: bool) {

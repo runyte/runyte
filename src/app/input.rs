@@ -7259,8 +7259,10 @@ impl App {
         } else {
             execution.repetitions()
         };
-        // Where an earlier command's undo was made is no longer of interest.
-        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) {
+        // Where an earlier binding's undo was made is no longer of interest. An
+        // earlier step's is: this one may have nothing left to undo.
+        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) && self.first_history_step()
+        {
             self.last_undo = None;
         }
         let mut state = (repetitions > 1)

@@ -3527,3 +3527,79 @@ fn vim_preset_undo_past_the_last_change_goes_to_it_and_undoing_nothing_stays() {
         );
     }
 }
+
+/// The undo and redo steps of one binding are one undo to
+/// `move-to-undone-change`, as the repetitions of a count are.
+#[test]
+fn undoing_nothing_keeps_the_change_an_earlier_step_of_the_binding_undid() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("undo.txt");
+    let restored = "one two\nabc def\nxyz uvw\nlast row\n";
+    let deleted = "one two\nxyz uvw\nlast row\n";
+    fs::write(&path, restored).unwrap();
+    for (keys, expected, caret) in [
+        // One change, then two.
+        ("d d G F8", restored, 8),
+        ("d d u G F9", deleted, 8),
+        ("d d j d d G F8", restored, 8),
+        ("x x u u G F9", "one two\nc def\nxyz uvw\nlast row\n", 8),
+        // Nothing to undo or redo, whatever an earlier binding undid.
+        ("G F8", restored, 24),
+        ("d d F5 G F8", restored, 24),
+        ("d d G F9", deleted, 16),
+        ("d d u F6 G F9", deleted, 16),
+        // A move between the steps uses up what was undone before it.
+        ("d d G F11", restored, 8),
+        // Steps of the mode's completion program belong to the binding.
+        ("d d G F10 F5", restored, 8),
+        // Replayed.
+        ("q a F8 q d d G @ a", restored, 8),
+        // A count is one undo, typed or replayed, and the move has its own key.
+        ("d d G 9 F5 F7", restored, 8),
+        ("q a 9 F5 F7 q d d G @ a", restored, 8),
+        // Two bindings are two undos.
+        ("d d G F5 F7", restored, 8),
+        ("d d G F5 F5 F7", restored, 24),
+    ] {
+        let mut config: Config = serde_yaml::from_str(
+            r#"
+modes:
+  undoing:
+    after-each: [undo, move-to-undone-change, {action: mode-enter, arg: normal}]
+keys:
+  preset: vim
+  bind:
+    vim-normal:
+      F5: undo
+      F6: redo
+      F7: move-to-undone-change
+      F8: [undo, undo, move-to-undone-change]
+      F9: [redo, redo, move-to-undone-change]
+      F10: {action: mode-enter, arg: undoing}
+      F11: [undo, move-to-undone-change, undo, move-to-undone-change]
+    undoing:
+      F5: undo
+"#,
+        )
+        .unwrap();
+        config.editor.soft_wrap = false;
+        let mut app = App::new(config, Some(path.clone())).unwrap();
+        assert!(
+            app.key_configuration_errors().is_empty(),
+            "{:?}",
+            app.key_configuration_errors()
+        );
+        app.replace_active_selection(Selection::point(8));
+        for stroke in crate::keymap::KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*stroke)).unwrap();
+            while app.macro_replay.is_some() {
+                app.advance_macro_replay().unwrap();
+            }
+        }
+        assert_eq!(
+            (text(&app).as_str(), app.active().head()),
+            (expected, caret),
+            "{keys}"
+        );
+    }
+}
