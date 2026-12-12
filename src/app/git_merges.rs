@@ -9,6 +9,9 @@ use crate::git::{
 };
 use std::path::{Path, PathBuf};
 
+const COMMIT_VIEW_CHANGED: &str =
+    "the commit message did not open because the view changed; ask for it again";
+
 #[derive(Default)]
 pub(super) struct MergeUi {
     pub review: Option<super::git_merge_review::MergeReview>,
@@ -24,16 +27,17 @@ pub(super) struct MergeUi {
     pub commit_request: Option<GitRequestId>,
     pub guards: Vec<BufferRevisionGuard>,
     pub details_request: Option<GitRequestId>,
-    pub details_origin: Option<ReviewOrigin>,
+    pub details_origin: Option<RequestOrigin>,
     pub details_inventory: Option<ConflictInventory>,
     pub detail_append_result: bool,
-    pub conflict_read: Option<(GitRequestId, ReviewOrigin, bool)>,
-    pub mutation_origin: Option<ReviewOrigin>,
-    pub commit_preflight: Option<(GitRequestId, ReviewOrigin)>,
+    pub conflict_read: Option<(GitRequestId, RequestOrigin, bool)>,
+    pub mutation_origin: Option<RequestOrigin>,
+    pub commit_preflight: Option<(GitRequestId, RequestOrigin)>,
 }
 
-#[derive(Clone)]
-pub(super) struct ReviewOrigin {
+/// Where someone was when they asked Git for something that takes the focus.
+#[derive(Clone, Debug)]
+pub(super) struct RequestOrigin {
     buffer: usize,
     pane: usize,
     revision: u64,
@@ -42,24 +46,33 @@ pub(super) struct ReviewOrigin {
     /// buffer.
     terminal: Option<crate::terminal::TerminalId>,
     tree_focused: bool,
-    mode: Option<String>,
+    mode: (Mode, Option<String>),
     /// The action that asked.
     action: Option<u64>,
 }
-impl ReviewOrigin {
+impl RequestOrigin {
     pub(super) fn matches(&self, app: &App) -> bool {
-        self.buffer == app.active().buffer
-            && self.pane == app.active_pane
+        self.same_view(app)
             && self.revision == app.active_buffer().revision()
             && self.selection == app.active().selection
+    }
+
+    fn same_view(&self, app: &App) -> bool {
+        self.buffer == app.active().buffer
+            && self.pane == app.active_pane
             && self.terminal == app.active_terminal()
             && self.tree_focused == app.directory_tree.focused
+    }
+
+    /// Whether there has been no input since the request.
+    fn is_latest_input(&self, app: &App) -> bool {
+        self.action.is_some_and(|id| app.is_latest_action(id))
     }
 }
 
 pub(super) struct PendingReview {
     pub id: GitRequestId,
-    pub origin: ReviewOrigin,
+    pub origin: RequestOrigin,
     pub guard: BufferRevisionGuard,
     pub intent: ReviewIntent,
 }
@@ -202,10 +215,12 @@ impl App {
         }
     }
     pub(super) fn request_commit_operation_preflight(&mut self) {
+        // Asking again replaces a commit that has not opened yet.
+        self.forget_commit_open_request();
         if let Some(repository) = self.git.repository().cloned()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
-            self.merge_ui.commit_preflight = Some((id, self.review_origin()));
+            self.merge_ui.commit_preflight = Some((id, self.request_origin()));
             self.status("checking the repository operation before commit…");
         }
     }
@@ -228,7 +243,7 @@ impl App {
             // The newer answer opens the list for them too.
             let (origin, activate) = match self.merge_ui.conflict_read.take() {
                 Some((_, origin, true)) => (origin, true),
-                _ => (self.review_origin(), false),
+                _ => (self.request_origin(), false),
             };
             self.merge_ui.conflict_read = Some((id, origin, activate));
         }
@@ -245,10 +260,8 @@ impl App {
             .is_some_and(|(id, _)| Some(*id) == request)
         {
             let (_, origin) = self.merge_ui.commit_preflight.take().unwrap();
-            if !origin.matches(self) {
-                self.action_failed(
-                    "the originating view changed before the commit was ready; ask for it again",
-                );
+            if self.left_commit_view(&origin) {
+                self.report_unopened_commit(&origin, COMMIT_VIEW_CHANGED);
                 return;
             }
             let active_merge =
@@ -258,7 +271,7 @@ impl App {
             if active_merge {
                 self.request_merge_completion_from(ReviewIntent::Continue, origin);
             } else if ordinary_commit {
-                self.request_commit_open_refresh();
+                self.request_commit_open_refresh(origin);
             } else {
                 self.action_failed(
                     "this non-merge Git operation must be continued or aborted with Git",
@@ -316,41 +329,87 @@ fn conflict_list_heading(inventory: &ConflictInventory) -> String {
 }
 
 impl App {
-    pub(super) fn review_origin(&self) -> ReviewOrigin {
-        ReviewOrigin {
+    pub(super) fn request_origin(&self) -> RequestOrigin {
+        RequestOrigin {
             buffer: self.active().buffer,
             pane: self.active_pane,
             revision: self.active_buffer().revision(),
             selection: self.active().selection.clone(),
             terminal: self.active_terminal(),
             tree_focused: self.directory_tree.focused,
-            mode: self.binding_mode_name(),
+            mode: self.entered_mode(),
             action: self.active_action_id,
         }
     }
 
-    /// Whether a review that Git has just prepared would take a key meant for
-    /// something else, so that the key could approve it by accident.
+    /// The mode, and its name unless it is the buffer type's own for the role.
+    /// That name changes with the buffer type, such as when a file stops being
+    /// a conflict file, without anyone entering another mode.
+    fn entered_mode(&self) -> (Mode, Option<String>) {
+        let own = self
+            .keymap
+            .named_mode_for(self.mode, self.key_binding_scope());
+        let name = (self.current_binding_mode() != own)
+            .then(|| self.binding_mode_name())
+            .flatten();
+        (self.mode, name)
+    }
+
+    /// Whether what Git's answer opens would take a key meant for something
+    /// else. The key could approve a review or end up in a commit message.
     ///
     /// Without input since the request, the person is still where they asked
     /// from, whatever that mode does with a key. Later, a mode entered since
     /// or one that types text has a use of its own for it.
-    pub(super) fn review_would_take_keys(&self, origin: &ReviewOrigin) -> bool {
+    pub(super) fn answer_would_take_keys(&self, origin: &RequestOrigin) -> bool {
         !self.editor_reads_keys()
             || self.macro_replay.is_some()
             || self.grammar.command_in_progress()
             || self.change_register_prefix.is_some()
-            || !origin.action.is_some_and(|id| self.is_latest_action(id))
+            || !origin.is_latest_input(self)
                 && (self.command_mode.is_some()
-                    || self.binding_mode_name() != origin.mode
+                    || self.entered_mode() != origin.mode
                     || self.accepts_text_input())
     }
 
-    /// Says that such a review was dropped. Whatever has the keys has put its
-    /// own echo on the message line, which would hide the reason.
-    pub(super) fn report_unopened_review(&mut self, origin: &ReviewOrigin) {
-        let reason = "the review did not open while keys went elsewhere; ask for it again";
-        self.action_warning("Merge review did not open", reason);
+    pub(super) fn report_unopened_review(&mut self, origin: &RequestOrigin) {
+        self.report_unopened(
+            origin,
+            "Merge review did not open",
+            "the review did not open while keys went elsewhere; ask for it again",
+        );
+    }
+
+    /// Whether the person has left the place they asked for a commit from.
+    /// Without input since, a list of changed files may have been refreshed
+    /// under the cursor, which is not the same.
+    fn left_commit_view(&self, origin: &RequestOrigin) -> bool {
+        if origin.is_latest_input(self) {
+            !origin.same_view(self)
+        } else {
+            !origin.matches(self)
+        }
+    }
+
+    /// Why a commit message asked for at `origin` must not open now.
+    pub(super) fn commit_message_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if self.left_commit_view(origin) {
+            Some(COMMIT_VIEW_CHANGED)
+        } else if self.answer_would_take_keys(origin) {
+            Some("the commit message did not open while keys went elsewhere; ask for it again")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn report_unopened_commit(&mut self, origin: &RequestOrigin, reason: &str) {
+        self.report_unopened(origin, "Commit message did not open", reason);
+    }
+
+    /// Says that an answer was dropped. Whatever has the keys has put its own
+    /// echo on the message line, which would hide the reason.
+    fn report_unopened(&mut self, origin: &RequestOrigin, title: &str, reason: &str) {
+        self.action_warning(title, reason);
         self.show_failure_over_echo(origin.action, reason);
     }
 
@@ -482,7 +541,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin: self.request_origin(),
                 guard,
                 intent: ReviewIntent::Merge,
             });
@@ -490,10 +549,10 @@ impl App {
     }
 
     pub(super) fn request_merge_completion(&mut self, intent: ReviewIntent) {
-        self.request_merge_completion_from(intent, self.review_origin());
+        self.request_merge_completion_from(intent, self.request_origin());
     }
 
-    fn request_merge_completion_from(&mut self, intent: ReviewIntent, origin: ReviewOrigin) {
+    fn request_merge_completion_from(&mut self, intent: ReviewIntent, origin: RequestOrigin) {
         let capabilities = self.command_capabilities();
         let availability = if intent == ReviewIntent::Continue {
             capabilities.git_merge_continue
@@ -555,7 +614,7 @@ impl App {
             self.action_failed(refusal);
             return;
         }
-        if self.review_would_take_keys(&pending.origin) {
+        if self.answer_would_take_keys(&pending.origin) {
             plan.invalidate();
             pending.guard.invalidate();
             self.report_unopened_review(&pending.origin);
@@ -582,7 +641,7 @@ impl App {
         if let Some(repository) = self.merge_repository()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
-            self.merge_ui.conflict_read = Some((id, self.review_origin(), true));
+            self.merge_ui.conflict_read = Some((id, self.request_origin(), true));
         }
     }
 
@@ -841,7 +900,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin: self.request_origin(),
                 guard,
                 intent: ReviewIntent::Resolution,
             });
@@ -854,7 +913,7 @@ impl App {
             return;
         };
         if let Some(repository) = self.merge_repository() {
-            self.merge_ui.details_origin = Some(self.review_origin());
+            self.merge_ui.details_origin = Some(self.request_origin());
             self.merge_ui.details_inventory = self.merge_ui.inventory.clone();
             self.merge_ui.details_request = self.request_git(GitOperation::ConflictSides {
                 repository,
@@ -937,7 +996,7 @@ impl App {
                     }
                 };
                 self.status(started);
-                self.merge_ui.mutation_origin = Some(self.review_origin());
+                self.merge_ui.mutation_origin = Some(self.request_origin());
                 let refresh = self.git_refresh_spec(&repository);
                 let _ = self.request_git(GitOperation::Mutate {
                     repository,

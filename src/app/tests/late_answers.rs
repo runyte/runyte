@@ -10,13 +10,13 @@ use super::language::{drain, ready, rust_app};
 use super::*;
 use crate::git::{GitError, GitProvider};
 
-fn run_command(app: &mut App, command: &str) {
+pub(super) fn run_command(app: &mut App, command: &str) {
     press(app, ':');
     type_text(app, command);
     key(app, KeyCode::Enter, Modifiers::NONE);
 }
 
-fn git_app(fixture: &MergeFixture) -> (App, std::sync::mpsc::Receiver<GitOperation>) {
+pub(super) fn git_app(fixture: &MergeFixture) -> (App, std::sync::mpsc::Receiver<GitOperation>) {
     let (mut app, operations) = fixture.app();
     app.open_file(fixture.0.join("file")).unwrap();
     while operations.try_recv().is_ok() {}
@@ -25,7 +25,7 @@ fn git_app(fixture: &MergeFixture) -> (App, std::sync::mpsc::Receiver<GitOperati
 }
 
 /// Answers the one Git request made since the last answer.
-fn answer(
+pub(super) fn answer(
     app: &mut App,
     operations: &std::sync::mpsc::Receiver<GitOperation>,
     result: impl FnOnce(&GitOperation) -> Result<GitResponse, GitError>,

@@ -197,6 +197,7 @@ mod external_dispatch;
 mod final_line_break;
 mod floating;
 mod git;
+mod git_commit_keys;
 mod git_comparison;
 mod git_discovery;
 mod git_merge_lifecycle;

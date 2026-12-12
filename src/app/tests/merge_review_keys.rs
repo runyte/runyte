@@ -29,7 +29,7 @@ fn run_command(app: &mut App, command: &str) {
     key(app, KeyCode::Enter, Modifiers::NONE);
 }
 
-fn configure(app: &mut App, source: &str) {
+pub(super) fn configure(app: &mut App, source: &str) {
     let config: Config = serde_yaml::from_str(source).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -346,17 +346,18 @@ fn an_answer_for_a_view_that_was_left_says_so() {
             press(&mut app, 'l');
             answer_preflight(&fixture, &mut app, &operations);
             assert!(app.merge_ui.commit_preflight.is_none());
+            assert_eq!(app.unread_notification_counts().warnings, 1);
         } else {
             run_command(&mut app, "git-conflict-sides");
             let request = asked(&app, &operations);
             press(&mut app, 'l');
             let _ = answer(&fixture, &mut app, request);
             assert!(app.merge_ui.details_request.is_none());
+            assert_eq!(app.unread_notification_counts().infos, before + 1);
         }
         assert!(app.merge_ui.review.is_none(), "{kind}");
         assert!(app.status.contains("view changed"), "{:?}", app.status);
         assert!(app.status_error, "{kind}");
-        assert_eq!(app.unread_notification_counts().infos, before + 1, "{kind}");
         assert!(operations.try_recv().is_err(), "{kind}");
     }
 }
@@ -539,6 +540,29 @@ fn a_review_opens_after_a_key_that_changed_nothing() {
     let (fixture, mut app, operations) = merging();
     run_command(&mut app, "git-merge-abort");
     let request = asked(&app, &operations);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    let valid = answer(&fixture, &mut app, request);
+    assert!(app.merge_ui.review.is_some(), "{:?}", app.status);
+    assert!(valid());
+}
+
+/// A file stops being a conflict file once its conflict is resolved. Its keys
+/// differ then, but nobody has entered another mode.
+#[test]
+fn a_review_opens_when_only_the_buffer_type_changed() {
+    let fixture = MergeFixture::new(true, true);
+    let (mut app, operations) = fixture.app();
+    fixture.enter_conflicted_merge(&mut app);
+    app.open_file(fixture.0.join("file")).unwrap();
+    MergeFixture::drain_background(&operations);
+    let conflict_file = app.binding_mode_name();
+    fixture.git(&["add", "file"]);
+    run_command(&mut app, "git-merge-abort");
+    let request = asked(&app, &operations);
+    let resolved = fixture.provider().conflicts(&fixture.repository()).unwrap();
+    assert!(resolved.entries.is_empty());
+    app.show_git_conflicts(resolved, false);
+    assert_ne!(app.binding_mode_name(), conflict_file);
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     let valid = answer(&fixture, &mut app, request);
     assert!(app.merge_ui.review.is_some(), "{:?}", app.status);

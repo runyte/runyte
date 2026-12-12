@@ -13,7 +13,7 @@ use crate::snapshot::{
 
 pub(super) struct MergeReview {
     pub plan: ReviewPlan,
-    pub origin: Option<super::git_merges::ReviewOrigin>,
+    pub origin: Option<super::git_merges::RequestOrigin>,
     pub focus: usize,
     pub root_scroll: usize,
     pub detail: Option<Vec<String>>,
@@ -538,7 +538,7 @@ impl App {
         if let ReviewPlan::Resolution(plan) = &review.plan {
             let entry = plan.entry.clone();
             review.show_detail(None, vec!["Loading captured index sides…".into()]);
-            self.merge_ui.details_origin = Some(self.review_origin());
+            self.merge_ui.details_origin = Some(self.request_origin());
             self.merge_ui.detail_append_result = false;
             self.merge_ui.details_request = self.request_git(GitOperation::ConflictSides {
                 repository,
@@ -574,7 +574,7 @@ impl App {
             return;
         };
         review.show_detail(None, vec!["Loading reviewed change…".into()]);
-        self.merge_ui.details_origin = Some(self.review_origin());
+        self.merge_ui.details_origin = Some(self.request_origin());
         self.merge_ui.details_request = self.request_git(operation);
     }
 
@@ -648,7 +648,7 @@ impl App {
             return;
         }
         // Without a review to show them in, the sides open one of their own.
-        if self.merge_ui.review.is_none() && self.review_would_take_keys(&origin) {
+        if self.merge_ui.review.is_none() && self.answer_would_take_keys(&origin) {
             self.merge_ui.details_origin = None;
             self.merge_ui.details_inventory = None;
             self.report_unopened_review(&origin);
