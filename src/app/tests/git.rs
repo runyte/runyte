@@ -7780,7 +7780,9 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
         let offset = app.active_buffer().line_to_offset(row);
         app.active_mut().replace_selection(Selection::point(offset));
 
-        app.delete_selected_branch();
+        context_action(&mut app, 'D');
+        let asked = app.displayed_status_message().to_owned();
+        assert!(asked.contains("Delete"), "{asked:?}");
         let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
         if cascaded {
             let GitOperation::PrepareWorktreeRemoval { path, .. } = operation.clone() else {
@@ -7861,6 +7863,14 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
                     .is_some_and(|confirmation| confirmation.cascade.is_none())
             );
         }
+        // The confirmation asks the question, so the message line does not.
+        let question = app.status.clone();
+        assert!(question.contains("topic"), "{question:?}");
+        assert_eq!(app.displayed_status_message(), asked);
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert!(app.git_branch_deletion.is_none());
+        let shown = app.displayed_status_message();
+        assert!(!shown.contains("topic"), "{shown:?}");
     }
 
     fs::remove_dir_all(root).unwrap();

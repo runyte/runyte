@@ -712,7 +712,8 @@ impl App {
                 token,
                 TrackedRequest::new(buffer_id, revision, pending)
                     .with_documents(documents)
-                    .with_server(server, generation),
+                    .with_server(server, generation)
+                    .with_action(self.active_action_id),
             );
             true
         } else {
@@ -783,7 +784,8 @@ impl App {
                     },
                 )
                 .with_documents(self.lsp_document_guards())
-                .with_server(server, generation),
+                .with_server(server, generation)
+                .with_action(self.active_action_id),
             );
         }
     }
@@ -1290,6 +1292,7 @@ impl App {
             mode,
             started_at: std::time::Instant::now(),
             directory,
+            action: self.active_action_id,
         });
         if let Some(service) = self.workspace_search.as_ref() {
             if let Err(error) = service.search(request) {
@@ -1335,10 +1338,10 @@ impl App {
             .pending_workspace_search
             .take()
             .expect("the matching workspace search is pending");
-        match event {
+        self.apply_late_answer(pending.action, |app| match event {
             WorkspaceSearchEvent::Completed {
                 matches, limited, ..
-            } => self.finish_global_search(
+            } => app.finish_global_search(
                 &pending.pattern,
                 pending.mode,
                 pending.directory.as_deref(),
@@ -1346,9 +1349,9 @@ impl App {
                 limited,
             ),
             WorkspaceSearchEvent::Failed { message, .. } => {
-                self.error_from("Runyte", "Workspace search failed", message);
+                app.error_from("Runyte", "Workspace search failed", message);
             }
-        }
+        });
     }
 
     fn finish_global_search(
@@ -1696,7 +1699,19 @@ impl App {
                 if tracked.cancelled {
                     return;
                 }
-                self.apply_lsp_response(tracked, response);
+                // Typing asks for these by itself, so nobody is waiting.
+                let unasked = matches!(
+                    tracked.pending,
+                    PendingRequest::Signature
+                        | PendingRequest::Completion {
+                            explicit_session: None,
+                            ..
+                        }
+                );
+                let action = tracked.action.filter(|_| !unasked);
+                self.apply_late_answer(action, |app| {
+                    app.apply_lsp_response(tracked, response);
+                });
             }
         }
     }
@@ -1747,6 +1762,7 @@ impl App {
             pending,
             cancelled: _,
             server,
+            action: _,
         } = tracked;
         match (pending, response) {
             (PendingRequest::Goto { label }, Response::Locations(locations)) => {

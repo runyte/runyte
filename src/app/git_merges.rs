@@ -207,11 +207,16 @@ impl App {
         }) {
             return;
         }
+        // Only someone waiting for the list to open gets to hear of a failure.
+        let waiting = match &self.merge_ui.conflict_read {
+            Some((id, _, true)) => self.git_state.action_origin(*id),
+            _ => None,
+        };
         if let Some(repository) = self.git.repository().cloned()
-            && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
+            && let Some(id) =
+                self.request_git_for_action(GitOperation::Conflicts { repository }, waiting)
         {
-            // Someone may be waiting for the list to open. The newer answer
-            // opens it for them too.
+            // The newer answer opens the list for them too.
             let (origin, activate) = match self.merge_ui.conflict_read.take() {
                 Some((_, origin, true)) => (origin, true),
                 _ => (self.review_origin(), false),

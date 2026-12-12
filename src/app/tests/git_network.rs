@@ -320,6 +320,27 @@ fn detail_return_restores_original_cached_graph_page_after_other_navigation() {
     );
 }
 
+/// The check follows a new snapshot, so its failure is not that of the command
+/// the snapshot was read for.
+#[test]
+fn a_root_check_belongs_to_no_action() {
+    let (_fixture, mut app) = fixture();
+    command(&mut app, "git-network");
+    let (service, operations) = crate::git::GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
+    while operations.try_recv().is_ok() {}
+    app.git_state.action_origins_mut().clear();
+    app.network.roots_check = None;
+    app.active_action_id = Some(7);
+    app.check_network_roots();
+    assert!(matches!(
+        operations.try_recv().unwrap(),
+        crate::git::GitOperation::NetworkRoots { .. }
+    ));
+    assert!(app.network.roots_check.is_some());
+    assert!(app.git_state.action_origins_mut().is_empty());
+}
+
 #[test]
 fn stale_generation_root_check_and_cancelled_read_release_state_without_publication() {
     let (_fixture, mut app) = fixture();

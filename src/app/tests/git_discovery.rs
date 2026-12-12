@@ -975,7 +975,7 @@ fn attached_with_log_view(repository: &Repository) -> (App, Receiver<GitOperatio
     (app, operations, log)
 }
 
-fn empty_snapshot(repository: &Repository, generation: u64) -> RepositorySnapshot {
+pub(super) fn empty_snapshot(repository: &Repository, generation: u64) -> RepositorySnapshot {
     RepositorySnapshot {
         repository: repository.clone(),
         generation: RepositoryGeneration::from_raw(generation),

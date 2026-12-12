@@ -206,6 +206,7 @@ mod horizontal_view;
 mod indentation;
 mod jump_word_viewport;
 mod language;
+mod late_answers;
 mod line_endings;
 mod markdown_list_continuation;
 mod markdown_page_memory;

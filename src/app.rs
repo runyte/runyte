@@ -2656,6 +2656,8 @@ struct TrackedRequest {
     pending: PendingRequest,
     cancelled: bool,
     server: Option<(ServerId, u64)>,
+    /// The action that asked, whose echo the answer may take over.
+    action: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -2676,7 +2678,13 @@ impl TrackedRequest {
             pending,
             cancelled: false,
             server: None,
+            action: None,
         }
+    }
+
+    fn with_action(mut self, action: Option<u64>) -> Self {
+        self.action = action;
+        self
     }
 
     fn with_documents(mut self, documents: HashMap<PathBuf, (usize, u64)>) -> Self {
@@ -3033,6 +3041,8 @@ struct PendingWorkspaceSearch {
     /// because the results buffer it opens has no directory of its own.
     /// `None` for a workspace search, which covers the project root.
     directory: Option<PathBuf>,
+    /// The action that asked, whose echo the answer may take over.
+    action: Option<u64>,
 }
 
 /// Clean special buffers retained across pane switches. A working set this

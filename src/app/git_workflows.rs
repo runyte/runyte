@@ -292,6 +292,11 @@ impl GitWorkflowState {
         &mut self.progress
     }
 
+    /// The action that sent this request, until its answer has been applied.
+    pub(super) fn action_origin(&self, id: GitRequestId) -> Option<u64> {
+        self.action_origins.get(&id).copied()
+    }
+
     #[cfg(test)]
     pub(super) fn action_origins_mut(&mut self) -> &mut HashMap<GitRequestId, u64> {
         &mut self.action_origins
@@ -417,7 +422,7 @@ impl App {
         self.request_git_for_action(operation, self.active_action_id)
     }
 
-    fn request_git_for_action(
+    pub(super) fn request_git_for_action(
         &mut self,
         operation: GitOperation,
         action: Option<u64>,
@@ -999,6 +1004,38 @@ impl App {
     }
 
     pub fn apply_git_service_event(&mut self, event: GitServiceEvent) {
+        let action = match &event {
+            GitServiceEvent::Completed { id, operation, .. }
+                if self.git_request_answers_its_action(*id, operation) =>
+            {
+                self.git_state.action_origin(*id)
+            }
+            _ => None,
+        };
+        self.apply_late_answer(action, |app| app.apply_git_event(event));
+    }
+
+    /// Whether the action that sent this request is waiting to hear about it.
+    /// Opening or saving a file also reads from Git, but a failure there says
+    /// nothing about the file. A mutation reports to its action by itself.
+    fn git_request_answers_its_action(&self, id: GitRequestId, operation: &GitOperation) -> bool {
+        match operation {
+            GitOperation::Mutate { .. }
+            | GitOperation::Status { .. }
+            | GitOperation::StagedContent { .. }
+            | GitOperation::StagedContents { .. } => false,
+            GitOperation::Discover { .. } => {
+                self.git_state.discovery_origin == DiscoveryOrigin::Explicit
+            }
+            GitOperation::Refresh { .. } => {
+                self.git_state.commit_open_request == Some(id)
+                    || self.git_state.index_open_requests.contains(&id)
+            }
+            _ => true,
+        }
+    }
+
+    fn apply_git_event(&mut self, event: GitServiceEvent) {
         match event {
             GitServiceEvent::Progress(progress) => {
                 if progress.state == GitServiceState::Completed {

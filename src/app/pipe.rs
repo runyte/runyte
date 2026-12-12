@@ -11,6 +11,8 @@ use std::sync::{
 pub(crate) struct State {
     pub request: Option<Request>,
     pub cancellation: Option<Arc<AtomicBool>>,
+    /// The action that started the pipe, whose echo its result may take over.
+    action: Option<u64>,
 }
 
 pub(crate) struct Request {
@@ -69,6 +71,7 @@ impl App {
             directory: self.project_root.clone(),
         });
         self.pipe.cancellation = Some(Arc::new(AtomicBool::new(false)));
+        self.pipe.action = self.active_action_id;
         self.status("Pipe started; :pipe-cancel cancels");
         Ok(())
     }
@@ -81,10 +84,11 @@ impl App {
 
     pub(crate) fn pipe_finished(&mut self, result: Result<(), String>, protective: bool) {
         self.pipe.cancellation = None;
-        match result {
-            Ok(()) => self.status("Pipe completed"),
-            Err(message) if protective => self.action_warning("Pipe result refused", message),
-            Err(message) => self.error_from("Pipe", "Pipe failed", message),
-        }
+        let action = self.pipe.action.take();
+        self.apply_late_answer(action, |app| match result {
+            Ok(()) => app.status("Pipe completed"),
+            Err(message) if protective => app.action_warning("Pipe result refused", message),
+            Err(message) => app.error_from("Pipe", "Pipe failed", message),
+        });
     }
 }
