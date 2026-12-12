@@ -2056,6 +2056,14 @@ fn type_colon_command(terminal: &mut File, command: &str) {
     std::io::Write::flush(terminal).unwrap();
 }
 
+/// Keys that put the cursor on the linked worktree in `[git worktrees]`.
+///
+/// The list is one text line per worktree with the source checkout first, so
+/// the linked worktree is line 2. `j` would move by screen row under the
+/// default soft wrap, and a long temporary directory wraps each row of an
+/// 80-column pane, so the row is addressed by line number instead.
+const SELECT_LINKED_WORKTREE: &str = "2gg";
+
 async fn start_host(root: &Path, endpoint: &LocalEndpoint) -> Option<ChildGuard> {
     start_host_opening(root, endpoint, Some("other.txt")).await
 }
@@ -3522,14 +3530,16 @@ async fn persistent_worktree_switch_detaches_to_a_new_root_without_retargeting_t
         },
     )
     .await;
-    interactive
-        .send(&ClientRequest::Input {
-            presented_frame: None,
-            event: InputEvent::Key(KeyStroke::char('j')).into(),
-            repeated: false,
-        })
-        .await
-        .unwrap();
+    for key in SELECT_LINKED_WORKTREE.chars() {
+        interactive
+            .send(&ClientRequest::Input {
+                presented_frame: None,
+                event: InputEvent::Key(KeyStroke::char(key)).into(),
+                repeated: false,
+            })
+            .await
+            .unwrap();
+    }
     let _selected = wait_for_frame(
         &mut interactive,
         "confirming the linked-worktree selection input was applied",
@@ -3706,7 +3716,9 @@ async fn worktree_switch_reuses_the_destination_host_through_the_real_tui_launch
         &linked_display,
     )
     .await;
-    terminal.write_all(b"j\r").unwrap();
+    terminal
+        .write_all(format!("{SELECT_LINKED_WORKTREE}\r").as_bytes())
+        .unwrap();
     terminal.flush().unwrap();
 
     wait_for_interactive_attachment(
@@ -3802,7 +3814,9 @@ async fn incompatible_worktree_host_returns_the_tui_to_its_source() {
         &linked_display,
     )
     .await;
-    terminal.write_all(b"j\r").unwrap();
+    terminal
+        .write_all(format!("{SELECT_LINKED_WORKTREE}\r").as_bytes())
+        .unwrap();
     terminal.flush().unwrap();
 
     wait_for_interactive_attachment(
