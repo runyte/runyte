@@ -3470,6 +3470,9 @@ pub struct App {
     /// Its steps wait for the session service and for Git in turn.
     #[cfg(any(unix, windows))]
     worktree_removal_action: Option<u64>,
+    /// The latest request to change a session and the action that asked.
+    #[cfg(any(unix, windows))]
+    session_request: Option<(u64, u64)>,
     git_worktree_start: Option<String>,
     git_worktree_new_branch: Option<String>,
     git_worktree_upstream: Option<String>,
@@ -4299,6 +4302,8 @@ impl App {
             native_worktree_removal_generation: 0,
             #[cfg(any(unix, windows))]
             worktree_removal_action: None,
+            #[cfg(any(unix, windows))]
+            session_request: None,
             git_worktree_start: None,
             git_worktree_new_branch: None,
             git_worktree_upstream: None,

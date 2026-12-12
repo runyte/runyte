@@ -4254,7 +4254,10 @@ pub(super) fn legend_session_row(id: &str, name: &str, root: &Path, running: boo
 /// A session manager over one running and one stopped session, in a project
 /// that is not a Git repository.
 #[cfg(unix)]
-fn session_manager_with_running_and_stopped_rows(name: &str, persistent: bool) -> (App, PathBuf) {
+pub(super) fn session_manager_with_running_and_stopped_rows(
+    name: &str,
+    persistent: bool,
+) -> (App, PathBuf) {
     let root = temporary(name);
     let current = root.join("current");
     let stopped = root.join("stopped");

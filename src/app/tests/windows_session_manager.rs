@@ -1001,6 +1001,31 @@ fn native_warning_and_clean_completion_survive_intervening_refresh() {
 }
 
 #[test]
+fn a_cleaned_history_is_reported_by_the_command_that_asked() {
+    for moved_on in [false, true] {
+        let mut app = manager(Vec::new());
+        let asked = app.next_action_id.wrapping_sub(1);
+        app.session_request = Some((8, asked));
+        app.workspace_pending_clean = Some(8);
+        if moved_on {
+            app.next_action_id += 1;
+        }
+        app.apply_workspace_event(WorkspaceEvent::Cleaned {
+            generation: 8,
+            result: Ok(2),
+        });
+        assert_eq!(
+            app.displayed_status_message(),
+            if moved_on {
+                ""
+            } else {
+                "cleaned 2 stopped session records"
+            }
+        );
+    }
+}
+
+#[test]
 fn native_forget_completion_keeps_exact_pending_row_across_refresh() {
     let project = temporary("native-forget-pending-refresh");
     let mut stopped = row(&project, b"stopped", "stopped");
