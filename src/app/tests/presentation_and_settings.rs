@@ -3046,9 +3046,11 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
         compiled
             .errors
             .iter()
-            .any(|error| error.contains("terminal")
-                && error.contains("key \"p\"")
-                && error.contains("insert")),
+            // Every key that only enters Insert there. `p` and `P` do so
+            // in a later step and have an error of their own.
+            .any(|error| error
+                .starts_with("buffer-types.terminal rejected: buffer type \"terminal\"")
+                && error.ends_with("mode-enter role \"insert\" is unavailable; and 5 more keys")),
         "{:?}",
         compiled.errors
     );

@@ -1376,7 +1376,8 @@ pub fn write_config(
                 let suffix = if remaining == 0 {
                     String::new()
                 } else {
-                    format!(" ({remaining} more key errors)")
+                    let plural = if remaining == 1 { "" } else { "s" };
+                    format!(" ({remaining} more key error{plural})")
                 };
                 return Err(SettingError::InvalidConfig(format!(
                     "keys with editor.fast_pane_keys={fast}: {error}{suffix}"

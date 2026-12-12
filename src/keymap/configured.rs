@@ -105,6 +105,13 @@ impl FlowCheck {
         }
     }
 
+    /// A rejected candidate was not verified, so it records no marker.
+    fn rejected(&mut self) {
+        if let Self::Verify { clean, .. } = self {
+            *clean = false;
+        }
+    }
+
     fn reusing(&mut self, map: &Keymap, admission: &Keymap) -> Vec<super::flow::Failure> {
         if matches!(self, Self::Trusted) {
             return Vec::new();
@@ -180,10 +187,7 @@ fn compile_bindings(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let person = config;
-    let overlaid = super::presets::with_overlay(person);
-    let config = &*overlaid;
-    let mut result = compile_configuration_inner(config, person.modes.as_ref(), built_in, flow);
+    let mut result = compile_layers(config, super::presets::overlay(config), built_in, flow);
     let keymap = Arc::make_mut(&mut result.keymap);
     // Released first: it shares the mode tables, which the shorthand would
     // otherwise copy rather than change in place.
@@ -225,90 +229,520 @@ pub(crate) fn motion_shorthand_diagnostic(
     })
 }
 
-fn compile_configuration_inner(
+/// One configuration to try: a preset under the person's own sections, or
+/// under what is left of them once a fuller candidate was rejected.
+struct Candidate {
+    person: crate::config::Config,
+    /// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
+    /// preset. `None` is the Runyte preset itself.
+    overlay: Option<&'static Value>,
+    /// Single modes or buffer types were left out already.
+    narrowed: bool,
+}
+
+/// The person's sections a candidate is rejected for, from the one that most
+/// often breaks a preset to the one that holds its selection.
+#[derive(Clone, Copy, PartialEq)]
+enum Blame {
+    Modes,
+    Bind,
+    Keys,
+}
+
+/// Why a candidate cannot be used.
+struct Rejection {
+    blame: Blame,
+    reasons: Vec<String>,
+    /// What else was wrong with it.
+    errors: Vec<String>,
+}
+
+/// A keymap that can be used, and the preset it was built on.
+struct Settled {
+    compiled: CompiledKeymap,
+    preset: &'static str,
+}
+
+/// Compiles the person's sections over the preset they select. A mistake that
+/// cannot be confined to the entry that has it leaves out the section it is
+/// in, and the preset keeps working without that section. The Runyte preset
+/// replaces another one only when that cannot be used even on its own.
+fn compile_layers(
     config: &crate::config::Config,
-    authored_modes: Option<&Value>,
+    overlay: Option<&'static Value>,
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let empty = Value::Mapping(Mapping::new());
-    let section = config.keys.as_ref().unwrap_or(&empty);
     // The embedded graph and its programs are validated as a fixture. An
     // unchanged graph needs only the authored-rule validation in compile().
     if !may_run_flow(config) {
-        return compile_checked(section, built_in, flow);
+        let empty = Value::Mapping(Mapping::new());
+        return compile_checked(config.keys.as_ref().unwrap_or(&empty), built_in, flow);
+    }
+    let mut config = config.clone();
+    let mut errors = remove_unnamed_tables(&mut config);
+    let candidate = Candidate {
+        person: config.clone(),
+        overlay,
+        narrowed: false,
+    };
+    let mut compiled = settle(candidate, &config, built_in, flow).compiled;
+    compiled.errors.append(&mut errors);
+    compiled
+}
+
+/// Removes the `bind` tables whose names no mode can have, and reports them.
+/// Every other table names a mode, which the mode graph then includes.
+fn remove_unnamed_tables(config: &mut crate::config::Config) -> Vec<String> {
+    let Some(Value::Mapping(bind)) = config.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
+    else {
+        return Vec::new();
+    };
+    let mut errors = Vec::new();
+    bind.retain(|name, _| {
+        let error = match name {
+            Value::String(name) => super::mode_graph::valid_name(name)
+                .err()
+                .map(|reason| format!("bind.{name}: {reason}")),
+            Value::Number(name) => Some(format!("bind.{name}: mode names must be strings")),
+            Value::Bool(name) => Some(format!("bind.{name}: mode names must be strings")),
+            _ => Some("bind: mode names must be strings".into()),
+        };
+        let valid = error.is_none();
+        errors.extend(error);
+        valid
+    });
+    errors
+}
+
+/// `candidate`, or the fullest one after it that gives a usable keymap, with
+/// what was wrong with each one before it.
+fn settle(
+    candidate: Candidate,
+    config: &crate::config::Config,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> Settled {
+    let rejection = match candidate.compile(built_in, flow) {
+        Err(rejection) => rejection,
+        Ok(compiled) => {
+            // The person's modes can give the text Normal role a mode with no
+            // way to the command palette to repair the configuration. Removing
+            // that key from the preset's own mode is a choice, but the modes
+            // are to blame if they change what that mode binds, or if the key
+            // is back without them.
+            if candidate.has_modes() && !super::actions::reaches_command_palette(&compiled.keymap) {
+                let (next, left_out) = candidate.without(Blame::Modes, config);
+                let fallback = settle(next, config, built_in, flow);
+                if text_normal_tables(&fallback.compiled.keymap)
+                    != text_normal_tables(&compiled.keymap)
+                    || super::actions::reaches_command_palette(&fallback.compiled.keymap)
+                {
+                    flow.rejected();
+                    let reason =
+                        "the text buffer type's Normal-role mode has no open-command-palette";
+                    return fallback.after(left_out, vec![reason.into()], compiled.errors);
+                }
+            }
+            let failures = flow.reusing(&compiled.keymap, built_in);
+            if failures.is_empty() {
+                return Settled {
+                    compiled,
+                    preset: candidate.preset(),
+                };
+            }
+            // Without the modes, the keys rejected for a mode's `after-each`
+            // work again. A key with a mistake of its own is still named.
+            let mut errors = compiled.errors;
+            if candidate.has_modes() {
+                errors.retain(|error| !error.contains(": step after-each."));
+            }
+            let mistakes = mistakes(&failures, &compiled.keymap);
+            if let Some((next, mut named)) = candidate.without_named(&mistakes, built_in) {
+                flow.rejected();
+                let mut settled = settle(next, config, built_in, flow);
+                settled.report(&mut named, errors);
+                return settled;
+            }
+            Rejection {
+                blame: Blame::Modes,
+                reasons: bounded(mistakes.iter().map(Mistake::text).collect(), 0),
+                errors,
+            }
+        }
+    };
+    flow.rejected();
+    if candidate.is_built_in() {
+        // Nothing is left to leave out: the embedded preset is at fault.
+        return Settled {
+            compiled: CompiledKeymap {
+                keymap: Arc::new(built_in.clone()),
+                errors: rejection.reasons,
+            },
+            preset: candidate.preset(),
+        };
+    }
+    let (next, left_out) = candidate.without(rejection.blame, config);
+    settle(next, config, built_in, flow).after(left_out, rejection.reasons, rejection.errors)
+}
+
+/// The binding tables a text buffer's Normal mode reads, in order.
+fn text_normal_tables(map: &Keymap) -> Vec<&str> {
+    map.mode_graph()
+        .and_then(|graph| {
+            let normal = graph.role_mode("text", super::mode_graph::EditingRole::Normal)?;
+            Some(
+                graph
+                    .binding_chain(normal)
+                    .filter_map(|id| Some(graph.get(id)?.name()))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+impl Settled {
+    /// Reports the candidate this one replaces: first what was left out and
+    /// which preset is in use, then the errors of both.
+    fn after(mut self, left_out: &str, reasons: Vec<String>, errors: Vec<String>) -> Self {
+        let preset = self.preset;
+        let mut first = reasons
+            .into_iter()
+            .map(|reason| format!("{left_out} rejected; {preset} preset restored: {reason}"))
+            .collect();
+        self.report(&mut first, errors);
+        self
     }
 
-    match super::named::configure_graph(
-        built_in,
-        config.modes.as_ref(),
-        authored_modes,
-        config.buffer_types.as_ref(),
-        section.get("bind"),
-        Some(&config.key_sources),
-    ) {
-        Ok(base) => {
-            let result = compile_checked(section, &base, flow);
-            // A configured graph can give the text Normal role a mode of its
-            // own. If its keys were rejected, or never included one, that mode
-            // may have no way to the command palette to repair the
-            // configuration. The preset's graph keeps the editor usable when it
-            // has one; if `bind` removed that too, the graph is not to blame.
-            if (config.modes.is_some() || config.buffer_types.is_some())
-                && !super::actions::reaches_command_palette(&result.keymap)
-            {
-                let mut fallback = compile_checked(section, built_in, flow);
-                if super::actions::reaches_command_palette(&fallback.keymap) {
-                    for error in result.errors {
-                        if !fallback.errors.contains(&error) {
-                            fallback.errors.push(error);
-                        }
-                    }
-                    fallback.errors.push(
-                        "mode graph rejected; preset graph restored: the text buffer type's Normal-role mode has no open-command-palette"
-                            .into(),
-                    );
-                    return fallback;
-                }
+    fn report(&mut self, first: &mut Vec<String>, errors: Vec<String>) {
+        let own = std::mem::take(&mut self.compiled.errors);
+        self.compiled.errors.append(first);
+        for error in own.into_iter().chain(errors) {
+            if !self.compiled.errors.contains(&error) {
+                self.compiled.errors.push(error);
             }
-            let mut violations = Vec::new();
-            violations.extend(
-                flow.reusing(&result.keymap, built_in)
-                    .into_iter()
-                    .map(|f| f.message(&result.keymap)),
-            );
-            if violations.is_empty() {
-                result
-            } else {
-                let mut fallback = compile_checked(section, built_in, flow);
-                fallback.errors.extend(result.errors);
-                fallback.errors.extend(
-                    violations.into_iter().map(|reason| {
-                        format!("mode graph rejected; preset graph restored: {reason}")
-                    }),
-                );
-                let mut remaining = Vec::new();
-                remaining.extend(
-                    flow.reusing(&fallback.keymap, built_in)
-                        .into_iter()
-                        .map(|f| f.message(&fallback.keymap)),
-                );
-                if !remaining.is_empty() {
-                    fallback.errors.extend(remaining);
-                    fallback.keymap = Arc::new(built_in.clone());
-                }
-                fallback
-            }
-        }
-        Err(reason) => {
-            let mut result = compile_checked(section, built_in, flow);
-            result.errors.insert(
-                0,
-                format!("mode graph rejected; preset graph restored: {reason}"),
-            );
-            result
         }
     }
+}
+
+impl Candidate {
+    fn preset(&self) -> &'static str {
+        if self.overlay.is_some() {
+            "Vim"
+        } else {
+            "Runyte"
+        }
+    }
+
+    fn has_modes(&self) -> bool {
+        self.person.modes.is_some() || self.person.buffer_types.is_some()
+    }
+
+    fn is_built_in(&self) -> bool {
+        self.overlay.is_none() && !self.has_modes() && self.person.keys.is_none()
+    }
+
+    fn compile(
+        &self,
+        built_in: &Keymap,
+        flow: &mut FlowCheck,
+    ) -> Result<CompiledKeymap, Rejection> {
+        let person = &self.person;
+        let config = super::presets::layer(person, self.overlay);
+        let empty = Value::Mapping(Mapping::new());
+        let section = config.keys.as_ref().unwrap_or(&empty);
+        let graph = |bind| {
+            super::named::configure_graph(
+                built_in,
+                config.modes.as_ref(),
+                person.modes.as_ref(),
+                config.buffer_types.as_ref(),
+                bind,
+                Some(&person.key_sources),
+            )
+        };
+        let mut base = graph(section.get("bind")).map_err(|reason| Rejection {
+            // The tables of `bind` add modes to the graph too.
+            blame: if graph(None).is_ok() {
+                Blame::Bind
+            } else {
+                Blame::Modes
+            },
+            reasons: vec![reason],
+            errors: Vec::new(),
+        })?;
+        if (self.overlay.is_some() || self.has_modes())
+            && let Some(tables) = &mut base.overrides.1
+        {
+            Arc::make_mut(tables).person = Some(Arc::new(super::named::Person {
+                modes: person.modes.clone(),
+                buffer_types: person.buffer_types.clone(),
+                bind: person
+                    .keys
+                    .as_ref()
+                    .and_then(|keys| keys.get("bind"))
+                    .cloned(),
+            }));
+        }
+        let compiled = compile_checked(section, &base, flow);
+        if self.overlay.is_some()
+            && !compiled
+                .keymap
+                .bindings()
+                .iter()
+                .any(|binding| binding.configured_actions)
+        {
+            return Err(lost_preset(compiled.errors));
+        }
+        Ok(compiled)
+    }
+
+    /// This candidate without the modes and buffer types the mistakes name, and
+    /// the errors that say what is left out. Tried once, so a mistake that
+    /// moves elsewhere leaves out the rest.
+    fn without_named(
+        &self,
+        mistakes: &[Mistake],
+        built_in: &Keymap,
+    ) -> Option<(Self, Vec<String>)> {
+        use super::named::Section;
+        if self.narrowed {
+            return None;
+        }
+        let mut person = self.person.clone();
+        let mut removed = Vec::new();
+        for entry in mistakes.iter().flat_map(|mistake| &mistake.named) {
+            let section = match entry.0 {
+                Section::Modes => &mut person.modes,
+                Section::BufferTypes => &mut person.buffer_types,
+            };
+            if let Some(Value::Mapping(entries)) = section
+                && entries.remove(entry.1.as_str()).is_some()
+            {
+                removed.push(entry);
+            }
+        }
+        if removed.is_empty() {
+            return None;
+        }
+        // A `bind` table would declare the mode again, without the keys it
+        // inherits, and the buffer types that use the mode would lose those.
+        let mut dependents = Vec::new();
+        for (_, mode) in removed.iter().filter(|(section, mode)| {
+            *section == Section::Modes && !self.presets_mode(mode, built_in)
+        }) {
+            let mut left_out = |entry: String| {
+                dependents.push(format!("{entry} rejected: mode {mode:?} was left out"));
+            };
+            if let Some(Value::Mapping(types)) = &mut person.buffer_types {
+                types.retain(|kind, roles| {
+                    // One name alone stands for the Normal role.
+                    let names = |role: &Value| role.as_str() == Some(mode);
+                    let uses = names(roles)
+                        || roles
+                            .as_mapping()
+                            .is_some_and(|roles| roles.values().any(names));
+                    if uses {
+                        let kind = kind.as_str().unwrap_or_default();
+                        left_out(format!("{}.{kind}", Section::BufferTypes.name()));
+                    }
+                    !uses
+                });
+            }
+            if let Some(Value::Mapping(tables)) =
+                person.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
+                && tables.remove(mode.as_str()).is_some()
+            {
+                left_out(format!("bind.{mode}"));
+            }
+        }
+        for section in [&mut person.modes, &mut person.buffer_types] {
+            if section
+                .as_ref()
+                .and_then(Value::as_mapping)
+                .is_some_and(Mapping::is_empty)
+            {
+                *section = None;
+            }
+        }
+        // The first error of each entry comes before the limit, so every entry
+        // that is left out is named.
+        let mut named = HashSet::new();
+        let (mut lines, others): (Vec<_>, Vec<_>) = mistakes
+            .iter()
+            .filter(|mistake| !mistake.named.is_empty())
+            .partition(|mistake| {
+                mistake.named.iter().fold(false, |new, (section, name)| {
+                    named.insert((section.name(), name)) || new
+                })
+            });
+        let shown = lines.len();
+        lines.extend(others);
+        let mut lines = bounded(
+            lines.into_iter().filter_map(Mistake::named).collect(),
+            shown,
+        );
+        lines.extend(dependents);
+        let next = Self {
+            person,
+            overlay: self.overlay,
+            narrowed: true,
+        };
+        Some((next, lines))
+    }
+
+    /// Whether `mode` is there without the person's configuration.
+    fn presets_mode(&self, mode: &str, built_in: &Keymap) -> bool {
+        built_in
+            .mode_graph()
+            .is_some_and(|graph| graph.id(mode).is_some())
+            || self.overlay.is_some_and(|overlay| {
+                let bind = overlay.get("keys").and_then(|keys| keys.get("bind"));
+                [overlay.get("modes"), bind]
+                    .into_iter()
+                    .flatten()
+                    .any(|section| section.get(mode).is_some())
+            })
+    }
+
+    /// The candidate to try next, and what it leaves out: the blamed section,
+    /// or the first after it that is there. Once a layered preset fails
+    /// without any of them, all of them apply to the Runyte preset instead.
+    fn without(&self, blame: Blame, config: &crate::config::Config) -> (Self, &'static str) {
+        let mut next = Self {
+            person: self.person.clone(),
+            overlay: self.overlay,
+            narrowed: self.narrowed,
+        };
+        if blame == Blame::Modes && self.has_modes() {
+            next.person.modes = None;
+            next.person.buffer_types = None;
+            return (next, "mode graph");
+        }
+        if blame != Blame::Keys
+            && let Some(Value::Mapping(keys)) = &mut next.person.keys
+            && keys.remove("bind").is_some()
+        {
+            return (next, "keys.bind");
+        }
+        if next.person.keys.take().is_some() {
+            return (next, "keys section");
+        }
+        next.person = config.clone();
+        next.overlay = None;
+        next.narrowed = false;
+        (next, "Vim preset")
+    }
+}
+
+/// The compiler dropped every key a layered preset binds, which leaves the
+/// modes it starts in without any. Its own error says which section did it.
+fn lost_preset(mut errors: Vec<String>) -> Rejection {
+    let cause = errors.iter().enumerate().find_map(|(index, error)| {
+        if let Some(reason) = error.strip_prefix("keys section rejected: ") {
+            return Some((index, Blame::Keys, reason.to_owned()));
+        }
+        let reason = error.strip_prefix("bind rejected: ")?;
+        // Any other reason is a conflict, which the modes can cause as well.
+        let whole = reason.starts_with("expected ") || reason.starts_with("at most ");
+        let blame = if whole { Blame::Bind } else { Blame::Modes };
+        Some((index, blame, reason.to_owned()))
+    });
+    let (blame, reason) = match cause {
+        Some((index, blame, reason)) => {
+            errors.remove(index);
+            (blame, reason)
+        }
+        None => (
+            Blame::Modes,
+            "none of the preset's keys could be kept".into(),
+        ),
+    };
+    Rejection {
+        blame,
+        reasons: vec![reason],
+        errors,
+    }
+}
+
+/// Every key that fails in the same mode at the same step.
+struct Mistake {
+    /// The person's modes and buffer types it comes from, if it is in them.
+    named: Vec<(super::named::Section, String)>,
+    example: String,
+    in_text: bool,
+    keys: HashSet<usize>,
+}
+
+impl Mistake {
+    fn text(&self) -> String {
+        let more = match self.keys.len() - 1 {
+            0 => String::new(),
+            more => format!("; and {more} more key{}", plural(more)),
+        };
+        format!("{}{more}", self.example)
+    }
+
+    fn named(&self) -> Option<String> {
+        let names = self
+            .named
+            .iter()
+            .map(|(section, name)| format!("{}.{name}", section.name()))
+            .collect::<Vec<_>>();
+        (!names.is_empty()).then(|| format!("{} rejected: {}", names.join(" and "), self.text()))
+    }
+}
+
+/// One mistake in a mode fails every key that meets it, in every buffer type.
+/// They are rejected together, so one of them stands for all.
+fn mistakes(failures: &[super::flow::Failure], map: &Keymap) -> Vec<Mistake> {
+    let Some(tables) = &map.overrides.1 else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    let mut positions = HashMap::new();
+    for failure in failures {
+        // The modes that inherit a program share its mistakes. What follows
+        // names the buffer type, which is not part of the mistake either.
+        let mode = tables.mistaken_mode(failure);
+        let step = failure
+            .reason
+            .split_once(" is unavailable in ")
+            .map_or(failure.reason.as_str(), |(step, _)| step);
+        let position = *positions.entry((mode, step)).or_insert_with(|| {
+            found.push(Mistake {
+                named: tables.person_sections(failure),
+                example: String::new(),
+                in_text: false,
+                keys: HashSet::new(),
+            });
+            found.len() - 1
+        });
+        let mistake = &mut found[position];
+        mistake.keys.insert(failure.binding);
+        let in_text = failure.kind == "text";
+        if mistake.example.is_empty() || (in_text && !mistake.in_text) {
+            mistake.example = failure.message(map);
+            mistake.in_text = in_text;
+        }
+    }
+    found
+}
+
+/// At most eight lines, or the first `least` of them if those are more.
+fn bounded(mut lines: Vec<String>, least: usize) -> Vec<String> {
+    let limit = least.max(8);
+    if lines.len() > limit {
+        let more = lines.len() - limit;
+        lines.truncate(limit);
+        let last = lines.last_mut().expect("at least one line");
+        last.push_str(&format!("; and {more} more mistake{}", plural(more)));
+    }
+    lines
+}
+
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
 }
 
 /// Compiles a section for one built-in keymap variant. Invalid entries are
@@ -1082,6 +1516,23 @@ pub fn format_errors(errors: &[String]) -> String {
     rendered
 }
 
+/// Whether `errors` has `error`, or the same mistake with another number of
+/// keys: the pane keys of the other variant can be among them.
+pub(crate) fn has_mistake(errors: &[String], error: &str) -> bool {
+    fn without_count(error: &str) -> &str {
+        let counts = [" more key", " more keys", " more mistake", " more mistakes"];
+        match error.rsplit_once("; and ") {
+            Some((rest, more)) if counts.iter().any(|count| more.ends_with(count)) => {
+                without_count(rest)
+            }
+            _ => error,
+        }
+    }
+    errors
+        .iter()
+        .any(|other| without_count(other) == without_count(error))
+}
+
 pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> usize {
     errors
         .into_iter()
@@ -1096,6 +1547,8 @@ pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> us
                 || error.starts_with("configured keymap")
             {
                 "keys section"
+            } else if let Some((section, _)) = error.split_once(" rejected; ") {
+                section
             } else {
                 error
             }
@@ -1114,8 +1567,9 @@ fn summarize_violations(violations: &[validate::Violation]) -> String {
         .join("; ");
     if violations.len() > DETAIL_LIMIT {
         rendered.push_str(&format!(
-            "; and {} more conflicts",
-            violations.len() - DETAIL_LIMIT
+            "; and {} more conflict{}",
+            violations.len() - DETAIL_LIMIT,
+            plural(violations.len() - DETAIL_LIMIT)
         ));
     }
     rendered
@@ -1959,7 +2413,7 @@ mod tests {
             !compiled
                 .errors
                 .iter()
-                .any(|error| error.contains("preset graph restored")),
+                .any(|error| error.contains("preset restored")),
             "{:?}",
             compiled.errors
         );
@@ -1984,9 +2438,9 @@ mod tests {
             .unwrap();
             let compiled = compile_configuration(&config, default_keymap());
             assert_eq!(
-                compiled.errors.last().map(String::as_str),
+                compiled.errors.first().map(String::as_str),
                 Some(
-                    "mode graph rejected; preset graph restored: the text buffer type's Normal-role mode has no open-command-palette"
+                    "mode graph rejected; Runyte preset restored: the text buffer type's Normal-role mode has no open-command-palette"
                 ),
                 "{bind}: {:?}",
                 compiled.errors
@@ -1997,6 +2451,45 @@ mod tests {
                 .unwrap();
             assert_eq!(graph.get(normal).unwrap().name(), "normal", "{bind}");
             assert!(exact(&compiled, Mode::Normal, ":").is_some(), "{bind}");
+        }
+    }
+
+    #[test]
+    fn a_layered_preset_that_fails_on_its_own_names_the_one_in_use() {
+        let overlay: &'static Value = Box::leak(Box::new(
+            serde_yaml::from_str("modes: {broken: {inherits: missing}}").unwrap(),
+        ));
+        let config: crate::config::Config =
+            serde_yaml::from_str("keys: {preset: vim, bind: {normal: {F6: undo}}}").unwrap();
+        for fast in [false, true] {
+            let mut flow = FlowCheck::verifying();
+            let compiled = compile_layers(
+                &config,
+                Some(overlay),
+                &crate::keymap::keymap_for(fast),
+                &mut flow,
+            );
+            assert!(
+                compiled
+                    .errors
+                    .iter()
+                    .all(|error| error.contains("; Runyte preset restored: ")),
+                "{:?}",
+                compiled.errors
+            );
+            assert!(
+                compiled
+                    .errors
+                    .last()
+                    .unwrap()
+                    .starts_with("Vim preset rejected; "),
+                "{:?}",
+                compiled.errors
+            );
+            // The person's keys still apply over the preset that is used.
+            assert!(exact(&compiled, Mode::Normal, "F6").is_some());
+            assert!(exact(&compiled, Mode::Normal, ":").is_some());
+            assert!(!flow.recordable());
         }
     }
 

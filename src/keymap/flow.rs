@@ -87,6 +87,12 @@ pub(super) struct Failure {
     pub reason: String,
 }
 impl Failure {
+    /// Whether a step of the mode's `after-each` failed, or the program is too
+    /// long with it.
+    pub fn in_hook(&self) -> bool {
+        !self.reason.contains("work bound")
+            && (self.reason.starts_with("step after-each.") || !self.reason.starts_with("step "))
+    }
     pub fn message(&self, map: &Keymap) -> String {
         format!(
             "buffer type {:?}, mode {:?}, key {:?}: {}",

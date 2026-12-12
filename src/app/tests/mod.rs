@@ -441,6 +441,7 @@ mod key_actions;
 mod keymap_compilation;
 mod program_undo;
 mod temporary_command;
+mod vim_preset_mistakes;
 
 mod pointer_scrolled_tabs;
 

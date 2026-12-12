@@ -5827,7 +5827,7 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
-    use crate::keymap::configured::FlowCheck;
+    use crate::keymap::configured::{FlowCheck, has_mistake};
     let marker = match config.verified_keymaps.as_ref() {
         Some(store) if crate::keymap::configured::may_run_flow(config) => {
             crate::verified_keymaps::Store::key(config).map(|key| (store, key))
@@ -5862,7 +5862,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
             for error in normal
                 .errors
                 .iter()
-                .filter(|error| fast.errors.contains(error))
+                .filter(|error| has_mistake(&fast.errors, error))
             {
                 errors.push(error.clone());
             }
@@ -5870,13 +5870,13 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                 normal
                     .errors
                     .iter()
-                    .filter(|error| !fast.errors.contains(error))
+                    .filter(|error| !has_mistake(&fast.errors, error))
                     .map(|error| format!("fast_pane_keys=false: {error}")),
             );
             errors.extend(
                 fast.errors
                     .iter()
-                    .filter(|error| !normal.errors.contains(error))
+                    .filter(|error| !has_mistake(&normal.errors, error))
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
