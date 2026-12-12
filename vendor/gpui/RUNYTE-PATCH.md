@@ -76,6 +76,24 @@ idle window kept waking at the refresh rate.
   something changed, so the rule is skipped there; platforms with a periodic
   frame source keep it.
 
+## Layout engine version
+
+- `Cargo.toml`: `taffy` is raised from `=0.9.0` to `=0.9.2`. Taffy 0.9.0 requires
+  `grid` 0.18, which GHSA-38c5-483c-4qqp affects; 0.9.2 accepts `grid` 1.0.1,
+  where it is fixed. Taffy allows any `grid` 1.x, so the workspace `Cargo.lock`
+  is what keeps the fixed release. Taffy never calls the affected
+  `Grid::expand_rows`, and GPUI compiles against 0.9.2 without source changes.
+- Layout differs from 0.9.0 in three ways. An absolutely positioned child is
+  measured first and then laid out with its final size, so content inside a
+  child without a fixed size sees that size. A flex item with auto margins on
+  its cross axis is no longer stretched. A bounds check in grid placement is
+  corrected.
+
+`Cargo.toml.orig` and the packaged `Cargo.lock` still name the original versions:
+the first is provenance, and Cargo does not read the lock of a path dependency.
+Drop this change when GPUI itself requires a Taffy release without the affected
+`grid`.
+
 ## Build hygiene
 
 - `src/taffy.rs`: two float literals are written as `f32`. The compiler already
