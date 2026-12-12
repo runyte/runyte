@@ -96,8 +96,12 @@ impl GitCliProvider {
         let operation = self.inspect_operation(repo)?;
         let (current_identity, other_identity) = match &operation {
             RepositoryOperation::Merge { parents } => (
-                format!("Current: {}", self.merge_status(repo)?.head.label()),
-                format!("Other: {}", parents.join(", ")),
+                self.merge_status(repo)?.head.label(),
+                parents
+                    .iter()
+                    .map(|parent| parent.get(..8).unwrap_or(parent))
+                    .collect::<Vec<_>>()
+                    .join(", "),
             ),
             RepositoryOperation::Rebase => (
                 "Onto checkout (stage 2)".into(),

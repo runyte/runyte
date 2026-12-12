@@ -7,7 +7,7 @@ use crate::git::{
     self, BufferRevisionGuard, ConflictEntry, ConflictInventory, GitMutation, GitOperation,
     GitRequestId, MergeCompletionPlan, MergePlan, Repository, ResolutionChoice, ResolutionPlan,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub(super) struct MergeUi {
@@ -179,9 +179,8 @@ impl App {
         if self.merge_ui.details_request == Some(id) {
             self.merge_ui.details_request = None;
             if let Some(review) = self.merge_ui.review.as_mut() {
-                review.detail = Some(vec![
-                    "The reviewed detail could not be read. Back returns to the review.".into(),
-                ]);
+                let failed = "The reviewed detail could not be read. Back returns to the review.";
+                review.show_detail(None, vec![failed.into()]);
             }
         }
         if self
@@ -211,7 +210,13 @@ impl App {
         if let Some(repository) = self.git.repository().cloned()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
-            self.merge_ui.conflict_read = Some((id, self.review_origin(), false));
+            // Someone may be waiting for the list to open. The newer answer
+            // opens it for them too.
+            let (origin, activate) = match self.merge_ui.conflict_read.take() {
+                Some((_, origin, true)) => (origin, true),
+                _ => (self.review_origin(), false),
+            };
+            self.merge_ui.conflict_read = Some((id, origin, activate));
         }
     }
     pub(super) fn receive_conflict_inventory(
@@ -254,11 +259,43 @@ impl App {
             return;
         }
         let (_, origin, activate) = self.merge_ui.conflict_read.take().unwrap();
-        if !origin.matches(self) {
-            return;
+        // Having moved on since the request only keeps the list from taking
+        // the focus. What it says is still the newest answer.
+        let activate = activate && origin.matches(self);
+        let listed = self
+            .merge_ui
+            .conflict_buffer
+            .is_some_and(|buffer| !self.closed_buffers.contains(&buffer));
+        if activate || listed {
+            self.show_git_conflicts(inventory, activate);
+        } else {
+            self.merge_ui.inventory = Some(inventory);
         }
-        self.show_git_conflicts(inventory, activate);
     }
+}
+
+/// What the conflict list says about the repository, above its rows.
+fn conflict_list_heading(inventory: &ConflictInventory) -> String {
+    use git::RepositoryOperation as Operation;
+    let operation = match inventory.operation {
+        Operation::Idle if inventory.entries.is_empty() => return "# No merge in progress".into(),
+        // Applying a stash leaves conflicts without an operation to finish.
+        Operation::Idle => return "# Unresolved conflicts".into(),
+        Operation::Merge { .. } => "Merge",
+        Operation::Rebase => "Rebase",
+        Operation::CherryPick => "Cherry-pick",
+        Operation::Revert => "Revert",
+        Operation::Bisect => "Bisect",
+        Operation::Other => "Git operation",
+    };
+    // Outside a merge the sides only explain the files listed below them.
+    if inventory.entries.is_empty() && !matches!(inventory.operation, Operation::Merge { .. }) {
+        return format!("# {operation} in progress");
+    }
+    format!(
+        "# {operation} in progress · Current: {} · Other: {}",
+        inventory.current_identity, inventory.other_identity
+    )
 }
 
 impl App {
@@ -344,7 +381,23 @@ impl App {
         }
     }
 
+    /// Close the open review and say so. Looking at the sides of a conflict
+    /// submits nothing, so closing that cancels nothing.
     pub(super) fn cancel_merge_review(&mut self) {
+        let reviewed = self
+            .merge_ui
+            .review
+            .as_ref()
+            .is_some_and(|review| !matches!(review.plan, ReviewPlan::Sides));
+        self.dismiss_merge_review();
+        if reviewed {
+            self.status("Git review cancelled; no reviewed mutation was submitted");
+        }
+    }
+
+    /// Drop an open or requested review without a message, to make room for
+    /// the next one or for the reason it cannot go on.
+    fn dismiss_merge_review(&mut self) {
         if let Some(pending) = self.merge_ui.pending.take() {
             pending.guard.invalidate();
         }
@@ -355,7 +408,6 @@ impl App {
         self.merge_ui.details_origin = None;
         self.merge_ui.details_inventory = None;
         self.merge_ui.keys.clear();
-        self.status("Git review cancelled; no reviewed mutation was submitted");
     }
 
     pub(super) fn prepare_branch_merge(&mut self) {
@@ -374,7 +426,7 @@ impl App {
             self.action_failed("save repository file buffers before reviewing a merge");
             return;
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareMerge {
             repository,
@@ -410,7 +462,7 @@ impl App {
             );
             return;
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareMergeCompletion {
             repository,
@@ -439,13 +491,17 @@ impl App {
             plan.invalidate();
             return;
         };
-        if request != Some(pending.id)
-            || !pending.origin.matches(self)
-            || !pending.guard.is_valid()
-            || !plan.valid()
-        {
+        let refusal = if !pending.origin.matches(self) {
+            Some("the originating view changed before the review was ready; ask for it again")
+        } else if !pending.guard.is_valid() || !plan.valid() {
+            Some("a file changed before the review was ready; ask for it again")
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
             plan.invalidate();
             pending.guard.invalidate();
+            self.action_failed(refusal);
             return;
         }
         if let ReviewPlan::Completion(p, _) = &plan
@@ -474,19 +530,15 @@ impl App {
     }
 
     pub(super) fn show_git_conflicts(&mut self, inventory: ConflictInventory, activate: bool) {
+        let opened = self.merge_ui.file.as_deref().and_then(|file| {
+            let workdir = self.git.repository()?.workdir();
+            file.strip_prefix(workdir).ok().map(Path::to_path_buf)
+        });
         let selected = self
             .selected_conflict()
-            .and_then(|e| {
-                self.git
-                    .repository()
-                    .map(|repo| repo.workdir().join(e.path))
-            })
-            .or_else(|| self.merge_ui.file.clone());
-        let header = format!(
-            "# {:?} · Current: {} · Other: {}",
-            inventory.operation, inventory.current_identity, inventory.other_identity
-        );
-        let mut lines = vec![header, String::new()];
+            .map(|entry| entry.path)
+            .or_else(|| opened.clone());
+        let mut lines = vec![conflict_list_heading(&inventory), String::new()];
         let mut rows = vec![None, None];
         if inventory.entries.is_empty() {
             lines.push(
@@ -524,8 +576,19 @@ impl App {
             .merge_ui
             .conflict_buffer
             .filter(|b| !self.closed_buffers.contains(b));
+        // A caret follows its file rather than the number of its row.
+        let mut carets = Vec::new();
         let buffer = if let Some(b) = existing {
-            self.buffers[b].replace_virtual_text(&text);
+            // A requested review belongs to this exact text and caret, so an
+            // answer that says nothing new must not touch either.
+            if self.buffers[b].to_string() != text {
+                for (pane, view) in self.panes.iter().filter(|(_, view)| view.buffer == b) {
+                    let row = self.buffers[b].offset_to_row(view.head());
+                    let path = self.merge_ui.rows.get(row).cloned().flatten();
+                    carets.push((*pane, path.or_else(|| opened.clone())));
+                }
+                self.buffers[b].replace_virtual_text(&text);
+            }
             b
         } else {
             self.buffers.push(Buffer::git_conflicts(&text));
@@ -536,27 +599,26 @@ impl App {
         self.merge_ui.inventory = Some(inventory);
         self.merge_ui.conflict_buffer = Some(buffer);
         if activate {
+            if self.active().buffer != buffer {
+                carets.push((self.active_pane, selected));
+            }
             self.push_jump();
             self.active_mut().retarget(buffer);
             self.set_editing_role(Mode::Normal);
         }
-        if self.active().buffer == buffer {
-            let row = selected
-                .and_then(|p| {
-                    self.git
-                        .repository()
-                        .and_then(|repo| p.strip_prefix(repo.workdir()).ok().map(PathBuf::from))
-                })
-                .and_then(|p| {
+        for (pane, path) in carets {
+            let row = path
+                .and_then(|path| {
                     self.merge_ui
                         .rows
                         .iter()
-                        .position(|row| row.as_ref() == Some(&p))
+                        .position(|row| row.as_ref() == Some(&path))
                 })
                 .unwrap_or(2);
             let offset = self.buffers[buffer].line_to_offset(row);
-            self.active_mut()
-                .replace_selection(Selection::point(offset));
+            if let Some(pane) = self.panes.get_mut(&pane) {
+                pane.replace_selection(Selection::point(offset));
+            }
         }
     }
 
@@ -712,7 +774,7 @@ impl App {
                 return;
             }
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareResolution {
             repository,
@@ -772,7 +834,7 @@ impl App {
             .as_ref()
             .is_none_or(|origin| !origin.matches(self))
         {
-            self.cancel_merge_review();
+            self.dismiss_merge_review();
             self.action_failed("the originating view changed; review again");
             return;
         }
@@ -803,14 +865,21 @@ impl App {
                 self.merge_ui.commit_buffer = Some(buffer);
                 self.active_mut().retarget(buffer);
                 self.set_editing_role(Mode::Insert);
+                self.status("saving this message creates the merge commit");
             }
             plan => {
-                let mutation = match plan {
+                let (mutation, started) = match plan {
                     ReviewPlan::Sides => return,
-                    ReviewPlan::Merge(p) => GitMutation::Merge(p),
-                    ReviewPlan::Resolution(p) => GitMutation::ResolveConflict(p),
-                    ReviewPlan::Completion(p, _) => GitMutation::AbortMerge(p),
+                    ReviewPlan::Merge(p) => (GitMutation::Merge(p), "merging…"),
+                    ReviewPlan::Resolution(p) => (
+                        GitMutation::ResolveConflict(p),
+                        "staging the reviewed resolution…",
+                    ),
+                    ReviewPlan::Completion(p, _) => {
+                        (GitMutation::AbortMerge(p), "aborting the merge…")
+                    }
                 };
+                self.status(started);
                 self.merge_ui.mutation_origin = Some(self.review_origin());
                 let refresh = self.git_refresh_spec(&repository);
                 let _ = self.request_git(GitOperation::Mutate {

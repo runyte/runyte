@@ -136,6 +136,14 @@ fn review_completion(
 fn review_resolution(fixture: &MergeFixture, app: &mut App, operations: &Receiver<GitOperation>) {
     fixture.enter_conflicted_merge(app);
     fs::write(fixture.0.join("file"), "resolved\n").unwrap();
+    review_first_conflict(fixture, app, operations);
+}
+
+fn review_first_conflict(
+    fixture: &MergeFixture,
+    app: &mut App,
+    operations: &Receiver<GitOperation>,
+) {
     let row = app.active_buffer().line_to_offset(2);
     app.active_mut().replace_selection(Selection::point(row));
     MergeFixture::drain_background(operations);
@@ -199,6 +207,99 @@ fn every_merge_review_is_drawn_in_a_standalone_frame() {
         }
         press(host.app_mut(), 'c');
         draw(&mut host, &KeyHintState::default(), (80, 22), false).assert_hides("[A]pprove merge");
+    }
+}
+
+/// The file name is what tells one resolution from another, so it stays on
+/// screen however long the path is and however narrow the window.
+#[test]
+fn a_resolution_names_its_file_at_every_size() {
+    const LONG: &str =
+        "crates/workspace/src/some/deeply/nested/module/with/many/parts/inside/editor_state.rs";
+    for (path, deleted) in [("file", false), (LONG, false), (LONG, true)] {
+        let fixture = MergeFixture::new(true, true);
+        if path == LONG {
+            for branch in ["feature", "main"] {
+                fixture.git(&["checkout", "-q", branch]);
+                fs::create_dir_all(fixture.0.join(path).parent().unwrap()).unwrap();
+                fs::write(fixture.0.join(path), format!("{branch}\n")).unwrap();
+                fixture.commit("long path");
+            }
+        }
+        let (mut app, operations) = fixture.app();
+        fixture.enter_conflicted_merge(&mut app);
+        if deleted {
+            fs::remove_file(fixture.0.join(path)).unwrap();
+        } else {
+            fs::write(fixture.0.join(path), "resolved\n").unwrap();
+        }
+        review_first_conflict(&fixture, &mut app, &operations);
+        let mut host = WorkspaceHost::new(app);
+        let action = if deleted { "Delete " } else { "Stage " };
+        for size in [(110, 30), (80, 22), (28, 10)] {
+            let drawn = draw_review(&mut host, &KeyHintState::default(), size);
+            let text = drawn.text();
+            let row = text
+                .lines()
+                .find(|row| row.contains(action) && !row.contains("entire"))
+                .unwrap_or_else(|| panic!("no file row:\n{text}"));
+            assert!(
+                row.contains(path.rsplit('/').next().unwrap()),
+                "{size:?}:\n{text}"
+            );
+            // Enough of the directories stay to tell two equal names apart.
+            if size.0 >= 80 && path == LONG {
+                assert!(row.contains("crates/workspace/src/"), "{size:?}:\n{text}");
+            }
+        }
+        // Where the row has to shorten the path, the details have all of it.
+        for _ in 0..2 {
+            key(host.app_mut(), KeyCode::Up, Modifiers::NONE);
+        }
+        key(host.app_mut(), KeyCode::Enter, Modifiers::NONE);
+        let GitOperation::ConflictSides { repository, entry } =
+            operations.recv_timeout(Duration::from_secs(1)).unwrap()
+        else {
+            panic!("expected the sides of the conflict")
+        };
+        let sides = fixture
+            .provider()
+            .conflict_sides(&repository, &entry)
+            .unwrap();
+        let id = host.app().merge_ui.details_request.unwrap();
+        host.app_mut()
+            .receive_conflict_sides(Some(id), *entry, sides);
+        for size in [(110, 30), (80, 22), (28, 10), (80, 22)] {
+            draw_review(&mut host, &KeyHintState::default(), size);
+            let mut shown = String::new();
+            for line in host
+                .app()
+                .merge_ui
+                .review
+                .as_ref()
+                .unwrap()
+                .detail
+                .as_ref()
+                .unwrap()
+            {
+                if line.starts_with("──") {
+                    break;
+                }
+                assert!(line.chars().count() <= usize::from(size.0) - 4);
+                shown.push_str(line);
+            }
+            assert_eq!(shown, path, "{size:?}");
+        }
+        key(host.app_mut(), KeyCode::Escape, Modifiers::NONE);
+        press(host.app_mut(), 'a');
+        let GitOperation::Mutate {
+            mutation: GitMutation::ResolveConflict(plan),
+            ..
+        } = operations.recv_timeout(Duration::from_secs(1)).unwrap()
+        else {
+            panic!("approval must stage the reviewed file")
+        };
+        assert_eq!(plan.path, fixture.0.join(path));
     }
 }
 
@@ -284,6 +385,10 @@ fn a_typed_acknowledgment_shows_its_text_cursor_and_rejected_paste() {
         .map(|x| drawn.screen[(x, row)].symbol())
         .collect::<String>();
     assert!(typed.ends_with("mai"), "{typed:?}:\n{}", drawn.text());
+    // Letters are text here, so no key approves.
+    drawn.assert_shows("Approve merge");
+    drawn.assert_hides("] Approve merge");
+    drawn.assert_shows("[Esc] Cancel merge");
 
     host.app_mut()
         .handle_input(InputEvent::Text("n\nx".into()))
@@ -434,7 +539,8 @@ fn a_review_too_small_to_read_cannot_be_approved() {
             key(host.app_mut(), approve, Modifiers::NONE);
             assert!(operations.try_recv().is_err(), "{size:?}");
             assert!(host.app().merge_ui.review.is_some(), "{size:?}");
-            assert!(host.app().status.contains("make the window larger"));
+            let shown = host.app().displayed_status_message();
+            assert!(shown.contains("make the window larger"), "{shown:?}");
         }
     }
     draw(&mut host, &KeyHintState::default(), (28, 10), false);

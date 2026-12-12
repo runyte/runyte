@@ -3,7 +3,7 @@
 //! Native merge review input, details, and bounded semantic snapshots.
 
 use super::git_merges::{ReviewIntent, ReviewPlan};
-use super::{App, EditorCommand, KeyCode, KeyStroke, Modifiers};
+use super::{App, CommandOutcome, EditorCommand, KeyCode, KeyStroke, Modifiers};
 use crate::git::{BaseContent, GitOperation, GitRequestId, MergePreviewOutcome, RevisionFileView};
 use crate::keymap::{Binding, Lookup};
 use crate::snapshot::{
@@ -17,6 +17,8 @@ pub(super) struct MergeReview {
     pub focus: usize,
     pub root_scroll: usize,
     pub detail: Option<Vec<String>>,
+    /// The path the details start with, and how many lines of them it takes.
+    detail_path: Option<(String, usize)>,
     pub detail_scroll: usize,
     pub acknowledgment: String,
     pub cursor: usize,
@@ -171,14 +173,15 @@ impl MergeReview {
                         }
                     }
                 };
+                // The path comes last, so that shortening it keeps its file name.
                 let mut rows = vec![format!(
-                    "{} · {}",
-                    crate::git::display_path(&p.path),
+                    "{} {}",
                     if matches!(p.reviewed_content, BaseContent::Absent) {
-                        "reviewed deletion"
+                        "Delete"
                     } else {
-                        "reviewed complete file"
-                    }
+                        "Stage"
+                    },
+                    crate::git::display_path(&p.entry.path)
                 )];
                 let related = p.inventory.related_paths(&p.entry.path);
                 if related.len() > 1 {
@@ -209,6 +212,7 @@ impl MergeReview {
             focus,
             root_scroll: 0,
             detail: None,
+            detail_path: None,
             detail_scroll: 0,
             acknowledgment: String::new(),
             cursor: 0,
@@ -242,6 +246,46 @@ impl MergeReview {
         } else {
             self.message.clone()
         }
+    }
+    /// Shows `lines` as the details, below the whole path they are about.
+    pub fn show_detail(&mut self, path: Option<String>, mut lines: Vec<String>) {
+        if let Some(path) = &path {
+            lines.insert(0, path.clone());
+        }
+        self.detail = Some(lines);
+        self.detail_path = path.map(|path| (path, 1));
+        self.detail_scroll = 0;
+    }
+    /// Breaks the path of the details into lines of `width` cells. The review
+    /// itself may have to shorten the path, and two files can look alike then.
+    fn wrap_detail_path(&mut self, width: usize) {
+        let (Some(detail), Some((path, taken))) = (&mut self.detail, &mut self.detail_path) else {
+            return;
+        };
+        let mut lines = vec![String::new()];
+        let mut used = 0;
+        for (character, cells) in crate::grapheme::cells(path.chars()) {
+            if used > 0 && used + cells > width {
+                lines.push(String::new());
+                used = 0;
+            }
+            lines.last_mut().unwrap().push(character);
+            used += cells;
+        }
+        if detail[..*taken] != lines {
+            let count = lines.len();
+            detail.splice(..*taken, lines);
+            *taken = count;
+            self.detail_scroll = self.detail_scroll.min(detail.len() - 1);
+        }
+    }
+    /// Where the path of the file being resolved starts in `row`.
+    fn path_start(&self, row: &str) -> Option<usize> {
+        let ReviewPlan::Resolution(plan) = &self.plan else {
+            return None;
+        };
+        row.strip_suffix(&crate::git::display_path(&plan.entry.path))
+            .map(|before| before.chars().count())
     }
     pub fn approval_available(&self) -> bool {
         self.plan.valid()
@@ -365,7 +409,22 @@ impl App {
         };
         self.merge_ui.keys.clear();
         match binding {
-            Some(binding) => self.run_merge_program(&binding),
+            Some(binding) => {
+                let revision = self.status_revision;
+                let result = self.run_merge_program(&binding);
+                // Until now the message line tells which key asked for the
+                // review. Show what came of this one instead.
+                if self.status_revision != revision {
+                    if self.status_error {
+                        self.report_input_feedback();
+                    } else {
+                        let message = CommandOutcome::Status(self.status.clone());
+                        let keys = binding.sequence.to_string();
+                        self.report_completed_action(&keys, "", message);
+                    }
+                }
+                result
+            }
             None => Ok(()),
         }
     }
@@ -400,16 +459,15 @@ impl App {
             width: 80,
             height: 24,
         });
-        let capacity = usize::from(
-            crate::merge_review_layout::merge_review_layout(
-                area,
-                &review.display_message(),
-                review.requires_ack && review.detail.is_none(),
-            )
-            .body
-            .height,
+        let body = crate::merge_review_layout::merge_review_layout(
+            area,
+            &review.display_message(),
+            review.requires_ack && review.detail.is_none(),
         )
-        .clamp(1, 510);
+        .body;
+        // Rows start behind the selection marker.
+        review.wrap_detail_path(usize::from(body.width.saturating_sub(2)));
+        let capacity = usize::from(body.height).clamp(1, 510);
         if review.detail.is_none() && review.focus < review.rows.len() {
             if review.focus < review.root_scroll {
                 review.root_scroll = review.focus;
@@ -479,8 +537,7 @@ impl App {
         };
         if let ReviewPlan::Resolution(plan) = &review.plan {
             let entry = plan.entry.clone();
-            review.detail = Some(vec!["Loading captured index sides…".into()]);
-            review.detail_scroll = 0;
+            review.show_detail(None, vec!["Loading captured index sides…".into()]);
             self.merge_ui.details_origin = Some(self.review_origin());
             self.merge_ui.detail_append_result = false;
             self.merge_ui.details_request = self.request_git(GitOperation::ConflictSides {
@@ -516,8 +573,7 @@ impl App {
         } else {
             return;
         };
-        review.detail = Some(vec!["Loading reviewed change…".into()]);
-        review.detail_scroll = 0;
+        review.show_detail(None, vec!["Loading reviewed change…".into()]);
         self.merge_ui.details_origin = Some(self.review_origin());
         self.merge_ui.details_request = self.request_git(operation);
     }
@@ -562,10 +618,10 @@ impl App {
             if self.merge_ui.detail_append_result {
                 review.detail.as_mut().unwrap().extend(lines);
                 self.merge_ui.detail_append_result = false;
+                review.detail_scroll = 0;
             } else {
-                review.detail = Some(lines);
+                review.show_detail(None, lines);
             }
-            review.detail_scroll = 0;
         }
         true
     }
@@ -587,7 +643,8 @@ impl App {
             return;
         }
         self.merge_ui.details_request = None;
-        let mut lines = vec![crate::git::display_path(&entry.path)];
+        let path = Some(crate::git::display_path(&entry.path));
+        let mut lines = Vec::new();
         let captured_inventory = self
             .merge_ui
             .review
@@ -656,13 +713,12 @@ impl App {
                     BaseContent::Text(text) => lines.extend(text.lines().map(str::to_owned)),
                 }
             }
-            review.detail = Some(lines);
-            review.detail_scroll = 0;
+            review.show_detail(path, lines);
         } else if self.merge_ui.inventory.is_some() {
             let mut review = MergeReview::new(ReviewPlan::Sides, false);
             review.title = "Inspect conflict sides".into();
             review.message.clear();
-            review.detail = Some(lines);
+            review.show_detail(path, lines);
             review.standalone_details = true;
             review.origin = self.merge_ui.details_origin.clone();
             self.merge_ui.review = Some(review);
@@ -706,22 +762,28 @@ impl App {
             .enumerate()
             .skip(offset)
             .take(510)
-            .map(|(i, text)| review_row(format!("body:{i}"), text.clone(), true))
+            .map(|(i, text)| {
+                let mut row = review_row(format!("body:{i}"), text.clone(), true);
+                if i == 0 && detail.is_none() {
+                    row.elide_from = review.path_start(text);
+                }
+                row
+            })
             .collect::<Vec<_>>();
         let displayed_body = rows.len();
         rows.push(review_row(
             if detail.is_some() { "back" } else { "approve" },
             if detail.is_some() {
-                format!(
-                    "[{}] Back",
-                    self.review_key_hint(EditorCommand::MergeReviewBack)
+                keyed_label(
+                    &self.review_key_hint(EditorCommand::MergeReviewBack),
+                    "Back",
                 )
             } else {
                 let key = self.review_key_hint(EditorCommand::MergeReviewApprove);
                 if key.eq_ignore_ascii_case("a") {
                     "[A]pprove merge".into()
                 } else {
-                    format!("[{key}] Approve merge")
+                    keyed_label(&key, "Approve merge")
                 }
             },
             detail.is_some() || review.approval_available(),
@@ -730,7 +792,7 @@ impl App {
         let cancel_label = if cancel_key.eq_ignore_ascii_case("c") {
             "[C]ancel merge".into()
         } else {
-            format!("[{cancel_key}] Cancel merge")
+            keyed_label(&cancel_key, "Cancel merge")
         };
         rows.push(review_row("cancel", cancel_label, true));
         let selected = if detail.is_some() {
@@ -778,6 +840,16 @@ impl App {
             preview_title: None,
             preview: None,
         })
+    }
+}
+
+/// A button with its key, or without one while no key runs it: while the branch
+/// name is typed, letters are text and nothing approves.
+fn keyed_label(key: &str, label: &str) -> String {
+    if key.is_empty() {
+        label.into()
+    } else {
+        format!("[{key}] {label}")
     }
 }
 

@@ -68,6 +68,7 @@ pub struct ConflictInventory {
     pub head_oid: Option<String>,
     pub entries: Vec<ConflictEntry>,
     pub index_identity: String,
+    /// What each side is, without a "Current" or "Other" label.
     pub current_identity: String,
     pub other_identity: String,
 }

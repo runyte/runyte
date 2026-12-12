@@ -1987,10 +1987,12 @@ fn merge_review_row_line(
         SELECTION_GUTTER
     };
     let mut spans = vec![Span::styled(gutter, ground.fg(theme.accent))];
-    spans.push(Span::styled(
-        merge_review_label(&row.label, width.saturating_sub(gutter.width())),
-        style,
-    ));
+    let room = width.saturating_sub(gutter.width());
+    let label = elided_label(&row.label, row.elide_from, room)
+        .into_iter()
+        .map(|(_, character)| character)
+        .collect::<String>();
+    spans.push(Span::styled(merge_review_label(&label, room), style));
     fit_row_with_trailing_spans(spans, Vec::new(), width, selected.then_some(ground))
 }
 
