@@ -385,7 +385,7 @@ fn structural_expand_and_shrink_round_trip_real_syntax() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status(message) if message == "no syntax expansion to shrink"
+        CommandOutcome::Status(message) if message == "no extended syntax selection to shrink"
     ));
 }
 
@@ -486,7 +486,7 @@ fn structural_history_is_pane_local_and_invalidated_by_edits() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 
     editor
@@ -509,7 +509,7 @@ fn structural_history_is_pane_local_and_invalidated_by_edits() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status(message) if message == "no syntax expansion to shrink"
+        CommandOutcome::Status(message) if message == "no extended syntax selection to shrink"
     ));
     assert_eq!(editor.active_selection(), expanded);
 }
@@ -544,7 +544,7 @@ fn structural_expand_after_manual_selection_starts_a_fresh_chain() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 }
 
@@ -571,7 +571,7 @@ fn structural_history_is_invalidated_by_reload_undo_redo_and_retarget() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 
     editor
@@ -586,7 +586,7 @@ fn structural_history_is_invalidated_by_reload_undo_redo_and_retarget() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 
     editor.set_active_selection(point.clone());
@@ -600,7 +600,7 @@ fn structural_history_is_invalidated_by_reload_undo_redo_and_retarget() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 
     editor.set_active_selection(point);
@@ -614,7 +614,7 @@ fn structural_history_is_invalidated_by_reload_undo_redo_and_retarget() {
         editor
             .execute(editor_invocation(EditorCommand::ShrinkSyntaxSelection))
             .unwrap(),
-        CommandOutcome::Status("no syntax expansion to shrink".to_owned())
+        CommandOutcome::Status("no extended syntax selection to shrink".to_owned())
     );
 }
 

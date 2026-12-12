@@ -418,7 +418,7 @@ preview focus does not depend on the source editor's selection or link bindings.
 | `Enter` / `Tab d/s/u/D/o/S/c/i/p/P` in the changed-file list | not a Helix scope | `git-diff` / `git-stage` / `git-unstage` / `git-discard` / git-open-changed-file / git-stage-all-changed-files / `git-commit` / `git-index` / git-pull-branch / git-push-branch | Added · Primary | Enter diffs the selected row; `Tab d` opens its complete versions in the existing temporary paired split, preserving the row's staged or unstaged scope. The Tab menu lists row-scoped stage, unstage, discard, and open actions first. Buffer-wide `S` stages every unstaged or untracked row, `c` opens a commit message, `i` reviews the index, and `p`/`P` pull and push. `Space g r` remains the global refresh command. Every ordinary letter binding remains unchanged in the read-only list. |
 | `Space m m/M/r/R/l` | not a Helix namespace | record default / record named / replay default / replay named / list macros | Added · Primary | `Space m m` is the whole start-and-stop gesture for the default `@` macro, so no second binding has to be remembered to finish a recording. `Space m M` and `Space m R` take the register as the next key. Starting a second recording while one is open is refused. Replay is cooperative and cancellable with `Escape` or `Ctrl-c`; direct and mutual recursion are refused, distinct calls may nest up to 16 levels, and raw events, literal-text characters, counted commands, and nested macros share one 10,000-unit root budget. Counted grammar-level ranges that cannot be split are refused above 128 repetitions per recorded input. |
 | `Space l g d/D/y/r/i` | not a Helix namespace | definition / declaration / type definition / references / implementation | Added · Primary | `gd/gD/gy/gr/gi` remain Primary established modal bindings. |
-| `Space x e/s/p/c/h/l` | not a Helix namespace | syntax expand / shrink / parent / child / previous sibling / next sibling | Added · Primary | Presentation-neutral structural commands; no syntax implementation is duplicated in the grammar. Expand retains Tree-sitter's half-open bounds and shrink restores the prior coordinate semantics. Parent, child, and sibling selections put the block cursor on the last included character while retaining exact syntax bounds for edits and repeated navigation. |
+| `Space x e/s/p/c/h/l` | not a Helix namespace | syntax extend / shrink / parent / child / previous sibling / next sibling | Added · Primary | Presentation-neutral structural commands; no syntax implementation is duplicated in the grammar. Extend retains Tree-sitter's half-open bounds and shrink restores the prior coordinate semantics. Parent, child, and sibling selections put the block cursor on the last included character while retaining exact syntax bounds for edits and repeated navigation. |
 | `Space x o` | not a Helix namespace | `outline` / `syntax-document-outline` | Added · Primary | Opens the immediate Tree-sitter outline without requiring an LSP server; Enter resolves a revision-safe syntax target. |
 | `Space x x/f/u` | not a Helix namespace | toggle / fold all / unfold all syntax regions | Added · Primary | Folds are pane-local. The repeated `x` toggles the region at the cursor; the mnemonic `f` folds every region and `u` unfolds them. The former shifted `Space x F` spelling is unbound. |
 | `Space x [ f/c/p`, `Space x ] f/c/p` | not a Helix namespace | previous / next function, class, or parameter | Added · Primary | Bracket rows remain explorable prefixes with no exact-prefix ambiguity. |
@@ -981,12 +981,12 @@ Unbound `search-extend-next` and
 existing selections.
 
 The composable selection actions for words, delimiters, syntax objects and
-syntax expansion and relations, selection flipping, and line-edge splitting preserve mode.
+syntax extension and relations, selection flipping, and line-edge splitting preserve mode.
 Their default programs enter Select explicitly, or Normal for line-edge splits.
 No-result selection steps retain their informational status and stop the program;
 a count that produced a selection before exhausting navigation still completes
 its mode step. Syntax shrink restores the selection, coordinate semantics and
-mode captured by expansion. Paragraph actions set linewise extent without changing mode; their default
+mode captured when extending. Paragraph actions set linewise extent without changing mode; their default
 programs explicitly enter temporary Select.
 
 Stage 4c of #132 gives terminal `Y` the shared whole-row yank meaning; it was

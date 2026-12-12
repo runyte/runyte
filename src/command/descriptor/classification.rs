@@ -432,7 +432,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         },
         C::ShrinkSyntaxSelection => ActionClassification {
             semantic: SemanticClass::Decision(
-                "Restores selection and mode from expansion history that is not visible between program steps.",
+                "Restores selection and mode from syntax selection history that is not visible between program steps.",
             ),
             pending_split: None,
         },

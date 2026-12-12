@@ -2948,12 +2948,12 @@ impl App {
                 self.active_mut().mark_selection_semantics(semantics);
                 self.restore_binding_mode(mode, binding_mode.as_deref());
             }
-            ShrinkResult::Empty => self.status("no syntax expansion to shrink"),
+            ShrinkResult::Empty => self.status("no extended syntax selection to shrink"),
             ShrinkResult::Reset(HistoryReset::Stale) => {
-                self.status("syntax expansion history reset after syntax changed")
+                self.status("syntax selection history reset after syntax changed")
             }
             ShrinkResult::Reset(HistoryReset::Mismatch) => {
-                self.status("syntax expansion history reset after selection changed")
+                self.status("syntax selection history reset after selection changed")
             }
         }
         Ok(())
