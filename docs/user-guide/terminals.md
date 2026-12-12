@@ -22,8 +22,6 @@ The [`editor` run mode](workspaces-and-persistent-sessions.md#editor-mode) has n
 7. Press `Ctrl-w t` for a floating terminal above everything. Press it again
    to hide it.
 
-![Runyte with htop running in a terminal pane, the Git branch list below it, and a directory listing beside them.](https://runyte.com/images/screenshots/terminal-git-explorer.webp)
-
 ### Terminal keys
 
 | Key | Action |
