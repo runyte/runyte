@@ -412,3 +412,27 @@ fn preset_bindings_name_the_preset_and_can_be_copied() {
         "{text}"
     );
 }
+
+#[test]
+fn describing_a_key_and_a_mode_names_their_own_lines_below_a_comment() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("config.yaml");
+    fs::write(
+        &path,
+        "modes:\n  # my modes\n  normal: # renamed\n    display-name: Edit\nkeys:\n  # my keys\n  bind: # more\n    normal:\n      F6: move-right\neditor: {scratch_markdown: false}\n",
+    )
+    .unwrap();
+    let (config, _) = Config::load(Some(&path)).unwrap();
+    let mut app = App::new(config.clone(), None).unwrap();
+    app.execute_command(discovery::DESCRIBE_KEY).unwrap();
+    key(&mut app, KeyCode::Function(6), Modifiers::NONE);
+    let text = app.active_buffer().text().to_string();
+    let source = format!("Source: {}:9 (keys.bind.normal.F6)", path.display());
+    assert!(text.contains(&source), "{text}");
+
+    let mut app = App::new(config, None).unwrap();
+    app.execute_command("describe-mode").unwrap();
+    let text = app.active_buffer().text().to_string();
+    let source = format!("display-name: Edit\n  Source: {}:4\n", path.display());
+    assert!(text.contains(&source), "{text}");
+}

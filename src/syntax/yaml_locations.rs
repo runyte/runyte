@@ -78,7 +78,11 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
             return;
         }
         if matches!(node.kind(), "block_mapping_pair" | "flow_pair") {
-            let Some(key) = node.named_child(0) else {
+            // A comment can stand between the key and its value.
+            let mut parts = node
+                .children()
+                .filter(|child| child.is_named() && child.kind() != "comment");
+            let Some(key) = parts.next() else {
                 return;
             };
             let text = &source[key.start_byte() as usize..key.end_byte() as usize];
@@ -90,15 +94,13 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
                 path.clone(),
                 lines.partition_point(|&i| i < key.start_byte() as usize) + 1,
             );
-            if let Some(value) = node.named_child(1) {
+            if let Some(value) = parts.next() {
                 visit(value, source, lines, path, out, depth + 1);
             }
             path.pop();
         } else if !node.kind().contains("sequence") {
-            for i in 0..node.named_child_count() {
-                if let Some(child) = node.named_child(i) {
-                    visit(child, source, lines, path, out, depth + 1);
-                }
+            for child in node.children().filter(Node::is_named) {
+                visit(child, source, lines, path, out, depth + 1);
             }
         }
     }
@@ -131,5 +133,63 @@ mod tests {
         assert!(serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok());
         assert!(source.len() <= MAX_BYTES);
         assert_eq!(mapping_locations(&source), BTreeMap::new());
+    }
+
+    #[track_caller]
+    fn assert_lines(source: &str, expected: &[(&str, usize)]) {
+        let lines = mapping_locations(source)
+            .into_iter()
+            .map(|(path, line)| (path.join("."), line))
+            .collect::<BTreeMap<_, _>>();
+        let expected = expected
+            .iter()
+            .map(|&(path, line)| (path.to_owned(), line))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(lines, expected, "{source}");
+    }
+
+    #[test]
+    fn a_comment_after_a_key_is_not_its_value() {
+        assert_lines(
+            "keys:\n  bind: # my keys\n    normal:\n      F6: move-right\n",
+            &[
+                ("keys", 1),
+                ("keys.bind", 2),
+                ("keys.bind.normal", 3),
+                ("keys.bind.normal.F6", 4),
+            ],
+        );
+    }
+
+    #[test]
+    fn comment_lines_above_and_between_keys_leave_every_line_in_place() {
+        assert_lines(
+            "# top\nkeys:\n  # my keys\n\n  # and more\n  bind:\n    a: 1 # one\n    # two\n    b: 2\nlast: 3\n",
+            &[
+                ("keys", 2),
+                ("keys.bind", 6),
+                ("keys.bind.a", 7),
+                ("keys.bind.b", 9),
+                ("last", 10),
+            ],
+        );
+    }
+
+    #[test]
+    fn flow_mappings_anchors_and_empty_values_keep_their_lines() {
+        assert_lines(
+            "a: {b: 1, # one\n  c: {d: 2}}\ne: &anchor # two\n  f: 3\ng:\nh: # three\ni: [{j: 4}]\n",
+            &[
+                ("a", 1),
+                ("a.b", 1),
+                ("a.c", 2),
+                ("a.c.d", 2),
+                ("e", 3),
+                ("e.f", 4),
+                ("g", 5),
+                ("h", 6),
+                ("i", 7),
+            ],
+        );
     }
 }
