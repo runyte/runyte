@@ -1028,6 +1028,10 @@ impl App {
             if !overlay_owns_input {
                 self.action_feedback = None;
             }
+            // Something other than a key has closed the prompt.
+            if self.mode != Mode::Command {
+                self.reason_after_prompt = None;
+            }
         }
         self.last_interaction = Instant::now();
         self.status_error = false;
@@ -1042,7 +1046,20 @@ impl App {
             Ok(())
         } else {
             match input {
-                InputEvent::Key(key) => self.handle_key_stroke(key),
+                InputEvent::Key(key) => {
+                    let asking = self.confirmation_asks_for_itself();
+                    let reported = self.status_revision;
+                    let result = self.handle_key_stroke(key);
+                    // The key has answered the question, and says what came
+                    // of it. The question left nothing on the message line.
+                    if asking
+                        && self.status_revision != reported
+                        && !self.confirmation_asks_for_itself()
+                    {
+                        self.report_input_feedback();
+                    }
+                    result
+                }
                 InputEvent::Text(text) => self.handle_text(&text),
                 InputEvent::ClipboardPaste => {
                     if self.jump.take().is_some() {
@@ -1094,6 +1111,7 @@ impl App {
         if result.is_ok() {
             self.reconcile_tutorial();
         }
+        self.show_reason_after_prompt();
         self.active_action_id = previous_action;
         result
     }

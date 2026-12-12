@@ -4223,7 +4223,7 @@ fn session_strip_host_rejects_clicks_from_frames_with_replaced_identities() {
 }
 
 #[cfg(unix)]
-fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
+pub(super) fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
     WorkspaceRow {
         publication_key: None,
         unread_terminals: None,

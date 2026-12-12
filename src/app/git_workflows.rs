@@ -109,6 +109,9 @@ pub(super) struct GitWorkflowState {
     diff_buffers: HashMap<usize, (PathBuf, DiffScope)>,
     index_buffer: Option<usize>,
     index_open_requests: HashSet<GitRequestId>,
+    /// Refreshes that a command asked for, rather than the filesystem monitor
+    /// or another answer.
+    awaited_refreshes: HashSet<GitRequestId>,
     /// The newest refresh whose successful snapshot should open a commit
     /// message. Commit availability comes from the refreshed index, never the
     /// status cache that happened to exist when the command was entered.
@@ -178,6 +181,7 @@ impl Default for GitWorkflowState {
             diff_buffers: HashMap::new(),
             index_buffer: None,
             index_open_requests: HashSet::new(),
+            awaited_refreshes: HashSet::new(),
             commit_open_request: None,
             commit_messages: HashMap::new(),
             status_entries: Vec::new(),
@@ -420,6 +424,13 @@ impl App {
 
     pub(super) fn request_git(&mut self, operation: GitOperation) -> Option<GitRequestId> {
         self.request_git_for_action(operation, self.active_action_id)
+    }
+
+    /// Reads the repository again for a command, which hears when that fails.
+    fn request_awaited_refresh(&mut self, repository: Repository, spec: RefreshSpec) {
+        if let Some(id) = self.request_git(GitOperation::Refresh { repository, spec }) {
+            self.git_state.awaited_refreshes.insert(id);
+        }
     }
 
     pub(super) fn request_git_for_action(
@@ -1017,11 +1028,10 @@ impl App {
 
     /// Whether the action that sent this request is waiting to hear about it.
     /// Opening or saving a file also reads from Git, but a failure there says
-    /// nothing about the file. A mutation reports to its action by itself.
+    /// nothing about the file.
     fn git_request_answers_its_action(&self, id: GitRequestId, operation: &GitOperation) -> bool {
         match operation {
-            GitOperation::Mutate { .. }
-            | GitOperation::Status { .. }
+            GitOperation::Status { .. }
             | GitOperation::StagedContent { .. }
             | GitOperation::StagedContents { .. } => false,
             GitOperation::Discover { .. } => {
@@ -1033,6 +1043,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|(request, _)| *request == id)
                     || self.git_state.index_open_requests.contains(&id)
+                    || self.git_state.awaited_refreshes.contains(&id)
             }
             _ => true,
         }
@@ -1081,6 +1092,7 @@ impl App {
                     self.git_state.snapshot_stale = true;
                 }
                 let action = self.git_state.action_origins.remove(&id);
+                self.git_state.awaited_refreshes.remove(&id);
                 if matches!(
                     operation,
                     GitOperation::CompareRevisions { .. } | GitOperation::RevisionFile { .. }
@@ -1501,10 +1513,14 @@ impl App {
                 if let Some(repository) = repository {
                     let spec = self.git_refresh_spec(&repository);
                     self.git_state.automatic_discovery_pending = false;
-                    let _ = self.request_git(GitOperation::Refresh {
-                        repository: repository.clone(),
-                        spec: spec.clone(),
-                    });
+                    if origin == DiscoveryOrigin::Explicit {
+                        self.request_awaited_refresh(repository.clone(), spec.clone());
+                    } else {
+                        let _ = self.request_git(GitOperation::Refresh {
+                            repository: repository.clone(),
+                            spec: spec.clone(),
+                        });
+                    }
                     if origin != DiscoveryOrigin::Initial && !unchanged {
                         // Files opened while the project was outside Git never
                         // got a staged base, and switching to one does not ask
@@ -2058,7 +2074,13 @@ impl App {
         if newer_message_edits {
             message.push_str("; newer edits were kept in the commit-message buffer");
         }
-        let updated_echo = self.update_action_feedback(action, &message);
+        // An echo that names no command only tells how far a confirmed change
+        // was. Git's own words still go to the notifications then.
+        let updated_echo = self.update_action_feedback(action, &message)
+            && self
+                .action_feedback
+                .as_ref()
+                .is_some_and(|feedback| !feedback.spelling.is_empty());
         if let Some(summary) = producer_summary
             && (!updated_echo || summary.lines().count() > 1)
         {
@@ -3140,7 +3162,7 @@ impl App {
                 // the spec to notice.
                 let mut spec = self.git_refresh_spec(&repository);
                 spec.stats = true;
-                let _ = self.request_git(GitOperation::Refresh { repository, spec });
+                self.request_awaited_refresh(repository, spec);
             } else {
                 self.refresh_git_status();
             }
@@ -3591,6 +3613,7 @@ impl App {
         let generation = self.native_worktree_removal_generation;
         match service.try_inspect_worktree_teardown(generation, &plan.path) {
             Ok(()) => {
+                self.worktree_removal_action = self.active_action_id;
                 self.pending_native_worktree_review = Some(PendingNativeWorktreeReview {
                     plan,
                     branch,
@@ -3689,6 +3712,7 @@ impl App {
         let generation = self.native_worktree_removal_generation;
         match service.try_prepare_worktree_teardown(generation, &plan.path, reviewed_live) {
             Ok(()) => {
+                self.worktree_removal_action = self.active_action_id;
                 self.native_worktree_teardown = Some(NativeWorktreeTeardown {
                     plan,
                     authorization,
@@ -4013,6 +4037,7 @@ impl App {
                 let origin = authorization
                     .is_none()
                     .then_some((self.active().buffer, self.next_action_id));
+                self.worktree_removal_action = self.active_action_id;
                 self.pending_worktree_removal = Some(PendingWorktreeRemovalCheck {
                     plan,
                     authorization,
@@ -4132,6 +4157,7 @@ impl App {
             self.action_failed("another worktree removal is still in progress");
             return;
         }
+        self.worktree_removal_action = self.active_action_id;
         let root = session.as_ref().map_or_else(
             || {
                 plan.path
@@ -4531,10 +4557,7 @@ impl App {
         };
         let refresh = self.git_refresh_spec(&repository);
         if refresh.log && self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::Refresh {
-                repository,
-                spec: refresh,
-            });
+            self.request_awaited_refresh(repository, refresh);
             return;
         }
         let request = LogRequest::default();
@@ -4622,10 +4645,7 @@ impl App {
         let refresh = self.git_refresh_spec(&repository);
         if self.ports.git_service.is_some() {
             if refresh.stashes {
-                let _ = self.request_git(GitOperation::Refresh {
-                    repository,
-                    spec: refresh,
-                });
+                self.request_awaited_refresh(repository, refresh);
             } else {
                 let _ = self.request_git(GitOperation::Stashes { repository });
             }

@@ -94,8 +94,51 @@ impl App {
         self.session_navigation.health_unknown = true;
     }
 
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     pub fn apply_workspace_event(&mut self, event: WorkspaceEvent) {
+        let action = self.workspace_event_action(&event);
+        self.apply_late_answer(action, |app| app.apply_workspace_answer(event));
+    }
+
+    /// The action that is waiting for this answer of the session service.
+    #[cfg(unix)]
+    fn workspace_event_action(&self, event: &WorkspaceEvent) -> Option<u64> {
+        let removal = match event {
+            WorkspaceEvent::Inspected { .. } => true,
+            WorkspaceEvent::Stopped {
+                generation,
+                selector,
+                selection: None,
+                ..
+            } => self
+                .worktree_teardown
+                .as_ref()
+                .is_some_and(|teardown| teardown.awaits_stop(*generation, selector)),
+            WorkspaceEvent::Forgotten {
+                generation, path, ..
+            } => self
+                .worktree_teardown
+                .as_ref()
+                .is_some_and(|teardown| teardown.awaits_forget(*generation, path)),
+            _ => false,
+        };
+        self.worktree_removal_action.filter(|_| removal)
+    }
+
+    /// The action that is waiting for this answer of the session service.
+    #[cfg(windows)]
+    fn workspace_event_action(&self, event: &WorkspaceEvent) -> Option<u64> {
+        let removal = matches!(
+            event,
+            WorkspaceEvent::WorktreePrepared { .. }
+                | WorkspaceEvent::WorktreeInspected { .. }
+                | WorkspaceEvent::WorktreeFinalized { .. }
+        );
+        self.worktree_removal_action.filter(|_| removal)
+    }
+
+    #[cfg(windows)]
+    fn apply_workspace_answer(&mut self, event: WorkspaceEvent) {
         match event {
             WorkspaceEvent::Refreshed { generation, result }
                 if generation == self.workspace_generation =>
@@ -718,7 +761,7 @@ impl App {
     }
 
     #[cfg(unix)]
-    pub fn apply_workspace_event(&mut self, event: WorkspaceEvent) {
+    fn apply_workspace_answer(&mut self, event: WorkspaceEvent) {
         match event {
             WorkspaceEvent::DirectoryWorktrees { generation, result } => {
                 if generation == self.session_navigation.generation

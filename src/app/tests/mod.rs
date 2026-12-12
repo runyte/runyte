@@ -208,6 +208,7 @@ mod indentation;
 mod jump_word_viewport;
 mod language;
 mod late_answers;
+mod late_changes;
 mod line_endings;
 mod markdown_list_continuation;
 mod markdown_page_memory;

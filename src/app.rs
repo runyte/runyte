@@ -3349,6 +3349,9 @@ pub struct App {
     /// Presentation-only action echo for the last interactive command.
     /// Notifications never replace it; the next interaction does.
     action_feedback: Option<ActionFeedback>,
+    /// Why something did not open while a prompt covered the message line. It
+    /// is shown as the prompt closes, and never later.
+    reason_after_prompt: Option<ActionFeedback>,
     /// The last input was a repeat that would have accepted something, and the
     /// interaction line says so until the next one.
     refused_repeat: bool,
@@ -3463,6 +3466,10 @@ pub struct App {
     worktree_removal_generation: u64,
     #[cfg(windows)]
     native_worktree_removal_generation: u64,
+    /// The action that hears what becomes of the worktree removal in progress.
+    /// Its steps wait for the session service and for Git in turn.
+    #[cfg(any(unix, windows))]
+    worktree_removal_action: Option<u64>,
     git_worktree_start: Option<String>,
     git_worktree_new_branch: Option<String>,
     git_worktree_upstream: Option<String>,
@@ -4219,6 +4226,7 @@ impl App {
             notifications: NotificationCenter::new(notification_limit),
             notifications_refresh_pending: false,
             action_feedback: None,
+            reason_after_prompt: None,
             refused_repeat: false,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
@@ -4289,6 +4297,8 @@ impl App {
             worktree_removal_generation: 0,
             #[cfg(windows)]
             native_worktree_removal_generation: 0,
+            #[cfg(any(unix, windows))]
+            worktree_removal_action: None,
             git_worktree_start: None,
             git_worktree_new_branch: None,
             git_worktree_upstream: None,

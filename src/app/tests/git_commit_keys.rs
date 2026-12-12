@@ -470,3 +470,94 @@ fn a_refresh_that_changes_no_row_leaves_the_git_list_alone() {
     answer_staged(&fixture, &mut app, &operations);
     assert_opened(&app, "the same list");
 }
+
+/// A prompt covers the message line, and closing it clears the line. The
+/// reason waits for that, and gives way to anything newer.
+#[test]
+fn the_message_line_says_why_once_the_prompt_is_closed() {
+    type Close = fn(&mut App);
+    let cases: &[(&str, &str, Close, bool)] = &[
+        (
+            ":ab",
+            "cancelled",
+            |app| key(app, KeyCode::Escape, Modifiers::NONE),
+            true,
+        ),
+        (
+            "/tw",
+            "cancelled search",
+            |app| key(app, KeyCode::Escape, Modifiers::NONE),
+            true,
+        ),
+        (
+            "/tw",
+            "a search",
+            |app| key(app, KeyCode::Enter, Modifiers::NONE),
+            false,
+        ),
+        (
+            ":",
+            "another command",
+            |app| {
+                type_text(app, "open other");
+                key(app, KeyCode::Enter, Modifiers::NONE);
+            },
+            false,
+        ),
+        (
+            ":",
+            "the command again",
+            |app| {
+                type_text(app, "git-commit");
+                key(app, KeyCode::Enter, Modifiers::NONE);
+            },
+            false,
+        ),
+    ];
+    for (typed, case, close, shown) in cases {
+        let (fixture, mut app, operations) = staged();
+        run_command(&mut app, "git-commit");
+        answer_operation(&fixture, &mut app, &operations);
+        type_text(&mut app, typed);
+        answer_staged(&fixture, &mut app, &operations);
+        assert_not_opened(&app, case);
+        let reason = app.status.clone();
+        if typed.len() > 1 {
+            press(&mut app, 'o');
+            assert_eq!(app.mode, Mode::Command, "{case}");
+        }
+        close(&mut app);
+        assert_ne!(app.mode, Mode::Command, "{case}");
+        assert_eq!(
+            app.displayed_status_message() == reason,
+            *shown,
+            "{case}: {}",
+            app.displayed_status_message()
+        );
+        assert_eq!(app.displayed_status_message_is_error(), *shown, "{case}");
+        // It is not kept for later.
+        press(&mut app, 'l');
+        assert_ne!(app.displayed_status_message(), reason, "{case}");
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        press(&mut app, ':');
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_ne!(app.displayed_status_message(), reason, "{case}");
+    }
+}
+
+/// Something other than a key can close the prompt. The line is free then, and
+/// the reason is not kept for the next key.
+#[test]
+fn the_reason_does_not_outlive_a_prompt_closed_without_a_key() {
+    let (fixture, mut app, operations) = staged();
+    run_command(&mut app, "git-commit");
+    answer_operation(&fixture, &mut app, &operations);
+    type_text(&mut app, ":ab");
+    answer_staged(&fixture, &mut app, &operations);
+    let reason = app.status.clone();
+    app.finish_prompt();
+    assert_ne!(app.mode, Mode::Command);
+    assert_eq!(app.displayed_status_message(), reason);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert!(app.displayed_status_message().starts_with("Esc ("));
+}
