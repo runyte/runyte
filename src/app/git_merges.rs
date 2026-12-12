@@ -64,6 +64,15 @@ impl RequestOrigin {
             && self.tree_focused == app.directory_tree.focused
     }
 
+    /// Whether the pointer or something else has left the view, when no key
+    /// could. A list of changed files may have been refreshed under the cursor,
+    /// which is not the same.
+    fn left_without_keys(&self, app: &App) -> bool {
+        !self.same_view(app)
+            || self.revision == app.active_buffer().revision()
+                && self.selection != app.active().selection
+    }
+
     /// Whether there has been no input since the request.
     fn is_latest_input(&self, app: &App) -> bool {
         self.action.is_some_and(|id| app.is_latest_action(id))
@@ -83,6 +92,14 @@ pub(super) enum ReviewIntent {
     Resolution,
     Continue,
     Abort,
+}
+
+impl ReviewIntent {
+    /// Whether the review is about the repository and not about what the view
+    /// it was asked for from shows.
+    fn ends_merge(self) -> bool {
+        matches!(self, Self::Continue | Self::Abort)
+    }
 }
 
 pub(super) enum ReviewPlan {
@@ -260,7 +277,7 @@ impl App {
             .is_some_and(|(id, _)| Some(*id) == request)
         {
             let (_, origin) = self.merge_ui.commit_preflight.take().unwrap();
-            if self.left_commit_view(&origin) {
+            if self.left_view(&origin) {
                 self.report_unopened_commit(&origin, COMMIT_VIEW_CHANGED);
                 return;
             }
@@ -368,6 +385,8 @@ impl App {
             || self.change_register_prefix.is_some()
             || !origin.is_latest_input(self)
                 && (self.command_mode.is_some()
+                    // Its name is gone when the buffer type changed since.
+                    || self.submode_return.is_some()
                     || self.entered_mode() != origin.mode
                     || self.accepts_text_input())
     }
@@ -380,12 +399,11 @@ impl App {
         );
     }
 
-    /// Whether the person has left the place they asked for a commit from.
-    /// Without input since, a list of changed files may have been refreshed
-    /// under the cursor, which is not the same.
-    fn left_commit_view(&self, origin: &RequestOrigin) -> bool {
+    /// Whether the person has left the place they asked for a commit from, or
+    /// for the end of a merge.
+    fn left_view(&self, origin: &RequestOrigin) -> bool {
         if origin.is_latest_input(self) {
-            !origin.same_view(self)
+            origin.left_without_keys(self)
         } else {
             !origin.matches(self)
         }
@@ -393,7 +411,7 @@ impl App {
 
     /// Why a commit message asked for at `origin` must not open now.
     pub(super) fn commit_message_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
-        if self.left_commit_view(origin) {
+        if self.left_view(origin) {
             Some(COMMIT_VIEW_CHANGED)
         } else if self.answer_would_take_keys(origin) {
             Some("the commit message did not open while keys went elsewhere; ask for it again")
@@ -601,7 +619,12 @@ impl App {
             plan.invalidate();
             return;
         };
-        let refusal = if !pending.origin.matches(self) {
+        let left = if pending.intent.ends_merge() {
+            self.left_view(&pending.origin)
+        } else {
+            !pending.origin.matches(self)
+        };
+        let refusal = if left {
             Some("the originating view changed before the review was ready; ask for it again")
         } else if !pending.guard.is_valid() || !plan.valid() {
             Some("a file changed before the review was ready; ask for it again")
@@ -945,11 +968,16 @@ impl App {
         let Some(review) = self.merge_ui.review.as_ref() else {
             return;
         };
-        if review
-            .origin
-            .as_ref()
-            .is_none_or(|origin| !origin.matches(self))
-        {
+        let ends_merge =
+            matches!(&review.plan, ReviewPlan::Completion(_, intent) if intent.ends_merge());
+        // The keys since have gone to the review.
+        if review.origin.as_ref().is_none_or(|origin| {
+            if ends_merge {
+                origin.left_without_keys(self)
+            } else {
+                !origin.matches(self)
+            }
+        }) {
             self.dismiss_merge_review();
             self.action_failed("the originating view changed; review again");
             return;

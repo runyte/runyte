@@ -6290,6 +6290,10 @@ impl App {
             .collect::<Vec<_>>();
 
         let text = self.rebuild_git_status_rows();
+        // What was asked for from this list keeps its place in the same one.
+        if self.buffers[buffer].to_string() == text {
+            return;
+        }
         self.buffers[buffer].replace_virtual_text(&text);
 
         let rows = self.buffers[buffer].len_lines();

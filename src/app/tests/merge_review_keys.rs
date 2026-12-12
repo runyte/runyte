@@ -38,7 +38,13 @@ pub(super) fn configure(app: &mut App, source: &str) {
 }
 
 fn asked(app: &App, operations: &Receiver<GitOperation>) -> (GitRequestId, GitOperation) {
-    let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+    let operation = loop {
+        let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        // A rewritten list also reads the conflicts again.
+        if !matches!(operation, GitOperation::Conflicts { .. }) {
+            break operation;
+        }
+    };
     let id = match &operation {
         GitOperation::ConflictSides { .. } => app.merge_ui.details_request,
         _ => app.merge_ui.pending.as_ref().map(|pending| pending.id),
@@ -567,6 +573,94 @@ fn a_review_opens_when_only_the_buffer_type_changed() {
     let valid = answer(&fixture, &mut app, request);
     assert!(app.merge_ui.review.is_some(), "{:?}", app.status);
     assert!(valid());
+}
+
+/// A command that is half typed stays so when the buffer type changes under
+/// it, although its mode is gone.
+#[test]
+fn a_review_does_not_open_in_a_submode_whose_buffer_type_changed() {
+    const PENDING: &str = "{modes: {waiting: {inherits: git-conflict-file, leave-on-failure: true}}, keys: {bind: {git-conflict-file: {F9: {action: mode-enter, arg: waiting}}}}}";
+    for (case, config, pending) in [
+        ("submode", PENDING, KeyCode::Function(9)),
+        ("operator", "keys: {preset: vim}", KeyCode::Char('d')),
+    ] {
+        let fixture = MergeFixture::new(true, true);
+        let (mut app, operations) = fixture.app();
+        fixture.enter_conflicted_merge(&mut app);
+        app.open_file(fixture.0.join("file")).unwrap();
+        MergeFixture::drain_background(&operations);
+        configure(&mut app, config);
+        fixture.git(&["add", "file"]);
+        run_command(&mut app, "git-merge-abort");
+        let request = asked(&app, &operations);
+        key(&mut app, pending, Modifiers::NONE);
+        assert!(app.submode_return.is_some(), "{case}");
+        let resolved = fixture.provider().conflicts(&fixture.repository()).unwrap();
+        app.show_git_conflicts(resolved, false);
+        let valid = answer(&fixture, &mut app, request);
+        assert_not_opened(&app, valid(), case);
+    }
+}
+
+/// Git rewrites the list of changed files while it prepares the review and
+/// while the review is open. Nobody has moved on then.
+#[test]
+fn a_merge_can_be_finished_from_a_list_that_is_refreshed_meanwhile() {
+    for command in ["git-commit", "git-merge-continue", "git-merge-abort"] {
+        let (fixture, mut app, operations) = merging();
+        let repository = fixture.repository();
+        app.git
+            .apply_status(fixture.provider().status(&repository).unwrap());
+        app.execute_command("git-status").unwrap();
+        while operations.try_recv().is_ok() {}
+        let write = |file: &str| fs::write(fixture.0.join(file), "new\n").unwrap();
+        let refresh = |app: &mut App| {
+            let before = app.active_buffer().revision();
+            app.apply_git_service_event(GitServiceEvent::Completed {
+                id: GitRequestId::from_raw(9_999),
+                operation: GitOperation::Status {
+                    repository: repository.clone(),
+                },
+                result: Box::new(Ok(GitResponse::Status(
+                    fixture.provider().status(&repository).unwrap(),
+                ))),
+                state: GitServiceState::Completed,
+                coalesced: false,
+            });
+            assert_ne!(app.active_buffer().revision(), before);
+        };
+        run_command(&mut app, command);
+        if command == "git-commit" {
+            write("a1");
+            refresh(&mut app);
+            answer_preflight(&fixture, &mut app, &operations);
+        }
+        let request = asked(&app, &operations);
+        write("a2");
+        refresh(&mut app);
+        // The plan already knows this file. The list hears of it later.
+        write("a3");
+        let valid = answer(&fixture, &mut app, request);
+        assert!(app.merge_ui.review.is_some(), "{command}: {:?}", app.status);
+        refresh(&mut app);
+        assert!(valid());
+        press(&mut app, 'a');
+        if command == "git-merge-abort" {
+            assert!(
+                operations
+                    .try_iter()
+                    .any(|operation| matches!(operation, GitOperation::Mutate { .. })),
+                "{:?}",
+                app.status
+            );
+        } else {
+            assert!(
+                app.active_buffer().is_commit_message(),
+                "{command}: {:?}",
+                app.status
+            );
+        }
+    }
 }
 
 /// Typing starts with a key after the request. Without one, a mode that types
