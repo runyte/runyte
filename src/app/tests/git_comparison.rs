@@ -243,7 +243,7 @@ fn committed_comparison_count_ranges_exclude_paths_labels_and_metadata() {
     };
     comparison.files[7].right_mode = "100755".into();
     let repository = crate::git::Repository::new(&fixture.0);
-    app.show_revision_comparison(repository.clone(), comparison.clone());
+    app.show_revision_comparison(repository.clone(), comparison.clone(), true);
     for width in [160, 42, 160] {
         assert_count_runs(
             &mut app,
@@ -257,7 +257,7 @@ fn committed_comparison_count_ranges_exclude_paths_labels_and_metadata() {
         );
     }
     comparison.files.clear();
-    app.show_revision_comparison(repository, comparison);
+    app.show_revision_comparison(repository, comparison, true);
     assert_count_runs(&mut app, 120, &[(1, "+0", "-0")]);
     assert!(
         app.active_buffer()
@@ -432,8 +432,8 @@ fn committed_comparison_async_results_preserve_foreground_ownership() {
     assert_eq!(app.active_buffer().offset_to_row(app.active().head()), 5);
 }
 
-/// The result is refused when the selection changes after the request, so the
-/// Vim preset's Visual must not collapse one that `:git-compare` was run over.
+/// Running a command from the Vim preset's Visual leaves that mode, which is not
+/// the person moving on.
 #[test]
 fn committed_comparison_run_from_visual_still_opens() {
     let fixture = Fixture::new();

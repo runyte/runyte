@@ -554,6 +554,11 @@ works. A long one replaces the status line with what it is doing, how long it
 has taken, and a spinner. `:git-cancel` stops it. Cancelling doesn't undo
 anything, so Runyte checks the repository right after.
 
+If you start something else before Git answers, such as a prompt, the finder
+or another file, the page you asked for doesn't open over it. A message says
+so, and you can ask for the page again. Moving the cursor doesn't stop a page,
+except in a mode that types text, such as Insert.
+
 Git never asks for anything. Network operations give up after two minutes,
 and a login that needs a password fails with a message instead of waiting
 behind a prompt you can't see. `ssh` runs in batch mode unless you set

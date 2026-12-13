@@ -2297,6 +2297,13 @@ fn valid_current_line_blame_submits_the_live_buffer_and_exact_line() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The page that Git answers with was asked for from where the person is.
+fn awaited_page(app: &App) -> RequestedGitViews {
+    let mut views = RequestedGitViews::default();
+    views.page = Some(app.request_origin());
+    views
+}
+
 #[test]
 fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
     let root = temporary("git-branch-result-projection");
@@ -2308,6 +2315,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
         repository: repository.clone(),
     };
 
+    let views = awaited_page(&app);
     app.apply_git_response(
         operation(),
         GitResponse::Branches(crate::git::BranchList {
@@ -2315,7 +2323,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
@@ -2334,7 +2342,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
     app.active_mut().scroll_row = 20;
     app.active_mut().scroll_wrap = 3;
     app.active_mut().scroll_col = 7;
-    app.mode = Mode::Insert;
+    let views = awaited_page(&app);
     app.apply_git_response(
         operation(),
         GitResponse::Branches(crate::git::BranchList {
@@ -2342,7 +2350,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
@@ -7754,6 +7762,7 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
         if cascaded {
             topic.checkouts.push(checkout.clone());
         }
+        let views = awaited_page(&app);
         app.apply_git_response(
             GitOperation::Branches {
                 repository: repository.clone(),
@@ -7763,7 +7772,7 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
                 remote: Vec::new(),
             }),
             (None, GitServiceState::Completed),
-            RequestedGitViews::default(),
+            views,
             None,
             None,
         );
@@ -8224,6 +8233,7 @@ fn one_snapshot_refreshes_the_branch_list_the_index_and_an_open_file_diff() {
     app.git.attach(Some(repository.clone()));
     app.open_file(path.clone()).unwrap();
 
+    let views = awaited_page(&app);
     app.apply_git_response(
         GitOperation::Branches {
             repository: repository.clone(),
@@ -8233,7 +8243,7 @@ fn one_snapshot_refreshes_the_branch_list_the_index_and_an_open_file_diff() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
