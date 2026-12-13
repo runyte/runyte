@@ -399,14 +399,13 @@ looks in the mode that one `inherits`, and so on up the chain. It runs the
 first binding it finds. There is no separate global table on top. Writing a
 table for a mode name declares that mode, even if the table is empty.
 
-Both presets have four shared tables meant for your own keys:
+The Runyte preset has three shared tables meant for your own keys:
 
 | Table | Reaches |
 | --- | --- |
 | `common` | Every editing mode and every buffer type, Insert and Replace included. An action here must make sense in all of them. |
 | `modal-keys` | Normal and Select in every buffer type except the Git merge review pages. Use it for keys that should work wherever you are not typing. |
 | `insert-keys` | Insert and Replace, terminal input included. |
-| `git-browser-keys` | Normal and Select in [the Git lists](#keys-for-all-the-git-lists). |
 
 ```yaml
 keys:
@@ -418,6 +417,9 @@ keys:
     insert-keys:
       Alt-Left: move-left
 ```
+
+`git-browser-keys` is one more, in both presets, for
+[the Git lists](#keys-for-all-the-git-lists).
 
 They are ordinary modes. A child can override or remove their keys, and a mode
 you declare gets their keys only if it inherits from them. Use a narrower
@@ -552,12 +554,14 @@ nothing else of Normal. So with the Vim preset:
   you bind it in `git-log-select` too.
 - An `Enter` in `git-browser-keys` also works in Visual, where the Git lists have
   none of their own.
-- `V` and `Ctrl-v` enter modes that all buffer types share. They have no keys
-  for one buffer type, and not these either.
+- A shared key also replaces Visual's own key of that name, such as `y` or `d`.
+- `V` and `Ctrl-v` enter `visual-line` and `visual-block`, which all buffer types
+  share, so they have neither the keys of one list nor the shared ones.
 
 If your configuration sets `inherits` for one of these modes, as a complete
 keymap from an earlier version does, that mode gets the shared keys only if it
-still inherits `git-browser-keys`.
+inherits `git-browser-keys`. In the Vim preset, a mode for Visual has to inherit
+`git-browser-visual` instead.
 
 #### Keys while you type in a terminal
 
@@ -2056,7 +2060,6 @@ To find a key you use in text, look in these tables under `keys.bind`:
 | `modal-keys` | Normal and Select, in text and almost everywhere else |
 | `insert-keys` | Insert and Replace, and typing in a terminal |
 | `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal-keys` |
-| `git-browser-keys` | Nothing yet. It is for [your keys in all the Git lists](#keys-for-all-the-git-lists). |
 | `list` | The buffer list and the other result lists |
 
 As with the Vim preset, use it as a reference and write only your changes.

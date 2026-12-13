@@ -54,7 +54,7 @@ impl Directory {
     }
 
     #[track_caller]
-    pub(super) fn clean(&self) -> std::sync::Arc<Keymap> {
+    fn clean(&self) -> std::sync::Arc<Keymap> {
         let (keymap, errors) = self.compiled();
         assert!(errors.is_empty(), "{errors:?}");
         keymap
@@ -62,7 +62,7 @@ impl Directory {
 }
 
 /// What a key runs in a mode, by the name of its first action.
-fn runs(keymap: &Keymap, mode: &str, keys: &str) -> Option<String> {
+pub(super) fn runs(keymap: &Keymap, mode: &str, keys: &str) -> Option<String> {
     let graph = keymap.mode_graph().unwrap();
     let id = graph.id(mode).unwrap_or_else(|| panic!("no mode {mode}"));
     match keymap.lookup_named(id, &KeySequence::parse(keys).unwrap()) {

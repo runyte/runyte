@@ -265,7 +265,7 @@ pub(super) fn reply(fixture: &MergeFixture, app: &mut App, operations: &Receiver
 }
 
 /// Leaves out what opening a page reads in the background.
-pub(super) fn settle(app: &mut App, operations: &Receiver<GitOperation>) {
+fn settle(app: &mut App, operations: &Receiver<GitOperation>) {
     while operations.try_recv().is_ok() {}
     app.git_state.action_origins_mut().clear();
 }

@@ -551,61 +551,47 @@ fn the_preset_example_loads_from_its_file() {
 
 #[test]
 fn the_git_list_example_does_what_the_text_says() {
-    let source = block_after("#### Keys for all the Git lists", 0);
-    let runs = |app: &App, mode: &str, key: &str| {
-        let id = app.keymap.mode_graph().unwrap().id(mode).unwrap();
-        match app
-            .keymap
-            .lookup_named(id, &KeySequence::parse(key).unwrap())
-        {
-            crate::keymap::Lookup::Exact(binding) => Some(binding.target.name()),
-            _ => None,
-        }
-    };
+    use super::own_presets::runs;
+    const LISTS: [&str; 9] = [
+        "git-status",
+        "git-branches",
+        "git-worktrees",
+        "git-log",
+        "git-network",
+        "git-blame",
+        "git-stash",
+        "git-comparison",
+        "git-conflicts",
+    ];
+    let example = block_after("#### Keys for all the Git lists", 0);
     for (preset, log_select) in [("runyte", "git-log-next-page"), ("vim", "move-down")] {
-        let source = source.replacen("keys:\n", &format!("keys:\n  preset: {preset}\n"), 1);
-        assert_eq!(compile(&source), [""; 0]);
-        let app = app_with(&source, LINES);
-        for list in [
-            "git-status",
-            "git-branches",
-            "git-worktrees",
-            "git-network",
-            "git-blame",
-            "git-stash",
-            "git-comparison",
-            "git-conflicts",
-        ] {
-            for mode in [list.to_owned(), format!("{list}-select")] {
-                assert_eq!(runs(&app, &mode, "Alt-j"), Some("move-down"), "{mode}");
-                assert_eq!(runs(&app, &mode, "Alt-k"), Some("move-up"), "{mode}");
+        let source = example.replacen("keys:\n", &format!("keys:\n  preset: {preset}\n"), 1);
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(&source).unwrap(),
+            crate::keymap::default_keymap(),
+        );
+        assert_eq!(compiled.errors, [""; 0]);
+        let runs = |mode: &str, key: &str| runs(&compiled.keymap, mode, key);
+        for list in LISTS {
+            let select = format!("{list}-select");
+            let (normal_j, select_j) = match list {
+                "git-log" => ("git-log-next-page", log_select),
+                _ => ("move-down", "move-down"),
+            };
+            assert_eq!(runs(list, "Alt-j").as_deref(), Some(normal_j), "{list}");
+            assert_eq!(runs(&select, "Alt-j").as_deref(), Some(select_j), "{list}");
+            for mode in [list, &select] {
+                assert_eq!(runs(mode, "Alt-k").as_deref(), Some("move-up"), "{mode}");
             }
-        }
-        assert_eq!(runs(&app, "git-log", "Alt-j"), Some("git-log-next-page"));
-        assert_eq!(runs(&app, "git-log-select", "Alt-j"), Some(log_select));
-        assert_eq!(runs(&app, "git-log", "Alt-k"), Some("move-up"));
-
-        // The stash list is the one without an Enter, and in the Vim preset
-        // so is Visual in all of them.
-        let graph = app.keymap.mode_graph().unwrap();
-        let without = graph
-            .modes()
-            .map(|(_, mode)| mode.name())
-            .filter(|name| {
-                name.starts_with("git-")
-                    && !name.starts_with("git-browser")
-                    && !name.contains("-conflict-")
-                    && !name.contains("-merge-")
-                    && !name.contains("-revision-")
-                    && (preset == "runyte" || !name.ends_with("-select"))
-                    && runs(&app, name, "Enter").is_none()
-            })
-            .collect::<Vec<_>>();
-        if preset == "runyte" {
-            assert_eq!(without, ["git-stash", "git-stash-select"]);
-        } else {
-            assert_eq!(without, ["git-stash"]);
-            assert_eq!(runs(&app, "git-log-select", "Enter"), None);
+            // Only the stash list has no Enter, and in the Vim preset Visual
+            // has none in any of them.
+            let enter = list != "git-stash";
+            assert_eq!(runs(list, "Enter").is_some(), enter, "{preset} {list}");
+            assert_eq!(
+                runs(&select, "Enter").is_some(),
+                enter && preset == "runyte",
+                "{preset} {select}"
+            );
         }
     }
 }
