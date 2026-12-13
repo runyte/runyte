@@ -266,7 +266,7 @@ modes:
   child: {inherits: parent}
   disabled: {inherits: parent, after-each: null}
 keys:
-  defaults: false
+  preset: null
   bind:
     normal:
       F5: open-command-palette
@@ -567,7 +567,7 @@ modes:
 buffer-types:
   text: {normal: quiet, insert: insert}
 keys:
-  defaults: false
+  preset: null
   bind:
     quiet:
       F5: open-command-palette

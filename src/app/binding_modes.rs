@@ -1164,7 +1164,7 @@ keys:
         assert_ne!(previous, app.current_binding_mode());
         assert_eq!(app.binding_mode_name().as_deref(), Some("second"));
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F5: open-command-palette}\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F5: open-command-palette}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -1175,7 +1175,7 @@ keys:
     #[test]
     fn missing_roles_reject_bindings_and_refuse_direct_entry_before_editing() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
         ).unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
@@ -1308,7 +1308,7 @@ keys:
         app.enter_named_binding_mode("insert");
         assert_eq!(app.mode, Mode::Insert);
         let config: Config =
-            serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {defaults: false, bind: {normal: {F5: open-command-palette}}}").unwrap();
+            serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {preset: null, bind: {normal: {F5: open-command-palette}}}").unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),

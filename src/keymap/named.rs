@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
+            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null, bind: {normal: {':': open-command-palette}}}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1472,7 +1472,7 @@ keys:
             program::{Condition, Program},
         };
         let result = compile(
-            "modes:\n  extra: {}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    extra: {F7: yank}\n",
+            "modes:\n  extra: {}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n    extra: {F7: yank}\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -1635,7 +1635,7 @@ keys:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n",
+            "buffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(

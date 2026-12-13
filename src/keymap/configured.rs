@@ -33,7 +33,7 @@ struct Rebind {
 
 #[derive(Clone, Debug, Default)]
 struct Parsed {
-    /// `keys.defaults: false`: the built-in global bindings `bind` could
+    /// `keys.preset: null`: the built-in global bindings `bind` could
     /// recreate are left out, so `bind` is the whole of them.
     standalone: bool,
     leader: Option<(String, KeyStroke)>,
@@ -415,10 +415,14 @@ impl Settled {
     /// Reports the candidate this one replaces: first what was left out and
     /// which preset is in use, then the errors of both.
     fn after(mut self, left_out: &str, reasons: Vec<String>, errors: Vec<String>) -> Self {
-        let preset = self.preset;
+        let used = if self.compiled.keymap.defaults_disabled {
+            "the rest of your keys kept".to_owned()
+        } else {
+            format!("{} preset restored", self.preset)
+        };
         let mut first = reasons
             .into_iter()
-            .map(|reason| format!("{left_out} rejected; {preset} preset restored: {reason}"))
+            .map(|reason| format!("{left_out} rejected; {used}: {reason}"))
             .collect();
         self.report(&mut first, errors);
         self
@@ -801,7 +805,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     // after the final leader is known.
     let input_policy = super::ui::compile(section.get("ui"), built_in.leader(), &mut Vec::new());
     let defer_policy = input_policy.input_policy_configured();
-    // Reported only if the defaults do stay out: a rejected `defaults: false`
+    // Reported only if the defaults do stay out: a rejected `preset: null`
     // compiles again with these rebinds applied.
     let ignored_rebinds = if parsed.standalone {
         parsed
@@ -809,7 +813,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             .drain(..)
             .map(|rule| {
                 format!(
-                    "rebind {:?} ignored: keys.defaults is false, so there is no built-in binding to move",
+                    "rebind {:?} ignored: keys.preset is null, so there is no built-in binding to move",
                     rule.source
                 )
             })
@@ -1040,12 +1044,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // A keymap that cannot be left would lock someone out of the editor
         // they need to repair it, so the built-in bindings stay underneath.
         let mut overlay = section.as_mapping().cloned().unwrap_or_default();
-        overlay.remove("defaults");
+        overlay.remove("preset");
         let mut compiled = compile_checked(&Value::Mapping(overlay), built_in, flow);
         // What went wrong without the defaults often explains what is
         // missing, as when the entry meant to reach the palette was rejected.
         let mut reported = vec![format!(
-            "defaults: false rejected: bind has no {missing}; the built-in bindings were kept"
+            "preset: null rejected: bind has no {missing}; the built-in bindings were kept"
         )];
         reported.extend(
             errors
@@ -1140,18 +1144,30 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
             Some(_) => Err(format!("keys section rejected: {name} must be a string")),
         }
     };
-    match string("preset") {
-        Ok(None) => {}
-        Ok(Some(name)) if super::presets::NAMES.contains(&name.as_str()) => {}
-        Ok(Some(name)) => {
-            errors.push(format!(
-                "keys.preset: unknown embedded preset {name:?}; using runyte"
-            ));
+    // An explicit null starts without a preset. A missing key is the Runyte
+    // preset, so the two must not be confused.
+    let standalone = match mapping.get(Value::String("preset".to_owned())) {
+        None => false,
+        Some(Value::Null) => true,
+        Some(Value::String(name)) => {
+            if !super::presets::NAMES.contains(&name.as_str()) {
+                errors.push(format!(
+                    "keys.preset: unknown embedded preset {name:?}; using runyte"
+                ));
+            }
+            false
         }
-        Err(error) => {
-            errors.push(error);
+        Some(_) => {
+            errors
+                .push("keys section rejected: preset must be the name of a preset or null".into());
             return None;
         }
+    };
+    if mapping.contains_key(Value::String("defaults".to_owned())) {
+        errors.push(
+            "keys.defaults was removed and is ignored; use keys.preset: null to start without a preset"
+                .into(),
+        );
     }
     let leader_source = match string("leader") {
         Ok(value) => value,
@@ -1206,15 +1222,10 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
         return None;
     }
 
-    let mut parsed = Parsed::default();
-    match mapping.get(Value::String("defaults".to_owned())) {
-        None | Some(Value::Bool(true)) => {}
-        Some(Value::Bool(false)) => parsed.standalone = true,
-        Some(_) => {
-            errors.push("keys section rejected: defaults must be true or false".to_owned());
-            return None;
-        }
-    }
+    let mut parsed = Parsed {
+        standalone,
+        ..Parsed::default()
+    };
     if let Some(source) = leader_source {
         match parse_named_prefix("leader", &source, false) {
             Ok(key) => parsed.leader = Some((source, key)),
@@ -1608,9 +1619,9 @@ mod tests {
 
     /// The smallest standalone keymap the editor accepts: a way to the
     /// command palette and a way back to Normal mode.
-    const WAY_OUT: &str = "defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
+    const WAY_OUT: &str = "preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
 
-    /// Whether `keys.defaults: false` took effect without complaint.
+    /// Whether `keys.preset: null` took effect without complaint.
     fn standalone(compiled: &CompiledKeymap) -> bool {
         compiled.errors.is_empty() && exact(compiled, Mode::Normal, "w").is_none()
     }
@@ -1673,14 +1684,14 @@ mod tests {
     #[test]
     fn without_defaults_a_keymap_that_cannot_be_left_keeps_the_defaults() {
         let value: Value =
-            serde_yaml::from_str("defaults: false\nbind:\n  normal:\n    x: move-left\n").unwrap();
+            serde_yaml::from_str("preset: null\nbind:\n  normal:\n    x: move-left\n").unwrap();
         let compiled = compile(&value, default_keymap());
 
         // `Ctrl-\\` still leaves the other modes, so only the palette is missing.
         assert_eq!(
             compiled.errors,
             [
-                "defaults: false rejected: bind has no open-command-palette in normal; the built-in bindings were kept"
+                "preset: null rejected: bind has no open-command-palette in normal; the built-in bindings were kept"
             ]
         );
         assert_eq!(
@@ -1699,7 +1710,7 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [
-                "defaults: false rejected: bind has no mode-enter normal in insert; the built-in bindings were kept"
+                "preset: null rejected: bind has no mode-enter normal in insert; the built-in bindings were kept"
             ]
         );
     }
@@ -1751,9 +1762,8 @@ mod tests {
         value["bind"]["normal"] = serde_yaml::from_str("{ x: open-command-palette }").unwrap();
         let compiled = compile(&value, default_keymap());
         assert!(
-            compiled.errors[0].starts_with(
-                "defaults: false rejected: bind has no open-command-palette in normal"
-            ),
+            compiled.errors[0]
+                .starts_with("preset: null rejected: bind has no open-command-palette in normal"),
             "{:?}",
             compiled.errors
         );
@@ -2245,7 +2255,7 @@ mod tests {
     /// only specialized buffer types use `modal-keys`.
     const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
          modes: {plain: {display-name: PLAIN}, plain-insert: {unbound-keys: pass-to-buffer}}\n\
-         keys:\n  defaults: false\n  bind:\n    \
+         keys:\n  preset: null\n  bind:\n    \
          plain: {':': open-command-palette, i: {action: mode-enter, arg: insert}}\n    \
          plain-insert: {Esc: {action: mode-enter, arg: normal}}\n";
 
@@ -2539,24 +2549,91 @@ mod tests {
     }
 
     #[test]
-    fn without_defaults_rebind_is_ignored_and_defaults_must_be_a_boolean() {
+    fn without_defaults_rebind_is_ignored() {
         let value: Value =
             serde_yaml::from_str(&format!("{WAY_OUT}rebind:\n  Space g: Leader G\n")).unwrap();
         let compiled = compile(&value, default_keymap());
         assert_eq!(
             compiled.errors,
             [
-                "rebind \"Space g\" ignored: keys.defaults is false, so there is no built-in binding to move"
+                "rebind \"Space g\" ignored: keys.preset is null, so there is no built-in binding to move"
             ]
         );
+    }
 
-        let value: Value = serde_yaml::from_str("defaults: maybe\n").unwrap();
-        let compiled = compile(&value, default_keymap());
-        assert_eq!(
-            compiled.errors,
-            ["keys section rejected: defaults must be true or false"]
+    #[test]
+    fn only_an_explicit_null_starts_without_a_preset() {
+        let unnamed = WAY_OUT.replace("preset: null\n", "");
+        for (preset, starts_empty) in [
+            ("", false),
+            ("preset: runyte\n", false),
+            ("preset: null\n", true),
+            ("preset: ~\n", true),
+            ("preset:\n", true),
+        ] {
+            let value: Value = serde_yaml::from_str(&format!("{preset}{unnamed}")).unwrap();
+            let compiled = compile(&value, default_keymap());
+            assert!(
+                compiled.errors.is_empty(),
+                "{preset:?}: {:?}",
+                compiled.errors
+            );
+            assert_eq!(standalone(&compiled), starts_empty, "{preset:?}");
+        }
+
+        // Quoted, it is a name, and no preset has it.
+        for (preset, error) in [
+            (
+                "'null'",
+                "keys.preset: unknown embedded preset \"null\"; using runyte",
+            ),
+            (
+                "false",
+                "keys section rejected: preset must be the name of a preset or null",
+            ),
+        ] {
+            let value: Value = serde_yaml::from_str(&format!("preset: {preset}\n")).unwrap();
+            let compiled = compile(&value, default_keymap());
+            assert_eq!(compiled.errors, [error]);
+            assert!(exact(&compiled, Mode::Normal, "w").is_some());
+        }
+    }
+
+    #[test]
+    fn a_rejected_mode_graph_without_a_preset_brings_none_back() {
+        let source = format!(
+            "modes: {{mine: {{inherits: missing}}}}\nkeys:\n  {}",
+            WAY_OUT.replace('\n', "\n  ")
         );
-        assert!(exact(&compiled, Mode::Normal, "w").is_some());
+        let config: crate::config::Config = serde_yaml::from_str(&source).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].starts_with("mode graph rejected; the rest of your keys kept: "),
+            "{:?}",
+            compiled.errors
+        );
+        assert!(exact(&compiled, Mode::Normal, ":").is_some());
+        assert!(exact(&compiled, Mode::Normal, "w").is_none());
+    }
+
+    #[test]
+    fn the_removed_defaults_switch_is_reported_and_changes_nothing_else() {
+        for defaults in ["false", "true"] {
+            let value: Value = serde_yaml::from_str(&format!(
+                "defaults: {defaults}\nbind: {{normal: {{F6: yank}}}}\n"
+            ))
+            .unwrap();
+            let compiled = compile(&value, default_keymap());
+            assert_eq!(
+                compiled.errors,
+                [
+                    "keys.defaults was removed and is ignored; use keys.preset: null to start without a preset"
+                ]
+            );
+            assert!(exact(&compiled, Mode::Normal, "w").is_some());
+            assert!(exact(&compiled, Mode::Normal, "F6").is_some());
+        }
     }
 
     #[test]

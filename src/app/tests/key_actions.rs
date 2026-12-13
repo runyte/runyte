@@ -127,7 +127,7 @@ fn without_defaults_a_terminal_can_still_be_left() {
     let root = super::language::temporary("standalone-terminal-escape");
     std::fs::create_dir_all(&root).unwrap();
     let mut app = configured(
-        "defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+        "preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
     );
     assert!(!app.status_error, "{}", app.status);
     app.open_terminal_at(Some("/bin/cat".to_owned()), root.clone());

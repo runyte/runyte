@@ -346,10 +346,9 @@ fn describe_mode_keeps_accepted_sources_when_config_reloads_without_the_keymap()
 
 #[test]
 fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
-    let config: Config = serde_yaml::from_str(
-        "keys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
-    )
-    .unwrap();
+    let config: Config =
+        serde_yaml::from_str("keys: {preset: null, bind: {normal: {':': open-command-palette}}}")
+            .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.open_help();
     inspect(&mut app, &['j']);

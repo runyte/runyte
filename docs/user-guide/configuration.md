@@ -381,7 +381,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte` | `runyte`, `vim` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
+| `keys.preset` | `runyte` | `runyte`, `vim`, `null` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](custom-key-bindings.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |
@@ -517,8 +517,8 @@ own](configuration.md#themes-and-key-bindings-in-their-own-files) beside it:
 | File | What it holds |
 | --- | --- |
 | `themes.d/<name>.yaml` | Each theme that is not exactly a built-in one. Built-in themes are not written. |
-| `keybinds.d/00-prefixes.yaml` | `leader`, `window`, `rebind`, and `defaults`, when any are set. |
-| `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.defaults: false`, only the explicit bindings. |
+| `keybinds.d/00-prefixes.yaml` | `preset`, `leader`, `window` and `rebind`, when any are set. |
+| `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.preset: null`, only the explicit bindings. |
 
 The built-in keys appear as comments, so they keep following Runyte's
 defaults. To change one, uncomment it. In a mode file with no keys of your own

@@ -7,7 +7,7 @@ modes:
   kak-normal: {motions: select, display-name: NORMAL}
   kak-insert: {unbound-keys: pass-to-buffer, display-name: INSERT}
 keys:
-  defaults: false
+  preset: null
   bind:
     kak-normal:
       ":": open-command-palette

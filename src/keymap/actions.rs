@@ -390,7 +390,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         }
 }
 
-/// Whether `keys.defaults: false` leaves `binding` out in `mode`. That is
+/// Whether `keys.preset: null` leaves `binding` out in `mode`. That is
 /// every built-in global binding `bind` could put on the same key, and the
 /// unimplemented ones that only answer with a message, since a keyboard of
 /// someone's own should not advertise Runyte's plans. Kept are the keys
@@ -433,7 +433,7 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
         }
 }
 
-/// `keymap` without its defaults, for `keys.defaults: false`; see
+/// `keymap` without its defaults, for `keys.preset: null`; see
 /// [`is_default`]. Inside terminals the removed Insert and Replace keys that
 /// reach the keymap there keep their meaning, as they do when `bind` replaces
 /// them with the defaults underneath, since nothing `bind` assigns is visible
@@ -557,7 +557,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// The built-in keys a specialized buffer type inherits from the shared tables,
 /// such as `modal-keys`, kept so they outlast the defaults.
 ///
-/// `keys.defaults: false` empties the shared tables as well as Normal, Select,
+/// `keys.preset: null` empties the shared tables as well as Normal, Select,
 /// Insert and Replace, and a directory listing or a Git page would be left with
 /// only its handful of own keys: no movement, no command palette and no way
 /// out. Each Normal and Select mode of a buffer type other than text keeps
@@ -1354,9 +1354,9 @@ pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str
         .cloned()
         .unwrap_or_default();
     let mut bind = BTreeMap::new();
-    // `keys.defaults: false` leaves no built-in binding underneath to suggest.
+    // `keys.preset: null` leaves no built-in binding underneath to suggest.
     // Export refuses a section with key errors, so it was not rejected here.
-    if section.get("defaults") == Some(&Value::Bool(false)) {
+    if section.get("preset") == Some(&Value::Null) {
         for mode in BIND_MODES {
             bind.insert(mode_name(mode), Mapping::new());
         }
@@ -1652,7 +1652,7 @@ mod tests {
                 "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { action: pipe, arg: sort }\n  insert:\n    Ctrl-s: save\n",
             ),
             Some(
-                "defaults: false\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "preset: null\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1671,7 +1671,7 @@ mod tests {
                 .join("\n");
             // Without the defaults there is nothing built in to suggest: the
             // written section is the configured one.
-            let standalone = source.is_some_and(|source| source.starts_with("defaults: false"));
+            let standalone = source.is_some_and(|source| source.starts_with("preset: null"));
             assert_eq!(
                 text.contains("#     w: move-word-forward\n"),
                 !standalone,
@@ -1716,7 +1716,7 @@ mod tests {
                 assert!(!defaults[mode].contains_key(Value::String(key.into())));
             }
         }
-        let source: Value = serde_yaml::from_str("defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let source: Value = serde_yaml::from_str("preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         for mode in [Mode::Normal, Mode::Select] {

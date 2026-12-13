@@ -192,12 +192,11 @@ fine, and so is one with no `keys` at all.
 
 | Key | What it does |
 | --- | --- |
-| `keys.preset` | The preset to start from: `runyte` (the default) or `vim`. |
+| `keys.preset` | The preset to start from: `runyte` (the default), `vim`, or `null` for none. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
 | `keys.leader` | Replaces `Space` as the leader prefix. |
 | `keys.window` | Replaces `Ctrl-w` as the window prefix. |
 | `keys.rebind` | Moves keys Runyte already ships to other keys. |
 | `keys.bind` | Assigns actions to keys, per mode. Also removes keys. |
-| `keys.defaults` | `false` starts `bind` from an empty keyboard. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
 | `keys.macros` | Named macros. See [Configured macros](#configured-macros). |
 | `keys.pointer` | Mouse gestures. See [Mouse gestures](#mouse-gestures). |
 | `keys.ui` | Keys in prompts, menus, popups and confirmations. See [Prompts, menus and other controls](#prompts-menus-and-other-controls). |
@@ -1050,7 +1049,7 @@ While a persistent session has no desktop window attached, its media panes
 count as fitted and unselected.
 
 The built-in conditional and mode steps use the same syntax you write, so you
-can copy them. `defaults: false` removes their keys.
+can copy them. `preset: null` removes their keys.
 
 #### Arguments instead of prompts
 
@@ -1413,7 +1412,7 @@ keys:
 
 A list replaces all the default keys for that action, and `[]` removes them.
 Actions you don't mention keep their defaults, even with
-`keys.defaults: false`. Files in `keybinds.d` merge by owner and action. If an
+`keys.preset: null`. Files in `keybinds.d` merge by owner and action. If an
 action's keys clash with another action, that owner goes back to its defaults
 and Runyte tells you. Each key is a single keystroke, up to 32 per action.
 Modifiers you write must match exactly. Default keys keep their usual handling
@@ -1734,7 +1733,7 @@ selection. The terminal or window manager still has to pass the gesture on.
 
 As with `keys.ui`, a list replaces the action's defaults, `[]` turns the
 action off, and actions you leave out keep their defaults, even with
-`keys.defaults: false`. Modifiers (`Ctrl-`, `Alt-`, `Shift-`, `Super-`,
+`keys.preset: null`. Modifiers (`Ctrl-`, `Alt-`, `Shift-`, `Super-`,
 `Hyper-`, `Meta-`) must match exactly. Pane gestures take `LeftDrag`,
 `MiddleDrag` and `RightDrag`. Dragging a border between panes always resizes.
 
@@ -2012,13 +2011,14 @@ your own setup to a file.
 
 ### Without the built-in keys
 
-Everything above changes Runyte's own keyboard: keys you do not mention keep
-their built-in meaning. Set `keys.defaults: false` to start from an empty one
-instead, so the only keys that do anything are the ones `bind` assigns:
+Everything above changes a preset: keys you do not mention keep the meaning they
+have there. Set `keys.preset: null` to start without one, so the only keys that
+do anything in text are the ones `bind` assigns. Leaving `preset` out is not the
+same: it starts from the Runyte preset.
 
 ```yaml
 keys:
-  defaults: false
+  preset: null
   bind:
     normal:
       ":": open-command-palette
@@ -2075,7 +2075,7 @@ Normal role. Roles it doesn't declare need no exit, and `Ctrl-\` counts as an
 exit unless you rebind it. If an exit is missing, Runyte says so and keeps the
 built-in keys underneath your `bind`.
 
-`:write-config` keeps `defaults: false` and writes only your own keys, without
+`:write-config` keeps `preset: null` and writes only your own keys, without
 the commented built-in examples.
 
 ### Configured macros

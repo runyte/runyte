@@ -1975,7 +1975,7 @@ mod tests {
     #[test]
     fn changing_retained_recipients_invalidates_remembered_flow() {
         let config: Config = serde_yaml::from_str(
-            "keys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+            "keys:\n  preset: null\n  bind:\n    normal: {':': open-command-palette}\n",
         )
         .unwrap();
         let preset = super::super::keymap_for(false);
@@ -2244,7 +2244,7 @@ mod tests {
         .map(|hook| {
             format!(
                 "modes: {{pending: {{inherits: normal, after-each: [{hook}]}}}}\n\
-                 keys: {{defaults: false, bind: {{{ENTERS}, pending: {{{keys}}}}}}}"
+                 keys: {{preset: null, bind: {{{ENTERS}, pending: {{{keys}}}}}}}"
             )
         })
         .to_vec();

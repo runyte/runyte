@@ -5,7 +5,7 @@ implementation on 2026-11-28. Custom assignments do not change the default-key
 comparison below. `keys.bind.<mode>` overrides effective bindings through one
 named inheritance chain; `buffer-types` selects each buffer type's role modes.
 `modal-keys` shares modal text bindings. Prefix remaps and aliases remain
-configurable. `keys.defaults: false` removes assignable global defaults while
+configurable. `keys.preset: null` removes assignable global defaults while
 retaining specialized defaults and structural input; see the
 [migration guide](../../docs/user-guide/migrating-to-0.5.md).
 
@@ -665,8 +665,8 @@ Helix has no counterpart, so both are deliberate Runyte additions. They write
 the saved configuration and language servers to the per-user configuration file
 when no path is given, even when `--config` loaded another file. Custom themes
 and key bindings go into `themes.d` and `keybinds.d` beside it. Unchanged built-in
-bindings are commented examples, and there are none under `keys.defaults:
-false`; explicit assignments remain active. The
+bindings are commented examples, and there are none under `keys.preset:
+null`; explicit assignments remain active. The
 65,536-assignment bound counts active `bind` entries across all files. Export
 validates the prospective files, including retained fragments, both keymap
 variants and directory counts before writing. The plain form refuses to replace an

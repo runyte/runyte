@@ -486,9 +486,8 @@ impl App {
                     )
                     .collect()
             }
-            SettingType::KeyPreset => crate::settings::KeyPreset::ALL
-                .iter()
-                .copied()
+            SettingType::KeyPreset => crate::settings::KeyPreset::choices(&self.config)
+                .into_iter()
                 .map(SettingValue::KeyPreset)
                 .collect(),
             SettingType::Boolean => vec![SettingValue::Boolean(true), SettingValue::Boolean(false)],
