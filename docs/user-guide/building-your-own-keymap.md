@@ -1,11 +1,20 @@
 ## Building your own keymap
 
-This chapter is for when changing keys isn't enough: you want a mode of your own,
-an operator like Vim's `d`, or a complete preset. It assumes you have read [How
+This chapter is for when changing keys isn't enough. It assumes you have read [How
 key bindings work](how-key-bindings-work.md).
 
+| You want | Read |
+| --- | --- |
+| A key that runs several actions | [Action sequences](#action-sequences) |
+| A key that does one thing here and another there | [One key with two jobs](#one-key-with-two-jobs) |
+| To leave a mode for one command and come back | [Temporary modes](#temporary-modes) |
+| Other keys for one kind of buffer | [Named modes and buffer types](#named-modes-and-buffer-types) |
+| A key that waits for the next one, like Vim's `d` | [Submodes](#submodes-and-completion-programs) |
+| A complete keymap to keep or to share | [Presets of your own](#presets-of-your-own) |
+
 Start from a preset and add to it. The [complete examples](#complete-examples) show
-what that looks like, for Runyte's and for Vim's keys.
+what that looks like, for Runyte's and for Vim's keys. The exact rules and limits are
+in the [reference](key-binding-reference.md#programs).
 
 ### Complete examples
 
@@ -85,6 +94,291 @@ modes:
 This `g c` takes the place of the preset's own, which moves the caret to the
 middle of the window.
 
+### Action sequences
+
+A key can run several actions, one after another. Write them as a list:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [select-all, clipboard-yank]
+```
+
+A list like this is a **program**. It runs the actions themselves and doesn't press any
+keys, so it keeps working when you change your other keys.
+
+#### Selection and mode steps
+
+Actions that select or edit text don't change the mode. Runyte's own keys have a step
+for that, as you can see in the preset:
+
+| Key | Its program |
+| --- | --- |
+| `%` | `[select-all, {action: mode-enter, arg: select}]` |
+| `d` | `[cut-selection, {action: mode-enter, arg: normal}]` |
+| `Esc` | `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]` |
+
+So decide which mode your key should end in, and write that step yourself. With
+`F6: select-all` you have everything selected and are still in Normal.
+
+When you leave Insert or Select with a key of your own, put
+`fit-selection-for-normal-mode` before the step into Normal, as `Esc` does. It puts the
+caret on a character, where Normal expects it.
+
+You don't have to start from nothing. Run `:describe-key` (`Space h k`), press a key
+that does almost what you want, and then run `:copy-key-binding` to copy its program.
+
+#### Arguments instead of prompts
+
+Some actions ask for something, such as a character or a pattern. Give them an `arg`
+and they don't ask:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [{action: find-next-char, arg: ":"}, move-right]
+      F7: [{action: search-regex, arg: "TODO|FIXME"}, yank]
+      F8: {action: surround-replace, arg: '(]'}
+```
+
+`F6` goes to the character after the next colon. `F7` finds the next `TODO` or `FIXME`
+and copies it. `F8` changes the round brackets around the caret to square ones.
+
+| Actions | What to write in `arg` |
+| --- | --- |
+| `find-next-char`, `find-previous-char`, `find-till-next-char`, `find-till-previous-char`, `replace-char` | One character |
+| `surround-add`, `surround-delete` | One character |
+| `surround-replace` | Two characters, the old one and the new one |
+| `register-select`, `macro-record`, `macro-replay` | The name of a register, which is one character |
+| `search`, `search-regex`, `search-workspace`, `search-workspace-regex` | A pattern |
+| `search-cursor-forward`, `search-cursor-backward` | A regular expression |
+| `selections-keep-matching`, `selections-remove-matching` | A regular expression |
+| `terminal-search`, `terminal-search-regex`, `directory-tree-search` | A pattern |
+| `join-selections` | The text to put between the joined lines. `""` puts nothing there. |
+| `insert-text` | The text to insert, which can have several lines |
+
+A character is written as itself, so a space is `" "` and not `Space`.
+
+`insert-text` inserts at every caret and leaves selected text alone. To replace the
+selection, put `delete-selection` before it.
+
+#### Steps after a prompt
+
+Leave `arg` out, and the list waits for you. This asks for a pattern, and then deletes
+every match:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [search, cut-selection, {action: mode-enter, arg: normal}]
+```
+
+Press `F6`, type a pattern and press `Enter`. If you press `Esc`, or nothing matches,
+the list stops there.
+
+These actions can wait in a list: `search`, `search-regex`, `search-cursor-forward`,
+`search-cursor-backward`, `selections-keep-matching`, `selections-remove-matching`,
+`join-selections`, `terminal-search`, `terminal-search-regex` and
+`directory-tree-search`. So can every action that waits for one character, such as
+`find-next-char`.
+
+After a `search` or `search-regex` that finds something you are in Select. After the
+others you are in the mode you started from. [Prompts in a
+program](key-binding-reference.md#prompts-in-a-program) has the details.
+
+#### What has to come last
+
+Some actions start work that goes on in the background, or open something else for you
+to use. A list can't wait for them, so they can only be its last step:
+
+- pickers, confirmations, the command palette, and the Git, rename, settings and file
+  prompts,
+- workspace search, `pipe`, and other work in the background,
+- plugin commands, `macro-replay` and `goto-word`,
+- `pane-split-vertical` and `pane-split-horizontal`.
+
+If one of them is in the middle, Runyte reports the key when it loads your
+configuration. The [action reference](actions-reference.md#bindable-action-reference)
+says `last` in the Position column for these actions.
+
+With an argument, an action that only opened a prompt can stand anywhere. So
+`{action: terminal-rename, arg: build}` can have steps after it. `pipe` can't, because
+its program still runs in the background.
+
+#### When a step fails
+
+The list stops. `[select-inside-parentheses, move-right]` doesn't move the caret when
+there are no parentheses around it, and a search that finds nothing doesn't go on to
+the step that deletes the match.
+
+What ran before that stays. If the first step saved the file, the file is saved.
+
+To go on after a step that fails, add `continue-on-failure: true` to that step. The next
+section shows how to write it.
+
+#### Counts
+
+If you type a count, the first action that can use one takes it, and the others run
+once:
+
+| You press | With `F6: [yank, move-right, move-right]` |
+| --- | --- |
+| `F6` | Copies, then moves two characters |
+| `3 F6` | Copies, then moves three characters and one more |
+
+`yank` doesn't take a count, so it goes to the first `move-right`. A register that you
+type before the key works the same way. If no action can use them, they are dropped.
+
+#### Undo
+
+One `u` undoes everything the key did, in each buffer it changed. If the key leaves you
+in Insert or Replace, what you type there belongs to the same step. After
+`[delete-selection, {action: mode-enter, arg: insert}]`, one `u` takes away your text and
+brings back what you deleted.
+
+<a id="per-step-count-register-and-motion-selection"></a>
+### Options for one step
+
+A step can say for itself which count and register it uses, and whether it selects.
+Write it in curly brackets then:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6:
+        - {action: move-right, count: 2, extend: true}
+        - {action: yank, register: a}
+        - {action: move-right, count: inherit, extend: false}
+```
+
+`F6` selects to the second character on the right and copies that into register `a`.
+Then it moves on without selecting. It moves as far as the count you typed, so `5 F6`
+moves five characters.
+
+| Option | What it does |
+| --- | --- |
+| `count: 2` | Runs the action with this count |
+| `count: none` | Runs it without a count, also if you typed one |
+| `count: inherit` | Uses the count you typed before the key |
+| `register: a` | Uses this register. `none` and `inherit` work as for `count`. |
+| `extend: true` | The motion selects what it moves over, whatever the mode does. `false` only moves. |
+| `exclusive: true` | The motion leaves out the last character, [as in Vim](key-binding-reference.md#exclusive) |
+| `continue-on-failure: true` | The list goes on even if this step fails |
+
+Not every action takes every option. The [action
+reference](actions-reference.md#bindable-action-reference) has a column for each, and
+Runyte reports an option that doesn't fit. The details are under [Step
+options](key-binding-reference.md#step-options).
+
+### Mode entry and conditional programs
+
+`mode-enter` changes the mode and keeps the selection. Its `arg` is one of the four roles,
+`normal`, `select`, `insert` and `replace`, or the name of a mode. With a role, you get
+the mode that the buffer uses for it.
+
+This starts a new line from Normal, and leaves you typing on it:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [{action: mode-enter, arg: insert}, insert-newline]
+```
+
+`insert-newline` works only while you type, so it has to come after the step that enters
+Insert.
+
+#### One key with two jobs
+
+A program can look at where you are before it does something. `F7` copies the
+selection if you are in Select, and the whole buffer if you are not:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F7:
+        if: {mode: select}
+        then: [yank]
+        else: [select-all, yank]
+```
+
+You need to bind it only in `normal`, because Select inherits it. Both `then` and `else`
+have to be there. Write `[]` if there is nothing to do.
+
+| Condition | Is true when |
+| --- | --- |
+| `{mode: select}` | You are in this role, or in a [submode](#submodes-and-completion-programs) that inherits it. Any other name means exactly that mode. |
+| `{buffer-type: directory}` | The pane shows this buffer type |
+| `selection-has-text` | Something is selected. A caret on a character doesn't count. |
+| `multiple-selections` | There are two or more selections |
+| `selection-linewise` | Whole lines are selected |
+| `register-empty` | There is nothing in the register you chose, or in the unnamed one |
+| `read-only` | You can't edit the text here |
+| `recording-macro` | You are recording a macro |
+
+There are [a few more](actions-reference.md#condition-contracts), for lists, the directory
+tree, images and PDFs. They work only there. This one belongs to images and PDFs. If
+you have zoomed in, it zooms back out first. If you see the whole page, it leaves it:
+
+```yaml
+keys:
+  bind:
+    media:
+      F6: {if: media-at-fit, then: [media-leave], else: [media-fit]}
+```
+
+#### Temporary modes
+
+Usually you stay in a mode until you leave it. With `temporary`, Runyte takes you
+back by itself. There are two kinds:
+
+![Two ways to enter a mode for a moment. With temporary: true, x in Normal enters Select, more x keys stay there, and j returns to Normal before it moves. With temporary: command, Ctrl-o in Insert enters Normal, g g runs there as the one command, and you are back in Insert.](https://runyte.com/images/guide/temporary-modes.svg)
+
+`temporary: true` lasts while you keep selecting lines. Runyte's own `x` works
+this way. It selects the line and enters Select temporarily:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6:
+        - select-line
+        - {action: mode-enter, arg: select, temporary: true}
+```
+
+Press `F6` and the status line shows `SEL`. Press `x` to add the next line, and you
+are still in Select. Press `j`, and Runyte goes back to Normal before it moves, so `j`
+moves the caret and doesn't extend the selection.
+
+| What you do next | What happens |
+| --- | --- |
+| Select more lines or paragraphs with `x`, `X` or `m i p`, or undo and redo a selection | You stay in the temporary Select |
+| Cut, copy or paste, or select something new, such as everything | You stay in Select, and it is no longer temporary. That's why Runyte's `d` has a step to Normal. |
+| Most other things, such as moving or `indent` | Runyte goes back to the mode you came from, and then runs the key |
+
+`temporary: command` lasts for one command:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
+```
+
+While you type, press `Ctrl-o` and then `g g`. The caret goes to the start of the file,
+and you are back in Insert. The Vim preset has this key already.
+
+One command can be several keys. `Ctrl-o d w` deletes a word and comes back, if your `d`
+is [an operator](#an-operator-like-vims-d). It also comes back if the key fails or
+isn't bound. If the command itself enters Insert or Replace, you stay there.
+
+Going to another pane or buffer ends both kinds.
+
 ### Named modes and buffer types
 
 Make a mode of your own when you want keys for one role in one kind of buffer, such
@@ -152,71 +446,58 @@ properties](key-binding-reference.md#mode-properties).
 
 #### How null and inheritance combine
 
-`null` hides that exact key for this mode and every mode below it. It does not
-bring back the parent's binding, and it doesn't remove longer sequences that
-start with the same key. Binding a key in a child replaces the inherited key
-and its longer sequences too.
+A key in your mode hides the same key in the mode it inherits from. What happens to
+longer keys that start with it depends on what you write:
 
-Each mode has one parent. Cycles, unknown parents and unknown role targets are
-rejected. You can have up to 256 modes and 64 levels of inheritance. Mode
-names are up to 64 ASCII letters, digits, hyphens or underscores.
+| You write in your mode | The parent's `Space g` menu |
+| --- | --- |
+| `Space g: null` | Stays. Only a key that is exactly `Space g` is gone, and there is none. |
+| `Space g: save` | Is gone, because `Space g` runs an action now |
+| `Space g l: null` | Loses one key, `Space g l` |
 
-A role's mode doesn't have to inherit `modal-keys`. The text buffer type's
-Normal mode must still reach `open-command-palette`, so you can always fix
-your configuration from inside Runyte. If it can't, your mode changes are
-rejected and the preset's modes stay.
+To bring back a key you removed in a parent, bind it again in the mode where you
+want it.
 
-#### Merging and reloading
+<a id="merging-and-reloading"></a>
+#### Rules for modes
 
-Your mode declarations merge with the preset one setting at a time. A
-`buffer-types` mapping is different. It replaces that buffer type's whole
-mapping.
-
-On reload, Runyte stays in a submode only while its role is unchanged.
-Otherwise it goes to the buffer type's mode for that role, or to Normal if
-the buffer type lacks the role.
-
-A shared table can hold an action that only some of the modes below it can
-run. Runyte checks that the action is available before it runs.
-
-`list` and `session-manager` are tables for lists, not editing modes. They
-can't be a buffer type's role or an editing mode's parent.
+- Under `modes` you write only what you want to change. The other properties stay as
+  they are in the preset.
+- Under `buffer-types` you write all the roles, or [the short
+  form](#another-normal-mode-for-one-buffer-type).
+- Every mode has one parent at most, and it can't be its own parent in a roundabout way.
+- A mode name has up to 64 letters, digits, hyphens and underscores.
+- Normal in text has to have a key for `open-command-palette`. Otherwise you couldn't
+  fix your configuration from inside Runyte, so it leaves out your changes to the modes
+  and says so.
 
 #### Keys while you type in a terminal
 
-Terminal input uses `keys.bind.terminal-insert`:
+Most keys go to the program in the terminal. The ones you bind in `terminal-insert`
+don't:
 
 ```yaml
 keys:
   bind:
     terminal-insert:
       F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+      F7 h: pane-focus-left
       Ctrl-4: null
       'Ctrl-\': null
-      'F7 h': pane-focus-left
 ```
 
-Keys you don't bind still go to the program in the terminal. A key you bind
-there is taken from the program, along with the sequence it starts.
+`F6` takes you to Normal, as `Ctrl-\` does in the preset, and `F7 h` goes to the pane on
+the left. The program no longer gets `F6`, and not `F7` either, because a longer key
+starts with it.
 
-#### Lists
-
-Result lists use `keys.bind.list`. The session manager uses
-`keys.bind.session-manager`, which inherits `list`. List keys are single keys,
-and their actions are `list-next`, `list-previous`, `list-page-down`,
-`list-page-up`, `list-first`, `list-last`, `list-toggle-preview`,
-`list-clear-filter`, `list-close-target`, `list-close`, `list-accept`,
-`list-backspace` and `list-open-actions`. Modifiers must match exactly.
-Numbered session choices and action menus inside a list keep their own keys.
-`keys.ui.list-close` configures the close confirmation.
-
-Prefixes have at most eight keys. Prompts, menus, popups and native controls
-are set under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls), not as modes.
+The two `null` lines give `Ctrl-\` back to the program. (Some terminals send `Ctrl-4`
+for it, so it has both names.) Don't remove it without another key to Normal, such as
+`F6` here.
 
 ### Sharing binding tables
 
-`use-bindings` borrows another mode's table without inheriting its settings or
-its parents:
+A mode inherits from one other mode. With `use-bindings` it can also borrow the keys of
+several more, without their properties and without what they inherit:
 
 ```yaml
 modes:
@@ -228,18 +509,26 @@ keys:
     motions: {h: move-left, l: move-right}
 ```
 
-Runyte looks in a mode's own table, then in its borrowed tables in list order,
-then in its parent by the same rule. The first match wins. Borrowing takes
-only the table's own keys and `null`s. It doesn't take the tables that table
-borrows, its mode settings, or built-in keys for other buffer types. An empty
-list borrows nothing. Borrowed names must exist, and two modes may borrow from
-each other.
+`motions` is a table for keys that two modes need. `normal` only moves with them.
+`operator` selects with the same keys, because it has `motions: extend`.
+
+Runyte looks for a key in this order, and the first one it finds wins:
+
+1. the mode itself,
+2. the modes in `use-bindings`, from left to right,
+3. the mode it inherits from, and then what that one borrows, and so on.
+
+A `null` in a borrowed mode counts as well. Borrowing goes one step: you don't get the
+keys that the borrowed mode inherits or borrows itself.
+
+The Vim preset uses this for motions. [The Vim preset's
+modes](how-key-bindings-work.md#the-vim-presets-modes) shows how.
 
 ### Submodes and completion programs
 
-Vim's `d` waits: you press it, and the next key says what to delete - `w` a
-word, `d` the line. This is more than a two-key sequence such as `g g`. After
-`d` you can press any key that selects something, with a count of its own.
+Vim's `d` waits. You press it, and the next key says what to delete: `w` for a word, `d`
+for the line. That is more than a two-key sequence such as `g g`, because after `d` you
+can press any key that selects something, with a count of its own.
 
 The two presets differ here:
 
@@ -249,9 +538,8 @@ The two presets differ here:
 | Vim | Act first, then say on what: `d` waits, and `w` answers. `c`, `y`, `>` and others wait in the same way. |
 
 This section builds such a key on the Runyte preset. If you want all of Vim's
-keys, you don't have to build them: [choose the Vim preset](vim-preset.md). To
-add one more key that waits to the Vim preset, see [its
-example](#vims-keys-with-a-few-changes).
+keys, [choose the Vim preset](vim-preset.md). To add one more key that waits to the Vim
+preset, see [its example](#vims-keys-with-a-few-changes).
 
 A key that waits has two parts:
 
@@ -328,19 +616,18 @@ keys:
 
 `keep-count` and `keep-register` pass on the count and the register you typed
 before `d`. Without them, both are gone once `d` has run. The next key uses
-them, together with its `after-each`. A count typed there multiplies the first
-one, so `3 d 2 w` deletes six words. `Esc`, a key that fails, and a change of
-pane, buffer or configuration drop them.
+them. If you type a count there too, the two are multiplied, so `3 d 2 w` deletes six
+words.
 
-`i: null` removes the `i` that the submode inherits from Normal, in this
-submode only. A key that runs an action can't also start a longer sequence
-such as `i w` (see [How bindings are resolved](how-key-bindings-work.md#from-the-preset-to-your-keys)).
+`i: null` removes the `i` that the submode inherits from Normal, in this submode only.
+[A key can't do both](how-key-bindings-work.md#a-key-cant-do-both): run an action, and
+start a longer key such as `i w`.
 
 <a id="when-after-each-runs"></a>
 
 #### What happens after each key
 
-Everything depends on how the key ends:
+It depends on how the key ends:
 
 | In the submode, you press | Does `after-each` run? | Where you are then |
 | --- | --- | --- |
@@ -354,17 +641,22 @@ waits for, such as `2 f x`.
 
 A submode has no time limit. Without an `after-each` that leaves it, you stay
 until you press `Esc`, press a key that enters another mode, or move to another
-pane or buffer.
+pane or buffer. The [scrolling
+mode](how-key-bindings-work.md#the-z-prefix) in the previous chapter works that way.
+
+Any mode can have an `after-each`, not only a submode. The rest of the rules are in the
+reference, for [submodes](key-binding-reference.md#submode-details) and for
+[`after-each`](key-binding-reference.md#after-each-details).
 
 #### When a submode stops working
 
-Runyte checks your keys when it loads them, and rejects the ones with mistakes.
-Every key that works in a submode runs its `after-each`, so one mistake there
-can turn off many of your keys at once:
+Every key that works in a submode runs its `after-each`, so one mistake there can turn
+off many keys at once. If that happens after a change or an upgrade, open the
+`Key bindings` notification and fix the error about `after-each` first.
 
 | Mistake in `after-each` | What stops working |
 | --- | --- |
-| A step that can't run at that point, such as one for Normal after a step that enters Insert | Your keys that work in the submode: the ones you bound in it, and the ones you bound in the modes and tables it inherits. If it inherits `normal`, that includes your keys for Normal. Keys that enter another mode keep working |
+| A step that can't run at that point, such as one for Normal after a step that enters Insert | Your keys that work in the submode: the ones you bound in it, and the ones you bound in the modes it inherits or borrows. If it inherits `normal`, that includes your keys for Normal. Keys that enter another mode keep working |
 | The same mistake in the `after-each` of a preset's mode, such as `normal` | What you wrote under `modes` for that mode. Your other modes and your keys stay |
 | An action that doesn't exist | Everything you wrote under `modes` and `buffer-types`. Your submode keeps only the keys you bound in it: it inherits nothing, and no `after-each` runs |
 
@@ -373,58 +665,10 @@ submode that inherits `operator-pending` and has a step that can't run is left
 out as a whole, with the keys you bound in it. The key that enters it stops
 working too.
 
-If many keys stop working after a change or an upgrade, open the `Key bindings`
-notification and fix the error about `after-each` first. [How programs are
-checked](#how-programs-are-checked) says what Runyte looks for.
-
-<a id="what-makes-a-mode-a-submode"></a>
-
-#### Submode details
-
-Each buffer type uses one mode each for Normal, Select, Insert and Replace.
-These four jobs are called **roles**. Any other mode you enter with
-`mode-enter` is a submode.
-
-- A submode edits like the role mode it inherits from, or like Normal if it
-  inherits from none. `delete-pending` inherits `normal`, so it edits as
-  Normal. Settings such as `motions` come from the submode itself and then from
-  the modes it inherits.
-- If you have typed part of a key, a count or a character, the first `Esc`
-  cancels that and the next one leaves. With `leave-on-failure: true`, one
-  `Esc` does both. If you bind `Esc` in the submode, your binding runs instead
-  of leaving, but a half-typed key is still cancelled first.
-- `leave-on-failure` is inherited, and `false` turns it off again. Runyte never
-  replays the key that failed. A motion that could only do part of its count
-  hasn't failed.
-- A reload that changes the submode's role also ends it.
-
-#### after-each details
-
-Any mode can have an `after-each`, not only a submode.
-
-- It runs once, when the whole key binding is complete - not between its steps,
-  and not for its own steps. Keys replayed by a macro run it, but the macro
-  itself doesn't.
-- It shares the key's count, register and undo step, so one `u` undoes both. A
-  count the key didn't use goes to the first `after-each` step that takes one,
-  such as `indent`. Write [`count: none`](#per-step-count-register-and-motion-selection)
-  on that step to keep it out.
-- `keep-count` also works on `register-select`. With
-  `'"': {action: register-select, keep-count: true}` in Normal, `3 " a d d`
-  deletes three lines into `a`. Counts multiply up to 999999. Later steps of the
-  key that carries a count or register can't use it, and the next key uses it up
-  even if it doesn't need it.
-- Actions that run in the background, and most prompts, end the key without
-  running it. After [a prompt a list can wait for](#steps-after-a-prompt), such
-  as `selections-keep-matching`, it runs once you accept the prompt. `search`
-  and `search-regex` are the exception: they enter Select, so it doesn't run. In
-  0.5 only the cursor searches ran it. To open such a prompt without it, leave
-  the mode first: `[{action: mode-enter, arg: normal}, selections-keep-matching]`.
-
 #### What d w does in the Vim preset
 
-Text uses
-the mode `vim-normal` for Normal, so that is where `d` is looked up:
+The Vim preset is built from the same parts. Text uses the mode `vim-normal` for Normal,
+so that is where `d` is looked up:
 
 ```yaml
 # From the Vim preset
@@ -476,507 +720,6 @@ such as `d`. `:describe-mode` (`Space h m`) shows the mode you are in and where 
 Neither works after Vim's `d`, which takes the next key itself: for those modes,
 read the preset.
 
-### Mode entry and conditional programs
-
-`mode-enter` changes the mode and keeps the selection. Its `arg` is a mode
-name or one of the roles `normal`, `select`, `insert` and `replace`. A role
-means the buffer type's mode for that role, and a role the buffer type doesn't
-have is a configuration error. Entering Select also starts a selection in an
-image or PDF, or switches a terminal to reviewing its output.
-
-A program can branch with `if`, `then` and `else`:
-
-```yaml
-modes:
-  composing: {inherits: normal}
-buffer-types:
-  text: {normal: composing, select: select, insert: insert, replace: replace}
-keys:
-  bind:
-    composing:
-      F6:
-        - {action: mode-enter, arg: insert}
-        - insert-newline
-      F7:
-        if: {mode: select}
-        then: [yank]
-        else: [select-all, yank]
-```
-
-`then` and `else` must both be lists, and either may be empty. A condition on
-a role name, such as `{mode: select}`, is true in that role's mode and in
-submodes that inherit it. Any other mode name must match exactly.
-`{buffer-type: text}` tests the buffer type. The [table of
-conditions](actions-reference.md#condition-contracts) lists every condition
-and where it applies.
-
-A few conditions are easy to misread. `selection-has-text` tests for a
-non-empty range, not for the character a caret would yank. `register-empty`
-tests the pending register until something uses it, then the unnamed
-register. Tree conditions work only in the directory tree, and media
-conditions only in an image or PDF pane.
-
-A program has at most 16 steps and four levels of conditions, and must contain
-at least one action.
-
-#### Temporary modes
-
-A submode needs an `after-each` or an `Esc` to bring you back. A **temporary**
-mode brings you back by itself. Add `temporary` to the `mode-enter` step that
-enters any mode. There are two kinds:
-
-![Two ways to enter a mode for a moment. With temporary: true, x in Normal enters Select, more x keys stay there, and j returns to Normal before it moves. With temporary: command, Ctrl-o in Insert enters Normal, g g runs there as the one command, and you are back in Insert.](https://runyte.com/images/guide/temporary-modes.svg)
-
-`temporary: true` lasts while you keep selecting lines. Runyte's own `x` works
-this way. It selects the line and enters Select temporarily:
-
-```yaml
-keys:
-  bind:
-    normal:
-      F6:
-        - select-line
-        - {action: mode-enter, arg: select, temporary: true}
-```
-
-Press `F6` and the status line shows `SEL`. Press `x` to add the next line,
-and you are still in Select. Press `j`, and Runyte goes back to Normal before
-it moves, so `j` moves the caret instead of extending the selection.
-
-| The next action | What happens |
-| --- | --- |
-| Selecting lines or paragraphs, such as `x`, `X` or `m i p`, or selection undo and redo | The temporary selection goes on, in Select |
-| Some actions on the selection, such as `cut-selection`, `yank` or a paste, or making a new selection, such as `select-all` | The temporary selection ends and you stay in Select. That's why Runyte's `d` ends with its own `mode-enter` to Normal |
-| Most other actions, such as a motion or `indent` | Runyte returns to the mode you came from, then runs it |
-
-A plain `mode-enter` ends the temporary selection, and so does changing pane,
-buffer, terminal session or buffer type.
-A condition at the start of the next key's program sees the mode after it has
-ended. A condition later in a program sees the mode the earlier steps left.
-
-`temporary: command` lasts for one complete command:
-
-```yaml
-keys:
-  bind:
-    insert:
-      Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
-```
-
-While typing, press `Ctrl-o` and then `g g`. The caret goes to the start of
-the file, and you are back in Insert, ready to type there. The Vim preset
-binds `Ctrl-o` this way.
-
-Counts, registers, characters, submodes, prompts and macros all belong to that
-one command, so `Ctrl-o d w` in a configuration with the `delete-pending` mode
-above deletes a word and returns to Insert. A failed, unbound or cancelled key
-ends the command too. A Visual command lasts until its edit or cancellation. If the
-command enters Insert or Replace, you stay there. Changing pane, buffer,
-terminal session or buffer type cancels the return.
-
-#### Counted insertion
-
-`{action: insert-counted, arg: before}` turns on counted insertion, where a
-count repeats what you type. The Vim preset binds `i` to it. Other positions
-are `after`, `line-start`, `line-end`, `above` and `below`. The [action
-reference](actions-reference.md#limits) describes the limits. `mode-enter`,
-`append-after` and the open-line actions keep their own count rules.
-
-An Insert mode can set `insert-exit-previous: true`, so that `Esc` leaves the
-caret on the last typed character, as Vim does. Each caret moves back one
-character, never onto the previous row. The property is inherited, and
-`false` turns it off. It applies only to modes with
-`unbound-keys: pass-to-buffer`. The Runyte preset doesn't use it. A
-`temporary: command` trip only keeps the caret on its row.
-
-#### How programs are checked
-
-When the configuration loads, Runyte follows every step that can run, after
-inheritance and `null`s are applied. It works out which modes each branch can
-end in, and checks that the next step is allowed in all of them. A step with
-`continue-on-failure: true` can also leave you in the mode it started in.
-Selection undo and redo and syntax shrink can go back to an earlier mode, so
-put a `mode-enter` before steps that need one particular mode.
-
-An error names the buffer type, mode, key and step. A bad binding is rejected
-on its own. For a mistake under `modes` or `buffer-types`, Runyte leaves out
-that mode or buffer type, or both sections if it has to, and keeps your valid
-keys. Read-only buffers, terminal state and missing language servers are
-checked when the key runs. They stop the program unless the step sets
-`continue-on-failure: true`.
-
-### Action sequences
-
-A list runs its actions one after another. It never types keys or triggers
-other bindings.
-
-#### Selection and mode steps
-
-Actions that select or edit don't change the mode. Their default keys add a
-separate mode step. For example, `select-all`, `selection-collapse`,
-`toggle-case` and `replace-char` keep the mode, and their keys (`%`, `;`, `~`
-and `r`) add the step. `fit-selection-for-normal-mode` fits the selection for
-Normal without changing mode, and `Esc` runs it followed by a step into Normal.
-
-Word and delimiter objects, syntax objects, extending by syntax, flipping a
-selection, and splitting at line edges also keep the mode. Their default keys
-enter Select (or Normal, for line-edge splits). If one finds nothing, the
-program stops with a message. Paragraph objects select whole rows, and their
-default keys enter a temporary Select.
-
-`search-extend-next` and `search-extend-previous` add the next match to the
-selection and keep the mode. In documents, the default `n` and `N` add a
-Select step after `search-next` or `search-previous`.
-
-Syntax shrink returns to the selection and mode saved when extending. In Normal,
-`2 Space x e` records Normal for both steps before entering Select, so the
-first shrink goes back to Normal. Two separate `Space x e` presses still
-shrink through Select back to Normal.
-
-Some default keys use conditions:
-
-- `v` collapses and enters Normal from Select, and enters Select otherwise.
-  Mouse and syntax selections are converted first, so the caret can end up one
-  character before the old end. In an image or PDF, leaving Select keeps the
-  selection for copying.
-- `Space m m` stops any recording, or starts the default one.
-  `macro-record-default` alone refuses while a recording is running.
-- In the directory tree, `h`/`Left`, `l`/`Right`, `Enter`, `v` and `s` use tree
-  conditions with `directory-tree-collapse`, `directory-tree-select-parent`,
-  `directory-tree-expand`, `directory-tree-select-first-child` and the
-  file-opening actions. Opening a file no longer toggles a directory.
-
-Image and PDF panes have the conditions `media-at-fit` and
-`media-has-selection`, and the actions `media-selection-clear` and
-`media-leave`. `media-leave` shows a PDF's page buffer, or opens the directory
-holding an image, so a step after it has to work in both. In the page buffer,
-it opens the directory holding the PDF. The default `Esc` and `q` do what
-`media-back` does. This key leaves a fitted page without clearing its
-selection first:
-
-```yaml
-keys:
-  bind:
-    media:
-      F6: {if: media-at-fit, then: [media-leave], else: [media-fit]}
-```
-
-While a persistent session has no desktop window attached, its media panes
-count as fitted and unselected.
-
-The built-in conditional and mode steps use the same syntax you write, so you
-can copy them. `preset: null` removes their keys.
-
-#### Arguments instead of prompts
-
-Some actions normally wait for a character or ask in a prompt. Give them `arg`
-and they don't. `arg` is a string of at most 4096 bytes:
-
-| Actions | Argument |
-| --- | --- |
-| `find-next-char`, `find-previous-char`, `find-till-next-char`, `find-till-previous-char`, `replace-char`, `surround-add`, `surround-delete`, `register-select`, `macro-record`, `macro-replay` | Exactly one Unicode scalar, not a key spelling |
-| `surround-replace` | Exactly two Unicode scalars: the old delimiter, then the new delimiter |
-| `search`, `search-regex` | Nonempty document search pattern. A successful search enters Select. |
-| `search-cursor-forward`, `search-cursor-backward` | Regular expression. Moves each caret to the next match start and keeps its mode. |
-| `terminal-search`, `terminal-search-regex` | Nonempty terminal review pattern. Keeps the mode and the document search. |
-| `directory-tree-search` | Nonempty regular expression over visible tree entries |
-| `selections-keep-matching`, `selections-remove-matching` | Nonempty regular expression |
-| `join-selections` | Literal delimiter. An empty string joins directly. |
-| `insert-text` | Nonempty literal text at every caret, including newlines and tabs |
-| `search-workspace`, `search-workspace-regex` | Nonempty pattern. Still last, because the search runs in the background. |
-
-```yaml
-keys:
-  bind:
-    normal:
-      F6: [{action: find-next-char, arg: ":"}, move-right]
-      F7: [{action: search-regex, arg: "TODO|FIXME"}, yank]
-      F8: [{action: surround-replace, arg: '(]'}, yank]
-```
-
-An invalid pattern, or a search with no match, stops the rest of the list.
-Leaving out an optional argument keeps the usual character wait or prompt. An
-argument never answers a confirmation or a prompt with several steps.
-
-`insert-text` inserts at each range's head and leaves a caret after the text.
-The selected text stays. It works in every editing role without changing the
-mode, and without automatic indentation or pairing. To replace the selection,
-put `delete-selection` or `delete-selection-for-change` first. All insertions
-are one undo step, and read-only buffers refuse it.
-
-#### Steps after a prompt
-
-A list waits while one of these actions has its prompt open. Once you accept
-the prompt, the list goes on, with what you typed as that action's argument:
-
-- `search`, `search-regex`
-- `search-cursor-forward`, `search-cursor-backward`
-- `selections-keep-matching`, `selections-remove-matching`
-- `join-selections`
-- `terminal-search`, `terminal-search-regex`
-- `directory-tree-search`
-
-```yaml
-keys:
-  bind:
-    normal:
-      # Type a pattern, then delete every match.
-      F6: [search, cut-selection, {action: mode-enter, arg: normal}]
-```
-
-The remaining steps run in the mode the prompt was opened from, or in Select
-after a `search` or `search-regex` that found something. Counts, registers,
-step options and the undo step all survive the prompt. `.` and recorded
-macros type the same text again. An
-[`after-each`](#submodes-and-completion-programs) program runs once the prompt
-is accepted.
-
-Cancelling the prompt ends the list. Steps that already ran stay applied. The
-rest, any `after-each` and a pending count or register are dropped. The same
-happens when the pattern is invalid or finds nothing, when the pane, buffer,
-text or selection changed in the meantime, when a buffer the list already
-edited was saved, and when key bindings are reloaded.
-`continue-on-failure: true` on the prompting step lets the list go on after a
-pattern that finds nothing, but not after a cancel. A paused list survives
-detaching from a persistent session.
-
-A cursor search that finds nothing or doesn't move, and a join that joins
-nothing, run no `after-each`. A cursor search moves when you accept it, not
-while you type. A binding with only one of these actions, in a mode without
-`after-each`, behaves as in the default keys. Accepting
-`selections-keep-matching`, for example, returns to Normal, and `.` doesn't
-repeat it.
-
-#### What has to come last
-
-Most steps can be followed by more steps: anything that changes the
-selection, text, mode, view or panes right away. A step that waits for a
-character pauses the list until the character arrives, and `Esc` cancels the
-rest.
-
-These must be the last step:
-
-- background work,
-- prompts other than the ones in [Steps after a prompt](#steps-after-a-prompt):
-  pickers, confirmations, the command palette, workspace search, and the Git,
-  rename, settings and file prompts,
-- plugin commands, `macro-replay` and the `goto-word` label chooser,
-- `pane-split-vertical` and `pane-split-horizontal`, because their path forms
-  can prompt or work in the background.
-
-An argument that replaces a prompt lifts that rule, but background work stays
-last. `{ action: terminal-rename, arg: build }` can be followed by more steps,
-while `file-picker-path` still starts a scan and `pipe` still starts a worker.
-
-Lists such as `[{action: mode-enter, arg: insert}, move-right,
-{action: mode-enter, arg: normal}]`, `[find-next-char, yank]`,
-`[surround-replace, yank]`, `[pane-focus-right, move-left]` and
-`[show-help, move-file-end]` all work. Colon commands that act at once can be
-followed by more steps too. Each step must be allowed in every mode that can
-reach it, so use `mode-enter` steps to get to the mode later steps need.
-
-Nothing resumes a list after any other prompt, a confirmation, or background
-work. If an earlier step opens a list or popup, a later step that waits for a
-character can't run, and the program stops there.
-
-#### When a step fails
-
-An error or an unavailable action stops the list. So does `search-next` or
-`search-previous` finding nothing, so later steps never act on a selection the
-search didn't choose. Word, delimiter and syntax actions that find nothing stop
-the list too. `[select-inside-parentheses, move-right]` leaves the cursor where
-it was when there are no parentheses around it. Actions that already ran stay
-applied. A list is not rolled back, and a saved file stays saved.
-
-#### Counts
-
-A count goes to the first action that accepts one, and later actions run
-once. If no action accepts a count, it is dropped and the binding runs anyway.
-This is the same for built-in keys and your own, colon commands and plugin
-commands. For example, `3` before `[yank, move-right, move-right]` yanks once
-and moves right four times. During macro replay, a counted binding with
-several actions may repeat at most 128 times. A larger count stops the replay
-before any step runs.
-
-A counted paste inserts N copies at once and selects the whole result. In
-Select mode on `a` in `abc`, with `x` in the register, `3p` gives `xxxbc` with
-`xxx` selected. `p`, `P`, `Space c p` and `Space c P` still return to Normal
-after pasting into a document. A paste can expand to at most 64 MiB across all
-selections (1 MiB into a terminal).
-
-#### Undo
-
-A list of selection-only actions is one step in the selection history.
-
-A binding's edits are one undo step in each buffer it edits, even across a
-character wait. A cancel or failure keeps the edits made so far together.
-
-A program that ends in Insert or Replace keeps its undo step open until you
-leave that mode. `[delete-selection, {action: mode-enter, arg: insert}]` and
-the text you type afterwards undo together.
-
-`undo`, `redo` and `commit-undo-checkpoint` keep their own boundaries. A save's
-whitespace cleanup belongs to the program. Bindings replayed by a macro stay
-separate steps, and a counted binding stays one. `repeat-last-change` undoes
-as one step, including everything it replayed.
-
-Pasted text stays literal, and macros record the keys you physically press.
-
-### Per-step count, register and motion selection
-
-A step written as a mapping can take these options:
-
-| Field | Values | Meaning |
-| --- | --- | --- |
-| `count` | `inherit`, `none`, or an integer from 1 to 999999 | Reuse the count typed before the key, run without a count, or use a fixed count. The action must accept a count. |
-| `register` | `inherit`, `none`, or a quoted printable Unicode scalar | Reuse the register typed before the key, use the unnamed register, or use a fixed register. The action must use a register. |
-| `extend` | `true` or `false` | Extend from the anchor, or move a caret, for this motion only. The action must be a supported motion. Doesn't change the mode. |
-| `exclusive` | `true`, `false` or `backward` | When extending a text motion, leave out the higher end after the whole counted motion. Doesn't change the mode or affect caret-only movement. |
-| `continue-on-failure` | `true` or `false` | Run the rest of the program even when this step fails. Accepted by any action. |
-
-```yaml
-keys:
-  bind:
-    normal:
-      F6:
-        - {action: move-right, count: 2, extend: true}
-        - {action: yank, register: a}
-        - {action: move-right, count: inherit, extend: false}
-```
-
-Without these fields, the first step that can use the typed count or register
-takes it. Later steps run without a count and use the unnamed register. A
-fixed value, `none` or `inherit` leaves the typed prefix for a later step, and
-a branch that doesn't run uses nothing. `register-select` changes the pending
-register, while `register: inherit` still means the one typed before the key.
-Whatever is left over is dropped when the binding ends.
-
-The [action reference](actions-reference.md#bindable-action-reference) lists
-which actions take a count, a register and `extend`. `Space h k` and
-`:copy-key-binding` show the options you wrote.
-
-#### `continue-on-failure`
-
-A failed step ends the program. With `continue-on-failure: true`, the steps
-after it still run, so they can put the selection or mode back. The binding
-still counts as failed. Its message stays, `.` doesn't record it, and an
-`after-each` that hasn't started doesn't run. The Vim preset uses it so that
-a `=` that can't reindent leaves a caret, not selected rows:
-
-```yaml
-modes:
-  reindent-pending:
-    after-each:
-      - {action: reindent, continue-on-failure: true}
-      - {action: mode-enter, arg: normal}
-      - selection-collapse-start
-```
-
-#### `extend`
-
-Without `extend`, a motion uses its mode's `motions` setting. With it, that
-setting is overridden for this step, even in a preset without Select.
-
-#### `exclusive`
-
-`exclusive: true` treats the motion as a half-open range, as Vim's operators
-do. A forward motion leaves out where it lands, and a backward motion leaves
-out where it started. It applies once, after the whole count. Word motions use
-their caret positions. A forward word motion that runs out of words ends just
-past the last character, so the range still takes it and keeps the final line
-break. `exclusive: backward` does this only for backward motions, and is
-accepted by the character-find actions and their repeats. Use it on Vim-style
-operator motions and leave Visual keys inclusive.
-
-When an exclusive range ends at column zero of a later row, it leaves out the
-previous row's line break. If it also starts at or before the first non-blank
-character of its row, it selects whole rows instead. When every range does
-this, the selection and register become linewise, and a change replaces those
-rows from their first column and keeps the final line break. Mouse and syntax
-selections don't use this rule.
-
-The range stays exclusive for the edit and its history. The next ordinary
-motion makes the ends inclusive again. A till motion next to its target
-succeeds without moving: forward selects the current character, and backward
-gives an empty range. An empty exclusive cut keeps the register, and an empty
-yank clears it.
-
-An exclusive `move-left-on-line`, `move-right-on-line`, `move-line-start`,
-`move-first-non-whitespace` or `move-first-non-blank` that can't move counts
-as an empty range, not a no-op. A submode's `after-each` still runs on it. A
-cut deletes nothing, a change still enters Insert, and an indent shifts the
-row. Images, PDFs, the directory tree and terminals don't support `exclusive`.
-
-#### Options in shared tables
-
-A shared binding stays valid in buffer types that accept its options. Where an
-inherited step isn't available, the program stops there for that buffer type,
-`after-each` included. An invalid binding in a buffer type's own mode is a
-configuration error. Help and key hints leave out bindings whose first action
-isn't available where you are.
-
-Lists and merge reviews run [programs of their own](#programs-in-lists-and-merge-reviews).
-
-### Programs in lists and merge reviews
-
-A key in `keys.bind.list` or `keys.bind.session-manager` can run several list
-actions, with options, conditions and a description:
-
-```yaml
-keys:
-  bind:
-    list:
-      F6: { action: list-next, count: 5 }
-      F7: { steps: [list-accept, view-align-center], description: Open and center }
-      Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
-```
-
-Digits filter a list, so you can't type a count before a key there. `count`
-repeats `list-next`, `list-previous`, `list-page-down` and `list-page-up`. A
-list can test the conditions `list-filter-empty`, `recording-macro` and
-`register-empty`. Other conditions, macros and `mode-enter` are rejected. The
-usual limits apply: 16 steps and four levels of conditions.
-
-The steps run in the list. Once a step closes it, the rest run in the editor,
-as `F7` does above. Those are checked against a text buffer in Normal when the
-configuration loads. They are checked again when they run, because what
-opened may be an image or a terminal. A step that can't run there ends the
-binding with a message such as `view-align-center is unavailable here`.
-
-A step that opens another list, a menu or a confirmation is the last to run.
-So is accepting a row that only starts something, such as a macro, a Git
-operation or a switch to another session. So is a step that fails, unless it
-sets `continue-on-failure`. The steps before it stay applied.
-
-Steps in a list change nothing in the pane under it, so there is nothing to
-undo. Steps that run in the editor are one undo step, and can wait for [a
-prompt](#steps-after-a-prompt) or a character. `repeat-last-change` repeats
-neither kind. A macro records the key and replays its steps.
-
-`modes.list.after-each` sets a [completion
-program](#submodes-and-completion-programs) for lists, and `session-manager`
-inherits it. It runs after a binding whose steps succeeded, if the same list
-is still open. Editing the filter doesn't run it, whether you type or use a
-binding of only `list-backspace` and `list-clear-filter`. The editor's own
-`after-each` doesn't run after steps that continue there.
-
-A step that approves something has to be the binding's first action, because
-the question must have been on screen when you pressed the key. In the
-language server permission list, `[list-next, list-accept]` moves to the next
-choice and then stops with `list-accept approves this choice and must be the
-binding's first step`.
-
-A merge review's tables, `git-merge-review`, `git-merge-detail` and
-`git-merge-input`, run programs of `git-review-*` actions the same way. The
-review, its details and its acknowledgment field count as one place, so a
-binding can move between them. Each step has to make sense where it then is.
-`count` repeats `git-review-next` and `git-review-previous`, the conditions are
-`recording-macro` and `register-empty`, and `after-each` runs after a binding
-that stays in its part. `git-review-approve` must be the first step, and
-`git-review-enter` approves a merge only as the first step. A review runs no
-keys from the tables it inherits, such as `common`, so bind its keys in its
-own tables.
-
 ### Without the built-in keys
 
 With `preset: null` you start without a preset. The only keys that do anything in
@@ -1001,47 +744,44 @@ keys:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 ```
 
-#### What goes
+It is the most work of all the ways to change your keys, and you won't get the keys of
+new features when you upgrade. If you want only a few keys gone, remove them with `null`.
 
-Every built-in key in Normal, Select, Insert and Replace that `bind` could
-assign goes, including the whole leader and window menus. Insert mode's editing
-keys go too. Printable characters still type, but `Enter`, `Backspace`,
-`Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing until
-you bind them.
+<a id="what-goes"></a>
+#### What goes and what stays
 
-#### What stays
+| Where | What you have left |
+| --- | --- |
+| Normal and Select, in text and Markdown | Nothing, not even the `Space` and `Ctrl-w` menus |
+| Insert and Replace | Characters are typed. `Enter`, `Backspace`, `Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing. |
+| Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
+| Lists, such as the buffer list | All their keys |
+| Typing in a terminal | Your keys go to the program, as before |
+| Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`keys.pointer`](key-binding-reference.md#mouse-gestures). |
 
-Other buffer types, lists and terminals keep their keys. Change them through
-their own tables. Those buffer types also keep the shared keys they inherit,
-so a directory listing, a Git page or help still moves, opens the command
-palette and has the leader and window menus. What you bind in a shared table
-such as `modal-keys` replaces those keys there too, and `null` removes them.
-To change a key for one buffer type only, bind it in that buffer type's mode,
-such as `keys.bind.directory`. Markdown inherits Normal, so it follows what
-you bind there.
+To change the keys that stay in directories and the other buffer types, bind them in
+`modal-keys`, or in the buffer type's own mode, such as `directory`. `null` removes them.
 
-Keys under `keys.ui`, the `Tab` context menu and count digits stay. Keys you
-don't bind in a terminal still reach the program.
+<a id="what-stays"></a>
+A few more things stay:
 
-Two exits stay, unless you rebind them. `Ctrl-\` (`Ctrl-4` on legacy
-terminals) still returns to Normal mode. Inside a terminal, `Esc` belongs to
-the program, so `Ctrl-\` is the only way out. With `editor.fast_pane_keys` on,
-`Ctrl-h`, `Ctrl-j`, `Ctrl-k` and `Ctrl-l` keep moving between panes.
-
-`rebind` is ignored, with a message for each entry, since there is no built-in
-key left to move. `leader` and `window` still set what `Leader` and `Window`
-mean in `bind`.
+- `Ctrl-\` goes to Normal, unless you bind it to something else. In a terminal it is the
+  only way out, because `Esc` goes to the program.
+- Counts, and `Tab` for the actions under the caret.
+- With `editor.fast_pane_keys`, `Ctrl-h`, `Ctrl-j`, `Ctrl-k` and `Ctrl-l` go between
+  panes.
+- `leader` and `window` say what `Leader` and `Window` mean in your `bind`. `rebind` has
+  nothing to move, so Runyte reports every line in it.
 
 #### A way out is required
 
-The text buffer type's Normal mode must reach `open-command-palette`. Every
-other role it declares needs an exit whose every branch ends by entering that
-Normal role. Roles it doesn't declare need no exit, and `Ctrl-\` counts as an
-exit unless you rebind it. If an exit is missing, Runyte says so and keeps the
-Runyte preset underneath your `bind`.
+Runyte checks that you can't lock yourself out:
 
-`:write-config` keeps `preset: null` and writes only your own keys, without
-the commented built-in examples.
+- Normal in text needs a key for `open-command-palette`.
+- Select, Insert and Replace each need a key that always ends in Normal. `Ctrl-\` is
+  enough, unless you bind it to something else.
+
+If one is missing, Runyte says which, and puts its own keys under yours.
 
 ### Presets of your own
 
@@ -1122,26 +862,22 @@ so and uses its own keys. It also puts its own keys under a preset that builds o
 
 ### Exporting your keymap
 
-`:keymap-export [path]` writes everything in effect as YAML: bindings,
-descriptions, modes, macros, `keys.ui` and `keys.pointer`. Without a path it
-writes `keymap.yaml` beside your configuration file. It never replaces a
-file, so pick another path to export again.
+`:keymap-export` writes all the keys you have now to `keymap.yaml`, beside your
+configuration file: the preset's and your own, with modes, macros, `keys.ui` and
+`keys.pointer`. Use it to look something up, or as the start of a [preset of your
+own](#turn-your-keys-into-a-preset).
 
-The file has `modes`, `buffer-types` and `keys` sections. Merge them into your
-configuration, or use the file as one. `rebind` rules come out as plain keys
-and `null`s. Exporting, loading and exporting again gives the same file. Load
-it with the same preset, platform and `editor.fast_pane_keys` setting.
+Give it a path to write somewhere else, as in `:keymap-export ~/keys.yaml`. It never
+replaces a file.
 
-It leaves out planned and unsupported bindings, plugin bindings (which stay in
-`plugins[].bindings`) and the fixed keys of prompts and menus. List and merge
-review keys are included, and one left as the preset has it still counts as
-the preset's. The export refuses to write more than 65,536 assignments.
-Generated descriptions use action names and arguments, up to 1024 bytes, and
-descriptions you wrote are kept.
+You can load the file as a configuration, or copy parts of it into yours. Use it with the
+same preset, the same operating system and the same `editor.fast_pane_keys`.
 
-Note that 0.5.0 can't load an export from a later release. It reports each
-list, merge review or shared table (such as `common`) binding as an error and
-leaves it out.
+- Keys you moved with `rebind` are written as ordinary keys, with `null` where they were.
+- The keys of plugins are left out. They stay under `plugins[].bindings`.
+- So are the fixed keys of prompts and menus.
+- Runyte 0.5.0 can't read all of an export from a later version. It reports the keys of
+  lists, merge reviews and shared tables such as `common`, and leaves them out.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: How key bindings work](how-key-bindings-work.md) · [Next: Key binding reference](key-binding-reference.md)

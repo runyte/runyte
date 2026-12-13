@@ -683,6 +683,111 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
     }
 }
 
+/// "Action sequences", from the first list to undo.
+#[test]
+fn the_action_sequences_do_what_the_text_says() {
+    let start = |source: &str, before: &str| app_with(source, before);
+
+    let source = block_after("#### Arguments instead of prompts", 0);
+    let mut app = start(&source, "key: value\n");
+    press(&mut app, "F6");
+    assert_eq!(app.active().selection.primary().head, "key:".len());
+    let mut app = start(&source, "a\nFIXME b\n");
+    press(&mut app, "F7");
+    assert_eq!(app.registers[&'"'].text, "FIXME");
+    let mut app = start(&source, "(one)\n");
+    press(&mut app, "l F8");
+    assert_eq!(text(&app), "[one]\n");
+
+    let source = block_after("#### Steps after a prompt", 0);
+    for (keys, after) in [
+        ("F6 t w o Enter", "one \n\n"),
+        ("F6 t w o Esc", "one two\ntwo\n"),
+        ("F6 n o n e Enter", "one two\ntwo\n"),
+    ] {
+        let mut app = start(&source, "one two\ntwo\n");
+        press(&mut app, keys);
+        assert_eq!(text(&app), after, "{keys}");
+    }
+
+    // `pipe` has to come last, also with an argument. Renaming a terminal does not.
+    let list = |first: &str| {
+        compile(&format!(
+            "keys: {{bind: {{terminal: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
+        ))
+    };
+    assert!(!compile("keys: {bind: {normal: {F6: [{action: pipe, arg: sort}, yank]}}}").is_empty());
+    assert!(!list("terminal-rename").is_empty());
+    assert!(list("terminal-rename, arg: build").is_empty());
+
+    let source = "keys: {bind: {normal: {F6: [yank, move-right, move-right], \
+                  F7: [delete-selection, {action: mode-enter, arg: insert}], \
+                  F8: [select-inside-parentheses, move-right], F9: select-all}}}";
+    for (keys, offset) in [("F6", 2), ("3 F6", 4), ("F8", 0)] {
+        let mut app = start(source, "abcdefgh\n");
+        press(&mut app, keys);
+        assert_eq!(app.active().selection.primary().head, offset, "{keys}");
+    }
+    let mut app = start(source, "one two\n");
+    press(&mut app, "w F7 x y Esc");
+    assert_eq!(text(&app), "xytwo\n");
+    press(&mut app, "u");
+    assert_eq!(text(&app), "one two\n");
+    press(&mut app, "F9");
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn the_step_options_do_what_the_text_says() {
+    let source = block_after("### Options for one step", 0);
+    let mut app = app_with(&source, "abcdefghij\n");
+    press(&mut app, "5 F6");
+    assert_eq!(app.registers[&'a'].text, "abc");
+    let range = app.active().selection.primary();
+    assert_eq!((range.anchor, range.head), (7, 7));
+}
+
+/// The new line in "Mode entry and conditional programs", and "One key with two
+/// jobs", bound in Normal alone.
+#[test]
+fn one_key_copies_the_selection_or_the_whole_buffer() {
+    let mut app = app_with(
+        &block_after("### Mode entry and conditional programs", 0),
+        "one\n",
+    );
+    press(&mut app, "F6 x");
+    assert_eq!(text(&app), "\nxone\n");
+
+    let source = block_after("#### One key with two jobs", 0);
+    for (keys, copied) in [("F7", LINES), ("v l F7", "on")] {
+        let mut app = app_with(&source, LINES);
+        press(&mut app, keys);
+        assert_eq!(app.registers[&'"'].text, copied, "{keys}");
+    }
+}
+
+/// The table in "How null and inheritance combine".
+#[test]
+fn a_binding_and_null_hide_what_the_table_says() {
+    for (written, prefix, log) in [
+        ("null", true, true),
+        ("save", false, false),
+        // The last row writes `Space g l`.
+        ("", true, false),
+    ] {
+        let binding = if written.is_empty() {
+            "Space g l: null".to_owned()
+        } else {
+            format!("Space g: {written}")
+        };
+        let source = format!("keys: {{bind: {{normal: {{{binding}}}}}}}");
+        assert!(compile(&source).is_empty(), "{binding}");
+        let app = app_with(&source, LINES);
+        assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");
+        assert_eq!(bound(&app, "Space g l"), log, "{binding}");
+    }
+}
+
 #[test]
 fn a_temporary_selection_returns_before_a_motion() {
     let source = block_after("#### Temporary modes", 0);

@@ -192,7 +192,284 @@ Vim does.
 | `stop-at-final-line-break` | Runyte shows an empty row after a final line break, where Vim has none. No motion, whole-row deletion, undo, jump or click puts a caret there. A caret already there, for example after typing, stays. | Normal, Visual, operators |
 | `collapse-on-prompt-cancel` | Cancelling a prompt opened in this mode, such as the command palette, ends the selection, so the next command doesn't act on it. A command run from the prompt still gets the selection. | Visual |
 | `escape-runs-after-count` | One `Esc` leaves the mode even after a count was typed. `Esc` in an unfinished key sequence still cancels only the sequence. | Visual |
-| `insert-exit-previous` | See [Counted insertion](building-your-own-keymap.md#counted-insertion). | Insert |
+| `insert-exit-previous` | `Esc` leaves the caret on the last character you typed, and not after it. It never goes back to the line before. This works only in modes with `unbound-keys: pass-to-buffer`. | Insert |
+
+<a id="counted-insertion"></a>
+Vim also repeats what you type after a count, as in `3 i`. That isn't a property but an
+action, [`insert-counted`](actions-reference.md#insert-text-several-times). After
+`temporary: command`, the caret only stays on its line.
+
+### Programs
+
+A **program** is what a key runs: one action, a list of actions, or a condition with
+`then` and `else`. [Building your own keymap](building-your-own-keymap.md#action-sequences)
+shows how to write them. These are the rules. How long a program can be is under [Limits and
+errors](#limits-and-errors).
+
+| Limit | Value |
+| --- | --- |
+| A typed or written count | 999,999 |
+| A counted binding with several actions, replayed by a macro | 128 times. A larger count stops the replay before it does anything. |
+| A paste with a count | 64 MiB for all selections together, 1 MiB into a terminal |
+
+#### Step options
+
+| Option | Values | Meaning |
+| --- | --- | --- |
+| `count` | `inherit`, `none`, or a number from 1 to 999999 | Use the count typed before the key, no count, or this one. The action has to take a count. |
+| `register` | `inherit`, `none`, or one character in quotes | Use the register typed before the key, the unnamed one, or this one. The action has to use a register. |
+| `extend` | `true`, `false` | Select what the motion moves over, or only move the caret, for this step. The action has to be a motion that can select. |
+| `exclusive` | `true`, `false`, `backward` | When a motion in text selects, leave out the end. See [`exclusive`](#exclusive). |
+| `continue-on-failure` | `true`, `false` | Run the rest of the program even if this step fails. Works with every action. |
+
+None of them changes the mode.
+
+Without `count` and `register`, the first step that can use what you typed takes it. The
+steps after it run without a count and use the unnamed register. A step with `inherit`,
+`none` or a value of its own takes nothing away from the steps after it, and neither does
+a branch that doesn't run. What is left at the end is dropped.
+
+`register-select` in a program changes the register for the steps after it, but
+`register: inherit` still means the one you typed before the key.
+
+#### `continue-on-failure`
+
+The steps after a failed one run, so they can put the selection or the mode back. The key
+still counts as failed: its message stays, `.` doesn't repeat it, and
+[`after-each`](#after-each-details) doesn't run.
+
+The Vim preset uses it so that a `=` that can't indent leaves a caret and no selected
+rows:
+
+```yaml
+modes:
+  reindent-pending:
+    after-each:
+      - {action: reindent, continue-on-failure: true}
+      - {action: mode-enter, arg: normal}
+      - selection-collapse-start
+```
+
+#### `extend`
+
+Without `extend`, the mode's [`motions`](#motions) property decides whether a motion
+selects. With it, the step decides, also in a keymap that has no Select mode.
+
+#### `exclusive`
+
+Vim's operators leave out the end of a motion. `d w` deletes up to the next word, without
+the first letter of that word. `exclusive: true` does this for one step:
+
+| The motion goes | It leaves out |
+| --- | --- |
+| Forward | The character it lands on |
+| Backward | The character it started on |
+
+`exclusive: backward` does it only for motions that go backward. The actions that find a
+character, such as `find-next-char`, take it, and so do their repeats.
+
+Use it in modes that wait for a motion. Leave it out in a mode like Visual, where you see
+what is selected.
+
+- It applies once, after the whole count.
+- A forward word motion at the end of the text has no next word, so it takes the last
+  character too. The final line break stays.
+- If the motion ends at the start of a later line, the line break before it is left out.
+  If it also started at or before the first character of its line that isn't a blank,
+  it takes whole lines instead. A cut then puts lines in the register, and a change
+  leaves an empty line to type on.
+- A motion that selects nothing doesn't count as failed, so `after-each` still runs. A
+  cut deletes nothing then and keeps the register, a copy empties the register, and a
+  change still enters Insert. This is what happens with `move-left-on-line`,
+  `move-right-on-line`, `move-line-start`, `move-first-non-whitespace` and
+  `move-first-non-blank` when they can't move.
+- The next ordinary motion includes both ends again.
+- Selections you make with the mouse or with syntax actions don't follow this rule.
+- Images, PDFs, the directory tree and terminals don't support it.
+
+#### Prompts in a program
+
+A program can wait for [some prompts](building-your-own-keymap.md#steps-after-a-prompt).
+While it waits:
+
+- The count, the register and the step options are kept, and everything is still one undo
+  step.
+- It stops if you cancel the prompt, if the pattern is invalid or finds nothing, or if
+  you go to another pane or buffer. It also stops if the text or the selection changes, if
+  a buffer it has edited is saved, and if you reload the configuration.
+- With `continue-on-failure: true` on the step with the prompt, it goes on after a pattern
+  that finds nothing. It never goes on after you cancel.
+- It goes on waiting if you detach from a persistent session.
+
+`.` and recorded macros type the same text again. A cursor search (`search-cursor-forward`
+and `search-cursor-backward`) moves when you accept it, not while you type.
+
+A key with only one of these actions, in a mode without `after-each`, works like
+Runyte's own key for it. Accepting `selections-keep-matching`, for example, takes you back
+to Normal then, and `.` doesn't repeat it.
+
+If a step opens a list or a popup, a later step that waits for a character can't run, and
+the program stops there.
+
+#### Undo in a program
+
+- The edits of one key are one undo step in each buffer, also if the key waits for a
+  character, is cancelled halfway, or has a count.
+- `undo`, `redo` and `commit-undo-checkpoint` keep undo steps of their own. The blanks
+  that a save removes belong to the program.
+- A macro's keys are undone one by one. What `.` repeats is undone as one step.
+- A program that only selects is one step in the history of selections.
+
+<a id="options-in-shared-tables"></a>
+#### Programs in shared tables
+
+A table such as `modal-keys` reaches many buffer types, and not every action works in all
+of them. If a step can't run where you are, the program stops there, and `after-each`
+doesn't run. If the first action can't run, the key isn't shown in help and key hints.
+
+In a buffer type's own mode, the same mistake is reported when the configuration loads.
+
+In an image or a PDF, `media-leave` shows the text of the PDF, or the directory the file
+is in. A step after it has to work in both. Without a desktop window, a persistent session
+sees its images and PDFs as not zoomed and without a selection.
+
+#### How programs are checked
+
+When the configuration loads, Runyte goes through every way a program can run. It works
+out which mode each step can be in, and reports a step that isn't allowed there. The error
+names the buffer type, the mode, the key and the step.
+
+| What is wrong | What Runyte leaves out |
+| --- | --- |
+| A key | That key |
+| Something under `modes` or `buffer-types` | That mode or buffer type, or both sections if it has to. Your keys that are still valid stay. |
+
+Three things are easy to miss:
+
+- After a step with `continue-on-failure: true`, you can still be in the mode you started
+  in.
+- `selection-undo`, `selection-redo` and `syntax-shrink-selection` can take you back to an
+  earlier mode. If the next step needs one mode, put a `mode-enter` before it.
+- Whether a buffer is read-only, a terminal is running or a language server is there is
+  checked only when you press the key.
+
+### Submodes in detail
+
+[Submodes](building-your-own-keymap.md#submodes-and-completion-programs) shows how to build
+a key that waits for another one. This is how it works in every case.
+
+<a id="what-makes-a-mode-a-submode"></a>
+
+#### Submode details
+
+Any mode that isn't one of the four
+[roles](how-key-bindings-work.md#roles-and-mode-names) of the buffer is a submode when you
+enter it.
+
+- It edits like the role mode it inherits from, or like Normal if it inherits from none.
+  `delete-pending` inherits `normal`, so it edits as Normal. Properties such as `motions`
+  come from the submode and then from the modes it inherits.
+- If you have typed part of a key, a count or a character, the first `Esc` cancels that and
+  the next one leaves. With `leave-on-failure: true`, one `Esc` does both. If you bind
+  `Esc` in the submode, your key runs and you don't leave, but a half-typed key is still
+  cancelled first.
+- `leave-on-failure` is inherited, and `false` turns it off again. Runyte never repeats the
+  key that failed. A motion that could only do part of its count hasn't failed.
+- A count or register kept with `keep-count` or `keep-register` is dropped by `Esc`, by a
+  key that fails, and when you go to another pane or buffer.
+- After a reload you stay in the submode if it still has the same role. Otherwise you go
+  to the buffer's mode for that role, or to Normal.
+
+#### after-each details
+
+- It runs once, when the whole key is done. It doesn't run between the steps of a
+  program or after its own steps. The keys that a macro presses run it, but the macro
+  itself doesn't.
+- It shares the key's count, register and undo step, so one `u` undoes both. A count that
+  the key didn't use goes to the first step of `after-each` that takes one, such as
+  `indent`. Write [`count: none`](#step-options) on that step to keep it out.
+- `keep-count` also works on `register-select`. With
+  `'"': {action: register-select, keep-count: true}` in Normal, `3 " a d d` deletes three
+  lines into `a`. Later steps of the key that keeps a count or register can't use it. The
+  next key uses it up, even if it doesn't need it.
+- It doesn't run after actions that work in the background, or after most prompts. After [a
+  prompt a program can wait for](#prompts-in-a-program), such as
+  `selections-keep-matching`, it runs when you accept the prompt, unless nothing was found
+  or changed.
+- It doesn't run after `search` and `search-regex`, because they enter Select.
+- To open a prompt without it, leave the mode first:
+  `[{action: mode-enter, arg: normal}, selections-keep-matching]`.
+
+### Lists and merge reviews
+
+The keys of lists, such as the buffer list, are in `keys.bind.list`. The session manager
+has `keys.bind.session-manager`, which inherits `list`. These are not modes you can be in, and
+a list has actions of its own:
+
+| Actions | What they do |
+| --- | --- |
+| `list-next`, `list-previous`, `list-page-down`, `list-page-up`, `list-first`, `list-last` | Move through the list |
+| `list-accept` | Opens or runs the selected row |
+| `list-close`, `list-close-target` | Close the list, or the thing in the selected row |
+| `list-backspace`, `list-clear-filter` | Edit what you typed to filter the list |
+| `list-toggle-preview` | Shows or hides the preview |
+| `list-open-actions` | Opens the menu of other actions for the row |
+
+A key here is one key, not a sequence, and modifiers have to match exactly. The numbers
+that choose a session, and the menus inside a list, have keys of their own. The question
+before something is closed is under [`keys.ui.list-close`](#the-owners).
+
+#### Programs in lists and merge reviews
+
+A key in a list can run a program too:
+
+```yaml
+keys:
+  bind:
+    list:
+      F6: { action: list-next, count: 5 }
+      F7: { steps: [list-accept, view-align-center], description: Open and center }
+      Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
+```
+
+`F6` goes five rows down. `F7` opens the row and puts its line in the middle of the pane.
+`Esc` first empties the filter, and closes the list when there is none.
+
+- You can't type a count before a key, because digits filter the list. `count` in the
+  program works for the actions that move by a row or a page.
+- The conditions are `list-filter-empty`, `recording-macro` and `register-empty`. There
+  are no macros and no `mode-enter`.
+- When a step closes the list, the rest run in the editor, as in `F7`. Runyte checks them
+  for a text buffer in Normal when the configuration loads, and again when they run,
+  because what opens may be an image or a terminal. A step that can't run there ends the
+  program with a message such as `view-align-center is unavailable here`.
+- A step that opens another list, a menu or a question is the last one to run. So is
+  accepting a row that only starts something, such as a macro, a Git operation or a
+  switch to another session.
+- A step that fails ends the program, unless it has `continue-on-failure`.
+- Steps in the list can't be undone, because they change nothing in the pane. Steps in
+  the editor are one undo step and can wait for a prompt. `.` repeats neither.
+- `modes.list.after-each` runs after a key whose steps all worked, if the list is still
+  open. It doesn't run when you only change the filter. The editor's own `after-each`
+  doesn't run after a key in a list.
+- A step that approves something has to be the first one, so that the question was on
+  screen when you pressed the key. In the list of language server permissions,
+  `[list-next, list-accept]` moves to the next row and stops with `list-accept approves
+  this choice and must be the binding's first step`.
+
+#### Merge reviews
+
+`git-merge-review`, `git-merge-detail` and `git-merge-input` run programs of
+`git-review-*` actions in the same way. They are three parts of one place, so a program can
+go from one to another. Each step has to make sense in the part it is then in.
+
+- `count` works for `git-review-next` and `git-review-previous`.
+- The conditions are `recording-macro` and `register-empty`.
+- `after-each` runs after a key that stays in its part.
+- `git-review-approve` has to be the first step. `git-review-enter` approves a merge only as
+  the first step.
+- Keys from the tables they inherit, such as `common`, don't work in a review. Bind its keys
+  in its own tables.
 
 ### Prompts, menus and other controls
 
@@ -625,9 +902,12 @@ gestures in effect, and removed ones as `unbound`.
 | --- | --- |
 | Assignments in `keys.bind`, across all files | 65,536 |
 | Keys per sequence | 8 |
-| Actions per binding | 16 |
+| Steps in a program | 16, and at least one action |
 | Argument length | 4,096 bytes. `insert-text` allows LF, CR and tab, and other arguments allow no control characters. |
-| Conditional nesting | 4 levels |
+| Conditions inside conditions | 4 levels |
+| Modes | 256. Each can borrow from 64 others. |
+| Inheritance | 64 levels |
+| Mode name | 1-64 letters, digits, hyphens or underscores |
 
 Problems in `keys` never stop Runyte from starting. Malformed sections,
 unknown fields, bad key spellings, defaults that don't exist, overlong

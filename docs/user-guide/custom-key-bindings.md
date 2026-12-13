@@ -529,7 +529,7 @@ This is what you can write in the place of `BINDING`:
 | `[ACTION, ACTION]` | Runs several actions in order |
 | `{ action: ACTION, arg: TEXT }` | Runs an action with an argument |
 | `{ steps: [ACTION, ACTION], description: TEXT }` | Runs several actions, with a description for help and key hints |
-| `{ if: CONDITION, then: [ACTION], else: [ACTION] }` | Does one thing or [another](building-your-own-keymap.md#mode-entry-and-conditional-programs) |
+| `{ if: CONDITION, then: [ACTION], else: [ACTION] }` | Does one thing or [another](building-your-own-keymap.md#one-key-with-two-jobs) |
 | `{ macro: MACRO }` | Presses the keys of a named macro |
 | `{ macro-keys: "xd" }` | Presses these keys |
 | `null` | Does nothing. This removes a key. |
@@ -560,9 +560,9 @@ keys:
 | --- | --- |
 | `action` | The action to run |
 | `arg` | Its argument |
-| `count`, `register` | Which [count and register](building-your-own-keymap.md#per-step-count-register-and-motion-selection) it uses |
-| `extend`, `exclusive` | How a [motion](building-your-own-keymap.md#per-step-count-register-and-motion-selection) selects |
-| `continue-on-failure` | Runs the next actions even if this one [fails](building-your-own-keymap.md#continue-on-failure) |
+| `count`, `register` | Which [count and register](building-your-own-keymap.md#options-for-one-step) it uses |
+| `extend`, `exclusive` | How a [motion](building-your-own-keymap.md#options-for-one-step) selects |
+| `continue-on-failure` | Runs the next actions even if this one [fails](key-binding-reference.md#continue-on-failure) |
 | `temporary`, `keep-register` | Only with `mode-enter`: how to [enter the mode](building-your-own-keymap.md#temporary-modes) |
 | `keep-count` | Only with `mode-enter` and `register-select`: keeps the count you typed for the next key |
 
@@ -619,9 +619,9 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
 - <a id="named-modes-and-buffer-types"></a>[Named modes and buffer types](building-your-own-keymap.md#named-modes-and-buffer-types)
   - <a id="your-own-modes"></a>[Named modes and buffer types](building-your-own-keymap.md#named-modes-and-buffer-types)
   - <a id="how-null-and-inheritance-combine"></a>[How null and inheritance combine](building-your-own-keymap.md#how-null-and-inheritance-combine)
-  - <a id="merging-and-reloading"></a>[Merging and reloading](building-your-own-keymap.md#merging-and-reloading)
+  - <a id="merging-and-reloading"></a>[Rules for modes](building-your-own-keymap.md#rules-for-modes)
   - <a id="the-presets-modes"></a>[Modes and the keys they inherit](how-key-bindings-work.md#modes-and-the-keys-they-inherit)
-  - <a id="lists"></a>[Lists](building-your-own-keymap.md#lists)
+  - <a id="lists"></a>[Lists and merge reviews](key-binding-reference.md#lists-and-merge-reviews)
 - <a id="sharing-binding-tables"></a>[Sharing binding tables](building-your-own-keymap.md#sharing-binding-tables)
 - <a id="replacing-a-menu-in-one-mode"></a>[Replacing a menu in one mode](how-key-bindings-work.md#replacing-a-menu-in-one-mode)
 - <a id="mode-properties"></a>[Mode properties](key-binding-reference.md#mode-properties)
@@ -633,12 +633,12 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
   - <a id="text-objects-counts-and-registers"></a><a id="carrying-a-count-and-register-into-a-submode"></a>[Text objects, counts and registers](building-your-own-keymap.md#text-objects-counts-and-registers)
   - <a id="what-happens-after-each-key"></a><a id="when-after-each-runs"></a>[What happens after each key](building-your-own-keymap.md#what-happens-after-each-key)
   - <a id="when-a-submode-stops-working"></a>[When a submode stops working](building-your-own-keymap.md#when-a-submode-stops-working)
-  - <a id="submode-details"></a><a id="what-makes-a-mode-a-submode"></a>[Submode details](building-your-own-keymap.md#submode-details)
-  - <a id="after-each-details"></a>[after-each details](building-your-own-keymap.md#after-each-details)
+  - <a id="submode-details"></a><a id="what-makes-a-mode-a-submode"></a>[Submode details](key-binding-reference.md#submode-details)
+  - <a id="after-each-details"></a>[after-each details](key-binding-reference.md#after-each-details)
 - <a id="mode-entry-and-conditional-programs"></a>[Mode entry and conditional programs](building-your-own-keymap.md#mode-entry-and-conditional-programs)
   - <a id="temporary-modes"></a>[Temporary modes](building-your-own-keymap.md#temporary-modes)
-  - <a id="counted-insertion"></a>[Counted insertion](building-your-own-keymap.md#counted-insertion)
-  - <a id="how-programs-are-checked"></a>[How programs are checked](building-your-own-keymap.md#how-programs-are-checked)
+  - <a id="counted-insertion"></a>[Counted insertion](key-binding-reference.md#counted-insertion)
+  - <a id="how-programs-are-checked"></a>[How programs are checked](key-binding-reference.md#how-programs-are-checked)
 - <a id="action-sequences"></a>[Action sequences](building-your-own-keymap.md#action-sequences)
   - <a id="selection-and-mode-steps"></a>[Selection and mode steps](building-your-own-keymap.md#selection-and-mode-steps)
   - <a id="arguments-instead-of-prompts"></a>[Arguments instead of prompts](building-your-own-keymap.md#arguments-instead-of-prompts)
@@ -647,13 +647,13 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
   - <a id="when-a-step-fails"></a>[When a step fails](building-your-own-keymap.md#when-a-step-fails)
   - <a id="counts"></a>[Counts](building-your-own-keymap.md#counts)
   - <a id="undo"></a>[Undo](building-your-own-keymap.md#undo)
-- <a id="per-step-count-register-and-motion-selection"></a>[Per-step count, register and motion selection](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
-  - <a id="continue-on-failure"></a>[`continue-on-failure`](building-your-own-keymap.md#continue-on-failure)
-  - <a id="extend"></a>[`extend`](building-your-own-keymap.md#extend)
-  - <a id="exclusive"></a>[`exclusive`](building-your-own-keymap.md#exclusive)
-  - <a id="options-in-shared-tables"></a>[Options in shared tables](building-your-own-keymap.md#options-in-shared-tables)
+- <a id="per-step-count-register-and-motion-selection"></a>[Options for one step](building-your-own-keymap.md#options-for-one-step)
+  - <a id="continue-on-failure"></a>[`continue-on-failure`](key-binding-reference.md#continue-on-failure)
+  - <a id="extend"></a>[`extend`](key-binding-reference.md#extend)
+  - <a id="exclusive"></a>[`exclusive`](key-binding-reference.md#exclusive)
+  - <a id="options-in-shared-tables"></a>[Programs in shared tables](key-binding-reference.md#programs-in-shared-tables)
 - <a id="removed-bundled-mode-actions"></a>[Removed bundled mode actions](migrating-to-0.5.md#removed-bundled-mode-actions)
-- <a id="programs-in-lists-and-merge-reviews"></a>[Programs in lists and merge reviews](building-your-own-keymap.md#programs-in-lists-and-merge-reviews)
+- <a id="programs-in-lists-and-merge-reviews"></a>[Programs in lists and merge reviews](key-binding-reference.md#programs-in-lists-and-merge-reviews)
 - <a id="prompts-menus-and-other-controls"></a>[Prompts, menus and other controls](key-binding-reference.md#prompts-menus-and-other-controls)
   - <a id="the-owners"></a>[The owners](key-binding-reference.md#the-owners)
   - <a id="the-leader-in-menus"></a>[The leader in menus](key-binding-reference.md#the-leader-in-menus)
@@ -678,8 +678,8 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
 - <a id="the-vim-preset-in-full"></a>[The Vim preset in full](key-binding-reference.md#the-vim-preset-in-full)
 - <a id="the-runyte-preset-in-full"></a>[The Runyte preset in full](key-binding-reference.md#the-runyte-preset-in-full)
 - <a id="without-the-built-in-keys"></a>[Without the built-in keys](building-your-own-keymap.md#without-the-built-in-keys)
-  - <a id="what-goes"></a>[What goes](building-your-own-keymap.md#what-goes)
-  - <a id="what-stays"></a>[What stays](building-your-own-keymap.md#what-stays)
+  - <a id="what-goes"></a>[What goes and what stays](building-your-own-keymap.md#what-goes-and-what-stays)
+  - <a id="what-stays"></a>[What goes and what stays](building-your-own-keymap.md#what-goes-and-what-stays)
   - <a id="a-way-out-is-required"></a>[A way out is required](building-your-own-keymap.md#a-way-out-is-required)
 - [Configured macros](#configured-macros)
   - <a id="macro-files"></a>[A file for each macro](#a-file-for-each-macro)

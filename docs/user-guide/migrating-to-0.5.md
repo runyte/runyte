@@ -144,7 +144,7 @@ In 0.5.0, `keys.bind.list`, `keys.bind.session-manager` and the Git merge
 review tables take one plain action, such as `F6: list-next` or
 `F6: {action: list-next}`, or `null` to remove a key. Anything else is refused
 with `bindings in <owner> take a single action in 0.5`. Later releases [run
-programs there](building-your-own-keymap.md#programs-in-lists-and-merge-reviews),
+programs there](key-binding-reference.md#programs-in-lists-and-merge-reviews),
 and a configuration 0.5.0 accepts keeps its meaning.
 
 `keys.ui.<owner>.<action>` is different: it still takes **a list of keys**,
