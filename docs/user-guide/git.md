@@ -45,6 +45,9 @@ selections work in them. Their actions sit behind `Tab` (see
 | `Space g c` | Open the conflict list |
 | `Space g r` | Look for the repository again and re-read everything from Git |
 
+To add a key that works in all the Git lists, bind it in
+[`git-browser-keys`](custom-key-bindings.md#keys-for-all-the-git-lists).
+
 The `:git-…` commands are listed under [Commands](commands.md#commands).
 
 ### Status line and gutter

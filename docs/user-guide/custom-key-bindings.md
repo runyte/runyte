@@ -131,7 +131,8 @@ works in Select unless Select binds that key itself.
 
 Three shared tables sit above the modes. `common` holds keys for every mode,
 `modal-keys` for Normal and Select in almost every buffer type, and `insert-keys` for
-Insert, Replace and terminal input.
+Insert, Replace and terminal input. A fourth, `git-browser-keys`, holds keys for
+[the Git lists](#keys-for-all-the-git-lists).
 
 A **submode** is a mode you enter for a moment, such as `delete-pending`
 above. Runyte remembers where you came from, and `Esc` takes you back. Its
@@ -417,6 +418,9 @@ keys:
       Alt-Left: move-left
 ```
 
+`git-browser-keys` is one more, in both presets, for
+[the Git lists](#keys-for-all-the-git-lists).
+
 They are ordinary modes. A child can override or remove their keys, and a mode
 you declare gets their keys only if it inherits from them. Use a narrower
 mode when an action doesn't make sense everywhere. `insert-newline`, for
@@ -503,6 +507,63 @@ Markdown inherits `normal`. Other buffer types, such as `directory`,
 `terminal` and the Git pages, have their own modes. So `keys.bind.markdown`
 changes Markdown's Normal and its Select, while `keys.bind.markdown-select`
 changes only Select.
+
+#### Keys for all the Git lists
+
+`git-browser-keys` is one place for keys that should work in every Git list:
+
+```yaml
+keys:
+  bind:
+    git-browser-keys:
+      Alt-j: move-down
+      Alt-k: move-up
+    git-log:
+      Alt-j: git-log-next-page # only in the log
+```
+
+It reaches Normal and Select (Visual in the Vim preset) in `git-status`,
+`git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`,
+`git-stash`, `git-comparison` and `git-conflicts`. Those are the names of the
+modes, and the mode for Select adds `-select`, as in `git-log-select`.
+
+It does not reach diffs, commits, files with conflicts, commit messages or a
+merge review.
+
+A key that a buffer type has itself wins. `Enter` checks out a branch in the
+branch list and opens a commit in the log, and an `Enter` in `git-browser-keys`
+changes neither. It works only where there is no other `Enter`, as in the stash
+list. To change `Enter` in the log, bind it in `git-log`.
+
+The modes inherit from each other like this:
+
+```text
+Runyte    git-log         → git-browser-keys → modal-keys → common
+          git-log-select  → git-log → git-browser-keys → …
+
+Vim       git-log         → git-browser-keys → vim-normal → …
+          git-log-select  → git-browser-visual → visual → …
+                            + git-browser-keys
+```
+
+In the Vim preset, Visual does not inherit Normal. `git-browser-visual` takes the
+keys of `git-browser-keys` through [`use-bindings`](#sharing-binding-tables), and
+nothing else of Normal. So with the Vim preset:
+
+- A key in `git-log` works in Normal only. In Visual the shared key stays, unless
+  you bind it in `git-log-select` too.
+- An `Enter` in `git-browser-keys` also works in Visual, where the Git lists have
+  none of their own.
+- A shared key also replaces Visual's own key of that name, such as `y` or `d`.
+- `V` and `Ctrl-v` enter `visual-line` and `visual-block`, which all buffer types
+  share, so they have neither the keys of one list nor the shared ones.
+
+If your configuration sets `inherits` for one of these modes, as a complete
+keymap from an earlier version does, that mode gets the shared keys only if it
+inherits `git-browser-keys`. In the Vim preset, a mode for Visual has to inherit
+`git-browser-visual` instead.
+
+#### Keys while you type in a terminal
 
 Terminal input uses `keys.bind.terminal-insert`:
 

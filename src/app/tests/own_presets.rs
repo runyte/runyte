@@ -11,10 +11,10 @@ use crate::{
 use std::path::PathBuf;
 
 /// A configuration directory that a test fills.
-struct Directory(OwnedTempDir);
+pub(super) struct Directory(OwnedTempDir);
 
 impl Directory {
-    fn new(config: &str, presets: &[(&str, &str)]) -> Self {
+    pub(super) fn new(config: &str, presets: &[(&str, &str)]) -> Self {
         let directory = Self(OwnedTempDir::new().unwrap());
         fs::create_dir(directory.path("presets.d")).unwrap();
         directory.write("config.yaml", config);
@@ -32,7 +32,7 @@ impl Directory {
         fs::write(self.path(relative), source).unwrap();
     }
 
-    fn config(&self) -> Config {
+    pub(super) fn config(&self) -> Config {
         Config::load(Some(&self.path("config.yaml"))).unwrap().0
     }
 
@@ -62,7 +62,7 @@ impl Directory {
 }
 
 /// What a key runs in a mode, by the name of its first action.
-fn runs(keymap: &Keymap, mode: &str, keys: &str) -> Option<String> {
+pub(super) fn runs(keymap: &Keymap, mode: &str, keys: &str) -> Option<String> {
     let graph = keymap.mode_graph().unwrap();
     let id = graph.id(mode).unwrap_or_else(|| panic!("no mode {mode}"));
     match keymap.lookup_named(id, &KeySequence::parse(keys).unwrap()) {

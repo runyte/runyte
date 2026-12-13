@@ -135,6 +135,9 @@ modes:
   common: {}
   modal-keys:
     inherits: common
+  # No keys here: a person's keys for every Git browser go in this table.
+  git-browser-keys:
+    inherits: modal-keys
   insert-keys:
     inherits: common
   normal:
@@ -202,7 +205,7 @@ modes:
   git-status:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-status-select:
     motions: extend
     display-name: SEL
@@ -210,7 +213,7 @@ modes:
   git-branches:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-branches-select:
     motions: extend
     display-name: SEL
@@ -218,7 +221,7 @@ modes:
   git-conflicts:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-conflicts-select:
     motions: extend
     display-name: SEL
@@ -283,7 +286,7 @@ modes:
   git-worktrees:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-worktrees-select:
     motions: extend
     display-name: SEL
@@ -291,7 +294,7 @@ modes:
   git-comparison:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-comparison-select:
     motions: extend
     display-name: SEL
@@ -307,7 +310,7 @@ modes:
   git-log:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-log-select:
     motions: extend
     display-name: SEL
@@ -315,7 +318,7 @@ modes:
   git-network:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-network-select:
     motions: extend
     display-name: SEL
@@ -323,7 +326,7 @@ modes:
   git-blame:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-blame-select:
     motions: extend
     display-name: SEL
@@ -331,7 +334,7 @@ modes:
   git-stash:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: git-browser-keys
   git-stash-select:
     motions: extend
     display-name: SEL
