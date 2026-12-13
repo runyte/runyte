@@ -1870,9 +1870,7 @@ mod tests {
         let section = &guide[guide.find("### Without the built-in keys").unwrap()..];
         let start = section.find("```yaml\n").unwrap() + "```yaml\n".len();
         let example = &section[start..start + section[start..].find("```").unwrap()];
-        // The guide already describes `preset: null` (issue #315).
-        let example = example.replace("preset: null", "defaults: false");
-        let config: Value = serde_yaml::from_str(&example).unwrap();
+        let config: Value = serde_yaml::from_str(example).unwrap();
         let compiled = compile(&config["keys"], default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         for (keys, command) in [

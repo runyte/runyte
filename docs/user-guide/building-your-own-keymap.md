@@ -1055,8 +1055,8 @@ keys:
   preset: runyte             # start from Runyte's keys
   bind:
     normal:
-      n: move-visual-line-down
-      e: move-visual-line-up
+      n: move-down
+      e: move-up
       i: move-right
 ```
 
@@ -1067,8 +1067,11 @@ keys:
 ```
 
 `preset` inside the file says what it builds on: `runyte`, `vim`, or `null` for
-nothing. Runyte puts the three together one mode at a time. If the same key is in the
-same mode more than once, the first of these wins:
+nothing. It can't build on another preset of your own. Everything else you can write
+under `keys` works in a preset too, such as `leader`, `rebind`, `macros` and `ui`.
+
+Runyte puts the three together one mode at a time. If the same key is in the same
+mode more than once, the first of these wins:
 
 1. Your own configuration: `config.yaml` and `keybinds.d/`.
 2. The preset you chose: `presets.d/colemak.yaml`.
@@ -1078,18 +1081,28 @@ This only decides what is in each mode. Which mode a key comes from is decided w
 press it, [as always](how-key-bindings-work.md#when-two-modes-have-the-same-key). So
 your `Enter` in `modal-keys` doesn't replace the preset's `Enter` in `directory`.
 
+The settings page lists the presets in `presets.d`. Only the one you chose is read.
+Run `:config-reload` after you change or add one.
+
 #### Turn your keys into a preset
 
 Cut the `keys`, `modes` and `buffer-types` sections out of `config.yaml` and put
 them in `presets.d/<name>.yaml`. Then write `keys: {preset: <name>}` in
 `config.yaml`. If you have files in `keybinds.d/`, move what is in them too.
 
+The name can have letters, digits, dots, hyphens and underscores. It can't be
+`runyte`, `vim` or `null`. Put quotes around a name that looks like a number, as in
+`preset: '2'`.
+
 #### Share it
 
-A preset is one file, so you can send it, or keep it in a Git repository. Start it
-with a comment that says what it is for and which version of Runyte you made it
-with. Include the macros it uses under `keys.macros`, because files in `macros.d`
-don't come along.
+A preset is one file of up to 1 MiB, so you can send it, or keep it in a Git
+repository. Start it with a comment that says what it is for and which version of
+Runyte you made it with. It can use the macros in your `macros.d`, but they don't come
+along, so put them under its own `keys.macros` before you share it.
+
+A key can run any program. Read a preset that somebody else made before you use it, as
+you would read a shell script.
 
 #### presets.d or keybinds.d?
 
@@ -1100,11 +1113,12 @@ don't come along.
 
 #### When a preset has a mistake
 
-Runyte reports it with the file and the line, and leaves out only the part that is
-wrong. If that leaves you without a way to open the command palette, Runyte
-ignores the whole preset and uses the one it builds on.
+Runyte reports it with the name of the file, and leaves out only the part that is
+wrong. What the preset builds on takes its place there.
 
-You can't call a preset `runyte`, `vim` or `null`.
+If there is no preset with the name you chose, or its file can't be read, Runyte says
+so and uses its own keys. It also puts its own keys under a preset that builds on
+`null` and has no way to open the command palette or to leave a mode.
 
 ### Exporting your keymap
 

@@ -144,7 +144,7 @@ Four directories beside the configuration file add to it:
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
-| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](custom-key-bindings.md#presets-of-your-own). |
+| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](building-your-own-keymap.md#presets-of-your-own). |
 | `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](custom-key-bindings.md#configured-macros). |
 
 ```yaml

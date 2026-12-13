@@ -15,11 +15,6 @@ static CHAPTER: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     .concat()
 });
 
-/// Presets from a file, which the guide describes but Runyte can't load yet (issue #316).
-fn is_planned(text: &str) -> bool {
-    text.contains("colemak")
-}
-
 /// The outline in "Key binding syntax", with words in capitals to replace.
 fn is_outline(text: &str) -> bool {
     text.contains("MODE:")
@@ -44,9 +39,7 @@ fn yaml_blocks() -> Vec<(usize, String)> {
 }
 
 fn compile(source: &str) -> Vec<String> {
-    // The guide already describes `preset: null` (issue #315).
-    let source = source.replace("preset: null", "defaults: false");
-    let config: Config = serde_yaml::from_str(&source).unwrap();
+    let config: Config = serde_yaml::from_str(source).unwrap();
     crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
         .errors
         .into_iter()
@@ -74,7 +67,7 @@ fn chapter_configurations_load_and_the_error_examples_fail() {
     let blocks = yaml_blocks();
     let configurations: Vec<_> = blocks
         .iter()
-        .filter(|(_, text)| is_configuration(text) && !is_planned(text) && !is_outline(text))
+        .filter(|(_, text)| is_configuration(text) && !is_outline(text))
         .collect();
     assert!(
         configurations.len() > 30,
@@ -387,6 +380,31 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
         let mut app = app_with(&format!("keys: {keys}"), &lines);
         press(&mut app, press_keys);
         assert_eq!(!app.grammar.pending_sequence().is_empty(), active, "{keys}");
+    }
+}
+
+/// The two files in "Presets of your own", saved where their first lines say.
+#[test]
+fn the_preset_example_loads_from_its_file() {
+    let directory = crate::test_support::OwnedTempDir::new().unwrap();
+    fs::create_dir(directory.path().join("presets.d")).unwrap();
+    for nth in 0..2 {
+        let block = block_after("### Presets of your own", nth);
+        let name = block.lines().next().unwrap().strip_prefix("# ").unwrap();
+        fs::write(directory.path().join(name), &block).unwrap();
+    }
+    let (config, _) = Config::load(Some(&directory.path().join("config.yaml"))).unwrap();
+    let app = App::new(config, None).unwrap();
+    assert!(
+        app.key_configuration_errors().is_empty(),
+        "{:?}",
+        app.key_configuration_errors()
+    );
+    for (key, action) in [("n", "move-down"), ("e", "move-up"), ("i", "move-right")] {
+        match app.lookup_active_binding(&KeySequence::parse(key).unwrap()) {
+            crate::keymap::Lookup::Exact(binding) => assert_eq!(binding.target.name(), action),
+            other => panic!("{key}: {other:?}"),
+        }
     }
 }
 
