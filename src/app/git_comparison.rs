@@ -9,7 +9,6 @@ use crate::git::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFil
 #[derive(Default)]
 pub(super) struct ComparisonState {
     documents: HashMap<usize, ComparisonDocument>,
-    pending: Option<(GitRequestId, usize, usize, u64)>,
 }
 
 struct ComparisonDocument {
@@ -70,39 +69,13 @@ impl App {
 
     fn request_revision_comparison(&mut self, repository: Repository, target: ComparisonTarget) {
         if self.ports.git_service.is_some() {
-            self.queue_revision_operation(GitOperation::CompareRevisions { repository, target });
+            let _ = self.request_git_page(GitOperation::CompareRevisions { repository, target });
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.compare_revisions(&repository, &target) {
-                Ok(comparison) => self.show_revision_comparison(repository, comparison),
+                Ok(comparison) => self.show_revision_comparison(repository, comparison, true),
                 Err(error) => self.error_from("Git", "Comparison failed", error.to_string()),
             }
         }
-    }
-
-    fn queue_revision_operation(&mut self, operation: GitOperation) {
-        if let Some(id) = self.request_git(operation) {
-            self.git_state.comparisons.pending = Some((
-                id,
-                self.active_pane,
-                self.active().buffer,
-                self.active().selection_revision,
-            ));
-        }
-    }
-
-    /// Foreground results must not steal focus after navigation or a newer request.
-    pub(super) fn accept_revision_response(&mut self, id: GitRequestId) -> bool {
-        let Some((request, pane, buffer, revision)) = self.git_state.comparisons.pending else {
-            return false;
-        };
-        if id != request {
-            return false;
-        }
-        self.git_state.comparisons.pending = None;
-        self.active_pane == pane
-            && self.active().buffer == buffer
-            && self.active().selection_revision == revision
-            && !self.closed_buffers.contains(&buffer)
     }
 
     /// Whether the active pane shows a revision comparison.
@@ -118,17 +91,23 @@ impl App {
         let Some(document) = self.git_state.comparisons.documents.get(&buffer) else {
             return false;
         };
-        self.request_revision_comparison(
-            document.repository.clone(),
-            document.comparison.target.clone(),
-        );
+        let repository = document.repository.clone();
+        let target = document.comparison.target.clone();
+        if self.ports.git_service.is_some() {
+            // It is open already, so nobody waits for it to open.
+            let _ = self.request_git(GitOperation::CompareRevisions { repository, target });
+        } else {
+            self.request_revision_comparison(repository, target);
+        }
         true
     }
 
+    /// Shows a comparison, or only brings an open one up to date.
     pub(super) fn show_revision_comparison(
         &mut self,
         repository: Repository,
         comparison: RevisionComparison,
+        activate: bool,
     ) {
         let width = self.comparison_width();
         let (text, counts) = comparison.render_with_counts(width);
@@ -150,8 +129,12 @@ impl App {
             if let BufferKind::Virtual { name: current, .. } = &mut self.buffers[buffer].kind {
                 *current = name;
             }
-            self.switch_buffer(buffer);
+            if activate {
+                self.switch_buffer(buffer);
+            }
             buffer
+        } else if !activate {
+            return;
         } else {
             self.open_virtual_page(identity, name, &text, ContentAlignment::default())
         };
@@ -164,7 +147,7 @@ impl App {
                 counts,
             },
         );
-        if !self.active().saved_view_positions.contains_key(&buffer) {
+        if activate && !self.active().saved_view_positions.contains_key(&buffer) {
             let offset = self.buffers[buffer].line_to_offset(4);
             self.active_mut()
                 .replace_selection(Selection::point(offset));
@@ -296,7 +279,7 @@ impl App {
             .saved_view_positions
             .insert(buffer, position);
         if self.ports.git_service.is_some() {
-            self.queue_revision_operation(GitOperation::RevisionFile {
+            let _ = self.request_git_page(GitOperation::RevisionFile {
                 repository,
                 comparison: Box::new(comparison),
                 file: Box::new(file),

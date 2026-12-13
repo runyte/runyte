@@ -414,6 +414,22 @@ fn preset_bindings_name_the_preset_and_can_be_copied() {
 }
 
 #[test]
+fn a_preset_binding_kept_under_a_mistake_names_the_preset() {
+    let config: Config =
+        serde_yaml::from_str("keys: {preset: vim, bind: {vim-normal: {x: does-not-exist}}}")
+            .unwrap();
+    let mut app = App::new(config, None).unwrap();
+    inspect(&mut app, &['x']);
+    let text = app.active_buffer().text().to_string();
+    assert!(
+        text.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        "{text}"
+    );
+    let yaml = app.described_binding.as_ref().expect("a copy of the key");
+    assert!(!yaml.contains("does-not-exist"), "{yaml}");
+}
+
+#[test]
 fn describing_a_key_and_a_mode_names_their_own_lines_below_a_comment() {
     let root = crate::test_support::OwnedTempDir::new().unwrap();
     let path = root.path().join("config.yaml");

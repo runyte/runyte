@@ -1740,6 +1740,7 @@ mod tests {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
             modes: NORMAL,
             scope: BindingScope::Global,
             sequence: [Key::char('x'), Key::char('y')].into(),

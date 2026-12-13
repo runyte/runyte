@@ -73,6 +73,11 @@ impl RequestOrigin {
                 && self.selection != app.active().selection
     }
 
+    /// Whether it was asked for from one of these buffers.
+    pub(super) fn is_in(&self, app: &App, matches: impl Fn(&Buffer) -> bool) -> bool {
+        app.buffers.get(self.buffer).is_some_and(matches)
+    }
+
     /// Whether there has been no input since the request.
     fn is_latest_input(&self, app: &App) -> bool {
         self.action.is_some_and(|id| app.is_latest_action(id))
@@ -234,6 +239,7 @@ impl App {
     pub(super) fn request_commit_operation_preflight(&mut self) {
         // Asking again replaces a commit that has not opened yet.
         self.forget_commit_open_request();
+        self.forget_page_request();
         if let Some(repository) = self.git.repository().cloned()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
@@ -308,7 +314,7 @@ impl App {
         let (_, origin, activate) = self.merge_ui.conflict_read.take().unwrap();
         // Having moved on since the request only keeps the list from taking
         // the focus. What it says is still the newest answer.
-        let activate = activate && origin.matches(self);
+        let activate = activate && self.page_may_open(Some(&origin), Buffer::is_git_conflicts);
         let listed = self
             .merge_ui
             .conflict_buffer
@@ -422,6 +428,78 @@ impl App {
 
     pub(super) fn report_unopened_commit(&mut self, origin: &RequestOrigin, reason: &str) {
         self.report_unopened(origin, "Commit message did not open", reason);
+    }
+
+    /// Why a read-only page asked for at `origin` must not open now. No key can
+    /// change such a page, so having moved the cursor is no reason.
+    pub(super) fn page_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if !origin.same_view(self) {
+            Some("because the view changed")
+        } else if self.answer_would_take_keys(origin) {
+            Some("while keys went elsewhere")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the page that Git has answered with may take the focus. If not,
+    /// says so, unless it was asked for from the page itself or the person has
+    /// gone there since: `is_page` knows the page, which is only brought up to
+    /// date then.
+    ///
+    /// Without an origin nobody waits for the page, or not any more.
+    pub(super) fn page_may_open(
+        &mut self,
+        origin: Option<&RequestOrigin>,
+        is_page: impl Fn(&Buffer) -> bool,
+    ) -> bool {
+        let Some(origin) = origin else {
+            return false;
+        };
+        let Some(reason) = self.page_refusal(origin) else {
+            return true;
+        };
+        let in_front = self.active_terminal().is_none() && is_page(self.active_buffer());
+        if !in_front && !origin.is_in(self, is_page) {
+            let reason = format!("the Git page did not open {reason}; ask for it again");
+            self.report_unopened(origin, "Git page did not open", &reason);
+        }
+        false
+    }
+
+    /// Says that a merge has stopped without showing its conflicts.
+    pub(super) fn report_unopened_conflicts(&mut self, origin: &RequestOrigin, reason: &str) {
+        let reason = format!(
+            "the merge has conflicts; their list did not open {reason}; open it with :git-conflicts"
+        );
+        self.report_unopened(origin, "Conflict list did not open", &reason);
+    }
+
+    /// Asks Git for a page to open. The newest request is the one that counts:
+    /// the page of an earlier one would only be in its way.
+    pub(super) fn request_git_page(&mut self, operation: GitOperation) -> Option<GitRequestId> {
+        self.request_git_page_from(operation, Some(self.request_origin()))
+    }
+
+    pub(super) fn request_git_page_from(
+        &mut self,
+        operation: GitOperation,
+        origin: Option<RequestOrigin>,
+    ) -> Option<GitRequestId> {
+        let id = self.request_git(operation)?;
+        if let Some(origin) = origin {
+            self.forget_page_request();
+            self.git_state.page_request = Some((id, origin));
+        }
+        Some(id)
+    }
+
+    /// Lets a page that was asked for and has not opened yet stay closed.
+    fn forget_page_request(&mut self) {
+        self.git_state.page_request = None;
+        if let Some((_, _, activate)) = self.merge_ui.conflict_read.as_mut() {
+            *activate = false;
+        }
     }
 
     /// Says that an answer was dropped. Whatever has the keys has put its own
@@ -664,6 +742,7 @@ impl App {
         if let Some(repository) = self.merge_repository()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
+            self.forget_page_request();
             self.merge_ui.conflict_read = Some((id, self.request_origin(), true));
         }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! A mistake in the person's own sections leaves the Vim preset working.
+//! A mistake in the person's own sections leaves the preset working: the Vim
+//! preset, which is merged with them, and Runyte's for comparison.
 
 use super::*;
 use crate::{config::Config, input::InputEvent, keymap::KeySequence};
@@ -474,5 +475,242 @@ fn a_rejected_mode_records_no_verification_marker() {
         let compiled = super::super::compile_configured_keymaps_uncached(&config);
         assert!(compiled.errors[0].contains("preset restored"));
         assert!(!store.contains(&crate::verified_keymaps::Store::key(&config).unwrap()));
+    }
+}
+
+/// The presets with the mode a text buffer starts in.
+const NORMAL: [(&str, &str); 2] = [("vim", "vim-normal"), ("runyte", "normal")];
+
+/// `keys.bind` over a preset. The analysis that a verification marker spares
+/// must not matter.
+#[track_caller]
+fn bind(preset: &str, bind: &str) -> (Vec<String>, Arc<crate::keymap::Keymap>) {
+    use crate::keymap::configured::{FlowCheck, compile_configuration_checked};
+    let config: Config =
+        serde_yaml::from_str(&format!("keys: {{preset: {preset}, bind: {bind}}}")).unwrap();
+    let built_in = crate::keymap::default_keymap();
+    let mut flow = FlowCheck::verifying();
+    let compiled = compile_configuration_checked(&config, built_in, &mut flow);
+    if flow.recordable() {
+        let trusted = compile_configuration_checked(&config, built_in, &mut FlowCheck::Trusted);
+        assert_eq!(trusted.errors, compiled.errors);
+        assert_eq!(trusted.keymap.bindings(), compiled.keymap.bindings());
+    }
+    (compiled.errors, compiled.keymap)
+}
+
+/// The errors of `bind`, which must leave every key of the preset as it is and
+/// add only the person's `keys`.
+#[track_caller]
+fn assert_preset_keys(preset: &str, source: &str, keys: &[&str]) -> Vec<String> {
+    let (errors, map) = bind(preset, source);
+    let (none, clean) = bind(preset, "{}");
+    assert!(none.is_empty(), "{none:?}");
+    let keys = keys
+        .iter()
+        .map(|key| KeySequence::parse(key).unwrap())
+        .collect::<Vec<_>>();
+    let (own, rest): (Vec<_>, Vec<_>) = map
+        .bindings()
+        .iter()
+        .cloned()
+        .partition(|binding| keys.contains(&binding.sequence) && binding.configured_actions);
+    assert_eq!(own.len(), keys.len(), "{preset} {source}: {errors:?}");
+    let missing = clean
+        .bindings()
+        .iter()
+        .filter(|binding| !rest.contains(binding))
+        .map(|binding| (&binding.binding_mode, binding.sequence.to_string()))
+        .collect::<Vec<_>>();
+    assert!(missing.is_empty(), "{preset} {source}: {missing:?}");
+    assert_eq!(rest.len(), clean.bindings().len(), "{preset} {source}");
+    errors
+}
+
+#[test]
+fn a_table_that_is_no_mapping_leaves_the_presets_keys() {
+    for (preset, mode) in NORMAL {
+        for value in ["oops", "3", "true", "[undo, redo]"] {
+            let errors = assert_preset_keys(
+                preset,
+                &format!("{{{mode}: {value}, insert: {{F6: move-right}}}}"),
+                &["F6"],
+            );
+            assert_eq!(errors, [format!("bind.{mode}: expected key mappings")]);
+        }
+    }
+    // An empty table is no mistake with the Vim preset.
+    assert_eq!(assert_preset_keys("vim", "{vim-normal: ~}", &[]), [""; 0]);
+    let config = config("", "  bind: {vim-normal: oops}\n");
+    assert_eq!(
+        assert_vim(config, "bind.vim-normal: expected key mappings").len(),
+        1
+    );
+}
+
+#[test]
+fn an_invalid_value_leaves_the_presets_binding_for_the_key() {
+    let cannot_run = "[{action: mode-enter, arg: insert}, select-line]";
+    for (preset, mode) in NORMAL {
+        for mistakes in [
+            &[
+                ("d", "does-not-exist", "unknown command"),
+                ("x", "5", ""),
+                ("y", "[]", ""),
+                ("i", "{action: mode-enter, arg: nowhere}", "nowhere"),
+                ("w", "[undo, does-not-exist]", "unknown command"),
+                ("p", "{macro: nothing}", "unknown macro"),
+                // Another spelling of a key that has two strokes.
+                ("g  g", "does-not-exist", "unknown command"),
+                // A valid program that cannot run to its end.
+                ("u", cannot_run, "select-line is unavailable"),
+            ][..],
+            // A key that begins some of the preset's.
+            &[("g", "does-not-exist", "unknown command")],
+            &[("g", cannot_run, "")],
+        ] {
+            let entries = mistakes
+                .iter()
+                .map(|(key, value, _)| format!("'{key}': {value}, "))
+                .collect::<String>();
+            let errors = assert_preset_keys(
+                preset,
+                &format!("{{{mode}: {{{entries}F6: undo}}}}"),
+                &["F6"],
+            );
+            assert_eq!(errors.len(), mistakes.len(), "{errors:?}");
+            for (error, (key, _, reason)) in errors.iter().zip(mistakes) {
+                assert!(
+                    error.starts_with(&format!("bind.{mode}.{key}: ")) && error.contains(reason),
+                    "{key}: {errors:?}"
+                );
+            }
+        }
+    }
+    let config = config("", "  bind: {vim-normal: {d: does-not-exist}}\n");
+    assert_eq!(assert_vim(config, "bind.vim-normal.d: ").len(), 1);
+}
+
+#[test]
+fn a_valid_spelling_replaces_the_presets_key_beside_an_invalid_one() {
+    for (preset, mode) in NORMAL {
+        for entries in [
+            "'g  g': does-not-exist, g g: undo",
+            "g g: undo, 'g  g': does-not-exist",
+        ] {
+            let (errors, map) = bind(preset, &format!("{{{mode}: {{{entries}}}}}"));
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with(&format!("bind.{mode}.g  g: ")));
+            let rows = map
+                .bindings()
+                .iter()
+                .filter(|binding| {
+                    binding.binding_mode.as_deref() == Some(mode)
+                        && binding.sequence.to_string() == "g g"
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 1, "{preset}");
+            assert_eq!(rows[0].target.name(), "undo", "{preset}");
+            assert!(!rows[0].from_preset);
+        }
+    }
+}
+
+#[test]
+fn null_still_removes_the_presets_key() {
+    for (preset, mode) in NORMAL {
+        let (errors, map) = bind(preset, &format!("{{{mode}: {{d: null, i: nothing}}}}"));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let bound = |key: &str| {
+            map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap())
+                != crate::keymap::Lookup::NoMatch
+        };
+        assert!(!bound("d") && bound("i"), "{preset}: {errors:?}");
+    }
+}
+
+#[test]
+fn a_rejected_rebind_or_prefix_leaves_the_vim_presets_keys() {
+    let (_, clean) = bind("vim", "{}");
+    for keys in [
+        "rebind: {Space f: Ctrl-w}",
+        "rebind: {Space f: 'Space b'}",
+        "rebind: {F12: F11}",
+        "leader: h",
+    ] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "keys: {{preset: vim, {keys}, bind: {{vim-normal: {{d: does-not-exist}}}}}}"
+        ))
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert_eq!(compiled.errors.len(), 2, "{keys}: {:?}", compiled.errors);
+        assert!(compiled.errors[1].starts_with("bind.vim-normal.d: "));
+        for binding in clean.bindings().iter().filter(|row| row.from_preset) {
+            assert!(
+                compiled.keymap.bindings().contains(binding),
+                "{keys}: {}",
+                binding.sequence
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mistake_in_a_key_file_leaves_the_presets_key_at_load_and_reload() {
+    for (preset, mode) in NORMAL {
+        let root = crate::test_support::OwnedTempDir::new().unwrap();
+        let path = root.path().join("config.yaml");
+        std::fs::write(
+            &path,
+            format!(
+                "editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}, bind: {{{mode}: {{x: undo, F6: undo}}}}}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::create_dir(root.path().join("keybinds.d")).unwrap();
+        let file = root.path().join("keybinds.d/mine.yaml");
+        std::fs::write(
+            &file,
+            format!("bind: {{{mode}: {{x: nothing, F7: redo}}}}\n"),
+        )
+        .unwrap();
+        let mut app = App::new(Config::load(Some(&path)).unwrap().0, None).unwrap();
+        app.note_loaded_config(&path);
+        let target = |app: &App, key: &str| match app
+            .keymap
+            .lookup(Mode::Normal, &KeySequence::parse(key).unwrap())
+        {
+            crate::keymap::Lookup::Exact(binding) => binding.program.clone(),
+            other => panic!("{key}: {other:?}"),
+        };
+        let (_, clean) = bind(preset, "{}");
+        let crate::keymap::Lookup::Exact(default) =
+            clean.lookup(Mode::Normal, &KeySequence::parse("x").unwrap())
+        else {
+            panic!("{preset} binds x");
+        };
+        let check = |app: &App| {
+            let errors = app.key_configuration_errors();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with(&format!("bind.{mode}.x: ")));
+            // Files are merged first, so the main file's `x` is gone.
+            assert_eq!(target(app, "x"), default.program, "{preset}");
+            assert_ne!(target(app, "F6"), target(app, "F7"));
+        };
+        check(&app);
+        std::fs::write(&file, format!("bind: {{{mode}: {{F7: redo}}}}\n")).unwrap();
+        app.execute_command("config-reload").unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        assert_eq!(target(&app, "x"), target(&app, "F6"), "{preset}");
+        std::fs::write(
+            &file,
+            format!("bind: {{{mode}: {{x: nothing, F7: redo}}}}\n"),
+        )
+        .unwrap();
+        app.execute_command("config-reload").unwrap();
+        check(&app);
     }
 }

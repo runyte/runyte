@@ -35,13 +35,14 @@ the same name, and an empty value (`~`) keeps the preset's value.
 
 A key you bind in a mode replaces the preset's binding for that key, however
 you spell it. It also removes the preset's keys that it is a prefix of, or
-that are a prefix of it. For example, binding `g` alone removes all the
-preset's `g` keys in that mode. The preset's other keys in that mode stay.
+that are a prefix of it. For example, binding `Z` alone in `vim-normal` removes
+the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
 
 A mistake in your key bindings, `modes` or `buffer-types` doesn't turn off the
 Vim preset. Runyte leaves out the part with the mistake, which can be one key,
-a mode, or a whole section. The `Key bindings` notification says what it left
-out.
+a mode, or a whole section. If you bind one of the preset's keys and your
+binding has a mistake, the key keeps the preset's binding. The `Key bindings`
+notification says what was left out.
 
 `keys.rebind`, `keys.leader`, `keys.window`, and the other `keys` settings work
 as they do with the Runyte preset.

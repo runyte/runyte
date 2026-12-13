@@ -63,7 +63,7 @@ fn configured_key(config: &crate::config::Config, build: &str, target: &str) -> 
 fn key_for(yaml: &str, build: &str, target: &str) -> String {
     // The number changes with the rules of the check: a build without a commit
     // in its identity may share that with an older one.
-    crate::hash::sha256_hex(format!("runyte-keymap-flow-v3\0{target}\0{build}\0{yaml}").as_bytes())
+    crate::hash::sha256_hex(format!("runyte-keymap-flow-v4\0{target}\0{build}\0{yaml}").as_bytes())
 }
 
 fn valid_key(key: &str) -> bool {
@@ -115,8 +115,9 @@ mod tests {
 
     #[test]
     fn a_marker_of_older_rules_does_not_count() {
-        // Version 2 could record a configuration whose modes were rejected.
-        for version in [1, 2] {
+        // Version 2 could record a configuration whose modes were rejected, and
+        // version 3 one whose mistakes had removed keys of the Vim preset.
+        for version in [1, 2, 3] {
             let old = crate::hash::sha256_hex(
                 format!("runyte-keymap-flow-v{version}\0target\0build\0config").as_bytes(),
             );
