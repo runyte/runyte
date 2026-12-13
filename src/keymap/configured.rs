@@ -492,6 +492,7 @@ impl Candidate {
                     .as_ref()
                     .and_then(|keys| keys.get("bind"))
                     .cloned(),
+                preset_bind: self.overlay.and_then(super::presets::overlay_bind),
             }));
         }
         let compiled = compile_checked(section, &base, flow);
@@ -607,8 +608,7 @@ impl Candidate {
             .mode_graph()
             .is_some_and(|graph| graph.id(mode).is_some())
             || self.overlay.is_some_and(|overlay| {
-                let bind = overlay.get("keys").and_then(|keys| keys.get("bind"));
-                [overlay.get("modes"), bind]
+                [overlay.get("modes"), super::presets::overlay_bind(overlay)]
                     .into_iter()
                     .flatten()
                     .any(|section| section.get(mode).is_some())
@@ -758,7 +758,19 @@ fn plural(count: usize) -> &'static str {
 /// Compiles a section for one built-in keymap variant. Invalid entries are
 /// rejected independently and the returned keymap is always usable.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
-    compile_checked(section, built_in, &mut FlowCheck::verifying())
+    let mut flow = FlowCheck::verifying();
+    // A configured keymap has its own sections and preset in it already. They
+    // are no part of this section.
+    if let Some(tables) = &built_in.overrides.1
+        && tables.person.is_some()
+    {
+        let mut built_in = built_in.clone();
+        let mut tables = (**tables).clone();
+        tables.person = None;
+        built_in.overrides.1 = Some(Arc::new(tables));
+        return compile_checked(section, &built_in, &mut flow);
+    }
+    compile_checked(section, built_in, &mut flow)
 }
 
 fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> CompiledKeymap {

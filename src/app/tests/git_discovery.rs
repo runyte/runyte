@@ -1385,7 +1385,7 @@ fn a_comparison_is_rerun_only_after_discovery_confirms_its_repository() {
         right_oid: "b".repeat(40),
         files: Vec::new(),
     };
-    app.show_revision_comparison(repository.clone(), comparison.clone());
+    app.show_revision_comparison(repository.clone(), comparison.clone(), true);
     let view = app.active().buffer;
 
     app.execute_command("git-refresh").unwrap();

@@ -209,6 +209,7 @@ mod jump_word_viewport;
 mod language;
 mod late_answers;
 mod late_changes;
+mod late_git_pages;
 #[cfg(unix)]
 mod late_sessions;
 mod line_endings;

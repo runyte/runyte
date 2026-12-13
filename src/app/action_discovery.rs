@@ -432,25 +432,20 @@ impl App {
                         binding.description,
                         discovery::display::binding_availability(binding.availability)
                     ));
-                    // The keys section with any embedded preset layered in.
-                    let overlaid = crate::keymap::presets::with_overlay(&self.config);
+                    // The keys section that supplies the binding.
+                    let keys = if binding.from_preset {
+                        crate::keymap::presets::overlay(&self.config)
+                            .and_then(|preset| preset.get("keys"))
+                    } else {
+                        self.config.keys.as_ref()
+                    };
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
                     } else if binding.source_paths.is_empty() {
                         text.push_str("Source: built-in keymap\n");
                     } else {
-                        let in_keys = |keys: Option<&serde_yaml::Value>, path: &[String]| {
-                            keys.and_then(|keys| {
-                                path.iter()
-                                    .try_fold(keys, |value, step| value.get(step.as_str()))
-                            })
-                            .is_some()
-                        };
                         for path in &binding.source_paths {
-                            // A binding only the embedded preset declares.
-                            if !in_keys(self.config.keys.as_ref(), path)
-                                && in_keys(overlaid.keys.as_ref(), path)
-                            {
+                            if binding.from_preset {
                                 text.push_str(&format!(
                                     "Source: Vim-style preset (keys.{})\n",
                                     path.join(".")
@@ -476,12 +471,7 @@ impl App {
                     }
                     text.push('\n');
                     text.push_str(&discovery::binding_steps(binding, capture.scope));
-                    match discovery::binding_yaml(
-                        binding,
-                        capture.mode,
-                        overlaid.keys.as_ref(),
-                        &capture.map,
-                    ) {
+                    match discovery::binding_yaml(binding, capture.mode, keys, &capture.map) {
                         Ok(yaml) => {
                             text.push_str(&format!(
                                 "\nCopy with :{}\n\n{}",

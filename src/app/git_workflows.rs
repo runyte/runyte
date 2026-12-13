@@ -109,6 +109,8 @@ pub(super) struct GitWorkflowState {
     diff_buffers: HashMap<usize, (PathBuf, DiffScope)>,
     index_buffer: Option<usize>,
     index_open_requests: HashSet<GitRequestId>,
+    /// The newest request for a read-only page, and where it was asked for.
+    pub(super) page_request: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
     /// Refreshes that a command asked for, rather than the filesystem monitor
     /// or another answer.
     awaited_refreshes: HashSet<GitRequestId>,
@@ -181,6 +183,7 @@ impl Default for GitWorkflowState {
             diff_buffers: HashMap::new(),
             index_buffer: None,
             index_open_requests: HashSet::new(),
+            page_request: None,
             awaited_refreshes: HashSet::new(),
             commit_open_request: None,
             commit_messages: HashMap::new(),
@@ -252,6 +255,9 @@ pub(super) const MAX_AUTOMATIC_DISCOVERY_MISSES: u8 = 5;
 pub(super) struct RequestedGitViews {
     index: bool,
     commit: Option<super::git_merges::RequestOrigin>,
+    /// Where the page in this answer was asked for, unless a newer request has
+    /// taken its place or nobody waits for it.
+    pub(super) page: Option<super::git_merges::RequestOrigin>,
 }
 
 impl GitWorkflowState {
@@ -1093,14 +1099,6 @@ impl App {
                 }
                 let action = self.git_state.action_origins.remove(&id);
                 self.git_state.awaited_refreshes.remove(&id);
-                if matches!(
-                    operation,
-                    GitOperation::CompareRevisions { .. } | GitOperation::RevisionFile { .. }
-                ) && self.merge_ui.details_request != Some(id)
-                    && !self.accept_revision_response(id)
-                {
-                    return;
-                }
                 // A read of a repository `:git-refresh` has since let go of,
                 // whatever its outcome, would reopen views just closed,
                 // install another index's bases as gutter marks, offer rows
@@ -1118,6 +1116,11 @@ impl App {
                     commit: self
                         .git_state
                         .commit_open_request
+                        .take_if(|(request, _)| *request == id)
+                        .map(|(_, origin)| origin),
+                    page: self
+                        .git_state
+                        .page_request
                         .take_if(|(request, _)| *request == id)
                         .map(|(_, origin)| origin),
                 };
@@ -1391,14 +1394,17 @@ impl App {
         let (request, state) = completion;
         #[cfg(not(any(unix, windows)))]
         let _ = request;
+        let page_origin = requested_views.page.clone();
+        let page_origin = page_origin.as_ref();
         match response {
             GitResponse::Merged { applied, response } => {
-                let activate = self
+                let origin = self
                     .merge_ui
                     .mutation_origin
                     .take()
-                    .is_some_and(|origin| origin.matches(self))
-                    && applied.outcome == crate::git::MergeApplied::Conflicted;
+                    .filter(|_| applied.outcome == crate::git::MergeApplied::Conflicted);
+                let refusal = origin.as_ref().and_then(|origin| self.page_refusal(origin));
+                let activate = origin.is_some() && refusal.is_none();
                 // A merge in a repository `:git-refresh` has since let go of
                 // is still reported, but its conflicts must not become the
                 // merge state of the repository attached now.
@@ -1430,6 +1436,9 @@ impl App {
                         self.error_from("Git", "Merge needs recovery", diagnostic.to_string());
                     }
                 }
+                if attached && let (Some(origin), Some(refusal)) = (origin, refusal) {
+                    self.report_unopened_conflicts(&origin, refusal);
+                }
             }
             GitResponse::PreparedMerge(plan) => {
                 self.receive_merge_plan(request, super::git_merges::ReviewPlan::Merge(plan))
@@ -1457,7 +1466,14 @@ impl App {
             }
             GitResponse::RevisionComparison(comparison) => {
                 if let GitOperation::CompareRevisions { repository, .. } = operation {
-                    self.show_revision_comparison(repository, comparison);
+                    let identity = GeneratedViewIdentity::GitComparison {
+                        repository: repository.workdir().to_path_buf(),
+                        target: comparison.target.clone(),
+                    };
+                    let activate = self.page_may_open(page_origin, |buffer| {
+                        buffer.generated_view_identity() == Some(&identity)
+                    });
+                    self.show_revision_comparison(repository, comparison, activate);
                 }
             }
             GitResponse::RevisionFile(view) => {
@@ -1470,6 +1486,7 @@ impl App {
                     file,
                     ..
                 } = operation
+                    && self.page_may_open(page_origin, |_| false)
                 {
                     self.show_revision_file(repository, &comparison, *file, view);
                 }
@@ -1548,16 +1565,32 @@ impl App {
                 }
             }
             GitResponse::Diff { scope, path, text } => {
-                self.open_git_diff_result(scope, path, text);
+                let is_page = |buffer: &Buffer| shows_git_diff(buffer, path.as_deref(), scope);
+                if self.page_may_open(page_origin, is_page) {
+                    self.open_git_diff_result(scope, path, text);
+                } else if let Some(path) = path {
+                    self.refresh_git_diff_result(scope, path, text);
+                }
             }
             GitResponse::FileComparison {
                 scope,
                 path,
                 comparison,
-            } => self.open_git_file_comparison_result(scope, path, comparison),
-            GitResponse::Branches(branches) => self.open_git_branches_result(branches),
+            } => {
+                if self.page_may_open(page_origin, |_| false) {
+                    self.open_git_file_comparison_result(scope, path, comparison);
+                }
+            }
+            GitResponse::Branches(branches) => {
+                if self.page_may_open(page_origin, Buffer::is_git_branches) {
+                    self.open_git_branches_result(branches);
+                } else {
+                    self.refresh_git_branches_from(branches, "");
+                }
+            }
             GitResponse::Worktrees(worktrees) => {
-                let activate = !self.active_buffer().is_git_worktrees();
+                let activate = self.page_may_open(page_origin, Buffer::is_git_worktrees)
+                    && !self.active_buffer().is_git_worktrees();
                 self.open_git_worktrees_result(worktrees, activate);
             }
             GitResponse::PreparedBranchDeletion(plan) => {
@@ -1574,7 +1607,9 @@ impl App {
             GitResponse::NetworkRoots { scope, snapshot } => {
                 self.apply_network_roots(request, scope, snapshot)
             }
-            GitResponse::Network { page, .. } => self.apply_network_response(request, page),
+            GitResponse::Network { page, .. } => {
+                self.apply_network_response(request, page, requested_views.page)
+            }
             GitResponse::Log { request, page } => {
                 if request.cursor.is_some()
                     && log_view_request
@@ -1586,12 +1621,21 @@ impl App {
                 {
                     return;
                 }
-                let activate = !self.active_buffer().is_git_log() && request.cursor.is_none();
+                let activate = request.cursor.is_none()
+                    && self.page_may_open(page_origin, Buffer::is_git_log)
+                    && !self.active_buffer().is_git_log();
                 let target = log_view_request.map_or(0, |request| request.page);
                 self.open_git_log_result(request, page, target, activate);
             }
-            GitResponse::SearchCommits(result) => self.open_git_commit_search_result(result),
-            GitResponse::Stashes(entries) => self.open_git_stashes_result(entries, true),
+            GitResponse::SearchCommits(result) => {
+                if self.page_may_open(page_origin, |_| false) {
+                    self.open_git_commit_search_result(result);
+                }
+            }
+            GitResponse::Stashes(entries) => {
+                let activate = self.page_may_open(page_origin, Buffer::is_git_stash);
+                self.open_git_stashes_result(entries, activate);
+            }
             GitResponse::PreparedPartial(request) => {
                 if request
                     .guard
@@ -1640,11 +1684,20 @@ impl App {
                 }
             }
             GitResponse::CommitDetail(detail) => {
-                if self.accept_network_detail_response(request) {
+                let is_page = |buffer: &Buffer| buffer.is_git_commit_oid(&detail.summary.oid);
+                if self.page_may_open(page_origin, is_page) {
                     self.open_git_commit_detail_result(detail);
                 }
             }
-            GitResponse::Blame { source, lines } => self.open_git_blame_result(source, lines),
+            GitResponse::Blame { source, lines } => {
+                // The blame of one line is a message, and a stale one says so.
+                if !source.full_file
+                    || !self.blame_is_current(&source)
+                    || self.page_may_open(page_origin, |_| false)
+                {
+                    self.open_git_blame_result(source, lines);
+                }
+            }
             GitResponse::Snapshot(snapshot) => {
                 // Applying the snapshot can rewrite the list that the commit
                 // was asked for from, so look at the view first.
@@ -1652,7 +1705,9 @@ impl App {
                     let refusal = self.commit_message_refusal(&origin);
                     (origin, refusal)
                 });
-                self.apply_repository_snapshot(*snapshot, true, requested_views.index);
+                let open_index =
+                    requested_views.index && self.page_may_open(page_origin, shows_git_index);
+                self.apply_repository_snapshot(*snapshot, true, open_index);
                 match commit {
                     // With nothing staged, that is what to say instead.
                     Some((origin, Some(refusal))) if self.has_staged_files() => {
@@ -2558,7 +2613,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::Diff {
+            let _ = self.request_git_page(GitOperation::Diff {
                 repository,
                 scope,
                 path: Some(path),
@@ -2586,7 +2641,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::FileComparison {
+            let _ = self.request_git_page(GitOperation::FileComparison {
                 repository,
                 scope,
                 path,
@@ -3032,7 +3087,7 @@ impl App {
         if self.ports.git_service.is_some() {
             let mut spec = self.git_refresh_spec(&repository);
             spec.staged_diff = true;
-            if let Some(id) = self.request_git(GitOperation::Refresh { repository, spec }) {
+            if let Some(id) = self.request_git_page(GitOperation::Refresh { repository, spec }) {
                 self.git_state.index_open_requests.insert(id);
             }
             return;
@@ -3211,7 +3266,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::Branches { repository });
+            let _ = self.request_git_page(GitOperation::Branches { repository });
             return;
         }
         let branches = match self
@@ -3309,7 +3364,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::Worktrees { repository });
+            let _ = self.request_git_page(GitOperation::Worktrees { repository });
             return;
         }
         let Some(provider) = self.ports.git.as_deref() else {
@@ -3322,6 +3377,12 @@ impl App {
     }
 
     pub(super) fn open_git_worktrees_result(&mut self, worktrees: Vec<Worktree>, activate: bool) {
+        let existing = self.buffers.iter().enumerate().find_map(|(index, buffer)| {
+            (!self.closed_buffers.contains(&index) && buffer.is_git_worktrees()).then_some(index)
+        });
+        if existing.is_none() && !activate {
+            return;
+        }
         let previous = self.selected_worktree_path();
         self.git_state.worktree_rows = worktrees
             .into_iter()
@@ -3370,9 +3431,6 @@ impl App {
                     .position(|row| row.worktree.path == self.project_root)
             })
             .unwrap_or_default();
-        let existing = self.buffers.iter().enumerate().find_map(|(index, buffer)| {
-            (!self.closed_buffers.contains(&index) && buffer.is_git_worktrees()).then_some(index)
-        });
         let buffer = existing.unwrap_or_else(|| {
             self.buffers.push(Buffer::git_worktrees(&text));
             self.syntax.push(None);
@@ -4562,7 +4620,7 @@ impl App {
         }
         let request = LogRequest::default();
         if self.ports.git_service.is_some() {
-            if let Some(id) = self.request_git(GitOperation::Log {
+            if let Some(id) = self.request_git_page(GitOperation::Log {
                 repository,
                 request,
             }) {
@@ -4588,7 +4646,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::SearchCommits { repository });
+            let _ = self.request_git_page(GitOperation::SearchCommits { repository });
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.search_commits(&repository) {
                 Ok(result) => self.open_git_commit_search_result(result),
@@ -4647,7 +4705,7 @@ impl App {
             if refresh.stashes {
                 self.request_awaited_refresh(repository, refresh);
             } else {
-                let _ = self.request_git(GitOperation::Stashes { repository });
+                let _ = self.request_git_page(GitOperation::Stashes { repository });
             }
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.stashes(&repository) {
@@ -4930,6 +4988,9 @@ impl App {
         let existing = self.buffers.iter().enumerate().find_map(|(index, buffer)| {
             (!self.closed_buffers.contains(&index) && buffer.is_git_log()).then_some(index)
         });
+        if existing.is_none() && !activate {
+            return;
+        }
         let pane_selections = existing.map_or_else(Vec::new, |buffer| {
             self.panes
                 .iter()
@@ -5098,9 +5159,7 @@ impl App {
             return;
         };
         if self.ports.git_service.is_some() {
-            if let Some(id) = self.request_git(GitOperation::CommitDetail { repository, oid }) {
-                self.note_network_detail_request(id);
-            }
+            let _ = self.request_git_page(GitOperation::CommitDetail { repository, oid });
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.commit_detail(&repository, &oid) {
                 Ok(detail) => self.open_git_commit_detail_result(detail),
@@ -5207,11 +5266,16 @@ impl App {
             full_file,
         };
         if self.ports.git_service.is_some() {
-            let _ = self.request_git(GitOperation::Blame {
+            let operation = GitOperation::Blame {
                 repository,
                 request,
                 source,
-            });
+            };
+            let _ = if full_file {
+                self.request_git_page(operation)
+            } else {
+                self.request_git(operation)
+            };
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.blame(&repository, &request) {
                 Ok(lines) => self.open_git_blame_result(source, lines),
@@ -5220,20 +5284,26 @@ impl App {
         }
     }
 
+    /// Whether the blamed text is still what its buffer holds.
+    fn blame_is_current(&self, source: &BlameSource) -> bool {
+        source.buffer.index().is_some_and(|buffer| {
+            !self.closed_buffers.contains(&buffer)
+                && self.buffers.get(buffer).is_some_and(|candidate| {
+                    candidate.revision() == source.revision.get()
+                        && candidate.path.as_deref() == Some(source.path.as_path())
+                        && self.git.repository().is_some_and(|repository| {
+                            repository.common_dir() == source.repository.as_path()
+                        })
+                })
+        })
+    }
+
     pub(super) fn open_git_blame_result(&mut self, source: BlameSource, lines: Vec<BlameLine>) {
-        let Some(buffer) = source.buffer.index() else {
+        if source.buffer.index().is_none() {
             self.status("discarded stale Git blame for an unknown buffer");
             return;
-        };
-        if self.closed_buffers.contains(&buffer)
-            || self.buffers.get(buffer).is_none_or(|candidate| {
-                candidate.revision() != source.revision.get()
-                    || candidate.path.as_deref() != Some(source.path.as_path())
-                    || self.git.repository().is_none_or(|repository| {
-                        repository.common_dir() != source.repository.as_path()
-                    })
-            })
-        {
+        }
+        if !self.blame_is_current(&source) {
             self.status("discarded stale Git blame after the buffer changed");
             return;
         }
@@ -7245,6 +7315,18 @@ impl App {
             Err(error) => self.error_from("Git", "Git operation failed", error.to_string()),
         }
     }
+}
+
+fn shows_git_diff(buffer: &Buffer, path: Option<&Path>, scope: DiffScope) -> bool {
+    matches!(
+        buffer.generated_view_identity(),
+        Some(GeneratedViewIdentity::GitDiff { path: shown, scope: side })
+            if Some(shown.as_path()) == path && *side == format!("{scope:?}")
+    )
+}
+
+fn shows_git_index(buffer: &Buffer) -> bool {
+    buffer.generated_view_identity() == Some(&GeneratedViewIdentity::GitIndex)
 }
 
 /// Whether `buffer` only describes the attached repository: what it lists

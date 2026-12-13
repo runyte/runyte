@@ -49,14 +49,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertEqual(set(self.dev['on']['push']['branches']), {'dev', 'exp'})
         self.assertEqual(len(self.dev['jobs']), 1)
         job = self.dev['jobs']['test']
-        self.assertEqual(job['strategy']['matrix']['os'],
-                         ['ubuntu-latest', 'macos-latest'])
+        self.assertNotIn('strategy', job)
+        self.assertEqual(job['runs-on'], 'ubuntu-latest')
         self.assertTrue(job['name'].startswith('Development tests'))
         commands = {s.get('run'): s for s in job['steps'] if 'run' in s}
-        self.assertNotIn('if', commands['cargo test --locked'])
         for command in ('cargo fmt --check',
-                        'cargo clippy --all-targets --locked -- -D warnings'):
-            self.assertEqual(commands[command]['if'], "runner.os == 'Linux'")
+                        'cargo clippy --all-targets --locked -- -D warnings',
+                        'cargo test --locked'):
+            self.assertNotIn('if', commands[command])
 
     def test_required_names_run_canonical_coverage_without_exclusions(self):
         self.assertEqual(self.ci['jobs']['gates']['name'],

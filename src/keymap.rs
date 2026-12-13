@@ -386,6 +386,9 @@ pub struct Binding {
     pub(crate) retained_modes: Option<Arc<[Arc<str>]>>,
     /// Accepted configuration paths, relative to keys; empty for built-ins.
     pub source_paths: Vec<Vec<String>>,
+    /// A preset layered under the configuration supplies it: `source_paths`
+    /// are in the preset, whether or not the person's file has them as well.
+    pub from_preset: bool,
     pub description: std::borrow::Cow<'static, str>,
     pub availability: BindingAvailability,
     pub role: BindingRole,
@@ -535,6 +538,7 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
@@ -562,6 +566,7 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
@@ -624,6 +629,7 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
             description: target.description().into(),
             availability: BindingAvailability::Planned(reason),
             role: BindingRole::Primary,
@@ -651,6 +657,7 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
             description: target.description().into(),
             availability: BindingAvailability::Unsupported(reason),
             role: BindingRole::Primary,

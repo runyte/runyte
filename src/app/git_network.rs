@@ -2,6 +2,7 @@
 
 //! Commit-network generations, cached pages and native buffer navigation.
 
+use super::git_merges::RequestOrigin;
 use super::{App, Buffer, GitOperation, GitRequestId, Mode, Selection};
 use crate::git::{NetworkPage, NetworkRequest, NetworkScope, network::MAX_NETWORK_PAGES};
 
@@ -17,8 +18,6 @@ pub(super) struct NetworkState {
     roots_check: Option<(GitRequestId, u64)>,
     roots_dirty: bool,
     returns: std::collections::HashMap<usize, NetworkReturn>,
-    detail_requests: std::collections::HashMap<GitRequestId, NetworkDetailRequest>,
-    latest_detail: Option<GitRequestId>,
     spans: Vec<(std::ops::Range<usize>, crate::snapshot::TextRole)>,
     loading: Option<NetworkLoading>,
 }
@@ -71,12 +70,6 @@ struct NetworkReturn {
     detail: usize,
     origin: NetworkReturnOrigin,
 }
-struct NetworkDetailRequest {
-    pane: usize,
-    buffer: usize,
-    binding: u64,
-    selection: u64,
-}
 
 struct NetworkLoading {
     scope: NetworkScope,
@@ -87,10 +80,6 @@ struct NetworkLoading {
 struct PendingNetwork {
     id: GitRequestId,
     page: usize,
-    pane: usize,
-    binding: u64,
-    selection: u64,
-    buffer: usize,
     scope: NetworkScope,
     anchor: Option<String>,
 }
@@ -116,6 +105,7 @@ impl App {
             },
             0,
             anchor,
+            Some(self.request_origin()),
         );
     }
 
@@ -124,6 +114,7 @@ impl App {
         request: NetworkRequest,
         page: usize,
         anchor: Option<String>,
+        origin: Option<RequestOrigin>,
     ) {
         if anchor.is_none() && page > 0 {
             self.network.loading = None;
@@ -134,30 +125,34 @@ impl App {
         };
         if self.ports.git_service.is_some() {
             let scope = request.scope.clone();
-            if let Some(id) = self.request_git(GitOperation::Network {
-                repository,
-                request,
-            }) {
+            if let Some(id) = self.request_git_page_from(
+                GitOperation::Network {
+                    repository,
+                    request,
+                },
+                origin,
+            ) {
                 self.network.pending = Some(PendingNetwork {
                     id,
                     page,
-                    pane: self.active_pane,
-                    binding: self.active().binding_generation,
-                    selection: self.active().selection_revision,
-                    buffer: self.active().buffer,
                     scope,
                     anchor,
                 });
             }
         } else if let Some(provider) = self.ports.git.as_deref() {
             match provider.network_page(&repository, &request) {
-                Ok(result) => self.open_network_result(result, page, request.scope, anchor),
+                Ok(result) => self.open_network_result(result, page, request.scope, anchor, origin),
                 Err(error) => self.error_from("Git", "Git network failed", error.to_string()),
             }
         }
     }
 
-    pub(super) fn apply_network_response(&mut self, id: Option<GitRequestId>, page: NetworkPage) {
+    pub(super) fn apply_network_response(
+        &mut self,
+        id: Option<GitRequestId>,
+        page: NetworkPage,
+        origin: Option<RequestOrigin>,
+    ) {
         let Some(pending) = self.network.pending.as_ref() else {
             return;
         };
@@ -165,15 +160,7 @@ impl App {
             return;
         }
         let pending = self.network.pending.take().unwrap();
-        if self.active_pane != pending.pane
-            || self.active().binding_generation != pending.binding
-            || self.active().selection_revision != pending.selection
-            || self.active().buffer != pending.buffer
-        {
-            self.network.loading = None;
-            return;
-        }
-        self.open_network_result(page, pending.page, pending.scope, pending.anchor);
+        self.open_network_result(page, pending.page, pending.scope, pending.anchor, origin);
     }
 
     fn open_network_result(
@@ -182,6 +169,7 @@ impl App {
         target: usize,
         scope: NetworkScope,
         anchor: Option<String>,
+        origin: Option<RequestOrigin>,
     ) {
         if target >= MAX_NETWORK_PAGES {
             return;
@@ -193,9 +181,10 @@ impl App {
                 anchor,
             });
         }
+        let mut page = Some(page);
         if let Some(loading) = self.network.loading.as_mut() {
             loading.pages.truncate(target);
-            loading.pages.push(page);
+            loading.pages.extend(page.take());
             let current = loading.pages.last().unwrap();
             if let Some(anchor) = loading.anchor.as_ref()
                 && !current.rows.iter().any(|row| &row.commit.oid == anchor)
@@ -206,17 +195,54 @@ impl App {
                     cursor: Some(cursor),
                 };
                 let anchor = loading.anchor.clone();
-                self.request_network_page(request, target + 1, anchor);
+                self.request_network_page(request, target + 1, anchor, origin);
                 return;
             }
-            let loading = self.network.loading.take().unwrap();
+        }
+        let open = self
+            .network
+            .buffer
+            .filter(|buffer| !self.closed_buffers.contains(buffer));
+        // An open page is brought up to date in any case, but another scope
+        // only takes its place if it was asked for there.
+        let other_scope = self
+            .network
+            .loading
+            .as_ref()
+            .is_some_and(|loading| loading.scope != self.network.scope)
+            && origin
+                .as_ref()
+                .is_none_or(|origin| !origin.is_in(self, Buffer::is_git_network));
+        let activate = self.ports.git_service.is_none()
+            || self.page_may_open(origin.as_ref(), |buffer| {
+                buffer.is_git_network() && !other_scope
+            });
+        if !activate && (open.is_none() || other_scope) {
+            self.network.loading = None;
+            return;
+        }
+        // Whoever reads the open page meanwhile stays on the same commit.
+        let followed = if activate {
+            Vec::new()
+        } else {
+            self.network_carets(open)
+        };
+        let moved_to = origin
+            .filter(|origin| activate && !origin.matches(self))
+            .and_then(|_| self.selected_network_oid());
+        if let Some(loading) = self.network.loading.take() {
             self.network.generation = self.network.generation.wrapping_add(1);
             self.network.scope = loading.scope;
             self.network.pages = loading.pages;
-            self.network.selected = loading.anchor;
+            let last = self.network.pages.last();
+            self.network.selected = moved_to
+                .filter(|oid| {
+                    last.is_some_and(|page| page.rows.iter().any(|row| &row.commit.oid == oid))
+                })
+                .or(loading.anchor);
         } else {
             self.network.pages.truncate(target);
-            self.network.pages.push(page);
+            self.network.pages.extend(page);
         }
         self.network.page = if self.network.selected.as_ref().is_some_and(|anchor| {
             !self.network.pages[target]
@@ -228,7 +254,37 @@ impl App {
         } else {
             target
         };
-        self.show_network_page(true);
+        if !activate {
+            self.network.selected = None;
+        }
+        self.show_network_page(activate);
+        for (pane, oid) in followed {
+            let rows = &self.network.pages[self.network.page].rows;
+            let Some(row) = rows.iter().position(|row| row.commit.oid == oid) else {
+                continue;
+            };
+            let Some(pane) = self.panes.get_mut(&pane) else {
+                continue;
+            };
+            let offset = self.buffers[pane.buffer].line_to_offset(row + 1);
+            pane.replace_selection(Selection::point(offset));
+        }
+    }
+
+    /// The commit under the cursor of each pane that shows the network.
+    fn network_carets(&self, buffer: Option<usize>) -> Vec<(usize, String)> {
+        let Some(page) = self.network.pages.get(self.network.page) else {
+            return Vec::new();
+        };
+        self.panes
+            .iter()
+            .filter(|(_, pane)| Some(pane.buffer) == buffer)
+            .filter_map(|(id, pane)| {
+                let line = self.buffers[pane.buffer].offset_to_row(pane.head());
+                let row = page.rows.get(line.checked_sub(1)?)?;
+                Some((*id, row.commit.oid.clone()))
+            })
+            .collect()
     }
 
     fn network_row_identity(&self) -> Option<usize> {
@@ -407,36 +463,6 @@ impl App {
         }
     }
 
-    pub(super) fn note_network_detail_request(&mut self, id: GitRequestId) {
-        if !self.active_buffer().is_git_network() {
-            return;
-        }
-        self.network.latest_detail = Some(id);
-        self.network.detail_requests.insert(
-            id,
-            NetworkDetailRequest {
-                pane: self.active_pane,
-                buffer: self.active().buffer,
-                binding: self.active().binding_generation,
-                selection: self.active().selection_revision,
-            },
-        );
-    }
-
-    pub(super) fn accept_network_detail_response(&mut self, id: Option<GitRequestId>) -> bool {
-        let Some(id) = id else {
-            return true;
-        };
-        let Some(origin) = self.network.detail_requests.remove(&id) else {
-            return true;
-        };
-        self.network.latest_detail == Some(id)
-            && self.active_pane == origin.pane
-            && self.active().buffer == origin.buffer
-            && self.active().binding_generation == origin.binding
-            && self.active().selection_revision == origin.selection
-    }
-
     pub(super) fn check_network_roots(&mut self) {
         if self.network.roots_check.is_some() {
             self.network.roots_dirty = true;
@@ -489,7 +515,6 @@ impl App {
     }
 
     pub(super) fn network_request_failed(&mut self, id: GitRequestId) {
-        self.network.detail_requests.remove(&id);
         if self
             .network
             .pending
@@ -651,6 +676,7 @@ impl App {
             },
             next,
             None,
+            Some(self.request_origin()),
         );
     }
 
