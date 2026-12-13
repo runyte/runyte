@@ -23,7 +23,7 @@
 # imports op-objects. Operator submodes import those two direct tables without
 # inheriting Runyte's modal keys or any properties from the tables.
 # Specialized buffer types retain their own direct bindings above these
-# Vim tables. The final preset will give each its own Vim-style entry points.
+# Vim tables.
 
 buffer-types:
   text: {normal: vim-normal, select: visual, insert: insert, replace: replace}
