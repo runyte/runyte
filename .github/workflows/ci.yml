@@ -399,7 +399,9 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Gates (ubuntu-latest)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Lint and the instrumented suite took 34-38 minutes here, and more than 45
+    # on slower runners.
+    timeout-minutes: 60
     env:
       RUST_BACKTRACE: 1
       TMPDIR: /tmp
@@ -720,9 +722,9 @@ jobs:
     needs: source
     name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Tests (macos-latest)
     runs-on: macos-latest
-    # The instrumented suite alone takes 35-44 minutes here; the limit leaves
-    # room for the cache save that follows it.
-    timeout-minutes: 60
+    # The whole job took 33-58 minutes here, and more than 60 on slower runners.
+    # The limit also leaves room for the cache save that follows the suite.
+    timeout-minutes: 90
     env:
       # Persistent-session and PTY tests spawn real child processes. Preserve
       # the async caller when a platform-specific lifecycle wait fails.
