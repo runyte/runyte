@@ -26,6 +26,8 @@ pub(super) struct Person {
     pub modes: Option<serde_yaml::Value>,
     pub buffer_types: Option<serde_yaml::Value>,
     pub bind: Option<serde_yaml::Value>,
+    /// The tables a layered preset puts under those of `bind`.
+    pub preset_bind: Option<&'static serde_yaml::Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,13 +195,7 @@ impl Tables {
     /// person's modes or buffer types make of it. The key is fine in the
     /// preset's own modes, so it is not the one to drop.
     pub fn fails_by_modes(&self, binding: &Binding, failure: &super::flow::Failure) -> bool {
-        let Some(person) = &self.person else {
-            return false;
-        };
-        let own = binding.source_paths.iter().any(
-            |path| matches!(path.as_slice(), [_, mode, key] if has(&person.bind, &[mode, key])),
-        );
-        !own && !self.person_sections(failure).is_empty()
+        binding.from_preset && !self.person_sections(failure).is_empty()
     }
 
     pub fn mode_for(&self, mode: Mode, scope: BindingScope) -> Option<ModeId> {
@@ -495,11 +491,13 @@ pub(super) fn apply(
     flow: &mut super::configured::FlowCheck,
 ) -> super::Keymap {
     let mut remaining = section.cloned();
+    let mut dropped = HashSet::new();
     loop {
         let mut applied = Vec::new();
         let mut diagnostics = Vec::new();
         let result = apply_candidate(
             remaining.as_ref(),
+            &dropped,
             base.clone(),
             &mut diagnostics,
             defer_policy,
@@ -517,7 +515,16 @@ pub(super) fn apply(
         };
         let tables = candidate.overrides.1.as_ref().expect("named graph");
         let mut rejected = false;
-        for (owner, source, sequence) in applied {
+        // Without the person's keys that are rejected here, a preset's key may
+        // no longer be in conflict. It is dropped only if none of them is.
+        let mut presets = Vec::new();
+        for Applied {
+            owner,
+            source,
+            sequence,
+            from_preset,
+        } in applied
+        {
             let violation = violations.iter().find(|violation| {
                 violation.sequences.contains(&sequence)
                     && violation
@@ -543,6 +550,11 @@ pub(super) fn apply(
                         })
             });
             if let Some(violation) = violation {
+                let message = format!("bind.{owner}.{source}: {}", violation.message);
+                if from_preset {
+                    presets.push(((owner, source), message));
+                    continue;
+                }
                 if let Some(entries) = remaining
                     .as_mut()
                     .and_then(|section| section.get_mut(&owner))
@@ -552,7 +564,13 @@ pub(super) fn apply(
                         .remove(serde_yaml::Value::String(source.clone()))
                         .is_some();
                 }
-                errors.push(format!("bind.{owner}.{source}: {}", violation.message));
+                errors.push(message);
+            }
+        }
+        if !rejected {
+            for (key, message) in presets {
+                rejected |= dropped.insert(key);
+                errors.push(message);
             }
         }
         // Every retry removes at least one authored rule; the assignment cap
@@ -564,12 +582,24 @@ pub(super) fn apply(
     }
 }
 
+/// A key of `bind` that went into a candidate keymap.
+struct Applied {
+    /// The mode whose table has it, and how that spells it.
+    owner: String,
+    source: String,
+    sequence: KeySequence,
+    from_preset: bool,
+}
+
+/// `dropped` are the keys of a layered preset, by mode and spelling, to leave
+/// out.
 fn apply_candidate(
     section: Option<&serde_yaml::Value>,
+    dropped: &HashSet<(String, String)>,
     base: super::Keymap,
     errors: &mut Vec<String>,
     defer_policy: bool,
-    applied: &mut Vec<(String, String, KeySequence)>,
+    applied: &mut Vec<Applied>,
     flow: &mut super::configured::FlowCheck,
 ) -> Result<super::Keymap, Box<(super::Keymap, Vec<super::validate::Violation>)>> {
     use super::{BindingTarget, actions};
@@ -606,10 +636,25 @@ fn apply_candidate(
             errors.push(format!("bind.{name}: unknown mode"));
             continue;
         };
-        let Some(entries) = entries.as_mapping() else {
+        // A layered preset's keys go under those of the person's that are
+        // valid, so a mistake leaves the preset's key in place.
+        let person = tables.person.as_ref();
+        let preset = person
+            .and_then(|person| person.preset_bind?.get(name)?.as_mapping())
+            .into_iter()
+            .flatten();
+        let authored = person.is_none_or(|person| {
+            person.preset_bind.is_none()
+                || person
+                    .bind
+                    .as_ref()
+                    .and_then(|bind| bind.get(name))
+                    .is_some_and(|table| !table.is_null())
+        });
+        let entries = entries.as_mapping().filter(|_| authored);
+        if authored && entries.is_none() {
             errors.push(format!("bind.{name}: expected key mappings"));
-            continue;
-        };
+        }
         let mut contexts = tables.contexts(id);
         let owners = tables
             .graph
@@ -647,13 +692,31 @@ fn apply_candidate(
         }
         let contexts = contexts.as_slice();
         let mut seen = HashSet::new();
-        for (source, value) in entries {
+        let mut own = Vec::<KeySequence>::new();
+        for ((source, value), from_preset) in entries
+            .into_iter()
+            .flatten()
+            .map(|entry| (entry, false))
+            .chain(preset.map(|entry| (entry, true)))
+        {
             let Some(source) = source.as_str().filter(|s| s.len() <= 512) else {
                 errors.push(format!(
                     "bind.{name}: key must be a string of at most 512 bytes"
                 ));
                 continue;
             };
+            // A key the person binds, in any spelling, also takes the place of
+            // the preset's keys that it begins or that begin it, as a binding
+            // does over the built-in keys.
+            if from_preset
+                && (dropped.contains(&(name.into(), source.into()))
+                    || KeySequence::parse(source).is_ok_and(|sequence| {
+                        own.iter()
+                            .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
+                    }))
+            {
+                continue;
+            }
             // A merge review runs only the bindings of its own tables.
             let runs = |scope: BindingScope| !scope.is_merge_review() || scope == owner_scope;
             if let Some(reason) =
@@ -698,6 +761,9 @@ fn apply_candidate(
                 errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
                 continue;
             }
+            if !from_preset {
+                own.push(rule.sequence.clone());
+            }
             // A list row as the export writes it, unchanged from the preset's,
             // is the preset's: it names no key the person chose, which hints
             // would then spell out and which could answer an approval.
@@ -716,7 +782,12 @@ fn apply_candidate(
             {
                 continue;
             }
-            applied.push((name.into(), source.into(), rule.sequence.clone()));
+            applied.push(Applied {
+                owner: name.into(),
+                source: source.into(),
+                sequence: rule.sequence.clone(),
+                from_preset,
+            });
             candidate.bindings.retain(|b| {
                 b.retained_modes.is_some()
                     || b.binding_mode.as_deref() != Some(name)
@@ -755,6 +826,7 @@ fn apply_candidate(
                 binding.description = rule.description.clone().into();
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];
+                binding.from_preset = from_preset;
                 additions.push(binding);
             }
             // Compatibility provenance for view-based teaching metadata only.
@@ -796,7 +868,7 @@ fn apply_candidate(
                                 || binding.sequence.starts_with(&assigned.sequence))
                     }) || applied
                         .iter()
-                        .any(|(owner, _, sequence)| owner == table && *sequence == binding.sequence)
+                        .any(|key| key.owner == table && key.sequence == binding.sequence)
                 })
             };
             if let Some(modes) = &binding.retained_modes {
@@ -899,7 +971,7 @@ fn split_shared_defaults(
     candidate: &mut super::Keymap,
     base: &super::Keymap,
     additions: &[Binding],
-    applied: &[(String, String, KeySequence)],
+    applied: &[Applied],
 ) {
     let Some(tables) = base.overrides.1.as_ref() else {
         return;
@@ -918,7 +990,7 @@ fn split_shared_defaults(
                     || sequence.starts_with(&assigned.sequence))
         }) || applied
             .iter()
-            .any(|(table, _, assigned)| below(Some(table), owner) && assigned == sequence)
+            .any(|key| below(Some(&key.owner), owner) && key.sequence == *sequence)
     };
     // A mode `bind` enters by name that reaches the table other than through
     // a recipient would see every key kept there, as no copy did.
