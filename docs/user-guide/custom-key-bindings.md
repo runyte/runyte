@@ -198,9 +198,9 @@ Runyte move too.
 
 | | `rebind` | `bind` |
 | --- | --- | --- |
-| Left side | The key Runyte has now | The key you want |
+| Left side | The key in the preset | The key you want |
 | Right side | The key you want | What it should do |
-| Works on | Keys that start with `Space` or `Ctrl-w` | Every key |
+| Works on | Mostly keys that start with `Space` or `Ctrl-w` | Every key |
 | Good for | Moving a menu, or one key inside it | Everything else |
 
 You can move one key of a menu somewhere else:
@@ -218,7 +218,21 @@ the menu to `Space G`. A key that has moved doesn't move again. Your `bind` keys
 added afterwards, so write them with the new keys.
 
 `Leader` on the right side means your leader key, which is `Space` unless you change
-it.
+it. On the left side, always write the key as it is in the preset. The Git menu is
+`Space g` there, even if your leader is `Ctrl-x`.
+
+`rebind` also moves five short keys that repeat a key from a menu:
+
+| Key | The same as |
+| --- | --- |
+| `,` | `Space s c`, keep only the primary selection |
+| `&` | `Space s a`, align the selections |
+| `Alt-u`, `Alt-U` | `Space s u`, `Space s U`, undo and redo a selection |
+| `Ctrl-x` while typing | `Space l c`, complete |
+
+It doesn't work for any other key, such as those under `g`, `m` or `z`. Move those with
+`bind`. To move `Space` or `Ctrl-w` itself, [set `leader` or
+`window`](#change-the-leader-and-window-keys).
 
 <a id="changing-the-leader-and-window-keys"></a>
 ### Change the leader and window keys
@@ -454,7 +468,7 @@ keys:
   leader: KEY
   window: KEY
   rebind:
-    KEYS: KEYS               # the old keys, then the new ones
+    KEYS: KEYS               # the keys in the preset, then yours
   bind:
     MODE:
       KEYS: BINDING
@@ -549,7 +563,8 @@ keys:
 | `count`, `register` | Which [count and register](building-your-own-keymap.md#per-step-count-register-and-motion-selection) it uses |
 | `extend`, `exclusive` | How a [motion](building-your-own-keymap.md#per-step-count-register-and-motion-selection) selects |
 | `continue-on-failure` | Runs the next actions even if this one [fails](building-your-own-keymap.md#continue-on-failure) |
-| `temporary`, `keep-count`, `keep-register` | Only with `mode-enter`: how to [enter the mode](building-your-own-keymap.md#temporary-modes) |
+| `temporary`, `keep-register` | Only with `mode-enter`: how to [enter the mode](building-your-own-keymap.md#temporary-modes) |
+| `keep-count` | Only with `mode-enter` and `register-select`: keeps the count you typed for the next key |
 
 An argument is always text, so put quotes around numbers and around `true` and
 `false`. An action that needs an argument is an error without one, and so is an
@@ -586,3 +601,92 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: How key bindings work](how-key-bindings-work.md)
+
+<!-- moved sections: links from before the chapter was split -->
+
+**Moved from this chapter**
+
+- [Quick examples](#quick-examples)
+  - <a id="open-the-finder-with-ctrl-p"></a>[Change your first key](#change-your-first-key)
+  - <a id="run-several-actions-from-one-key"></a>[Several actions](#several-actions)
+  - <a id="make-a-key-do-nothing"></a>[Remove or move a key](#remove-or-move-a-key)
+  - <a id="move-a-built-in-key-or-menu"></a>[Moving a whole menu](#moving-a-whole-menu)
+- <a id="how-key-bindings-work"></a>[How key bindings work](how-key-bindings-work.md#how-key-bindings-work)
+- <a id="the-keys-section"></a>[The keys section](key-binding-reference.md#the-keys-section)
+- [Key binding recipes](#key-binding-recipes)
+  - <a id="sort-the-selected-lines"></a>[An action with an argument](#an-action-with-an-argument)
+  - <a id="open-the-navigator-with-f9-everywhere-terminals-included"></a>[Choose where a key works](#choose-where-a-key-works)
+- <a id="named-modes-and-buffer-types"></a>[Named modes and buffer types](building-your-own-keymap.md#named-modes-and-buffer-types)
+  - <a id="your-own-modes"></a>[Named modes and buffer types](building-your-own-keymap.md#named-modes-and-buffer-types)
+  - <a id="how-null-and-inheritance-combine"></a>[How null and inheritance combine](building-your-own-keymap.md#how-null-and-inheritance-combine)
+  - <a id="merging-and-reloading"></a>[Merging and reloading](building-your-own-keymap.md#merging-and-reloading)
+  - <a id="the-presets-modes"></a>[Modes and the keys they inherit](how-key-bindings-work.md#modes-and-the-keys-they-inherit)
+  - <a id="lists"></a>[Lists](building-your-own-keymap.md#lists)
+- <a id="sharing-binding-tables"></a>[Sharing binding tables](building-your-own-keymap.md#sharing-binding-tables)
+- <a id="replacing-a-menu-in-one-mode"></a>[Replacing a menu in one mode](how-key-bindings-work.md#replacing-a-menu-in-one-mode)
+- <a id="mode-properties"></a>[Mode properties](key-binding-reference.md#mode-properties)
+  - <a id="motions"></a>[`motions`](key-binding-reference.md#motions)
+  - <a id="selection-extent"></a>[`selection-extent`](key-binding-reference.md#selection-extent)
+  - <a id="vim-style-properties"></a>[Vim-style properties](key-binding-reference.md#vim-style-properties)
+- <a id="submodes-and-completion-programs"></a>[Submodes and completion programs](building-your-own-keymap.md#submodes-and-completion-programs)
+  - <a id="an-operator-like-vims-d"></a>[An operator like Vim's `d`](building-your-own-keymap.md#an-operator-like-vims-d)
+  - <a id="text-objects-counts-and-registers"></a><a id="carrying-a-count-and-register-into-a-submode"></a>[Text objects, counts and registers](building-your-own-keymap.md#text-objects-counts-and-registers)
+  - <a id="what-happens-after-each-key"></a><a id="when-after-each-runs"></a>[What happens after each key](building-your-own-keymap.md#what-happens-after-each-key)
+  - <a id="when-a-submode-stops-working"></a>[When a submode stops working](building-your-own-keymap.md#when-a-submode-stops-working)
+  - <a id="submode-details"></a><a id="what-makes-a-mode-a-submode"></a>[Submode details](building-your-own-keymap.md#submode-details)
+  - <a id="after-each-details"></a>[after-each details](building-your-own-keymap.md#after-each-details)
+- <a id="mode-entry-and-conditional-programs"></a>[Mode entry and conditional programs](building-your-own-keymap.md#mode-entry-and-conditional-programs)
+  - <a id="temporary-modes"></a>[Temporary modes](building-your-own-keymap.md#temporary-modes)
+  - <a id="counted-insertion"></a>[Counted insertion](building-your-own-keymap.md#counted-insertion)
+  - <a id="how-programs-are-checked"></a>[How programs are checked](building-your-own-keymap.md#how-programs-are-checked)
+- <a id="action-sequences"></a>[Action sequences](building-your-own-keymap.md#action-sequences)
+  - <a id="selection-and-mode-steps"></a>[Selection and mode steps](building-your-own-keymap.md#selection-and-mode-steps)
+  - <a id="arguments-instead-of-prompts"></a>[Arguments instead of prompts](building-your-own-keymap.md#arguments-instead-of-prompts)
+  - <a id="steps-after-a-prompt"></a>[Steps after a prompt](building-your-own-keymap.md#steps-after-a-prompt)
+  - <a id="what-has-to-come-last"></a>[What has to come last](building-your-own-keymap.md#what-has-to-come-last)
+  - <a id="when-a-step-fails"></a>[When a step fails](building-your-own-keymap.md#when-a-step-fails)
+  - <a id="counts"></a>[Counts](building-your-own-keymap.md#counts)
+  - <a id="undo"></a>[Undo](building-your-own-keymap.md#undo)
+- <a id="per-step-count-register-and-motion-selection"></a>[Per-step count, register and motion selection](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
+  - <a id="continue-on-failure"></a>[`continue-on-failure`](building-your-own-keymap.md#continue-on-failure)
+  - <a id="extend"></a>[`extend`](building-your-own-keymap.md#extend)
+  - <a id="exclusive"></a>[`exclusive`](building-your-own-keymap.md#exclusive)
+  - <a id="options-in-shared-tables"></a>[Options in shared tables](building-your-own-keymap.md#options-in-shared-tables)
+- <a id="removed-bundled-mode-actions"></a>[Removed bundled mode actions](migrating-to-0.5.md#removed-bundled-mode-actions)
+- <a id="programs-in-lists-and-merge-reviews"></a>[Programs in lists and merge reviews](building-your-own-keymap.md#programs-in-lists-and-merge-reviews)
+- <a id="prompts-menus-and-other-controls"></a>[Prompts, menus and other controls](key-binding-reference.md#prompts-menus-and-other-controls)
+  - <a id="the-owners"></a>[The owners](key-binding-reference.md#the-owners)
+  - <a id="the-leader-in-menus"></a>[The leader in menus](key-binding-reference.md#the-leader-in-menus)
+  - <a id="completion"></a>[Completion](key-binding-reference.md#completion)
+  - <a id="menus"></a>[Menus](key-binding-reference.md#menus)
+  - <a id="confirmations"></a>[Confirmations](key-binding-reference.md#confirmations)
+  - <a id="prompts"></a>[Prompts](key-binding-reference.md#prompts)
+  - <a id="pickers"></a>[Pickers](key-binding-reference.md#pickers)
+  - <a id="session-navigation"></a>[Session navigation](key-binding-reference.md#session-navigation)
+  - <a id="plugin-input"></a>[Plugin input](key-binding-reference.md#plugin-input)
+  - <a id="small-controls"></a>[Small controls](key-binding-reference.md#small-controls)
+  - <a id="the-desktop-window"></a>[The desktop window](key-binding-reference.md#the-desktop-window)
+  - <a id="pane-previews"></a>[Pane previews](key-binding-reference.md#pane-previews)
+- <a id="mouse-gestures"></a>[Mouse gestures](key-binding-reference.md#mouse-gestures)
+  - <a id="gesture-groups"></a>[Gesture groups](key-binding-reference.md#gesture-groups)
+  - <a id="which-gesture-wins"></a>[Which gesture wins](key-binding-reference.md#which-gesture-wins)
+- <a id="how-bindings-are-resolved"></a>[From the preset to your keys](how-key-bindings-work.md#from-the-preset-to-your-keys)
+- <a id="complete-examples"></a>[Complete examples](building-your-own-keymap.md#complete-examples)
+  - <a id="runytes-keys-with-a-few-changes"></a>[Runyte's keys with a few changes](building-your-own-keymap.md#runytes-keys-with-a-few-changes)
+  - <a id="vims-keys-with-a-few-changes"></a>[Vim's keys with a few changes](building-your-own-keymap.md#vims-keys-with-a-few-changes)
+  - <a id="how-a-preset-is-put-together"></a>[What d w does in the Vim preset](building-your-own-keymap.md#what-d-w-does-in-the-vim-preset)
+- <a id="the-vim-preset-in-full"></a>[The Vim preset in full](key-binding-reference.md#the-vim-preset-in-full)
+- <a id="the-runyte-preset-in-full"></a>[The Runyte preset in full](key-binding-reference.md#the-runyte-preset-in-full)
+- <a id="without-the-built-in-keys"></a>[Without the built-in keys](building-your-own-keymap.md#without-the-built-in-keys)
+  - <a id="what-goes"></a>[What goes](building-your-own-keymap.md#what-goes)
+  - <a id="what-stays"></a>[What stays](building-your-own-keymap.md#what-stays)
+  - <a id="a-way-out-is-required"></a>[A way out is required](building-your-own-keymap.md#a-way-out-is-required)
+- [Configured macros](#configured-macros)
+  - <a id="macro-files"></a>[A file for each macro](#a-file-for-each-macro)
+  - <a id="saving-and-copying-recordings"></a>[Keep a macro you recorded](#keep-a-macro-you-recorded)
+- <a id="discovering-actions-and-bindings"></a>[Finding the name of an action](#finding-the-name-of-an-action)
+  - <a id="exporting-your-keymap"></a>[Exporting your keymap](building-your-own-keymap.md#exporting-your-keymap)
+- <a id="limits-and-errors"></a>[Limits and errors](key-binding-reference.md#limits-and-errors)
+- <a id="remembered-verification"></a>[Remembered verification](key-binding-reference.md#remembered-verification)
+- <a id="upgrading-to-05"></a>[Upgrading to 0.5](migrating-to-0.5.md#upgrading-to-05)
+- <a id="action-name-migration"></a>[Action name migration](migrating-to-0.5.md#action-name-migration)

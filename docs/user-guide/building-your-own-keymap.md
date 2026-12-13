@@ -117,8 +117,8 @@ for that buffer type.
 
 #### Another Normal mode for one buffer type
 
-If you only want to replace Normal, write the mode's name and nothing else. Here
-moving in a commit message doesn't select what you move over:
+Here moving in a commit message doesn't select what you move over. Only `normal` is
+new. The other three are the ones the buffer type already had:
 
 ```yaml
 modes:
@@ -126,10 +126,17 @@ modes:
     inherits: commit-message
     motions: move
 buffer-types:
-  commit-message: plain
+  commit-message:
+    normal: plain
+    select: commit-message-select
+    insert: insert
+    replace: replace
 ```
 
-Select, Insert and Replace are then the ordinary `select`, `insert` and `replace`.
+There is a short form, `commit-message: plain`. Be careful with it: it doesn't keep the
+other three, but sets them to `select`, `insert` and `replace`. A commit message would
+lose its own Select mode, and with the Vim preset you would get Runyte's `select` and
+not Visual.
 
 You don't need a new mode to change a property of one that exists. This does the
 same for Markdown:
@@ -1060,11 +1067,16 @@ keys:
 ```
 
 `preset` inside the file says what it builds on: `runyte`, `vim`, or `null` for
-nothing. So there are three layers, and the first one that has a key wins:
+nothing. Runyte puts the three together one mode at a time. If the same key is in the
+same mode more than once, the first of these wins:
 
 1. Your own configuration: `config.yaml` and `keybinds.d/`.
 2. The preset you chose: `presets.d/colemak.yaml`.
 3. What that preset builds on: `runyte`.
+
+This only decides what is in each mode. Which mode a key comes from is decided when you
+press it, [as always](how-key-bindings-work.md#when-two-modes-have-the-same-key). So
+your `Enter` in `modal-keys` doesn't replace the preset's `Enter` in `directory`.
 
 #### Turn your keys into a preset
 

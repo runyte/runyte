@@ -902,3 +902,192 @@ fn the_action_details_do_what_the_text_says() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+/// "What the modes inherit" lists some modes by name and the rest in catch-all
+/// rows. Every mode of both presets has to have the parent its row gives it, so
+/// a new mode that differs can't fall into the wrong row.
+#[test]
+fn the_inheritance_table_matches_both_presets() {
+    let names = |cell: &str| -> Vec<String> {
+        cell.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect()
+    };
+    let start = CHAPTER.find("#### What the modes inherit").unwrap();
+    let rows: Vec<Vec<&str>> = CHAPTER[start..]
+        .lines()
+        .skip_while(|line| !line.starts_with("| --- |"))
+        .skip(1)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| line.trim_matches('|').split(" | ").map(str::trim).collect())
+        .collect();
+    for (column, preset) in [(1, "runyte"), (2, "vim")] {
+        let app = app_with(&format!("keys: {{preset: {preset}}}"), "");
+        let graph = app.keymap.mode_graph().unwrap();
+        let types = CHAPTER
+            .find("| Buffer type | What it is | `normal` |")
+            .unwrap();
+        let normal_modes: Vec<_> = CHAPTER[types..]
+            .lines()
+            .skip(2)
+            .take_while(|line| line.starts_with('|'))
+            .map(|line| graph.starting_mode(&names(line)[0]).expect(line))
+            .collect();
+        let mut checked = 0;
+        for (id, mode) in graph.modes() {
+            let name = mode.name();
+            let row = rows
+                .iter()
+                .find(|row| !row[0].contains("very other") && names(row[0]).contains(&name.into()))
+                .or_else(|| {
+                    let rest = if name.ends_with("-select") {
+                        "Every other `-select` mode"
+                    } else if normal_modes.contains(&id) {
+                        "The `normal` mode of every other buffer type"
+                    } else {
+                        return None;
+                    };
+                    Some(rows.iter().find(|row| row[0] == rest).expect(rest))
+                });
+            let Some(row) = row else { continue };
+            let parents = names(row[column]);
+            let expected = match row[column] {
+                "not used" => continue,
+                "-" => None,
+                "the same name without `-select`" => {
+                    Some(name.strip_suffix("-select").unwrap().to_owned())
+                }
+                // Several modes with as many parents are in the same order.
+                _ => {
+                    let listed = names(row[0]);
+                    let index = listed.iter().position(|listed| listed == name);
+                    let index = index.filter(|_| parents.len() == listed.len());
+                    Some(parents[index.unwrap_or(0)].clone())
+                }
+            };
+            let parent = mode
+                .parent()
+                .map(|parent| graph.get(parent).unwrap().name().to_owned());
+            assert_eq!(parent, expected, "{preset}: {name}");
+            checked += 1;
+        }
+        assert!(checked > 50, "{preset}: checked only {checked} modes");
+    }
+}
+
+#[test]
+fn rebind_moves_the_short_keys_the_table_lists_and_no_others() {
+    let start = CHAPTER.find("| Key | The same as |").unwrap();
+    let mut listed = Vec::new();
+    for line in CHAPTER[start..]
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+    {
+        let mut cells = line.split('|').skip(1);
+        let (keys, same) = (cells.next().unwrap(), cells.next().unwrap());
+        for (key, menu) in keys.split('`').zip(same.split('`')).skip(1).step_by(2) {
+            listed.push((
+                key.to_owned(),
+                menu.to_owned(),
+                keys.contains("while typing"),
+            ));
+        }
+    }
+    let mut actual = std::collections::BTreeSet::new();
+    for binding in crate::keymap::default_keymap().bindings() {
+        let first = |sequence: &KeySequence| sequence.to_string();
+        if let Some(alias) = &binding.alias
+            && !first(alias).starts_with("Space ")
+            && !first(alias).starts_with("Ctrl-w ")
+            && first(&binding.sequence).starts_with("Space ")
+        {
+            actual.insert((alias.to_string(), binding.sequence.to_string()));
+        }
+    }
+    assert_eq!(
+        listed
+            .iter()
+            .map(|(key, menu, _)| (key.clone(), menu.clone()))
+            .collect::<std::collections::BTreeSet<_>>(),
+        actual
+    );
+    for (key, _, typing) in listed {
+        let source = format!("keys: {{rebind: {{{key:?}: F12}}}}");
+        let errors = compile(&source);
+        assert!(errors.is_empty(), "{key}: {errors:?}");
+        let mut app = app_with(&source, LINES);
+        if typing {
+            press(&mut app, "i");
+        }
+        assert!(bound(&app, "F12"), "{key}");
+        assert!(!bound(&app, &key), "{key}");
+    }
+    for key in ["g d", "m i", "z z", "i", "Space", "Ctrl-w"] {
+        assert!(!compile(&format!("keys: {{rebind: {{{key:?}: F12}}}}")).is_empty());
+    }
+    // The left side is the key in the preset, whatever the leader is.
+    let app = app_with("keys: {leader: Ctrl-x, rebind: {Space g: Leader G}}", LINES);
+    assert!(bound(&app, "Ctrl-x G g"));
+}
+
+/// The table of where Runyte looks for a key in a text file, with the Vim preset.
+#[test]
+fn the_vim_lookup_table_matches_the_preset() {
+    let start = CHAPTER.find("| | In Normal | In Visual |").unwrap();
+    let mut listed = [Vec::new(), Vec::new()];
+    for line in CHAPTER[start..]
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+    {
+        let cells: Vec<_> = line.split('|').collect();
+        for (column, cell) in cells[2..4].iter().enumerate() {
+            if let Some(name) = cell.split('`').nth(1) {
+                listed[column].push(name.to_owned());
+            }
+        }
+    }
+    let app = app_with("keys: {preset: vim}", "");
+    let graph = app.keymap.mode_graph().unwrap();
+    for (mode, listed) in ["vim-normal", "visual"].into_iter().zip(listed) {
+        let chain: Vec<_> = graph
+            .binding_chain(graph.id(mode).unwrap())
+            .map(|id| graph.get(id).unwrap().name().to_owned())
+            .collect();
+        assert_eq!(chain, listed, "{mode}");
+    }
+}
+
+#[test]
+fn the_short_form_of_a_buffer_type_sets_all_four_roles() {
+    use crate::keymap::mode_graph::EditingRole;
+    let full = block_after("#### Another Normal mode for one buffer type", 0);
+    let modes = full.split("buffer-types:").next().unwrap();
+    let short = format!("{modes}buffer-types: {{commit-message: plain}}\n");
+    for (source, expected) in [
+        (
+            full.clone(),
+            ["plain", "commit-message-select", "insert", "replace"],
+        ),
+        (short.clone(), ["plain", "select", "insert", "replace"]),
+        (
+            format!("{short}keys: {{preset: vim}}\n"),
+            ["plain", "select", "insert", "replace"],
+        ),
+    ] {
+        let app = app_with(&source, "");
+        assert!(
+            app.key_configuration_errors().is_empty(),
+            "{:?}",
+            app.key_configuration_errors()
+        );
+        let graph = app.keymap.mode_graph().unwrap();
+        let roles = EditingRole::ALL.map(|role| {
+            let id = graph.role_mode("commit-message", role).unwrap();
+            graph.get(id).unwrap().name().to_owned()
+        });
+        assert_eq!(roles, expected);
+    }
+}

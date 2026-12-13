@@ -196,11 +196,13 @@ common
 │       │   ├── markdown            Normal mode in Markdown
 │       │   ├── directory           Normal mode in a directory listing
 │       │   └── ...                 and so on
-│       └── visual                  Visual mode in text       + op-objects
-│           ├── visual-line         after V
-│           ├── visual-block        after Ctrl-v
-│           ├── markdown-select     Visual mode in Markdown
-│           └── ...
+│       └── vim-visual-base         the keys of Visual mode
+│           └── vim-visual-objects                            + op-objects
+│               └── visual              Visual mode in text
+│                   ├── visual-line     after V
+│                   ├── visual-block    after Ctrl-v
+│                   ├── markdown-select Visual mode in Markdown
+│                   └── ...
 └── insert-keys
     ├── insert                      Insert mode
     └── ...                         as in the Runyte preset
@@ -217,18 +219,26 @@ Two things are different from the Runyte preset:
 
 - Text uses `vim-normal` and `visual`. Runyte's `normal` and `select` are still
   there, but no buffer uses them, so a key you bind in them does nothing.
-- Some keys are borrowed. `op-motions` holds `w`, `b`, `$` and the other motions once, and Normal, Visual and every
-  operator borrow them. So a motion you add to `op-motions` works in all three.
+- Some keys are borrowed. `op-motions` holds `w`, `b`, `$` and the other motions
+  once, and Normal, Visual and every operator borrow them. So a motion you add to
+  `op-motions` works in all three.
 
 A mode has one parent, set with `inherits`. It can borrow from several modes, with
 `use-bindings`. Runyte looks in the mode itself, then in what it borrows, then in
-the parent. In a text file, in Normal, that makes:
+the parent. In a text file that makes:
 
-1. `vim-normal`
-2. `vim-nav`
-3. `op-motions`, which `vim-nav` borrows
-4. `modal-keys`
-5. `common`
+| | In Normal | In Visual |
+| --- | --- | --- |
+| 1 | `vim-normal` | `visual` |
+| 2 | `vim-nav` | `vim-visual-objects` |
+| 3 | `op-motions`, borrowed by `vim-nav` | `op-objects`, borrowed by `vim-visual-objects` |
+| 4 | `modal-keys` | `vim-visual-base` |
+| 5 | `common` | `vim-nav` |
+| 6 | | `op-motions`, borrowed by `vim-nav` |
+| 7 | | `modal-keys` |
+| 8 | | `common` |
+
+Borrowing takes only the keys written in that mode itself, and not what it inherits.
 
 See [Sharing binding tables](building-your-own-keymap.md#sharing-binding-tables).
 
@@ -382,7 +392,8 @@ you press `Esc`.
 
 - Only Runyte's own keys do this. If you bind `Z x`, or bind `Z j` again yourself,
   `Z` ends after that key.
-- You can't move it with `rebind`, which only knows keys under `Space` and `Ctrl-w`.
+- You can't move it with [`rebind`](custom-key-bindings.md#moving-a-whole-menu), which
+  works for the `Space` and `Ctrl-w` menus.
 
 You can make a menu that stays active on any key, with a mode of your own:
 

@@ -12,7 +12,7 @@ reference](actions-reference.md#bindable-action-reference).
 | `keys.preset` | `runyte`, `vim`, `null`, or the name of a file in `presets.d/` | `runyte` | The keys you [start from](custom-key-bindings.md#choose-a-preset). |
 | `keys.leader` | One key | `Space` | The [leader](custom-key-bindings.md#change-the-leader-and-window-keys). |
 | `keys.window` | One key that isn't a plain character | `Ctrl-w` | The [window key](custom-key-bindings.md#change-the-leader-and-window-keys). |
-| `keys.rebind` | Runyte's key: your key | empty | [Moves](custom-key-bindings.md#moving-a-whole-menu) keys under `Space` and `Ctrl-w`. |
+| `keys.rebind` | Key in the preset: your key | empty | [Moves](custom-key-bindings.md#moving-a-whole-menu) keys under `Space` and `Ctrl-w`, and a few short keys that repeat them. |
 | `keys.bind` | Mode: key: action | empty | [Your keys](custom-key-bindings.md#change-your-first-key), one table per mode. |
 | `keys.macros` | Name: keys | empty | [Named macros](custom-key-bindings.md#macros-in-your-configuration). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
@@ -71,7 +71,7 @@ The Vim preset changes one line of this table: `text` uses `vim-normal` and
 | `normal` | `modal-keys` | not used |
 | `select` | `normal` | not used |
 | `vim-normal` | - | `vim-nav`, which inherits `modal-keys` |
-| `visual` | - | `vim-nav`, through `vim-visual-base` and `vim-visual-objects` |
+| `visual` | - | `vim-visual-objects`, which inherits `vim-visual-base`, which inherits `vim-nav` |
 | `insert`, `replace`, `terminal-insert`, `terminal-replace` | `insert-keys` | `insert-keys` |
 | `markdown` | `normal` | `vim-normal` |
 | `git-conflict-markdown` | `markdown` | `markdown` |
@@ -79,6 +79,7 @@ The Vim preset changes one line of this table: `text` uses `vim-normal` and
 | `git-merge-review`, `git-merge-detail`, `git-merge-input` | `common` | `common` |
 | The `normal` mode of every other buffer type | `modal-keys` | `vim-normal` |
 | `media-select`, `pdf-pages-select` | `media`, `pdf-pages` | `media`, `pdf-pages` |
+| `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name without `-select` | the same name without `-select` |
 | Every other `-select` mode | the same name without `-select` | `visual` |
 
 `list` and `session-manager` are tables for lists. `session-manager` inherits
