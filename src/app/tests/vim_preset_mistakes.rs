@@ -89,15 +89,6 @@ fn a_rejected_mode_keeps_the_vim_preset() {
 }
 
 #[test]
-fn a_rejected_mode_keeps_the_vim_preset_without_the_defaults() {
-    let modes = "modes:\n  pending: {inherits: operator-pending, after-each: [does-not-exist]}\n";
-    assert_vim(
-        config(modes, "  defaults: false\n"),
-        "mode graph rejected; Vim preset restored: ",
-    );
-}
-
-#[test]
 fn a_hook_that_cannot_run_takes_no_key_from_the_vim_preset() {
     // Nothing can type into the text after entering Normal mode.
     let hook = "[{action: mode-enter, arg: normal}, insert-newline]";

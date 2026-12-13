@@ -86,7 +86,9 @@ keys:
 `Space h m` (`:describe-mode`) shows the active mode and its parents.
 Terminal, media and list modes have their own bindings.
 
-`keys.defaults: false` still removes the built-in keys. Its check for a way
+In 0.5.0, `keys.defaults: false` still removes the built-in keys. Later versions
+have no `keys.defaults`: write `keys.preset: null` in place of
+`keys.defaults: false`, and delete `keys.defaults: true`. The check for a way
 out now follows the roles the text buffer type declares. See [Without the
 built-in keys](custom-key-bindings.md#without-the-built-in-keys).
 

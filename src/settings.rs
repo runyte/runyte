@@ -133,6 +133,10 @@ pub enum KeyPreset {
     Runyte,
     /// Vim-style keys layered under the person's own.
     Vim,
+    /// `null`: only the person's own keys. The settings page shows it when it
+    /// is configured, but does not offer it otherwise: it needs a `bind` that
+    /// the page cannot write.
+    Null,
 }
 
 impl KeyPreset {
@@ -142,15 +146,28 @@ impl KeyPreset {
         match self {
             Self::Runyte => "runyte",
             Self::Vim => "vim",
+            Self::Null => "null",
         }
     }
 
     fn configured(config: &Config) -> Self {
+        let preset = config.keys.as_ref().and_then(|keys| keys.get("preset"));
         if crate::keymap::presets::layers_modes(config) {
             Self::Vim
+        } else if preset.is_some_and(serde_yaml::Value::is_null) {
+            Self::Null
         } else {
             Self::Runyte
         }
+    }
+
+    /// What the settings page offers for `config`.
+    pub fn choices(config: &Config) -> Vec<Self> {
+        let mut choices = Self::ALL.to_vec();
+        if Self::configured(config) == Self::Null {
+            choices.push(Self::Null);
+        }
+        choices
     }
 }
 
@@ -740,7 +757,7 @@ impl SettingId {
     /// Values a discovery surface can present without duplicating policy.
     pub fn allowed_values(self, config: &Config) -> Vec<String> {
         match self.descriptor().value_type {
-            SettingType::KeyPreset => KeyPreset::ALL
+            SettingType::KeyPreset => KeyPreset::choices(config)
                 .iter()
                 .map(|value| value.name().to_owned())
                 .collect(),
@@ -831,7 +848,11 @@ impl SettingId {
                     *keys = serde_yaml::Value::Mapping(Default::default());
                 }
                 if let serde_yaml::Value::Mapping(keys) = keys {
-                    keys.insert("preset".into(), value.name().into());
+                    let preset = match value {
+                        KeyPreset::Null => serde_yaml::Value::Null,
+                        _ => value.name().into(),
+                    };
+                    keys.insert("preset".into(), preset);
                 }
             }
             (Self::EditorLineNumbers, SettingValue::Boolean(value)) => {
@@ -2746,6 +2767,38 @@ mod tests {
             fs::read_to_string(&bare).unwrap(),
             "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
         );
+    }
+
+    #[test]
+    fn starting_without_a_preset_is_shown_and_kept() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let null = SettingValue::KeyPreset(KeyPreset::Null);
+        let source = "keys:\n  preset: null # only mine\n";
+        fs::write(&path, source).unwrap();
+        let (config, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), null);
+        assert_eq!(
+            SettingId::KeysPreset.allowed_values(&config),
+            ["runyte", "vim", "null"]
+        );
+        // It is offered only while it is configured.
+        assert_eq!(
+            SettingId::KeysPreset.allowed_values(&Config::default()),
+            ["runyte", "vim"]
+        );
+
+        // Saving it again keeps it a null, not the name "null".
+        let saved = persist_setting(&path, SettingId::KeysPreset, &null).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&saved), null);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        let mut applied = Config::default();
+        SettingId::KeysPreset.apply(&null, &mut applied).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&applied), null);
+
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
     }
 
     #[test]

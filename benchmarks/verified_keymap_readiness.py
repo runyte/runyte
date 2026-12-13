@@ -58,7 +58,7 @@ def main():
         # The acceptance fixtures compare binaries. The shipped preset is new,
         # so its baseline is the candidate binary with the default Runyte keys.
         cases = {"vim-defaults-off": (source, None),
-                 "vim-defaults-on": (source.replace("defaults: false", "defaults: true"), None),
+                 "vim-defaults-on": (source.replace("preset: null", "preset: runyte"), None),
                  "vim-preset": ("keys:\n  preset: vim", "")}
 
         def sample(case, kind, index):

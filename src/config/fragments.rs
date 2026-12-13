@@ -249,7 +249,7 @@ impl Config {
                     "\n# Built-in defaults. Uncomment individual entries to customize.\n",
                 ),
                 (true, false) => text.push_str(&format!(
-                    "# No {mode} bindings, and keys.defaults is false, so no built-in ones.\n"
+                    "# No {mode} bindings, and keys.preset is null, so no built-in ones.\n"
                 )),
                 (false, false) => {}
             }

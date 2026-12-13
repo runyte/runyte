@@ -32,7 +32,7 @@ fn main() {
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
         (
             "stock-without-defaults",
-            "mode: ide\nlsp: {enable: false}\nkeys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\n  bind:\n    normal: {':': open-command-palette}\n",
         ),
         (
             "preview",
@@ -40,7 +40,7 @@ fn main() {
         ),
     ];
     let vim = include_str!("../tests/fixtures/keymap/vim-acceptance.yaml");
-    let vim_defaults = vim.replace("defaults: false", "defaults: true");
+    let vim_defaults = vim.replace("preset: null", "preset: runyte");
     if extended {
         cases.extend([
             ("vim-defaults-off", vim),

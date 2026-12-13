@@ -333,7 +333,7 @@ fn extent_property_inherits_exports_and_keeps_runyte_defaults() {
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let exported = runyte::keymap::export::yaml(&compiled.keymap).unwrap();
     assert!(exported.contains("selection-extent: linewise"));
-    assert!(exported.contains("defaults: false"));
+    assert!(exported.contains("preset: null"));
     let reloaded: Config = serde_yaml::from_str(&exported).unwrap();
     let reloaded = runyte::keymap::configured::compile_configuration(
         &reloaded,

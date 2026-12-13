@@ -376,7 +376,7 @@ pub struct Binding {
     /// Assigned through keys.bind (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
     /// A built-in key a specialized buffer type's mode inherited from a shared
-    /// table, kept in that mode's own table when `keys.defaults: false` empties
+    /// table, kept in that mode's own table when `keys.preset: null` empties
     /// the shared one. It yields to what `bind` assigns in the tables it came
     /// from, and an export leaves it out, since loading recreates it.
     pub retained_default: bool,
