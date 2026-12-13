@@ -488,6 +488,10 @@ want it.
   they are in the preset.
 - Under `buffer-types` you write all the roles, or [the short
   form](#another-normal-mode-for-one-buffer-type).
+- If you set `inherits` for a mode of the Git lists, let it inherit `git-browser-keys`, or it
+  won't get the keys you bind there. With the Vim preset, the mode for Visual, such as
+  `git-log-select`, has to inherit `git-browser-visual`. A complete keymap that you exported
+  from an earlier version sets all of them.
 - Every mode has one parent at most, and it can't be its own parent in a roundabout way.
 - A mode name has up to 64 letters, digits, hyphens and underscores.
 - Normal in text has to have a key for `open-command-palette`. Otherwise you couldn't
@@ -544,7 +548,8 @@ Runyte looks for a key in this order, and the first one it finds wins:
 A `null` in a borrowed mode counts as well. Borrowing goes one step: you don't get the
 keys that the borrowed mode inherits or borrows itself.
 
-The Vim preset uses this for motions. [The Vim preset's
+The Vim preset uses this for motions, and for the keys you bind in [all the Git
+lists](custom-key-bindings.md#keys-for-all-the-git-lists). [The Vim preset's
 modes](how-key-bindings-work.md#the-vim-presets-modes) shows how.
 
 ### Submodes and completion programs

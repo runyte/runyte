@@ -135,7 +135,11 @@ common
 │   │   └── terminal-select
 │   ├── commit-message              Normal mode in a commit message
 │   │   └── commit-message-select
-│   └── ...                         Git pages, help, settings and others
+│   ├── git-browser-keys            no keys yet: a place for yours
+│   │   ├── git-status              Normal mode in the Git status
+│   │   │   └── git-status-select
+│   │   └── ...                     the other Git lists
+│   └── ...                         diffs, help, settings and others
 │
 └── insert-keys                     when you are typing
     ├── insert                      Insert mode
@@ -152,11 +156,13 @@ key in `normal` does not work in a directory listing, or in a commit message.
 | --- | --- |
 | `normal` | Normal and Select, in text and Markdown |
 | `select` | Select in text. Markdown has its own, `markdown-select`. |
-| `modal-keys` | All of the above, and directories, Git pages, help, terminals |
+| `git-browser-keys` | Normal and Select in [all the Git lists](custom-key-bindings.md#keys-for-all-the-git-lists) |
+| `modal-keys` | All of the above, and directories, other Git pages, help, terminals |
 | `common` | Every buffer, also while typing |
 
-No buffer uses `common`, `modal-keys` or `insert-keys` directly. They exist so that
-other modes can inherit their keys. The `-keys` in the name has no special meaning.
+No buffer uses `common`, `modal-keys`, `insert-keys` or `git-browser-keys` directly.
+They exist so that other modes can inherit their keys. The `-keys` in the name has no
+special meaning.
 
 The pages of a Git merge review inherit `common` and not `modal-keys`. Lists, such
 as the buffer list, are separate: their keys are in `list`.
@@ -195,6 +201,9 @@ common
 │       ├── vim-normal              Normal mode in text
 │       │   ├── markdown            Normal mode in Markdown
 │       │   ├── directory           Normal mode in a directory listing
+│       │   ├── git-browser-keys    no keys yet: a place for yours
+│       │   │   ├── git-status      Normal mode in the Git status
+│       │   │   └── ...             the other Git lists
 │       │   └── ...                 and so on
 │       └── vim-visual-base         the keys of Visual mode
 │           └── vim-visual-objects                            + op-objects
@@ -202,6 +211,9 @@ common
 │                   ├── visual-line     after V
 │                   ├── visual-block    after Ctrl-v
 │                   ├── markdown-select Visual mode in Markdown
+│                   ├── git-browser-visual                    + git-browser-keys
+│                   │   ├── git-status-select   Visual mode in the Git status
+│                   │   └── ...                 the other Git lists
 │                   └── ...
 └── insert-keys
     ├── insert                      Insert mode
@@ -239,6 +251,23 @@ the parent. In a text file that makes:
 | 8 | | `common` |
 
 Borrowing takes only the keys written in that mode itself, and not what it inherits.
+
+The Git lists show why that matters. Unlike Runyte's Select, Visual doesn't inherit
+Normal, so a key in `git-browser-keys` would not reach it. `git-browser-visual` sits
+in between and borrows that one table:
+
+| | Normal in the log | Visual in the log |
+| --- | --- | --- |
+| 1 | `git-log` | `git-log-select` |
+| 2 | `git-browser-keys` | `git-browser-visual` |
+| 3 | `vim-normal`, and on as in text | `git-browser-keys`, borrowed by `git-browser-visual` |
+| 4 | | `visual`, and on as in text |
+
+Visual gets your shared keys and nothing else of Normal. `git-log` is not in the right
+column, so a key you bind there works in Normal only, and `Enter`, which every list
+but the stashes has in Normal, is free in Visual. `V` and `Ctrl-v` enter `visual-line`
+and `visual-block`, which all buffers share, so they have neither the keys of one list
+nor the shared ones.
 
 See [Sharing binding tables](building-your-own-keymap.md#sharing-binding-tables).
 

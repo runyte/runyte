@@ -139,6 +139,7 @@ These are the ones you need most often:
 | While typing, in text and in terminals | `insert-keys` | `insert-keys` |
 | While typing in a terminal | `terminal-insert` | `terminal-insert` |
 | Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
+| All the Git lists: status, branches, log and so on | `git-browser-keys` | `git-browser-keys` |
 | One kind of buffer, such as a directory listing | `directory` | `directory` |
 | The buffer list and other lists | `list` | `list` |
 
@@ -157,6 +158,36 @@ A key in `normal` works in Select mode too, unless `select` has the same key. Th
 next chapter [explains
 why](how-key-bindings-work.md#modes-and-the-keys-they-inherit) and [lists every
 name](key-binding-reference.md#built-in-buffer-types-and-modes) you can use here.
+
+#### Keys for all the Git lists
+
+Git has nine lists, and each has keys of its own. `git-browser-keys` is one place for
+a key that should work in all of them. This adds `Alt-j` and `Alt-k` for moving, and
+gives `Alt-j` another use in the log:
+
+```yaml
+keys:
+  bind:
+    git-browser-keys:
+      Alt-j: move-down
+      Alt-k: move-up
+    git-log:
+      Alt-j: git-log-next-page # only in the log
+```
+
+The lists are the status, branches, worktrees, log, network, blame, stashes, the
+comparison of two revisions, and the list of files with conflicts. Diffs, commits,
+files with conflicts, commit messages and the merge review don't get these keys.
+
+A key that a list has itself wins. `Enter` checks out a branch in the branch list and
+opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
+they are. Yours works only where there is no other `Enter`, as in the stash list. To
+change it in the log, bind it in `git-log`.
+
+With the Vim preset, a key in `git-log` works in Normal only. For Visual, bind it in
+`git-log-select` too. A key in `git-browser-keys` also replaces Visual's own key of
+that name, such as `y` or `d`. [The Vim preset's
+modes](how-key-bindings-work.md#the-vim-presets-modes) explains why.
 
 ### Remove or move a key
 

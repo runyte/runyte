@@ -62,6 +62,11 @@ Use the first column under `buffer-types`, and the other names under `keys.bind`
 The Vim preset changes one line of this table: `text` uses `vim-normal` and
 `visual`.
 
+The last three are not buffers. A merge review opens over the buffer you are in, and these
+are its states: choosing what to do, reading the details, and typing the answer that a
+risky merge asks for. In the last one, you can't bind a key that types a character or edits
+the answer, such as `x` or `Backspace`.
+
 #### What the modes inherit
 
 | Mode | Runyte preset | Vim preset |
@@ -77,9 +82,13 @@ The Vim preset changes one line of this table: `text` uses `vim-normal` and
 | `git-conflict-markdown` | `markdown` | `markdown` |
 | `media`, `pdf-pages` | `modal-keys` | `modal-keys` |
 | `git-merge-review`, `git-merge-detail`, `git-merge-input` | `common` | `common` |
+| `git-browser-keys` | `modal-keys` | `vim-normal` |
+| `git-status`, `git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`, `git-stash`, `git-comparison`, `git-conflicts` | `git-browser-keys` | `git-browser-keys` |
 | The `normal` mode of every other buffer type | `modal-keys` | `vim-normal` |
 | `media-select`, `pdf-pages-select` | `media`, `pdf-pages` | `media`, `pdf-pages` |
 | `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name without `-select` | the same name without `-select` |
+| `git-browser-visual` | - | `visual`, and borrows `git-browser-keys` |
+| `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name without `-select` | `git-browser-visual` |
 | Every other `-select` mode | the same name without `-select` | `visual` |
 
 `list` and `session-manager` are tables for lists. `session-manager` inherits
@@ -96,6 +105,7 @@ them.
 | `case-pending`, `lowercase-pending`, `uppercase-pending` | After `g ~`, `g u` and `g U` |
 | `operator-pending` | Never. The modes after an operator inherit it. |
 | `vim-nav`, `vim-visual-base`, `vim-visual-objects` | Never. They sit between `modal-keys` and the modes above. |
+| `git-browser-visual` | Never. It brings the keys of `git-browser-keys` to Visual mode in the Git lists. |
 | `op-motions`, `op-objects` | Never. They hold the motions and the text objects that other modes borrow. |
 
 ### Reserved keys
