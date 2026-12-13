@@ -38,6 +38,7 @@ const MAX_PRESET_FILE_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Debug)]
 pub struct PresetFile {
     pub name: String,
+    pub file: PathBuf,
     /// The text of the file, which `:write-config` writes back unchanged.
     pub source: String,
     /// Its `keys`, `modes` and `buffer-types`.
@@ -56,7 +57,10 @@ impl PresetFile {
             Some(source) => source.clone(),
             None => read_bounded(file, MAX_PRESET_FILE_BYTES, "a preset file")?,
         };
-        let document: Value = serde_yaml::from_str(&source)?;
+        let mut document: Value = serde_yaml::from_str(&source)?;
+        if document.is_null() {
+            document = Value::Mapping(Mapping::new());
+        }
         if !document.is_mapping() {
             bail!("a preset is a mapping with keys, modes and buffer-types");
         }
@@ -64,6 +68,7 @@ impl PresetFile {
         key_sources.merge(&source, file, true);
         Ok(Self {
             name: name.to_owned(),
+            file: file.to_owned(),
             source,
             document,
             key_sources,
@@ -200,9 +205,16 @@ impl Config {
                 }
                 continue;
             }
-            if is_portable_file_name(name) {
-                self.preset_names.push(name.to_owned());
+            if !is_portable_file_name(name) {
+                if is_chosen {
+                    self.preset_errors.push(format!(
+                        "{} is not used: the name of a preset has letters, digits, dots, hyphens and underscores; Runyte preset used",
+                        preset_path(name)
+                    ));
+                }
+                continue;
             }
+            self.preset_names.push(name.to_owned());
             if !is_chosen {
                 continue;
             }

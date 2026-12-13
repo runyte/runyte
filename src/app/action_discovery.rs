@@ -433,11 +433,16 @@ impl App {
                         discovery::display::binding_availability(binding.availability)
                     ));
                     // The keys section that supplies the binding.
-                    let path = binding.source_paths.first().map(Vec::as_slice);
-                    let (keys, preset_file) = if binding.from_preset {
-                        crate::keymap::presets::supplying(&self.config, path.unwrap_or_default())
+                    let preset_file = binding
+                        .from_preset_file
+                        .then(|| crate::keymap::presets::file(&self.config))
+                        .flatten();
+                    let keys = if let Some(file) = preset_file {
+                        file.document.get("keys")
+                    } else if binding.from_preset {
+                        crate::keymap::presets::vim_keys()
                     } else {
-                        (self.config.keys.as_ref(), None)
+                        self.config.keys.as_ref()
                     };
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));

@@ -64,7 +64,10 @@ impl App {
                     "wrote configuration to {} and {beside} file{} beside it in {}",
                     target.display(),
                     if beside == 1 { "" } else { "s" },
-                    if self.persisted_config.preset_file.is_some() {
+                    if written.iter().any(|path| path
+                        .parent()
+                        .is_some_and(|parent| parent.ends_with(crate::config::PRESETS_DIRECTORY)))
+                    {
                         "themes.d, keybinds.d and presets.d"
                     } else {
                         "themes.d and keybinds.d"

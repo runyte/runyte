@@ -2126,14 +2126,15 @@ them in `presets.d/<name>.yaml`. Then write `keys: {preset: <name>}` in
 `config.yaml`. If you have files in `keybinds.d/`, move what is in them too.
 
 The name can have letters, digits, dots, hyphens and underscores. It can't be
-`runyte`, `vim` or `null`.
+`runyte`, `vim` or `null`. Put quotes around a name that looks like a number, as in
+`preset: '2'`.
 
 #### Share it
 
 A preset is one file of up to 1 MiB, so you can send it, or keep it in a Git
 repository. Start it with a comment that says what it is for and which version of
-Runyte you made it with. Include the macros it uses under `keys.macros`, because files
-in `macros.d` don't come along.
+Runyte you made it with. It can use the macros in your `macros.d`, but they don't come
+along, so put them under its own `keys.macros` before you share it.
 
 A key can run any program. Read a preset that somebody else made before you use it, as
 you would read a shell script.

@@ -1367,9 +1367,24 @@ pub fn write_config(
         SettingError::InvalidConfig(format!("{} does not name a file", path.display()))
     })?;
     let directory = path.parent().unwrap_or(Path::new(""));
-    let files = config
+    let mut files = config
         .to_files(Path::new(file_name))
         .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))?;
+    // A preset is written by hand. Where it already is, it stays as it is now,
+    // with any change made since it was loaded.
+    if let Some(preset) = &config.preset_file {
+        let copy = PathBuf::from(preset.path());
+        let in_place = match (
+            fs::canonicalize(directory.join(&copy)),
+            fs::canonicalize(&preset.file),
+        ) {
+            (Ok(copy), Ok(original)) => copy == original,
+            _ => false,
+        };
+        if in_place {
+            files.retain(|(relative, _)| *relative != copy);
+        }
+    }
     if !replace {
         for (relative, _) in &files {
             let target = directory.join(relative);

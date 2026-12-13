@@ -827,6 +827,10 @@ fn apply_candidate(
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];
                 binding.from_preset = from_preset;
+                binding.from_preset_file = from_preset
+                    && person
+                        .and_then(|person| person.preset.as_ref())
+                        .is_some_and(|preset| preset.file_has(name, source));
                 additions.push(binding);
             }
             // Compatibility provenance for view-based teaching metadata only.

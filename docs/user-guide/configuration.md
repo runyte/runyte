@@ -518,7 +518,7 @@ own](configuration.md#themes-and-key-bindings-in-their-own-files) beside it:
 | File | What it holds |
 | --- | --- |
 | `themes.d/<name>.yaml` | Each theme that is not exactly a built-in one. Built-in themes are not written. |
-| `presets.d/<name>.yaml` | The preset that `keys.preset` names, if it is one of your own. Copied as it is. |
+| `presets.d/<name>.yaml` | The preset that `keys.preset` names, if it is one of your own. Copied as it was loaded, and left alone if it is there already. |
 | `keybinds.d/00-prefixes.yaml` | `preset`, `leader`, `window` and `rebind`, when any are set. |
 | `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.preset: null`, only the explicit bindings. |
 

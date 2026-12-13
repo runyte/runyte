@@ -1741,6 +1741,7 @@ mod tests {
             retained_modes: None,
             source_paths: Vec::new(),
             from_preset: false,
+            from_preset_file: false,
             modes: NORMAL,
             scope: BindingScope::Global,
             sequence: [Key::char('x'), Key::char('y')].into(),

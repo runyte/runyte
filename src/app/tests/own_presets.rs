@@ -431,7 +431,7 @@ fn the_settings_page_lists_and_chooses_presets() {
     let config = directory.config();
     assert_eq!(
         SettingId::KeysPreset.allowed_values(&config),
-        ["runyte", "vim", "colemak"]
+        ["runyte", "vim", "1", "colemak"]
     );
 
     let mut app = directory.app();
@@ -451,7 +451,7 @@ fn the_settings_page_lists_and_chooses_presets() {
     let config = directory.config();
     assert_eq!(
         SettingId::KeysPreset.allowed_values(&config),
-        ["runyte", "vim", "colemak"]
+        ["runyte", "vim", "1", "colemak"]
     );
     let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
     let path = directory.path("config.yaml");
@@ -526,7 +526,270 @@ fn the_remembered_verification_depends_on_the_text_of_the_preset() {
         "keys: {bind: {normal: {F6: no-such-action}}}\n",
     );
     let after = directory.config();
-    if let Some(key) = Store::key(&before) {
-        assert_ne!(Some(key), Store::key(&after));
+    let key = |config| Store::key(config).expect("a build with an identity");
+    assert_ne!(key(&before), key(&after));
+}
+
+/// A mistake in the preset's `keys` as a whole must not take the person's keys
+/// with it, whatever the preset builds on.
+#[test]
+fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
+    for base in ["runyte", "vim", "null"] {
+        for mistake in ["leeder: Space", "leader: 12", "window: [F2]"] {
+            let directory = Directory::new(
+                "keys:\n  preset: mine\n  bind: {normal: {F7: undo}}\n",
+                &[(
+                    "mine",
+                    &format!(
+                        "keys: {{preset: {base}, {mistake}, bind: {{normal: {{F6: yank}}}}}}\n"
+                    ),
+                )],
+            );
+            let (keymap, errors) = directory.compiled();
+            assert_eq!(errors.len(), 1, "{base}, {mistake}: {errors:?}");
+            assert!(
+                errors[0].starts_with("presets.d/mine.yaml: keys section rejected"),
+                "{errors:?}"
+            );
+            assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("undo"));
+            assert_eq!(runs(&keymap, "normal", "F6"), None);
+            assert!(runs(&keymap, "normal", "w").is_some());
+        }
     }
+
+    // The person's own mistake leaves the preset alone in the same way.
+    for base in ["runyte", "vim"] {
+        let directory = Directory::new(
+            "keys: {preset: mine, leader: 12}\n",
+            &[(
+                "mine",
+                &format!(
+                    "keys: {{preset: {base}, leader: F9, bind: {{modal-keys: {{F6: yank}}}}}}\n"
+                ),
+            )],
+        );
+        let (keymap, errors) = directory.compiled();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("keys section rejected; mine preset restored: leader must be"),
+            "{errors:?}"
+        );
+        let normal = if base == "vim" {
+            "vim-normal"
+        } else {
+            "normal"
+        };
+        assert_eq!(runs(&keymap, normal, "F6").as_deref(), Some("yank"));
+        assert!(runs(&keymap, normal, "F9 f").is_some());
+    }
+}
+
+#[test]
+fn each_mistake_outside_bind_is_reported_once_with_the_file() {
+    let directory = Directory::new(
+        "keys:\n  preset: mine\n  bind: {normal: {F7: undo}}\n",
+        &[(
+            "mine",
+            "keys:\n  leader: g l\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {no-such-owner: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
+        )],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 5, "{errors:?}");
+    for error in &errors {
+        assert!(error.starts_with("presets.d/mine.yaml: "), "{errors:?}");
+    }
+    assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("undo"));
+}
+
+/// The same mistake in both files is two mistakes.
+#[test]
+fn the_persons_own_copy_of_a_mistake_is_reported_too() {
+    let bind = "bind: {normal: {F6: no-such-action}}";
+    let directory = Directory::new(
+        &format!("keys: {{preset: mine, {bind}}}\n"),
+        &[("mine", &format!("keys: {{{bind}}}\n"))],
+    );
+    let (_, errors) = directory.compiled();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(
+        errors[0].starts_with("presets.d/mine.yaml: bind.normal.F6: "),
+        "{errors:?}"
+    );
+    assert!(errors[1].starts_with("bind.normal.F6: "), "{errors:?}");
+
+    // Without a table of keys at all, the preset's keys stay.
+    let directory = Directory::new(
+        "keys: {preset: mine, bind: oops}\n",
+        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("keys.bind rejected; mine preset restored: "),
+        "{errors:?}"
+    );
+    assert_eq!(runs(&keymap, "normal", "F6").as_deref(), Some("yank"));
+}
+
+#[test]
+fn the_person_can_remove_every_key_of_a_small_preset() {
+    for person in ["F6: null", "F6: null, F7: undo"] {
+        let directory = Directory::new(
+            &format!(
+                "keys: {{preset: mine, bind: {{normal: {{{person}}}}}}}\nmodes: {{extra: {{inherits: normal}}}}\n"
+            ),
+            &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+        );
+        let keymap = directory.clean();
+        assert_eq!(runs(&keymap, "normal", "F6"), None, "{person}");
+    }
+}
+
+#[test]
+fn a_preset_can_bind_the_persons_macros() {
+    let directory = Directory::new(
+        "keys:\n  preset: mine\n  macros: {inline: 'iin<Esc>', bad: '<NoSuchKey>', 'bad name': x}\n",
+        &[(
+            "mine",
+            "keys: {bind: {normal: {F6: {macro: recorded}, F7: {macro: inline}}}}\n",
+        )],
+    );
+    fs::create_dir(directory.path("macros.d")).unwrap();
+    directory.write("macros.d/recorded.yaml", "keys: 'ihi<Esc>'\n");
+    // The mistakes are the person's, and are reported as such.
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(
+        errors.iter().all(|error| error.starts_with("macro ")),
+        "{errors:?}"
+    );
+    for key in ["F6", "F7"] {
+        assert!(runs(&keymap, "normal", key).is_some(), "{key}");
+    }
+}
+
+#[test]
+fn a_null_in_the_preset_removes_a_key_of_its_base() {
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[(
+            "mine",
+            "keys: {preset: vim, bind: {vim-normal: {K: null, x: null}, modal-keys: {Ctrl-s: null}}}\n",
+        )],
+    );
+    let keymap = directory.clean();
+    for key in ["x", "Ctrl-s"] {
+        assert_eq!(runs(&keymap, "vim-normal", key), None, "{key}");
+    }
+    assert!(runs(&keymap, "vim-normal", "d").is_some());
+}
+
+#[test]
+fn the_presets_leader_keys_follow_the_persons_leader() {
+    let directory = Directory::new(
+        "keys: {preset: mine, leader: Ctrl-a}\n",
+        &[(
+            "mine",
+            "keys: {leader: Ctrl-x, bind: {normal: {Leader F6: yank, Window F6: undo}}}\n",
+        )],
+    );
+    let keymap = directory.clean();
+    assert_eq!(
+        runs(&keymap, "normal", "Ctrl-a F6").as_deref(),
+        Some("yank")
+    );
+    assert_eq!(runs(&keymap, "normal", "Ctrl-x F6"), None);
+    assert_eq!(
+        runs(&keymap, "normal", "Ctrl-w F6").as_deref(),
+        Some("undo")
+    );
+}
+
+/// Saving the configuration over itself must not undo an edit to the preset
+/// that was not loaded yet.
+#[test]
+fn writing_in_place_leaves_the_preset_file_alone() {
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+    );
+    let config = directory.config();
+    let edited = "# edited since\nkeys: {bind: {normal: {F6: undo}}}\n";
+    directory.write("presets.d/mine.yaml", edited);
+    let path = directory.path("config.yaml");
+    let written = write_config(&path, &config, true).unwrap();
+    assert!(!written.contains(&directory.path("presets.d/mine.yaml")));
+    assert_eq!(
+        fs::read_to_string(directory.path("presets.d/mine.yaml")).unwrap(),
+        edited
+    );
+    assert_eq!(
+        runs(&directory.clean(), "normal", "F6").as_deref(),
+        Some("undo")
+    );
+}
+
+#[test]
+fn names_and_empty_files() {
+    // A name that looks like a number needs quotes, as any text does.
+    let directory = Directory::new(
+        "keys: {preset: '2'}\n",
+        &[
+            ("2", "keys: {bind: {normal: {F6: yank}}}\n"),
+            ("my keys", ""),
+        ],
+    );
+    assert!(runs(&directory.clean(), "normal", "F6").is_some());
+
+    directory.write("config.yaml", "keys: {preset: my keys}\n");
+    let (_, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("presets.d/my keys.yaml is not used: the name of a preset has"),
+        "{errors:?}"
+    );
+
+    for empty in ["", "# nothing yet\n"] {
+        directory.write("presets.d/2.yaml", empty);
+        directory.write("config.yaml", "keys: {preset: '2'}\n");
+        assert!(runs(&directory.clean(), "normal", "w").is_some());
+    }
+    fs::write(directory.path("presets.d/2.yaml"), [0xff, 0xfe, 0x00]).unwrap();
+    let (_, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("presets.d/2.yaml rejected; Runyte preset used: "),
+        "{errors:?}"
+    );
+}
+
+/// The preset's own entry was rejected, so the key is Vim's, and so is its
+/// source.
+#[test]
+fn describe_key_does_not_name_the_file_for_a_key_of_its_base() {
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[(
+            "mine",
+            "keys: {preset: vim, bind: {vim-normal: {x: no-such-action}}}\n",
+        )],
+    );
+    let mut app = directory.app();
+    let graph = app.keymap.mode_graph().unwrap();
+    let id = graph.id("vim-normal").unwrap();
+    let found = match app
+        .keymap
+        .lookup_named(id, &KeySequence::parse("x").unwrap())
+    {
+        Lookup::Exact(binding) => binding.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(found.from_preset && !found.from_preset_file, "{found:?}");
+    app.start_describe_key();
+    app.capture_described_input(InputEvent::Key(
+        KeySequence::parse("x").unwrap().as_slice()[0],
+    ));
+    let page = app.active_buffer().text().to_string();
+    assert!(page.contains("Source: Vim-style preset"), "{page}");
+    assert!(!page.contains("no-such-action"), "{page}");
 }

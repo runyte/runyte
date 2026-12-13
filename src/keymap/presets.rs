@@ -19,6 +19,7 @@ static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| Overlay {
     document: std::sync::Arc::new(
         serde_yaml::from_str(VIM).expect("embedded Vim-style preset YAML"),
     ),
+    file_keys: None,
 });
 
 /// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
@@ -28,9 +29,18 @@ pub(crate) struct Overlay {
     /// As messages name it.
     pub name: std::sync::Arc<str>,
     pub document: std::sync::Arc<Value>,
+    /// For a preset from a file, the mode and spelling of each key that the
+    /// file has itself. The others come from the preset it builds on.
+    pub file_keys: Option<std::sync::Arc<std::collections::HashSet<(String, String)>>>,
 }
 
 impl Overlay {
+    pub(super) fn file_has(&self, mode: &str, source: &str) -> bool {
+        self.file_keys
+            .as_ref()
+            .is_some_and(|keys| keys.contains(&(mode.to_owned(), source.to_owned())))
+    }
+
     pub(super) fn bind(&self) -> Option<&Value> {
         overlay_bind(&self.document)
     }
@@ -75,11 +85,9 @@ impl Base {
     }
 }
 
-/// Names a file in `presets.d` cannot have: the built-in presets, and what
-/// YAML reads as something other than a name.
+/// Names a file in `presets.d` cannot have.
 pub(crate) fn is_reserved(name: &str) -> bool {
-    NAMES.contains(&name)
-        || !serde_yaml::from_str::<Value>(name).is_ok_and(|value| value.as_str() == Some(name))
+    NAMES.contains(&name) || name == "null"
 }
 
 fn preset_member(keys: Option<&Value>) -> Option<&Value> {
@@ -152,7 +160,8 @@ pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
 }
 
 /// A configuration with only what the preset file has in it, to compile it
-/// over its base as if it were the person's own.
+/// over its base as if it were the person's own. The macros of the person's
+/// configuration are there too, because the preset can bind them.
 pub(super) fn alone(
     config: &crate::config::Config,
     file: &crate::config::PresetFile,
@@ -162,6 +171,24 @@ pub(super) fn alone(
         && members.contains_key("preset")
     {
         members.insert("preset".into(), base(config).member());
+    }
+    if let Some(Value::Mapping(members)) = &mut keys
+        && let Some(Value::Mapping(macros)) =
+            config.keys.as_ref().and_then(|keys| keys.get("macros"))
+    {
+        let own = members
+            .entry("macros".into())
+            .or_insert_with(|| Mapping::new().into());
+        if let Value::Mapping(own) = own {
+            for (name, definition) in macros {
+                // Their mistakes are no concern of the preset.
+                let valid = name.as_str().is_some_and(super::macros::valid_name)
+                    && super::macros::definition(definition).is_ok();
+                if valid && !own.contains_key(name) {
+                    own.insert(name.clone(), definition.clone());
+                }
+            }
+        }
     }
     let mut config = config.clone();
     config.keys = keys;
@@ -203,10 +230,8 @@ pub(super) fn combined(
         Base::Runyte
     };
     keys.insert("preset".into(), start.member());
-    keys.insert(
-        "bind".into(),
-        combined_bind(base.and_then(Overlay::bind), own_bind.as_ref(), keymap),
-    );
+    let (bind, file_keys) = combined_bind(base.and_then(Overlay::bind), own_bind.as_ref(), keymap);
+    keys.insert("bind".into(), bind);
     let mut document = Mapping::new();
     document.insert(
         "modes".into(),
@@ -220,12 +245,18 @@ pub(super) fn combined(
     Overlay {
         name: name.into(),
         document: std::sync::Arc::new(document.into()),
+        file_keys: Some(std::sync::Arc::new(file_keys)),
     }
 }
 
 /// The tables of both without the keys that were rejected, and without the
-/// keys of `base` that those of the file take the place of.
-fn combined_bind(base: Option<&Value>, own: Option<&Value>, keymap: &Keymap) -> Value {
+/// keys of `base` that those of the file take the place of. The second part is
+/// the mode and spelling of each key from the file.
+fn combined_bind(
+    base: Option<&Value>,
+    own: Option<&Value>,
+    keymap: &Keymap,
+) -> (Value, std::collections::HashSet<(String, String)>) {
     let mut used = std::collections::HashSet::new();
     for binding in &keymap.bindings {
         for path in &binding.source_paths {
@@ -237,6 +268,7 @@ fn combined_bind(base: Option<&Value>, own: Option<&Value>, keymap: &Keymap) -> 
         }
     }
     let mut combined = Mapping::new();
+    let mut file_keys = std::collections::HashSet::new();
     for (tables, from_base) in [(own, false), (base, true)] {
         for (mode, table) in tables.and_then(Value::as_mapping).into_iter().flatten() {
             let (Some(name), Some(table)) = (mode.as_str(), table.as_mapping()) else {
@@ -267,11 +299,14 @@ fn combined_bind(base: Option<&Value>, own: Option<&Value>, keymap: &Keymap) -> 
                         }));
                 if kept {
                     into.insert(key.clone(), value.clone());
+                    if !from_base {
+                        file_keys.insert((name.to_owned(), source.to_owned()));
+                    }
                 }
             }
         }
     }
-    combined.into()
+    (combined.into(), file_keys)
 }
 
 /// The configuration a preset compiles: its `modes`, `buffer-types` and `keys`
@@ -301,13 +336,15 @@ pub(super) fn layer<'a>(
     merged.keys = Some(match person {
         Value::Mapping(mut person) => {
             let bind = layered_bind(overlay.bind(), person.remove("bind").as_ref());
-            let mut keys = document
+            let mut keys: Value = document
                 .get("keys")
-                .cloned()
-                .unwrap_or_else(|| Value::Mapping(Default::default()));
-            if let Value::Mapping(keys) = &mut keys {
-                keys.remove("bind");
-            }
+                .and_then(Value::as_mapping)
+                .into_iter()
+                .flatten()
+                .filter(|(name, _)| name.as_str() != Some("bind"))
+                .map(|(name, member)| (name.clone(), member.clone()))
+                .collect::<Mapping>()
+                .into();
             crate::config::merge_keys(&mut keys, person.into());
             if let Value::Mapping(keys) = &mut keys {
                 keys.insert("bind".into(), bind);
@@ -319,22 +356,11 @@ pub(super) fn layer<'a>(
     std::borrow::Cow::Owned(merged)
 }
 
-/// The `keys` section that supplies a key of a preset, and the preset file it
-/// is in. Without a file it is the Vim-style preset's.
-pub(crate) fn supplying<'a>(
-    config: &'a crate::config::Config,
-    path: &[String],
-) -> (Option<&'a Value>, Option<&'a crate::config::PresetFile>) {
-    if let Some(file) = file(config)
-        && let Some(keys) = file.document.get("keys")
-        && path
-            .iter()
-            .try_fold(keys, |value, name| value.get(name.as_str()))
-            .is_some()
-    {
-        return (Some(keys), Some(file));
-    }
-    (VIM_OVERLAY.document.get("keys"), None)
+/// The `keys` section of the Vim-style preset.
+pub(crate) fn vim_keys() -> Option<&'static Value> {
+    static KEYS: LazyLock<Option<Value>> =
+        LazyLock::new(|| VIM_OVERLAY.document.get("keys").cloned());
+    KEYS.as_ref()
 }
 
 /// The preset's `keys.bind` tables, each replaced by the person's table of the
