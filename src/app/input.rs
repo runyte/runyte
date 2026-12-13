@@ -2306,7 +2306,7 @@ impl App {
         } else {
             key
         };
-        if self.merge_ui.review.is_some() {
+        if self.merge_review_reads_keys() {
             return self.handle_merge_review_key(key);
         }
         if self.directory_tree_delete.is_some() {
@@ -2534,11 +2534,12 @@ impl App {
         {
             return false;
         }
-        if self
-            .merge_ui
-            .review
-            .as_ref()
-            .is_some_and(super::git_merge_review::MergeReview::input_focused)
+        if self.merge_review_reads_keys()
+            && self
+                .merge_ui
+                .review
+                .as_ref()
+                .is_some_and(super::git_merge_review::MergeReview::input_focused)
         {
             return true;
         }
@@ -2605,7 +2606,9 @@ impl App {
         if text.is_empty() {
             return Ok(());
         }
-        if let Some(review) = self.merge_ui.review.as_mut() {
+        if self.merge_review_reads_keys()
+            && let Some(review) = self.merge_ui.review.as_mut()
+        {
             if review.input_focused() {
                 insert_confirmation_text(&mut review.acknowledgment, &mut review.cursor, text);
             }
@@ -3542,6 +3545,9 @@ impl App {
         }
         if self.git_worktree_removal.is_some() {
             return Some(Owner::TextConfirmation);
+        }
+        if self.list_close.is_some() {
+            return Some(Owner::ListClose);
         }
         self.buffer_discard_confirmation
             .map(|_| Owner::Confirmation)
@@ -7259,8 +7265,10 @@ impl App {
         } else {
             execution.repetitions()
         };
-        // Where an earlier command's undo was made is no longer of interest.
-        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) {
+        // Where an earlier binding's undo was made is no longer of interest. An
+        // earlier step's is: this one may have nothing left to undo.
+        if matches!(command, EditorCommand::Undo | EditorCommand::Redo) && self.first_history_step()
+        {
             self.last_undo = None;
         }
         let mut state = (repetitions > 1)

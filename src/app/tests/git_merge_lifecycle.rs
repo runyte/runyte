@@ -26,6 +26,14 @@ fn reviewed_message(
         state: GitServiceState::Completed,
         coalesced: false,
     });
+    approved_message(fixture, app, operations)
+}
+
+fn approved_message(
+    fixture: &MergeFixture,
+    app: &mut App,
+    operations: &Receiver<GitOperation>,
+) -> usize {
     let GitOperation::PrepareMergeCompletion { repository, guard } =
         operations.recv_timeout(Duration::from_secs(1)).unwrap()
     else {
@@ -127,6 +135,73 @@ fn merge_lifecycle_external_clean_and_empty_tree_merges_require_review_and_expli
                 .unwrap(),
             RepositoryOperation::Idle
         );
+    }
+}
+
+#[test]
+fn merge_lifecycle_the_conflict_list_follows_the_finished_merge() {
+    // Saving from the list, from another buffer, and without a list at all.
+    for (listed, from_list) in [(true, true), (true, false), (false, false)] {
+        let fixture = MergeFixture::new(true, false);
+        fixture.git(&["merge", "--no-ff", "--no-commit", "feature"]);
+        let (mut app, operations) = fixture.app();
+        let branches = app.active().buffer;
+        if listed {
+            let inventory = fixture.provider().conflicts(&fixture.repository()).unwrap();
+            app.show_git_conflicts(inventory, true);
+            assert!(
+                app.active_buffer()
+                    .to_string()
+                    .contains("Merge ready to commit")
+            );
+            if !from_list {
+                app.active_mut().retarget(branches);
+            }
+        }
+        let started = app.active().buffer;
+        let message = if listed {
+            app.open_commit_message();
+            approved_message(&fixture, &mut app, &operations)
+        } else {
+            reviewed_message(&fixture, &mut app, &operations)
+        };
+        let mutation = saved_merge_operation(&mut app, &operations, message);
+        let GitMutation::CommitMerge { plan, message } = &mutation else {
+            panic!()
+        };
+        fixture
+            .provider()
+            .commit_merge(&fixture.repository(), plan, message)
+            .unwrap();
+        app.apply_git_mutation_result_for_request(
+            mutation,
+            Vec::new(),
+            Some("committed".into()),
+            None,
+            (app.merge_ui.commit_request, GitServiceState::Completed),
+            None,
+        );
+        assert_eq!(app.active().buffer, started);
+        let id = app.merge_ui.conflict_read.as_ref().unwrap().0;
+        let buffers = app.buffers.len();
+        app.receive_conflict_inventory(
+            Some(id),
+            fixture.provider().conflicts(&fixture.repository()).unwrap(),
+        );
+        assert_eq!(app.active().buffer, started, "the answer took the focus");
+        assert_eq!(app.buffers.len(), buffers);
+        assert_eq!(
+            app.merge_ui.inventory.as_ref().unwrap().operation,
+            RepositoryOperation::Idle
+        );
+        assert!(!app.command_capabilities().git_merge_continue.is_available());
+        if let Some(list) = app.merge_ui.conflict_buffer {
+            assert_eq!(
+                app.buffers[list].to_string(),
+                "# No merge in progress\n\nNo conflicts"
+            );
+        }
+        assert_eq!(app.merge_ui.conflict_buffer.is_some(), listed);
     }
 }
 

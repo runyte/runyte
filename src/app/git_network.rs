@@ -455,7 +455,9 @@ impl App {
         };
         let scope = self.network.scope.clone();
         if self.ports.git_service.is_some() {
-            if let Some(id) = self.request_git(GitOperation::NetworkRoots { repository, scope }) {
+            // Nobody asked for this, whatever brought the new snapshot.
+            let operation = GitOperation::NetworkRoots { repository, scope };
+            if let Some(id) = self.request_git_for_action(operation, None) {
                 self.network.roots_check = Some((id, self.network.generation));
             }
         } else if let Some(provider) = self.ports.git.as_deref()

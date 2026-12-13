@@ -915,7 +915,12 @@ fn render_editor_frame(
         global_status_line_area,
         interaction_line_area,
     );
-    if app.native_prompt_input_rejected() {
+    if app.merge_review_reads_keys() {
+        // Its snapshot is then the only overlay, and places its own cursor.
+        for overlay in &overlays {
+            draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
+        }
+    } else if app.native_prompt_input_rejected() {
         // Native legacy draw helpers do not carry overlay feedback. Use the
         // same complete snapshots as the attached frontend while it is shown.
         for overlay in &overlays {
@@ -973,6 +978,13 @@ fn render_editor_frame(
             && matches!(app.prompt_kind, PromptKind::SettingValue(_))
         {
             draw_setting_prompt(frame, &app, editor_area);
+        } else if let Some(overlay) = overlays
+            .iter()
+            .find(|overlay| overlay.kind == OverlayKind::Prompt)
+        {
+            // An indentation override explains its value or pattern here, and
+            // why one was refused; the interaction line holds the text.
+            draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
         } else if app.key_hint_mode().is_some() && key_hints.is_visible() {
             draw_key_hints(frame, &app, key_hints, editor_area);
         }
@@ -1975,10 +1987,12 @@ fn merge_review_row_line(
         SELECTION_GUTTER
     };
     let mut spans = vec![Span::styled(gutter, ground.fg(theme.accent))];
-    spans.push(Span::styled(
-        merge_review_label(&row.label, width.saturating_sub(gutter.width())),
-        style,
-    ));
+    let room = width.saturating_sub(gutter.width());
+    let label = elided_label(&row.label, row.elide_from, room)
+        .into_iter()
+        .map(|(_, character)| character)
+        .collect::<String>();
+    spans.push(Span::styled(merge_review_label(&label, room), style));
     fit_row_with_trailing_spans(spans, Vec::new(), width, selected.then_some(ground))
 }
 

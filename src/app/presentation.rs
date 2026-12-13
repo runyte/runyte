@@ -1844,13 +1844,6 @@ impl App {
         if self.context_overlay_active() {
             return self.context_input_requires_presented_approval(*key);
         }
-        if self.list_close.is_some() {
-            return self
-                .keymap
-                .ui()
-                .lookup(crate::keymap::ui::Owner::ListClose, *key)
-                == Some(crate::keymap::ui::Action::Accept);
-        }
         if self.provider_ui_owner().is_some() {
             return self.provider_accept_key(*key);
         }
@@ -1858,7 +1851,7 @@ impl App {
             return self.macro_replay.is_none()
                 && self.plugin_input_requires_presented_approval(*key);
         }
-        if self.merge_ui.review.is_some() {
+        if self.merge_review_reads_keys() {
             return matches!(
                 self.merge_input_route(*key),
                 crate::keymap::ui::MergeInput::Scoped { .. }
@@ -1907,6 +1900,9 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         Some(match self.confirmation_ui_owner()? {
             Owner::TreeDestination => false,
+            Owner::ListClose => {
+                self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Accept)
+            }
             Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
             Owner::FilesystemConfirmation => {
                 self.confirmation_action(key) == Some(Action::Accept)
@@ -2237,7 +2233,28 @@ impl App {
     }
 
     pub(crate) fn native_prompt_input_rejected(&self) -> bool {
-        self.prompt_input_error.is_some() && self.has_single_line_text_input()
+        self.rejected_prompt_input().is_some()
+    }
+
+    /// Why the open text input refused what was last sent to it.
+    fn rejected_prompt_input(&self) -> Option<&'static str> {
+        self.prompt_input_error
+            .filter(|_| self.has_single_line_text_input())
+    }
+
+    /// Whether an open merge review is the overlay that keys and text go to.
+    /// Drawing and dispatch both ask this, so the two cannot disagree. The
+    /// overlays named here come before it, and it comes before all others.
+    ///
+    /// Four things without an overlay also take keys first, and keep them from
+    /// the review: a pane resize or placement preview, which replaces the whole
+    /// frame, and a macro replay or describe-key capture, which leaves the
+    /// review on screen. A plugin's question closes once a review has opened.
+    pub(crate) fn merge_review_reads_keys(&self) -> bool {
+        self.merge_ui.review.is_some()
+            && !self.context_overlay_active()
+            && !self.session_inventory_open()
+            && !self.session_directory_chooser_open()
     }
 
     /// Captures every application overlay without leaking live application
@@ -2479,12 +2496,19 @@ impl App {
                 .collect()
         }
 
-        let mut overlays = Vec::new();
-        if let Some(review) = self.merge_review_snapshot() {
-            overlays.push(review);
-        }
         if let Some(overlay) = self.context_overlay() {
             return vec![overlay];
+        }
+        let mut overlays = Vec::new();
+        if let Some(mut review) = self.merge_review_snapshot() {
+            // Nothing may cover the review a key would answer.
+            if self.merge_review_reads_keys() {
+                if let Some(message) = self.rejected_prompt_input() {
+                    explain_rejected_input(&mut review, message);
+                }
+                return vec![review];
+            }
+            overlays.push(review);
         }
         if let Some(reload) = &self.plugins.provider_reload {
             let mut overlay = bounded(
@@ -3554,15 +3578,9 @@ impl App {
                 }
             }
         }
-        if let Some(message) = self.prompt_input_error
-            && self.has_single_line_text_input()
-        {
+        if let Some(message) = self.rejected_prompt_input() {
             if let Some(overlay) = overlays.last_mut() {
-                // Keep confirmation context and completion guidance visible.
-                overlay.message = Some(match overlay.message.take() {
-                    Some(previous) if previous != message => format!("{message}\n{previous}"),
-                    _ => message.into(),
-                });
+                explain_rejected_input(overlay, message);
             } else {
                 // Search and rename prompts normally own only the interaction
                 // line. Feedback must not replace their editable text.
@@ -4000,6 +4018,14 @@ fn context_action_rows(
             }
         })
         .collect()
+}
+
+/// Puts why input was refused above what the overlay already says.
+fn explain_rejected_input(overlay: &mut crate::snapshot::OverlaySnapshot, reason: &str) {
+    overlay.message = Some(match overlay.message.take() {
+        Some(previous) if previous != reason => format!("{reason}\n{previous}"),
+        _ => reason.into(),
+    });
 }
 
 fn menu_action_hints(

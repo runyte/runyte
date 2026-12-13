@@ -144,7 +144,7 @@ impl App {
     }
 
     /// Whether the next key goes to the editor.
-    fn editor_reads_keys(&self) -> bool {
+    pub(super) fn editor_reads_keys(&self) -> bool {
         !self.should_quit
             && self.workspace_switch.is_none()
             && !self.has_input_overlay()
@@ -315,7 +315,7 @@ impl App {
     /// Whether `key` would approve the open merge review.
     pub(super) fn merge_review_key_approves(&self, key: KeyStroke) -> bool {
         // Only a first action can.
-        self.merge_ui.review.is_some()
+        self.merge_review_reads_keys()
             && self
                 .merge_review_binding(key)
                 .and_then(|binding| self.owner_binding_first_action(Owner::Review, binding))

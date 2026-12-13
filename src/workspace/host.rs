@@ -1313,10 +1313,12 @@ impl WorkspaceHost {
                 .collect();
         }
         let mut overlays = self.app.overlay_snapshots();
-        // A review counts the lines it has shown, so nothing may cover them.
+        // A grant review counts the lines it has shown, and a merge review
+        // reads the next key, so nothing may cover either.
         if let Some(key_hints) = key_hints
             && key_hints.is_visible()
             && !self.app.context_overlay_active()
+            && !self.app.merge_review_reads_keys()
             && let Some(mode) = self.app.key_hint_mode()
         {
             let capabilities = self.app.command_capabilities();

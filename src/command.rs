@@ -778,7 +778,7 @@ editor_commands! {
     CollapseSelectionHead => ("selection-collapse-head", "Collapse to the raw head without converting half-open endpoints"),
     CollapseSelection => ("selection-collapse", "Collapse selection to the cursor"),
     FlipSelection => ("selection-flip", "Flip the selection anchor and cursor"),
-    ExpandSyntaxSelection => ("syntax-extend-selection", "Expand to the enclosing syntax node"),
+    ExpandSyntaxSelection => ("syntax-extend-selection", "Extend to the enclosing syntax node"),
     ShrinkSyntaxSelection => ("syntax-shrink-selection", "Shrink the syntax selection"),
     SelectSyntaxParent => ("select-syntax-parent", "Select the enclosing syntax node"),
     SelectSyntaxChild => ("select-syntax-child", "Select the first child syntax node"),

@@ -279,7 +279,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `syntax-extend-selection` | normal, select | repeats | — | — | — | any | Expand to the enclosing syntax node |
+| `syntax-extend-selection` | normal, select | repeats | — | — | — | any | Extend to the enclosing syntax node |
 | `syntax-shrink-selection` | normal, select | repeats | — | — | — | any | Shrink the syntax selection |
 | `select-syntax-parent` | normal, select | repeats | — | — | — | any | Select the enclosing syntax node |
 | `select-syntax-child` | normal, select | repeats | — | — | — | any | Select the first child syntax node |
@@ -960,7 +960,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `selection-collapse` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Collapse the review selection; media: Retain the native media selection; this surface has no document caret to collapse | atomic operation |
 | `selection-flip` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `syntax-extend-selection` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
-| `syntax-shrink-selection` | selection, mode | repeats | false | false | none | none | palette argument, if any |  | decision: Restores selection and mode from expansion history that is not visible between program steps. |
+| `syntax-shrink-selection` | selection, mode | repeats | false | false | none | none | palette argument, if any |  | decision: Restores selection and mode from syntax selection history that is not visible between program steps. |
 | `select-syntax-parent` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-syntax-child` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-previous-syntax-sibling` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |

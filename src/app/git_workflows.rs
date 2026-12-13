@@ -112,7 +112,7 @@ pub(super) struct GitWorkflowState {
     /// The newest refresh whose successful snapshot should open a commit
     /// message. Commit availability comes from the refreshed index, never the
     /// status cache that happened to exist when the command was entered.
-    commit_open_request: Option<GitRequestId>,
+    commit_open_request: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
     /// Only this unchanged message may be retired by the matching commit.
     commit_messages: HashMap<GitRequestId, CommitMessageRequest>,
     /// Which file each row of the changed-file list stands for, indexed by
@@ -244,10 +244,10 @@ pub(super) enum DiscoveryOrigin {
 /// long as the writes go on.
 pub(super) const MAX_AUTOMATIC_DISCOVERY_MISSES: u8 = 5;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct RequestedGitViews {
     index: bool,
-    commit: bool,
+    commit: Option<super::git_merges::RequestOrigin>,
 }
 
 impl GitWorkflowState {
@@ -290,6 +290,11 @@ impl GitWorkflowState {
     #[cfg(test)]
     pub(super) fn progress_mut(&mut self) -> &mut HashMap<GitRequestId, GitServiceProgress> {
         &mut self.progress
+    }
+
+    /// The action that sent this request, until its answer has been applied.
+    pub(super) fn action_origin(&self, id: GitRequestId) -> Option<u64> {
+        self.action_origins.get(&id).copied()
     }
 
     #[cfg(test)]
@@ -417,7 +422,7 @@ impl App {
         self.request_git_for_action(operation, self.active_action_id)
     }
 
-    fn request_git_for_action(
+    pub(super) fn request_git_for_action(
         &mut self,
         operation: GitOperation,
         action: Option<u64>,
@@ -999,6 +1004,41 @@ impl App {
     }
 
     pub fn apply_git_service_event(&mut self, event: GitServiceEvent) {
+        let action = match &event {
+            GitServiceEvent::Completed { id, operation, .. }
+                if self.git_request_answers_its_action(*id, operation) =>
+            {
+                self.git_state.action_origin(*id)
+            }
+            _ => None,
+        };
+        self.apply_late_answer(action, |app| app.apply_git_event(event));
+    }
+
+    /// Whether the action that sent this request is waiting to hear about it.
+    /// Opening or saving a file also reads from Git, but a failure there says
+    /// nothing about the file. A mutation reports to its action by itself.
+    fn git_request_answers_its_action(&self, id: GitRequestId, operation: &GitOperation) -> bool {
+        match operation {
+            GitOperation::Mutate { .. }
+            | GitOperation::Status { .. }
+            | GitOperation::StagedContent { .. }
+            | GitOperation::StagedContents { .. } => false,
+            GitOperation::Discover { .. } => {
+                self.git_state.discovery_origin == DiscoveryOrigin::Explicit
+            }
+            GitOperation::Refresh { .. } => {
+                self.git_state
+                    .commit_open_request
+                    .as_ref()
+                    .is_some_and(|(request, _)| *request == id)
+                    || self.git_state.index_open_requests.contains(&id)
+            }
+            _ => true,
+        }
+    }
+
+    fn apply_git_event(&mut self, event: GitServiceEvent) {
         match event {
             GitServiceEvent::Progress(progress) => {
                 if progress.state == GitServiceState::Completed {
@@ -1063,26 +1103,24 @@ impl App {
                         .is_some_and(|repository| self.git.repository() != Some(repository));
                 let mut requested_views = RequestedGitViews {
                     index: self.git_state.index_open_requests.remove(&id),
-                    commit: self.git_state.commit_open_request == Some(id),
+                    commit: self
+                        .git_state
+                        .commit_open_request
+                        .take_if(|(request, _)| *request == id)
+                        .map(|(_, origin)| origin),
                 };
-                let retry_commit_open = requested_views.commit
+                // The command joined a refresh which had already started, so
+                // that snapshot is allowed to describe an index from before
+                // the command was pressed. Treat its completion as the
+                // freshness barrier and read once more before deciding
+                // whether a commit can open.
+                if coalesced
+                    && let Some(origin) = requested_views.commit.take()
                     && !detached
-                    && coalesced
                     && state == GitServiceState::Completed
-                    && matches!(result.as_ref(), Ok(GitResponse::Snapshot(_)));
-                if requested_views.commit {
-                    self.git_state.commit_open_request = None;
-                    if coalesced {
-                        // The command joined a refresh which had already
-                        // started, so that snapshot is allowed to describe an
-                        // index from before the command was pressed. Treat its
-                        // completion as the freshness barrier and read once
-                        // more before deciding whether a commit can open.
-                        requested_views.commit = false;
-                    }
-                }
-                if retry_commit_open {
-                    let _ = self.request_commit_open_refresh();
+                    && matches!(result.as_ref(), Ok(GitResponse::Snapshot(_)))
+                {
+                    let _ = self.request_commit_open_refresh(origin);
                 }
                 let log_view_request = self.git_state.log_requests.remove(&id);
                 if !self.accept_deletion_preflight(id, &operation, result.as_ref().as_ref().ok()) {
@@ -1592,9 +1630,20 @@ impl App {
             }
             GitResponse::Blame { source, lines } => self.open_git_blame_result(source, lines),
             GitResponse::Snapshot(snapshot) => {
+                // Applying the snapshot can rewrite the list that the commit
+                // was asked for from, so look at the view first.
+                let commit = requested_views.commit.map(|origin| {
+                    let refusal = self.commit_message_refusal(&origin);
+                    (origin, refusal)
+                });
                 self.apply_repository_snapshot(*snapshot, true, requested_views.index);
-                if requested_views.commit {
-                    self.open_commit_message_from_current_status();
+                match commit {
+                    // With nothing staged, that is what to say instead.
+                    Some((origin, Some(refusal))) if self.has_staged_files() => {
+                        self.report_unopened_commit(&origin, refusal);
+                    }
+                    Some(_) => self.open_commit_message_from_current_status(),
+                    None => {}
                 }
             }
             GitResponse::Mutation {
@@ -1963,7 +2012,7 @@ impl App {
                     crate::git::MergePreviewOutcome::FastForward => "fast-forward completed; no merge commit was created".into(),
                     _ => "merge applied; resolve conflicts if present, then explicitly continue and commit".into(),
                 },
-                GitMutation::ResolveConflict(plan) => format!("staged reviewed resolution of {}", crate::git::display_path(&plan.path)),
+                GitMutation::ResolveConflict(plan) => format!("staged reviewed resolution of {}", crate::git::display_path(&plan.entry.path)),
                 GitMutation::CommitMerge { .. } => "merge committed".into(),
                 GitMutation::AbortMerge(_) => "active merge aborted".into(),
                 GitMutation::Stage(_) => format!("staged {} path(s)", applied_paths.len()),
@@ -6720,7 +6769,20 @@ impl App {
         self.open_commit_message_from_current_status();
     }
 
-    pub(super) fn request_commit_open_refresh(&mut self) -> bool {
+    pub(super) fn forget_commit_open_request(&mut self) {
+        self.git_state.commit_open_request = None;
+    }
+
+    fn has_staged_files(&self) -> bool {
+        self.git
+            .status()
+            .is_some_and(|status| status.files.iter().any(|file| file.is_staged()))
+    }
+
+    pub(super) fn request_commit_open_refresh(
+        &mut self,
+        origin: super::git_merges::RequestOrigin,
+    ) -> bool {
         let Some(repository) = self.git.repository().cloned() else {
             return false;
         };
@@ -6728,7 +6790,7 @@ impl App {
         let Some(id) = self.request_git(GitOperation::Refresh { repository, spec }) else {
             return false;
         };
-        self.git_state.commit_open_request = Some(id);
+        self.git_state.commit_open_request = Some((id, origin));
         self.status("checking what is staged for commit…");
         true
     }

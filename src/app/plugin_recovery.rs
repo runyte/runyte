@@ -57,11 +57,7 @@ impl App {
         } else {
             format!("Remote reload failed: {message}")
         };
-        if self.update_action_feedback(action, &detail)
-            && let Some(feedback) = self.action_feedback.as_mut()
-        {
-            feedback.is_error = !success;
-        }
+        self.replace_action_feedback(action, &detail, !success);
         // Terminal outcomes also change status when their initiating action has
         // already left the echo slot. They still need a visible frame.
         self.plugins.presentation_dirty = true;

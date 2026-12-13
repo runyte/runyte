@@ -2469,7 +2469,7 @@ fn failed_syntax_shrink_stops_configured_editing_tails() {
         assert!(app.status.contains(if mismatch {
             "reset after selection changed"
         } else {
-            "no syntax expansion"
+            "no extended syntax selection"
         }));
     }
 }

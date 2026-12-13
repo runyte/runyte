@@ -624,7 +624,7 @@ of your code.
 
 | Key | Action |
 | --- | --- |
-| `Space x e` / `Space x s` | Expand / shrink the selection by syntax |
+| `Space x e` / `Space x s` | Extend / shrink the selection by syntax |
 | `Space x p` / `Space x c` | Select the syntax parent / first child |
 | `Space x h` / `Space x l` | Select the previous / next syntax sibling |
 | `Space x o` | Open the document outline |

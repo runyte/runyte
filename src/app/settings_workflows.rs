@@ -1182,13 +1182,10 @@ impl App {
         self.status_revision = self.status_revision.wrapping_add(1);
     }
 
-    pub(super) fn report_completed_action(
-        &mut self,
-        spelling: &str,
-        description: &str,
-        outcome: CommandOutcome,
-    ) {
-        if self.plugins.provider_overwrite.is_some()
+    /// Whether a confirmation is open that shows its own question. The status
+    /// is that question then, and has no place on the message line.
+    fn confirmation_asks_for_itself(&self) -> bool {
+        self.plugins.provider_overwrite.is_some()
             || self.fs_confirmation.is_some()
             || self.directory_reload_confirmation.is_some()
             || self.file_reload_confirmation.is_some()
@@ -1199,7 +1196,15 @@ impl App {
             || self.git_branch_deletion.is_some()
             || self.git_pull_rebase.is_some()
             || self.git_worktree_removal.is_some()
-        {
+    }
+
+    pub(super) fn report_completed_action(
+        &mut self,
+        spelling: &str,
+        description: &str,
+        outcome: CommandOutcome,
+    ) {
+        if self.confirmation_asks_for_itself() {
             return;
         }
         let (detail, is_error) = match outcome {
@@ -1279,7 +1284,27 @@ impl App {
         feedback.is_error = true;
     }
 
+    /// Shows how `action` went in its echo. A failure already there stays:
+    /// another part of the action that worked does not make up for it.
     pub(super) fn update_action_feedback(&mut self, action: Option<u64>, detail: &str) -> bool {
+        if self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.is_error)
+        {
+            return false;
+        }
+        self.replace_action_feedback(action, detail, false)
+    }
+
+    /// Shows the final outcome of `action` in its echo, over anything that
+    /// was reported there before.
+    pub(super) fn replace_action_feedback(
+        &mut self,
+        action: Option<u64>,
+        detail: &str,
+        is_error: bool,
+    ) -> bool {
         let Some(action) = action else {
             return false;
         };
@@ -1289,8 +1314,75 @@ impl App {
         if feedback.id != action {
             return false;
         }
-        feedback.text = format!("{} ({detail})", feedback.spelling);
+        feedback.is_error = is_error;
+        feedback.text = if feedback.spelling.is_empty() {
+            detail.to_owned()
+        } else {
+            format!("{} ({detail})", feedback.spelling)
+        };
         true
+    }
+
+    /// Whether there has been no input since `action`.
+    pub(super) fn is_latest_action(&self, action: u64) -> bool {
+        action.wrapping_add(1).max(1) == self.next_action_id
+    }
+
+    /// Puts the failure of `action` on the message line even when a later
+    /// action has its echo there. A failure already shown stays.
+    pub(super) fn show_failure_over_echo(&mut self, action: Option<u64>, message: &str) {
+        if let Some(id) = action
+            && !self
+                .action_feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.is_error)
+        {
+            self.action_feedback = Some(ActionFeedback {
+                id,
+                spelling: String::new(),
+                text: message.to_owned(),
+                is_error: true,
+            });
+        }
+    }
+
+    /// Applies what background work answered to `action`, and shows whatever
+    /// it reports on the message line. That line holds the echo of the latest
+    /// action rather than the status, so nobody would see the answer there
+    /// otherwise. It takes over the echo of `action`, or the line itself while
+    /// there has been no later input. The echo of a later action stays.
+    /// An answer that opens a confirmation writes nothing there.
+    ///
+    /// Work the answer asks for in turn still belongs to `action`.
+    pub(super) fn apply_late_answer(&mut self, action: Option<u64>, apply: impl FnOnce(&mut Self)) {
+        let Some(id) = action else {
+            return apply(self);
+        };
+        let reported = self.status_revision;
+        let previous = std::mem::replace(&mut self.active_action_id, action);
+        apply(self);
+        self.active_action_id = previous;
+        if self.status_revision == reported || self.confirmation_asks_for_itself() {
+            return;
+        }
+        let message = self.status.clone();
+        let echoed = self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.id == id);
+        if echoed && self.status_error {
+            self.mark_action_feedback_failed(action, &message);
+        } else if echoed {
+            self.update_action_feedback(action, &message);
+        } else if self.is_latest_action(id) {
+            // A prompt or a picker leaves no echo of its own.
+            self.action_feedback = Some(ActionFeedback {
+                id,
+                spelling: String::new(),
+                text: message,
+                is_error: self.status_error,
+            });
+        }
     }
 
     /// Live echo of keys typed so far that have not yet resolved to a
