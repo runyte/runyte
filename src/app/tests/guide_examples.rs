@@ -523,3 +523,28 @@ fn the_vim_excerpts_match_the_preset() {
         assert_eq!(modes[mode][property], preset["modes"][mode][property]);
     }
 }
+
+/// The two files in "Presets of your own", saved where their first lines say.
+#[test]
+fn the_preset_example_loads_from_its_file() {
+    let directory = crate::test_support::OwnedTempDir::new().unwrap();
+    fs::create_dir(directory.path().join("presets.d")).unwrap();
+    for nth in 0..2 {
+        let block = block_after("### Presets of your own", nth);
+        let name = block.lines().next().unwrap().strip_prefix("# ").unwrap();
+        fs::write(directory.path().join(name), &block).unwrap();
+    }
+    let (config, _) = Config::load(Some(&directory.path().join("config.yaml"))).unwrap();
+    let app = App::new(config, None).unwrap();
+    assert!(
+        app.key_configuration_errors().is_empty(),
+        "{:?}",
+        app.key_configuration_errors()
+    );
+    for (key, action) in [("n", "move-down"), ("e", "move-up"), ("i", "move-right")] {
+        match app.lookup_active_binding(&KeySequence::parse(key).unwrap()) {
+            crate::keymap::Lookup::Exact(binding) => assert_eq!(binding.target.name(), action),
+            other => panic!("{key}: {other:?}"),
+        }
+    }
+}

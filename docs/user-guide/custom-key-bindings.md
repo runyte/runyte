@@ -2090,8 +2090,8 @@ keys:
   preset: runyte             # start from Runyte's keys
   bind:
     normal:
-      n: move-visual-line-down
-      e: move-visual-line-up
+      n: move-down
+      e: move-up
       i: move-right
 ```
 
