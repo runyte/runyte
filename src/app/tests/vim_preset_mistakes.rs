@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! A mistake in the person's own sections leaves the Vim preset working.
+
+use super::*;
+use crate::{config::Config, input::InputEvent, keymap::KeySequence};
+
+const ENTERS_PENDING: &str = "    vim-normal:\n      F6: {action: mode-enter, arg: pending}\n";
+
+fn config(modes: &str, keys: &str) -> Config {
+    serde_yaml::from_str(&format!(
+        "editor: {{scratch_markdown: false}}\n{modes}keys:\n  preset: vim\n{keys}"
+    ))
+    .unwrap()
+}
+
+fn press(app: &mut App, keys: &str) {
+    for key in KeySequence::parse(keys).unwrap().as_slice() {
+        app.handle_input(InputEvent::Key(*key)).unwrap();
+    }
+}
+
+/// What `keys` leave of `one two`, from the start of it.
+fn after(app: &mut App, keys: &str) -> String {
+    app.insert_text("one two");
+    app.active_mut()
+        .replace_selection(crate::selection::Selection::point(0));
+    press(app, keys);
+    app.active_buffer().text().to_string()
+}
+
+#[track_caller]
+fn assert_vim(config: Config, expected: &str) -> Vec<String> {
+    for fast in [false, true] {
+        let mut config = config.clone();
+        config.editor.fast_pane_keys = fast;
+        let mut app = App::new(config, None).unwrap();
+        let errors = app.key_configuration_errors().to_vec();
+        assert!(
+            errors.first().is_some_and(|error| error.contains(expected)),
+            "{errors:?}"
+        );
+        assert!(
+            !errors.iter().any(|error| error.contains("Runyte preset")),
+            "{errors:?}"
+        );
+        assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+        assert_eq!(after(&mut app, "d w"), "two", "fast={fast}: {errors:?}");
+    }
+    App::new(config, None)
+        .unwrap()
+        .key_configuration_errors()
+        .to_vec()
+}
+
+#[test]
+fn a_rejected_mode_keeps_the_vim_preset() {
+    let bind = format!("  bind:\n{ENTERS_PENDING}    normal: {{F7: undo}}\n");
+    for (modes, reason) in [
+        (
+            "modes:\n  pending: {inherits: operator-pending, after-each: [does-not-exist]}\n",
+            "unknown command: does-not-exist",
+        ),
+        (
+            "modes:\n  pending: {inherits: operator-pending, motion: extend}\n",
+            "unknown field `motion`",
+        ),
+        (
+            "modes:\n  vim-normal: {after-each: [does-not-exist]}\n",
+            "unknown command: does-not-exist",
+        ),
+        ("modes: oops\n", "modes must be a mapping"),
+        ("buffer-types:\n  text: {normal: missing}\n", "missing"),
+    ] {
+        let errors = assert_vim(
+            config(modes, &bind),
+            "mode graph rejected; Vim preset restored: ",
+        );
+        assert!(errors[0].contains(reason), "{errors:?}");
+        // The key that enters a mode which is gone is reported too.
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.starts_with("bind.vim-normal.F6: ")),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn a_rejected_mode_keeps_the_vim_preset_without_the_defaults() {
+    let modes = "modes:\n  pending: {inherits: operator-pending, after-each: [does-not-exist]}\n";
+    assert_vim(
+        config(modes, "  defaults: false\n"),
+        "mode graph rejected; Vim preset restored: ",
+    );
+}
+
+#[test]
+fn a_hook_that_cannot_run_takes_no_key_from_the_vim_preset() {
+    // Nothing can type into the text after entering Normal mode.
+    let hook = "[{action: mode-enter, arg: normal}, insert-newline]";
+    for (mode, modes) in [
+        (
+            "pending",
+            format!("pending: {{inherits: operator-pending, after-each: {hook}}}"),
+        ),
+        (
+            "delete-pending",
+            format!("delete-pending: {{after-each: {hook}}}"),
+        ),
+    ] {
+        // The other modes of the person's have nothing to do with it.
+        let modes = format!("modes:\n  {modes}\n  visual: {{display-name: MINE}}\n");
+        let config = config(
+            &modes,
+            &format!("  bind:\n{ENTERS_PENDING}    op-motions: {{F8: move-word-end}}\n"),
+        );
+        let errors = assert_vim(config.clone(), &format!("modes.{mode} rejected: "));
+        // One mistake is one error, however many keys meet it.
+        assert!(errors[0].ends_with(" more keys"), "{errors:?}");
+        assert!(
+            errors[1..]
+                .iter()
+                .all(|error| error == "bind.vim-normal.F6: unknown editor mode \"pending\""),
+            "{errors:?}"
+        );
+        let mut app = App::new(config.clone(), None).unwrap();
+        assert_eq!(after(&mut app, "d e"), " two");
+        press(&mut app, "v");
+        let graph = app.keymap.mode_graph().unwrap();
+        let visual = graph.get(graph.id("visual").unwrap()).unwrap();
+        assert_eq!(visual.display_name(), "MINE");
+        // Nor is the person's key for every operator lost with the mode.
+        let mut app = App::new(config, None).unwrap();
+        assert_eq!(after(&mut app, "d F8"), " two");
+    }
+}
+
+#[test]
+fn different_mistakes_are_different_errors() {
+    let errors = assert_vim(
+        config(
+            "modes:\n  one: {inherits: operator-pending, after-each: [{action: mode-enter, arg: normal}, insert-newline]}\n  two: {inherits: operator-pending, after-each: [yank, {action: mode-enter, arg: insert}, select-line]}\n  three: {inherits: one}\n",
+            "  bind:\n    vim-normal:\n      F6: {action: mode-enter, arg: one}\n      F7: {action: mode-enter, arg: two}\n      F8: {action: mode-enter, arg: three}\n",
+        ),
+        "modes.one rejected: ",
+    );
+    let about = |text: &str| errors.iter().filter(|error| error.contains(text)).count();
+    // `three` inherits the mistake in `one`, which is named once.
+    assert_eq!(about("insert-newline is unavailable"), 1, "{errors:?}");
+    assert_eq!(about("select-line is unavailable"), 1, "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.starts_with("modes.two rejected: ")),
+        "{errors:?}"
+    );
+}
+
+/// The errors, and which of `keys` the Normal mode of `scope` binds.
+fn bound_in(
+    preset: &str,
+    source: &str,
+    scope: crate::keymap::BindingScope,
+    keys: &[&str],
+) -> (Vec<String>, Vec<bool>) {
+    let config: Config =
+        serde_yaml::from_str(&source.replace("PRESET", &format!("preset: {preset}"))).unwrap();
+    let app = App::new(config, None).unwrap();
+    let bound = keys
+        .iter()
+        .map(|key| {
+            let sequence = KeySequence::parse(key).unwrap();
+            app.keymap.lookup_in(Mode::Normal, scope, &sequence) != crate::keymap::Lookup::NoMatch
+        })
+        .collect();
+    (app.key_configuration_errors().to_vec(), bound)
+}
+
+#[test]
+fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
+    use crate::keymap::BindingScope;
+    for (kind, scope, select) in [
+        ("help", BindingScope::Help, "help-select"),
+        ("directory", BindingScope::Directory, "directory-select"),
+    ] {
+        let source = format!(
+            "modes: {{mine: {{inherits: {kind}, after-each: [yank, insert-newline]}}, other: {{display-name: OTHER}}}}\n\
+             buffer-types: {{{kind}: {{normal: mine, select: {select}, insert: insert, replace: replace}}}}\n\
+             keys: {{PRESET, bind: {{mine: {{F7: move-right}}, modal-keys: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}}}\n"
+        );
+        for preset in ["runyte", "vim"] {
+            let keys = [":", "j", "q", "Esc", "F9", "F7", "F6"];
+            let clean = format!("keys: {{preset: {preset}}}");
+            let (_, default) = bound_in(preset, &clean, scope, &keys[..4]);
+            let (errors, bound) = bound_in(preset, &source, scope, &keys);
+            assert_eq!(bound[..4], default, "{preset}, {kind}: {errors:?}");
+            assert!(bound[..2].iter().all(|bound| *bound), "{preset}, {kind}");
+            assert_eq!(bound[4..], [true, false, false], "{errors:?}");
+            assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+            for expected in [
+                format!("buffer-types.{kind} rejected: mode \"mine\" was left out"),
+                "bind.mine rejected: mode \"mine\" was left out".into(),
+                "bind.modal-keys.F6: unknown editor mode \"mine\"".into(),
+            ] {
+                assert!(errors.contains(&expected), "{expected}: {errors:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
+    use crate::keymap::BindingScope;
+    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, other: {inherits: settings, display-name: OTHER}}\n\
+        buffer-types: {help: mine, settings: other}\n\
+        keys: {PRESET, bind: {mine: {F7: move-right}, other: {F8: undo}}}\n";
+    for preset in ["runyte", "vim"] {
+        let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q", "F7"]);
+        assert_eq!(bound, [true, true, true, false], "{errors:?}");
+        assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+        assert_eq!(
+            errors[1..],
+            [
+                "buffer-types.help rejected: mode \"mine\" was left out",
+                "bind.mine rejected: mode \"mine\" was left out",
+            ]
+        );
+        // The other mode keeps its keys and its buffer type.
+        let (_, bound) = bound_in(preset, source, BindingScope::Settings, &[":", "j", "F8"]);
+        assert_eq!(bound, [true; 3], "{preset}");
+    }
+}
+
+#[test]
+fn a_mode_that_inherits_from_a_rejected_one_is_not_left_without_its_keys() {
+    use crate::keymap::BindingScope;
+    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, child: {inherits: mine}}\n\
+        buffer-types: {help: {normal: child, select: help-select, insert: insert, replace: replace}}\n\
+        keys: {PRESET, bind: {mine: {F7: move-right}, modal-keys: {F6: {action: mode-enter, arg: mine}}}}\n";
+    for preset in ["runyte", "vim"] {
+        let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q"]);
+        assert_eq!(bound, [true; 3], "{errors:?}");
+        assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+        assert!(
+            errors.iter().any(|error| error
+                .contains("preset restored: modes.child.inherits names missing mode \"mine\"")),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn every_entry_that_is_left_out_is_named() {
+    // Ten modes, each with a mistake of its own.
+    let names = (0..10).map(|index| format!("m{index}")).collect::<Vec<_>>();
+    let modes = names
+        .iter()
+        .map(|name| {
+            format!("  {name}: {{inherits: operator-pending, after-each: [{{action: mode-enter, arg: insert}}, select-line]}}\n")
+        })
+        .collect::<String>();
+    let keys = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| format!("      g {index}: {{action: mode-enter, arg: {name}}}\n"))
+        .collect::<String>();
+    let errors = assert_vim(
+        config(
+            &format!("modes:\n{modes}"),
+            &format!("  bind:\n    vim-normal:\n{keys}"),
+        ),
+        "modes.m0 rejected: ",
+    );
+    for name in names {
+        let line = format!("modes.{name} rejected: ");
+        assert!(
+            errors.iter().any(|error| error.starts_with(&line)),
+            "{name}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn a_rejected_key_of_a_valid_mode_is_still_rejected_alone() {
+    let app = App::new(
+        config(
+            "modes:\n  pending: {display-name: PENDING, inherits: operator-pending}\n",
+            &format!("  bind:\n{ENTERS_PENDING}    pending: {{F8: [{{action: mode-enter, arg: normal}}, insert-newline]}}\n"),
+        ),
+        None,
+    )
+    .unwrap();
+    let errors = app.key_configuration_errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("bind.pending.F8: "), "{errors:?}");
+    let graph = app.keymap.mode_graph().unwrap();
+    let pending = graph.get(graph.id("pending").unwrap()).unwrap();
+    assert_eq!(pending.display_name(), "PENDING");
+}
+
+#[test]
+fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
+    let modes = "modes:\n  pending: {inherits: operator-pending, display-name: PENDING}\n";
+    for (keys, expected) in [
+        (
+            "  leader: F12\n  bind: oops\n",
+            "keys.bind rejected; Vim preset restored: expected named-mode mappings",
+        ),
+        (
+            "  mystery: 1\n  bind: {vim-normal: {F6: undo}}\n",
+            "keys section rejected; Vim preset restored: unknown member \"mystery\"",
+        ),
+        (
+            "  bind: {vim-normal: {F6: undo}}\n  rebind: {'Space g': 'F5 F5 F5 F5 F5 F5 F5 F5'}\n",
+            "keys section rejected; Vim preset restored: resolved sequence F5",
+        ),
+    ] {
+        let config = config(modes, keys);
+        let errors = assert_vim(config.clone(), expected);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let app = App::new(config, None).unwrap();
+        let graph = app.keymap.mode_graph().unwrap();
+        let pending = graph.get(graph.id("pending").unwrap()).unwrap();
+        assert_eq!(pending.display_name(), "PENDING");
+        if keys.contains("leader") {
+            assert_eq!(
+                app.keymap.leader(),
+                KeySequence::parse("F12").unwrap().as_slice()[0]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
+    // The layouts differ in how many keys of Normal there are to fail.
+    for (preset, mode) in [("vim", "vim-normal"), ("runyte", "normal")] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "modes:\n  {mode}: {{after-each: [{{action: mode-enter, arg: insert}}, select-line]}}\n  mine: {{display-name: MINE}}\n\
+             keys: {{preset: {preset}, bind: {{{mode}: {{F6: undo}}, mine: {{F7: undo}}}}}}\n"
+        ))
+        .unwrap();
+        let app = App::new(config, None).unwrap();
+        let errors = app.key_configuration_errors();
+        assert!(
+            errors[0].starts_with(&format!("modes.{mode} rejected: ")),
+            "{errors:?}"
+        );
+        assert!(
+            !errors.iter().any(|error| error.contains("fast_pane_keys")),
+            "{errors:?}"
+        );
+        let graph = app.keymap.mode_graph().unwrap();
+        let mine = graph.get(graph.id("mine").unwrap()).unwrap();
+        assert_eq!(mine.display_name(), "MINE");
+    }
+}
+
+#[test]
+fn an_invalid_mode_name_in_bind_loses_only_its_own_table() {
+    for preset in ["vim", "runyte"] {
+        for (name, expected) in [
+            ("my mode", "bind.my mode: invalid mode name \"my mode\""),
+            ("1", "bind.1: mode names must be strings"),
+        ] {
+            let name = if name == "1" {
+                name.into()
+            } else {
+                format!("{name:?}")
+            };
+            let config: Config = serde_yaml::from_str(&format!(
+                "modes: {{mine: {{display-name: MINE}}}}\n\
+                 keys: {{preset: {preset}, bind: {{{name}: {{F5: undo}}, modal-keys: {{F6: undo, F7: yank}}, mine: {{F8: undo}}}}}}\n"
+            ))
+            .unwrap();
+            let app = App::new(config, None).unwrap();
+            let errors = app.key_configuration_errors();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with(expected), "{errors:?}");
+            for key in ["F6", "F7"] {
+                assert!(
+                    matches!(
+                        app.lookup_active_binding(&KeySequence::parse(key).unwrap()),
+                        crate::keymap::Lookup::Exact(_)
+                    ),
+                    "{preset}: {key}"
+                );
+            }
+            let graph = app.keymap.mode_graph().unwrap();
+            let mine = graph.get(graph.id("mine").unwrap()).unwrap();
+            assert_eq!(mine.display_name(), "MINE");
+        }
+    }
+}
+
+#[test]
+fn a_normal_mode_without_the_palette_is_rejected_even_if_the_presets_has_none() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+        root.path().join("keymaps"),
+    ));
+    let mut config: Config = serde_yaml::from_str(
+        "editor: {scratch_markdown: false}\nmodes: {bare: {}}\nbuffer-types: {text: {normal: bare}}\nkeys: {preset: vim, bind: {bare: {F6: undo}, vim-normal: {':': null}}}\n",
+    )
+    .unwrap();
+    let errors = assert_vim(
+        config.clone(),
+        "mode graph rejected; Vim preset restored: the text buffer type's Normal-role mode has no open-command-palette",
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    config.verified_keymaps = Some(store.clone());
+    super::super::compile_configured_keymaps_uncached(&config);
+    assert!(!store.contains(&crate::verified_keymaps::Store::key(&config).unwrap()));
+}
+
+#[test]
+fn removing_the_palette_key_keeps_the_vim_preset_and_the_persons_keys() {
+    for modes in ["", "modes:\n  pending: {inherits: operator-pending}\n"] {
+        let mut app = App::new(
+            config(modes, "  bind:\n    vim-normal: {':': null, F6: undo}\n"),
+            None,
+        )
+        .unwrap();
+        assert!(
+            app.key_configuration_errors().is_empty(),
+            "{:?}",
+            app.key_configuration_errors()
+        );
+        assert_eq!(after(&mut app, "d w"), "two");
+        press(&mut app, "F6");
+        assert_eq!(app.active_buffer().text().to_string(), "one two");
+    }
+}
+
+#[test]
+fn reloading_a_rejected_mode_keeps_the_vim_preset() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("config.yaml");
+    let clean = "editor: {scratch_markdown: false}\nkeys: {preset: vim}\n";
+    std::fs::write(&path, clean).unwrap();
+    let mut app = App::new(serde_yaml::from_str(clean).unwrap(), None).unwrap();
+    app.note_loaded_config(&path);
+    std::fs::write(
+        &path,
+        format!("{clean}modes:\n  pending: {{inherits: operator-pending, motion: extend}}\n"),
+    )
+    .unwrap();
+    app.execute(crate::command::parse_colon_command("config-reload").unwrap())
+        .unwrap();
+    assert!(
+        app.key_configuration_errors()[0].starts_with("mode graph rejected; Vim preset restored: "),
+        "{:?}",
+        app.key_configuration_errors()
+    );
+    assert_eq!(after(&mut app, "d w"), "two");
+}
+
+#[test]
+fn a_rejected_mode_records_no_verification_marker() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let store = Arc::new(crate::verified_keymaps::Store::in_directory(
+        root.path().join("keymaps"),
+    ));
+    for mut config in [
+        config("modes: {pending: {motion: extend}}\n", ""),
+        serde_yaml::from_str(
+            "modes: {pending: {motion: extend}}\nkeys: {bind: {normal: {F6: undo}}}\n",
+        )
+        .unwrap(),
+    ] {
+        config.verified_keymaps = Some(store.clone());
+        let compiled = super::super::compile_configured_keymaps_uncached(&config);
+        assert!(compiled.errors[0].contains("preset restored"));
+        assert!(!store.contains(&crate::verified_keymaps::Store::key(&config).unwrap()));
+    }
+}

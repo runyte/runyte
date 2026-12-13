@@ -509,6 +509,7 @@ fn tree_delete_uses_interaction_line_defaults_to_no_and_rechecks_captured_plan()
         key(&mut app, cancel, Modifiers::NONE);
         assert!(app.directory_tree_delete.is_none());
         assert!(file.exists());
+        assert_eq!(app.displayed_status_message(), "deletion cancelled");
     }
     key(&mut app, KeyCode::Char('d'), Modifiers::NONE);
     app.handle_input(InputEvent::Text("y".into())).unwrap();
@@ -520,6 +521,8 @@ fn tree_delete_uses_interaction_line_defaults_to_no_and_rechecks_captured_plan()
         "a changed source invalidates the captured plan"
     );
     assert!(!root.join("trashed.txt").exists());
+    assert_eq!(app.displayed_status_message(), app.status);
+    assert!(app.displayed_status_message_is_error());
     key(&mut app, KeyCode::Char('d'), Modifiers::NONE);
     key(&mut app, KeyCode::Char('y'), Modifiers::NONE);
     assert!(!file.exists());

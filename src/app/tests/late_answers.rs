@@ -49,7 +49,7 @@ pub(super) fn answer(
     });
 }
 
-fn refused(command: &str) -> GitError {
+pub(super) fn refused(command: &str) -> GitError {
     GitError::Failed {
         command: command.to_owned(),
         code: Some(1),

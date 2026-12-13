@@ -3163,6 +3163,7 @@ impl App {
             actions,
             selected: 0,
             force_armed: false,
+            request: None,
         });
     }
 
@@ -3272,9 +3273,6 @@ impl App {
                         self.status("this session is already stopped")
                     }
                     (false, SessionAction::Forget) => {
-                        #[cfg(unix)]
-                        let _ = self.forget_workspace(selection.project_root().to_path_buf());
-                        #[cfg(windows)]
                         self.forget_selected_session(selection);
                     }
                     (true, SessionAction::Forget) => {

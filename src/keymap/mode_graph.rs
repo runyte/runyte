@@ -270,16 +270,15 @@ impl ModeGraph {
             .unwrap_or(false)
     }
 
+    pub fn after_each_source(&self, id: ModeId) -> Option<ModeId> {
+        self.chain(id).find(|&id| {
+            self.get(id)
+                .is_some_and(|mode| mode.authored.after_each.is_some())
+        })
+    }
+
     pub fn after_each(&self, id: ModeId) -> Option<&super::program::Program> {
-        self.chain(id)
-            .find_map(|id| {
-                let mode = self.get(id)?;
-                mode.authored
-                    .after_each
-                    .as_ref()
-                    .map(|_| mode.after_each.as_ref())
-            })
-            .flatten()
+        self.get(self.after_each_source(id)?)?.after_each.as_ref()
     }
 
     pub fn motions_source(&self, id: ModeId) -> Option<ModeId> {

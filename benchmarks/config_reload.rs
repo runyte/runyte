@@ -51,6 +51,16 @@ fn main() {
                 "vim-preset",
                 "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: vim\n",
             ),
+            // Modes with every key of the preset's Normal, one that stays
+            // active after each of them and one that returns.
+            (
+                "vim-large-mode",
+                "lsp: {enable: false}\nmodes: {mine: {inherits: vim-normal, after-each: [move-right]}}\nkeys: {preset: vim, bind: {vim-normal: {F10: {action: mode-enter, arg: mine}}, mine: {F5: undo}}}\n",
+            ),
+            (
+                "vim-large-operator",
+                "lsp: {enable: false}\nmodes: {mine: {inherits: vim-normal, after-each: [cut-selection, {action: mode-enter, arg: normal}]}}\nkeys: {preset: vim, bind: {vim-normal: {F10: {action: mode-enter, arg: mine}}, mine: {F5: undo}}}\n",
+            ),
         ]);
     }
     for (case, source) in cases {

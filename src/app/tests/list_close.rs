@@ -43,6 +43,8 @@ fn list_close_changed_or_disappearing_buffer_never_discards() {
         choose(&mut app, 2);
         assert_eq!(app.closed_buffers.contains(&id), disappear);
         assert!(app.status.contains("changed or closed"));
+        assert_eq!(app.displayed_status_message(), app.status);
+        assert!(app.displayed_status_message_is_error());
     }
 }
 

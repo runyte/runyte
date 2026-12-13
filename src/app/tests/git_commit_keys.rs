@@ -371,3 +371,193 @@ fn asking_twice_opens_one_commit_message() {
     answer_staged(&fixture, &mut app, &operations);
     assert_opened(&app, "asked twice");
 }
+
+/// A click is not typing, but it does choose another place.
+#[test]
+fn a_commit_message_does_not_open_over_a_click_elsewhere() {
+    for before_answer in [1, 2] {
+        let (fixture, mut app, operations) = staged();
+        run_command(&mut app, "git-commit");
+        if before_answer == 2 {
+            answer_operation(&fixture, &mut app, &operations);
+        }
+        let editor = Rect {
+            width: 40,
+            height: 8,
+            ..Rect::default()
+        };
+        let view = app.prepare_view(FrameGeometry {
+            screen: editor,
+            editor,
+            status: Rect::default(),
+            message: Rect::default(),
+        });
+        let body = view.pane(app.active_pane).unwrap().body;
+        let (column, row) = (body.x + 8, body.y);
+        for kind in [
+            PointerEventKind::Down(PointerButton::Left),
+            PointerEventKind::Up(PointerButton::Left),
+        ] {
+            let event = PointerEvent {
+                kind,
+                column,
+                row,
+                modifiers: Modifiers::NONE,
+            };
+            app.handle_pointer(event, &view).unwrap();
+        }
+        assert_ne!(app.active().head(), 0);
+        if before_answer == 1 {
+            answer_operation(&fixture, &mut app, &operations);
+            assert!(app.git_state.action_origins_mut().is_empty());
+        } else {
+            answer_staged(&fixture, &mut app, &operations);
+        }
+        assert_not_opened(&app, "a click");
+    }
+}
+
+/// The command can join a refresh that had already started. Git is asked once
+/// more then, and the view of the command still counts.
+#[test]
+fn a_joined_refresh_keeps_the_place_the_commit_was_asked_from() {
+    for keys in ["", " f", "l"] {
+        let (fixture, mut app, operations) = staged();
+        run_command(&mut app, "git-commit");
+        answer_operation(&fixture, &mut app, &operations);
+        let joined = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        let id = *app.git_state.action_origins_mut().keys().next().unwrap();
+        type_text(&mut app, keys);
+        let snapshot = empty_snapshot(&fixture.repository(), 1);
+        app.apply_git_service_event(GitServiceEvent::Completed {
+            id,
+            operation: joined,
+            result: Box::new(Ok(GitResponse::Snapshot(Box::new(snapshot)))),
+            state: GitServiceState::Completed,
+            coalesced: true,
+        });
+        assert!(!has_message(&app));
+        answer_staged(&fixture, &mut app, &operations);
+        if keys.is_empty() {
+            assert_opened(&app, "joined");
+        } else {
+            assert_not_opened(&app, keys);
+        }
+    }
+}
+
+/// A list that still says the same has not been rewritten, so not even a key
+/// typed meanwhile makes it another one.
+#[test]
+fn a_refresh_that_changes_no_row_leaves_the_git_list_alone() {
+    let (fixture, mut app, operations) = staged();
+    let repository = fixture.repository();
+    let status = fixture.provider().status(&repository).unwrap();
+    app.git.apply_status(status.clone());
+    app.execute_command("git-status").unwrap();
+    while operations.try_recv().is_ok() {}
+    app.git_state.action_origins_mut().clear();
+    run_command(&mut app, "git-commit");
+    answer_operation(&fixture, &mut app, &operations);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(9_999),
+        operation: GitOperation::Status { repository },
+        result: Box::new(Ok(GitResponse::Status(status))),
+        state: GitServiceState::Completed,
+        coalesced: false,
+    });
+    answer_staged(&fixture, &mut app, &operations);
+    assert_opened(&app, "the same list");
+}
+
+/// A prompt covers the message line, and closing it clears the line. The
+/// reason waits for that, and gives way to anything newer.
+#[test]
+fn the_message_line_says_why_once_the_prompt_is_closed() {
+    type Close = fn(&mut App);
+    let cases: &[(&str, &str, Close, bool)] = &[
+        (
+            ":ab",
+            "cancelled",
+            |app| key(app, KeyCode::Escape, Modifiers::NONE),
+            true,
+        ),
+        (
+            "/tw",
+            "cancelled search",
+            |app| key(app, KeyCode::Escape, Modifiers::NONE),
+            true,
+        ),
+        (
+            "/tw",
+            "a search",
+            |app| key(app, KeyCode::Enter, Modifiers::NONE),
+            false,
+        ),
+        (
+            ":",
+            "another command",
+            |app| {
+                type_text(app, "open other");
+                key(app, KeyCode::Enter, Modifiers::NONE);
+            },
+            false,
+        ),
+        (
+            ":",
+            "the command again",
+            |app| {
+                type_text(app, "git-commit");
+                key(app, KeyCode::Enter, Modifiers::NONE);
+            },
+            false,
+        ),
+    ];
+    for (typed, case, close, shown) in cases {
+        let (fixture, mut app, operations) = staged();
+        run_command(&mut app, "git-commit");
+        answer_operation(&fixture, &mut app, &operations);
+        type_text(&mut app, typed);
+        answer_staged(&fixture, &mut app, &operations);
+        assert_not_opened(&app, case);
+        let reason = app.status.clone();
+        if typed.len() > 1 {
+            press(&mut app, 'o');
+            assert_eq!(app.mode, Mode::Command, "{case}");
+        }
+        close(&mut app);
+        assert_ne!(app.mode, Mode::Command, "{case}");
+        assert_eq!(
+            app.displayed_status_message() == reason,
+            *shown,
+            "{case}: {}",
+            app.displayed_status_message()
+        );
+        assert_eq!(app.displayed_status_message_is_error(), *shown, "{case}");
+        // It is not kept for later.
+        press(&mut app, 'l');
+        assert_ne!(app.displayed_status_message(), reason, "{case}");
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        press(&mut app, ':');
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_ne!(app.displayed_status_message(), reason, "{case}");
+    }
+}
+
+/// Something other than a key can close the prompt. The line is free then, and
+/// the reason is not kept for the next key.
+#[test]
+fn the_reason_does_not_outlive_a_prompt_closed_without_a_key() {
+    let (fixture, mut app, operations) = staged();
+    run_command(&mut app, "git-commit");
+    answer_operation(&fixture, &mut app, &operations);
+    type_text(&mut app, ":ab");
+    answer_staged(&fixture, &mut app, &operations);
+    let reason = app.status.clone();
+    app.finish_prompt();
+    assert_ne!(app.mode, Mode::Command);
+    assert_eq!(app.displayed_status_message(), reason);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert!(app.displayed_status_message().starts_with("Esc ("));
+}

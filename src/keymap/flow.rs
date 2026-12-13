@@ -73,8 +73,41 @@ struct HookInput {
     mode: ModeId,
     owner: BindingScope,
     configured: bool,
+    /// Whether a list or a merge review runs the binding, which decides
+    /// whether a step it refuses is an error.
+    owned_start: bool,
     retain_static_output: bool,
     states: Vec<(State, CountState)>,
+}
+
+/// The growing sets a program read, one bit per buffer type.
+#[derive(Clone, Copy, Debug, Default)]
+struct Reads {
+    destinations: u64,
+    history: u64,
+}
+impl Reads {
+    fn bit(kind: usize) -> u64 {
+        // Sharing a bit can only repeat work.
+        1 << (kind % 64)
+    }
+    fn is_empty(self) -> bool {
+        self.destinations == 0 && self.history == 0
+    }
+    fn and(self, other: Self) -> Self {
+        Self {
+            destinations: self.destinations | other.destinations,
+            history: self.history | other.history,
+        }
+    }
+}
+
+/// When a program was followed, and what its result depends on. Until one of
+/// those sets grows, following it again gives the same result.
+#[derive(Clone, Copy, Debug)]
+struct Followed {
+    at: usize,
+    reads: Reads,
 }
 
 type HookResult = Result<Vec<(State, CountState)>, String>;
@@ -85,9 +118,24 @@ pub(super) struct Failure {
     pub start: ModeId,
     pub kind: String,
     pub reason: String,
+    /// The analysis gave up in `start`, so it says nothing about any one key.
+    pub too_large: bool,
 }
 impl Failure {
+    /// Whether a step of the mode's `after-each` failed, or the program is too
+    /// long with it.
+    pub fn in_hook(&self) -> bool {
+        !self.too_large
+            && (self.reason.starts_with("step after-each.") || !self.reason.starts_with("step "))
+    }
     pub fn message(&self, map: &Keymap) -> String {
+        if self.too_large {
+            return format!(
+                "mode {:?} {}",
+                map.mode_graph().unwrap().get(self.start).unwrap().name(),
+                self.reason
+            );
+        }
         format!(
             "buffer type {:?}, mode {:?}, key {:?}: {}",
             self.kind,
@@ -125,14 +173,27 @@ struct Analysis<'a> {
     changed_history: HashSet<usize>,
     observed: Vec<State>,
     destinations_changed: bool,
+    /// Counts the additions to `destinations` and `history`.
+    additions: usize,
+    /// The last addition to each set, by buffer type.
+    destinations_grew: Vec<usize>,
+    history_grew: Vec<usize>,
+    /// What the program being followed has read of them.
+    reads: std::cell::Cell<Reads>,
     retain_static_output: bool,
     /// The binding is one action, which a merge review accepts and ignores
     /// when it is not one of its own.
     plain: bool,
     /// The binding belongs to a list or merge review.
     owned_start: bool,
+    /// The mode whose `after-each` follows the step being checked, the last of
+    /// its binding.
+    hook_mode: Option<ModeId>,
+    memoize: bool,
 }
-const MAX_WORK: usize = 2_000_000;
+/// The states an analysis may go through. The Vim preset needs about 375,000,
+/// and a mode that inherits all its Normal keys about 130,000 more.
+pub(super) const MAX_WORK: usize = 2_000_000;
 
 impl Analysis<'_> {
     fn graph(&self) -> &mode_graph::ModeGraph {
@@ -337,19 +398,46 @@ impl Analysis<'_> {
         }
         outputs
     }
+    fn read(&self, reads: Reads) {
+        self.reads.set(self.reads.get().and(reads));
+    }
+    fn still_holds(&self, followed: Followed) -> bool {
+        let grew = |grew: &[usize], read: u64| {
+            read != 0
+                && grew
+                    .iter()
+                    .enumerate()
+                    .any(|(kind, &at)| at > followed.at && read & Reads::bit(kind) != 0)
+        };
+        !grew(&self.destinations_grew, followed.reads.destinations)
+            && !grew(&self.history_grew, followed.reads.history)
+    }
     fn dynamic(&self, s: State, same_kind: bool) -> Vec<State> {
+        self.read(Reads {
+            destinations: if same_kind { Reads::bit(s.kind) } else { !0 },
+            history: 0,
+        });
+        let command_return = s.command_return.filter(|_| same_kind);
+        // An `after-each` runs only where its own mode stays active. The other
+        // destinations end the key there, and they are all known already.
+        let wanted = |mode: ModeId| {
+            command_return.is_some() || self.hook_mode.is_none_or(|hook| hook == mode)
+        };
         self.destinations
             .iter()
             .enumerate()
             .filter(|(kind, _)| !same_kind || *kind == s.kind)
             .flat_map(|(kind, modes)| {
-                modes.iter().map(move |&mode| State {
-                    kind,
-                    mode,
-                    temporary: None,
-                    command_return: if same_kind { s.command_return } else { None },
-                    tree_return: None,
-                })
+                modes
+                    .iter()
+                    .filter(|&&mode| wanted(mode))
+                    .map(move |&mode| State {
+                        kind,
+                        mode,
+                        temporary: None,
+                        command_return,
+                        tree_return: None,
+                    })
             })
             .collect()
     }
@@ -616,6 +704,10 @@ impl Analysis<'_> {
                 .into_iter()
                 .filter(|state| matches!(self.role(*state), Mode::Normal | Mode::Select))
                 .collect();
+            self.read(Reads {
+                destinations: 0,
+                history: Reads::bit(s.kind),
+            });
             states.extend(
                 self.history
                     .iter()
@@ -838,6 +930,8 @@ impl Analysis<'_> {
         if !self.destinations[state.kind].contains(&state.mode) {
             self.destinations[state.kind].push(state.mode);
             self.destinations_changed = true;
+            self.additions += 1;
+            self.destinations_grew[state.kind] = self.additions;
             self.observed.push(State {
                 command_return: None,
                 ..state
@@ -862,6 +956,8 @@ impl Analysis<'_> {
         }
         if self.history.insert(state) {
             self.changed_history.insert(state.kind);
+            self.additions += 1;
+            self.history_grew[state.kind] = self.additions;
         }
     }
     fn charge(&mut self, amount: usize) -> Result<(), String> {
@@ -921,7 +1017,7 @@ impl Analysis<'_> {
         prefix: &str,
         first: bool,
         outer_tail: bool,
-        successful_only: bool,
+        hook: Option<ModeId>,
     ) -> Result<Vec<(State, CountState)>, String> {
         for (index, step) in program.steps().iter().enumerate() {
             self.charge(states.len())?;
@@ -974,7 +1070,7 @@ impl Analysis<'_> {
                         count_state.body_action = true;
                         let failed = if continues {
                             let count = CountState {
-                                failed: count_state.failed || successful_only,
+                                failed: count_state.failed || hook.is_some(),
                                 ..count_state
                             };
                             self.failed_step(action, state)
@@ -1001,10 +1097,11 @@ impl Analysis<'_> {
                                 continue;
                             }
                         }
+                        self.hook_mode = hook.filter(|_| self.memoize && !tail);
                         let outputs = match self.step(
                             action,
                             state,
-                            tail || (successful_only && action.can_continue()),
+                            tail || (hook.is_some() && action.can_continue()),
                             counted,
                         ) {
                             Ok(outputs) => outputs,
@@ -1021,7 +1118,7 @@ impl Analysis<'_> {
                             }
                         };
                         admitted = true;
-                        if !successful_only || action.can_continue() {
+                        if hook.is_none() || action.can_continue() {
                             let outputs = outputs
                                 .into_iter()
                                 .map(|state| (state, count_state))
@@ -1093,7 +1190,7 @@ impl Analysis<'_> {
                         &format!("{path}.then."),
                         false,
                         outer_tail || index + 1 < program.steps().len(),
-                        successful_only,
+                        hook,
                     )?;
                     self.append_states(&mut next, &mut seen, outputs)?;
                     let outputs = self.walk(
@@ -1102,7 +1199,7 @@ impl Analysis<'_> {
                         &format!("{path}.else."),
                         false,
                         outer_tail || index + 1 < program.steps().len(),
-                        successful_only,
+                        hook,
                     )?;
                     self.append_states(&mut next, &mut seen, outputs)?;
                 }
@@ -1322,8 +1419,9 @@ impl std::fmt::Debug for Analysed {
 pub(super) fn failures_remembered(
     map: &mut Keymap,
     admission: std::sync::Arc<Keymap>,
+    work_limit: usize,
 ) -> Vec<Failure> {
-    let failures = failures(map, &admission);
+    let failures = failures_within(map, &admission, work_limit);
     map.analysed = map.overrides.1.clone().map(|tables| {
         std::sync::Arc::new(Analysed {
             bindings: map.bindings.clone(),
@@ -1339,7 +1437,11 @@ pub(super) fn failures_remembered(
 /// that analysed the same bindings and mode tables against the same
 /// admission keymap. The analysis reads nothing else, so the result is the
 /// one it would compute again.
-pub(super) fn failures_reusing(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
+pub(super) fn failures_reusing(
+    map: &Keymap,
+    admission: &Keymap,
+    work_limit: usize,
+) -> Vec<Failure> {
     if let (Some(analysed), Some(tables)) = (&map.analysed, &map.overrides.1)
         && std::sync::Arc::ptr_eq(&analysed.tables, tables)
         && std::ptr::eq(std::sync::Arc::as_ptr(&analysed.admission), admission)
@@ -1347,14 +1449,19 @@ pub(super) fn failures_reusing(map: &Keymap, admission: &Keymap) -> Vec<Failure>
     {
         return analysed.failures.clone();
     }
-    failures(map, admission)
+    failures_within(map, admission, work_limit)
 }
 
+#[cfg(test)]
 pub(super) fn failures(map: &Keymap, admission: &Keymap) -> Vec<Failure> {
+    failures_within(map, admission, MAX_WORK)
+}
+
+fn failures_within(map: &Keymap, admission: &Keymap, work_limit: usize) -> Vec<Failure> {
     #[cfg(feature = "startup-timing")]
     let started = std::time::Instant::now();
     let seed = preset_reachability(map, admission);
-    let result = analyze(map, admission, MAX_WORK, seed.as_ref()).0;
+    let result = analyze(map, admission, work_limit, seed.as_ref()).0;
     #[cfg(feature = "startup-timing")]
     super::configured::record_mode_flow_time_ns(started.elapsed().as_nanos());
     result
@@ -1402,6 +1509,8 @@ fn analyze(
 
 /// The uncached path is also kept available to behavior tests, so caching is
 /// checked against the same transition interpreter rather than a second model.
+/// It follows every program from every state again whenever a set grows, and
+/// every destination of its last step.
 fn analyze_with_cache(
     map: &Keymap,
     admission: &Keymap,
@@ -1451,6 +1560,10 @@ fn analyze_with_options(
     let mut analysis = Analysis {
         map,
         admitted,
+        additions: 0,
+        destinations_grew: vec![0; kinds.len()],
+        history_grew: vec![0; kinds.len()],
+        reads: Default::default(),
         kinds,
         destinations,
         work: 0,
@@ -1464,6 +1577,8 @@ fn analyze_with_options(
         retain_static_output: false,
         plain: false,
         owned_start: false,
+        hook_mode: None,
+        memoize,
     };
     let mut pending: BTreeSet<_> = analysis
         .destinations
@@ -1498,18 +1613,17 @@ fn analyze_with_options(
         analysis.destinations = seed.destinations.clone();
     }
     let mut seen = HashSet::new();
-    // The same binding/state recurs when history grows. Fixed mode entry and
-    // ordinary actions have no dependency on growing destination/history sets.
-    let independent: Vec<_> = map
-        .bindings
-        .iter()
-        .map(|b| independent_program(&b.program))
-        .collect();
     let mut count_metadata: HashMap<(ModeId, usize), Result<bool, String>> = HashMap::new();
     let mut memo: HashMap<(State, usize), Result<Vec<State>, String>> = HashMap::new();
-    let mut hooks: HashMap<HookInput, HookResult> = HashMap::new();
+    let mut hooks: HashMap<HookInput, (Followed, HookResult)> = HashMap::new();
+    // The same state recurs when a set grows. These are the bindings to follow
+    // again from it once what they read has grown, by their position among the
+    // mode's. The others, such as fixed mode entry and ordinary actions, read
+    // no growing set and gave all their states the first time.
+    let mut dependent: HashMap<State, Vec<(usize, Followed)>> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
+    let mut work_by_mode: std::collections::BTreeMap<ModeId, usize> = Default::default();
     // States are taken in a fixed order, and `history` is ordered too. The
     // first failure found for a binding is the one reported, and the work
     // spent depends on the order, so a hashed order would let the same
@@ -1521,7 +1635,22 @@ fn analyze_with_options(
         }
         let state_scope = analysis.scope(state);
         let in_list = analysis.role(state) == Mode::List;
-        for &index in &indices[&state.mode] {
+        let due: Vec<(usize, Option<Followed>)> = match dependent.remove(&state) {
+            Some(earlier) => earlier
+                .into_iter()
+                .map(|(position, followed)| (position, Some(followed)))
+                .collect(),
+            None => (0..indices[&state.mode].len())
+                .map(|position| (position, None))
+                .collect(),
+        };
+        let mut again = Vec::new();
+        for (position, earlier) in due {
+            if let Some(followed) = earlier.filter(|&followed| analysis.still_holds(followed)) {
+                again.push((position, followed));
+                continue;
+            }
+            let index = indices[&state.mode][position];
             let binding = &map.bindings[index];
             if binding.macro_binding.is_some()
                 || binding.availability != BindingAvailability::Implemented
@@ -1554,6 +1683,9 @@ fn analyze_with_options(
             } else {
                 state
             };
+            let started = analysis.additions;
+            let spent = analysis.work;
+            analysis.reads.take();
             let result = if let Some(cached) = memo.get(&(input_state, index)) {
                 cached.clone()
             } else {
@@ -1587,7 +1719,7 @@ fn analyze_with_options(
                         "",
                         true,
                         false,
-                        hook.is_some(),
+                        hook.map(|_| state.mode),
                     )?;
                     if let Some(hook) = hook {
                         let (continuing, mut departed): (Vec<_>, Vec<_>) =
@@ -1598,32 +1730,34 @@ fn analyze_with_options(
                         // into one operator hook. Reuse that first-pass work,
                         // including count and admission ownership, separately
                         // from the complete binding's history-pass cache.
-                        let key = (memoize && independent_program(hook)).then(|| HookInput {
+                        let key = memoize.then(|| HookInput {
                             mode: state.mode,
                             owner: analysis.owner,
                             configured: analysis.configured,
+                            owned_start: analysis.owned_start,
                             retain_static_output: analysis.retain_static_output,
                             states: continuing.clone(),
                         });
-                        let result = key
+                        let known = key
                             .as_ref()
                             .and_then(|key| hooks.get(key))
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                analysis.plain = false;
-                                let result = analysis.walk(
-                                    hook,
-                                    continuing,
-                                    "after-each.",
-                                    false,
-                                    false,
-                                    false,
-                                );
-                                if let Some(key) = key {
-                                    hooks.insert(key, result.clone());
-                                }
-                                result
-                            });
+                            .filter(|(followed, _)| analysis.still_holds(*followed));
+                        let result = if let Some((followed, result)) = known {
+                            analysis.read(followed.reads);
+                            result.clone()
+                        } else {
+                            analysis.plain = false;
+                            let before = analysis.reads.take();
+                            let at = analysis.additions;
+                            let result =
+                                analysis.walk(hook, continuing, "after-each.", false, false, None);
+                            let reads = analysis.reads.get();
+                            analysis.reads.set(reads.and(before));
+                            if let Some(key) = key {
+                                hooks.insert(key, (Followed { at, reads }, result.clone()));
+                            }
+                            result
+                        };
                         departed.extend(result?);
                         Ok(departed)
                     } else {
@@ -1636,7 +1770,9 @@ fn analyze_with_options(
                         .map(|(state, _)| state)
                         .collect::<Vec<_>>()
                 });
-                if memoize && independent[index] && hook.is_none_or(independent_program) {
+                // Inputs that differ only in their command return share this.
+                if memoize && canonical {
+                    debug_assert!(analysis.reads.get().is_empty());
                     memo.insert((input_state, index), result.clone());
                 }
                 result
@@ -1672,13 +1808,39 @@ fn analyze_with_options(
                         start: state.mode,
                         kind: analysis.kinds[state.kind].into(),
                         reason,
+                        too_large: false,
                     })
                 }
                 Err(_) => {}
             }
-            if analysis.work > analysis.work_limit {
-                return (errors, Reachability::default(), analysis.work);
+            let reads = analysis.reads.get();
+            if !reads.is_empty() {
+                again.push((position, Followed { at: started, reads }));
             }
+            *work_by_mode.entry(state.mode).or_default() += analysis.work - spent;
+            if analysis.work > analysis.work_limit {
+                // Which key was being followed says nothing. The person can
+                // change their own modes, so the largest of those comes first.
+                let own = |mode| {
+                    let name = tables.graph.get(mode).expect("same graph").name();
+                    tables.graph.configuration_properties.contains_key(name)
+                };
+                let (&mode, _) = work_by_mode
+                    .iter()
+                    .max_by_key(|&(&mode, &work)| (own(mode), work))
+                    .expect("this binding's mode");
+                let too_large = Failure {
+                    binding: index,
+                    start: mode,
+                    kind: analysis.kinds[state.kind].into(),
+                    reason: "is too large to check; bind or inherit fewer keys in it".into(),
+                    too_large: true,
+                };
+                return (vec![too_large], Reachability::default(), analysis.work);
+            }
+        }
+        if memoize {
+            dependent.insert(state, again);
         }
         pending.extend(analysis.observed.drain(..));
         if pending.is_empty()
@@ -1713,6 +1875,14 @@ mod tests {
     use super::{Analysed, Failure};
     use crate::config::Config;
     use std::sync::Arc;
+
+    fn failures_reusing(map: &super::Keymap, admission: &super::Keymap) -> Vec<Failure> {
+        super::failures_reusing(map, admission, super::MAX_WORK)
+    }
+
+    fn failures_remembered(map: &mut super::Keymap, admission: Arc<super::Keymap>) -> Vec<Failure> {
+        super::failures_remembered(map, admission, super::MAX_WORK)
+    }
 
     #[test]
     fn a_rejected_program_reports_the_same_reason_every_time() {
@@ -1763,7 +1933,7 @@ mod tests {
             .as_ref()
             .expect("bind analysed the keymap it built");
         assert_eq!(
-            super::failures_reusing(&compiled.keymap, &preset),
+            failures_reusing(&compiled.keymap, &preset),
             super::failures(&compiled.keymap, &preset)
         );
 
@@ -1774,6 +1944,7 @@ mod tests {
             start: analysed.tables.graph.modes().next().unwrap().0,
             kind: "text".into(),
             reason: "remembered".into(),
+            too_large: false,
         };
         let mut remembered = (*compiled.keymap).clone();
         remembered.analysed = Some(Arc::new(Analysed {
@@ -1782,18 +1953,15 @@ mod tests {
             admission: analysed.admission.clone(),
             failures: vec![marker.clone()],
         }));
-        assert_eq!(
-            super::failures_reusing(&remembered, &preset),
-            vec![marker.clone()]
-        );
+        assert_eq!(failures_reusing(&remembered, &preset), vec![marker.clone()]);
         let other_admission = super::super::keymap_for(true);
-        assert!(!super::failures_reusing(&remembered, &other_admission).contains(&marker));
+        assert!(!failures_reusing(&remembered, &other_admission).contains(&marker));
         let mut changed = remembered.clone();
         changed.bindings[0].retained_default = !changed.bindings[0].retained_default;
-        assert!(!super::failures_reusing(&changed, &preset).contains(&marker));
+        assert!(!failures_reusing(&changed, &preset).contains(&marker));
         let mut retabled = remembered.clone();
         retabled.overrides.1 = Some(Arc::new((*analysed.tables).clone()));
-        assert!(!super::failures_reusing(&retabled, &preset).contains(&marker));
+        assert!(!failures_reusing(&retabled, &preset).contains(&marker));
 
         // Nothing is kept once the configuration has been checked.
         assert!(
@@ -1816,13 +1984,14 @@ mod tests {
         let mut map = (*compiled.keymap).clone();
         // Namespace naming can replace tables after bind validation; capture
         // the final map so only recipient membership changes below.
-        assert!(super::failures_remembered(&mut map, preset.clone()).is_empty());
+        assert!(failures_remembered(&mut map, preset.clone()).is_empty());
         let analysed = map.analysed.as_ref().unwrap();
         let marker = Failure {
             binding: 0,
             start: analysed.tables.graph.modes().next().unwrap().0,
             kind: "text".into(),
             reason: "remembered".into(),
+            too_large: false,
         };
         map.analysed = Some(Arc::new(Analysed {
             bindings: analysed.bindings.clone(),
@@ -1830,7 +1999,7 @@ mod tests {
             admission: analysed.admission.clone(),
             failures: vec![marker.clone()],
         }));
-        assert_eq!(super::failures_reusing(&map, &preset), vec![marker.clone()]);
+        assert_eq!(failures_reusing(&map, &preset), vec![marker.clone()]);
         let binding = map
             .bindings
             .iter_mut()
@@ -1846,7 +2015,7 @@ mod tests {
         map.rebuild_lookup_index();
         let fresh = super::failures(&map, &preset);
         assert!(!fresh.contains(&marker));
-        assert_eq!(super::failures_reusing(&map, &preset), fresh);
+        assert_eq!(failures_reusing(&map, &preset), fresh);
     }
 
     #[test]
@@ -1857,7 +2026,7 @@ mod tests {
         assert!(
             failures[0]
                 .message(map)
-                .contains("mode-flow analysis exceeds its work bound")
+                .ends_with("is too large to check; bind or inherit fewer keys in it")
         );
         assert!(!failures[0].kind.is_empty());
     }
@@ -1880,6 +2049,10 @@ mod tests {
         let mut analysis = Analysis {
             map,
             admitted: std::sync::Arc::new(HashMap::new()),
+            additions: 0,
+            destinations_grew: vec![0],
+            history_grew: vec![0],
+            reads: Default::default(),
             kinds: vec!["text"],
             destinations: vec![modes],
             work: 0,
@@ -1893,6 +2066,8 @@ mod tests {
             retain_static_output: false,
             plain: false,
             owned_start: false,
+            hook_mode: None,
+            memoize: true,
         };
         let framed = State {
             command_return: Some(CommandReturn {
@@ -1921,7 +2096,7 @@ mod tests {
                 "",
                 true,
                 true,
-                false,
+                None,
             )
             .unwrap_err();
         assert!(error.contains("work bound"), "{error}");
@@ -2044,13 +2219,159 @@ mod tests {
             let first = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
             let second = analyze_with_cache(&compiled.keymap, &preset, 3, None, true);
             assert_eq!(first, second);
-            assert!(
-                first
-                    .0
-                    .iter()
-                    .any(|error| error.reason.contains("work bound"))
-            );
+            assert!(first.0.iter().any(|error| error.too_large));
         }
+    }
+
+    /// Programs after each key of a mode, entered in every way, against the
+    /// analysis that repeats everything. A few keys of each kind are enough,
+    /// and all the default ones take minutes.
+    #[test]
+    fn cached_analysis_matches_the_full_one_in_every_kind_of_mode() {
+        use super::*;
+        const ENTERS: &str = "normal: {':': open-command-palette, l: move-right, G: move-file-end, u: undo, v: {action: mode-enter, arg: select}, d: cut-selection, n: new-buffer, i: {action: mode-enter, arg: insert}, F6: {action: mode-enter, arg: pending}, F7: {action: mode-enter, arg: pending, temporary: true}}, \
+             insert: {F6: {action: mode-enter, arg: pending, temporary: command}}, \
+             directory: {F6: {action: mode-enter, arg: pending}}";
+        let keys = "F8: [pane-focus-right, selection-undo], F9: {action: mode-enter, arg: normal, keep-count: true}, \
+             F10: [{action: cut-selection, continue-on-failure: true}, pane-focus-left], \
+             F11: {if: selection-linewise, then: [selection-undo], else: [move-left]}";
+        let mut sources = [
+            "{if: {mode: normal}, then: [selection-undo], else: [{action: mode-enter, arg: insert}]}",
+            "{action: pane-focus-right, continue-on-failure: true}, selection-undo",
+            // This fails in some of the states.
+            "pane-focus-right, insert-newline",
+        ]
+        .map(|hook| {
+            format!(
+                "modes: {{pending: {{inherits: normal, after-each: [{hook}]}}}}\n\
+                 keys: {{defaults: false, bind: {{{ENTERS}, pending: {{{keys}}}}}}}"
+            )
+        })
+        .to_vec();
+        sources.extend(
+            [
+                // Merge reviews refuse steps that a text buffer lets pass.
+                "modes: {git-merge-review: {after-each: [selection-undo]}}\n\
+                 keys: {bind: {normal: {F6: {action: mode-enter, arg: git-merge-review}}, git-merge-review: {F7: pane-focus-right}}}",
+                // Modes and temporary origins found late change what a program
+                // that was followed before can do.
+                "modes: {directory: {after-each: [{if: {mode: select}, then: [yank], else: [selection-undo]}, move-file-end]}}\n\
+                 keys: {bind: {normal: {F5: {action: mode-enter, arg: mb, temporary: true}}, \
+                 ma: {F5: [selection-collapse, syntax-shrink-selection, {action: mode-enter, arg: mb, temporary: command}, yank]}, \
+                 mb: {F6: [yank, pane-focus-right]}, \
+                 mc: {F6: [{action: move-file-end, count: inherit}, view-page-down, selection-redo, view-page-down]}, \
+                 insert: {F5: {action: mode-enter, arg: mb, temporary: true}}}}",
+            ]
+            .map(str::to_owned),
+        );
+        let preset = super::super::default_keymap();
+        let check = |source: &String| {
+            let config: Config = serde_yaml::from_str(source).unwrap();
+            let compiled = configured::compile_configuration_checked(
+                &config,
+                preset,
+                &mut configured::FlowCheck::Trusted,
+            );
+            assert!(
+                compiled.errors.is_empty(),
+                "{source}: {:?}",
+                compiled.errors
+            );
+            let cached = analyze_with_cache(&compiled.keymap, preset, usize::MAX, None, true);
+            let plain = analyze_with_cache(&compiled.keymap, preset, usize::MAX, None, false);
+            assert_eq!(cached.0, plain.0, "{source}");
+            assert_eq!(cached.1, plain.1, "{source}");
+            assert!(cached.2 < plain.2, "{source}");
+            !cached.0.is_empty()
+        };
+        let failing = sources.iter().filter(|source| check(source)).count();
+        assert!(failing >= 3, "only {failing} of them fail");
+    }
+
+    /// A mode of the person's that inherits all of the Vim preset's Normal keys
+    /// and stays active after each of them.
+    fn large_mode(hook: &str) -> Config {
+        serde_yaml::from_str(&format!(
+            "modes: {{mine: {{inherits: vim-normal, after-each: [{hook}]}}}}\n\
+             keys: {{preset: vim, bind: {{vim-normal: {{F10: {{action: mode-enter, arg: mine}}}}, mine: {{F5: undo}}}}}}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_hook_that_stays_in_a_large_mode_is_followed_once_with_the_same_result() {
+        use super::*;
+        for hook in ["move-right", "selection-undo"] {
+            for fast in [false, true] {
+                let preset = super::super::keymap_for(fast);
+                let compiled = configured::compile_configuration_checked(
+                    &large_mode(hook),
+                    &preset,
+                    &mut configured::FlowCheck::Trusted,
+                );
+                assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+                let cached = analyze_with_cache(&compiled.keymap, &preset, MAX_WORK, None, true);
+                eprintln!("{hook} in a large mode, fast={fast}: {}", cached.2);
+                assert!(cached.0.is_empty(), "{:?}", cached.0);
+                assert!(cached.2 < MAX_WORK / 3, "{}", cached.2);
+                if !fast {
+                    let plain =
+                        analyze_with_cache(&compiled.keymap, &preset, usize::MAX, None, false);
+                    assert_eq!(cached.0, plain.0);
+                    assert_eq!(cached.1, plain.1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exceeding_the_limit_names_the_large_mode_once_and_keeps_every_other_key() {
+        use super::super::configured::{FlowCheck, compile_configuration_checked};
+        let config = large_mode("move-right");
+        for fast in [false, true] {
+            let preset = super::super::keymap_for(fast);
+            // Enough for the Vim preset, not for the mode as well.
+            let mut flow = FlowCheck::verifying_within(450_000);
+            let compiled = compile_configuration_checked(&config, &preset, &mut flow);
+            assert_eq!(
+                compiled.errors,
+                [
+                    "modes.mine rejected: mode \"mine\" is too large to check; bind or inherit fewer keys in it",
+                    "bind.mine rejected: mode \"mine\" was left out",
+                    "bind.vim-normal.F10: unknown editor mode \"mine\"",
+                ]
+            );
+            assert!(!flow.recordable());
+            let mut without = config.clone();
+            without.modes = None;
+            let keys = without.keys.as_mut().unwrap();
+            let bind = keys.get_mut("bind").unwrap().as_mapping_mut().unwrap();
+            bind.remove("mine");
+            let expected =
+                compile_configuration_checked(&without, &preset, &mut FlowCheck::Trusted);
+            assert_eq!(compiled.keymap.bindings(), expected.keymap.bindings());
+        }
+        // Without modes of the person's, the keys are what is too large.
+        let config: Config = serde_yaml::from_str(
+            "keys: {bind: {normal: {F6: {action: mode-enter, arg: mine}}, mine: {F7: move-left}}}",
+        )
+        .unwrap();
+        let compiled = compile_configuration_checked(
+            &config,
+            super::super::default_keymap(),
+            &mut FlowCheck::verifying_within(1),
+        );
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].starts_with("keys.bind rejected; Runyte preset restored: mode ")
+                && compiled.errors[0].contains("too large to check"),
+            "{:?}",
+            compiled.errors
+        );
+        assert_eq!(
+            compiled.keymap.bindings(),
+            super::super::default_keymap().bindings()
+        );
     }
 
     #[test]

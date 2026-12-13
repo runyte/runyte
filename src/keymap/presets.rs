@@ -26,10 +26,21 @@ static VIM_OVERLAY: LazyLock<Value> =
 pub(crate) fn with_overlay(
     config: &crate::config::Config,
 ) -> std::borrow::Cow<'_, crate::config::Config> {
-    if !layers_modes(config) {
+    layer(config, overlay(config))
+}
+
+/// The sections the selected preset layers under the person's, if it does.
+pub(super) fn overlay(config: &crate::config::Config) -> Option<&'static Value> {
+    layers_modes(config).then(|| &*VIM_OVERLAY)
+}
+
+pub(super) fn layer<'a>(
+    config: &'a crate::config::Config,
+    overlay: Option<&Value>,
+) -> std::borrow::Cow<'a, crate::config::Config> {
+    let Some(overlay) = overlay else {
         return std::borrow::Cow::Borrowed(config);
-    }
-    let overlay = &*VIM_OVERLAY;
+    };
     let mut merged = config.clone();
     merged.modes = Some(layered(overlay.get("modes"), config.modes.as_ref(), 2));
     merged.buffer_types = Some(layered(
@@ -659,6 +670,7 @@ fn compile_for_platform(
         buffer_types: document.buffer_types.clone(),
         removed: HashMap::new(),
         plugin_modes: Default::default(),
+        person: None,
     };
     let mut bindings = bindings(&document.keys.bind, &tables, platform)?;
     if fast {

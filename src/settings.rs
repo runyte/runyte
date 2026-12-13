@@ -1359,24 +1359,20 @@ pub fn write_config(
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
     // Bindings may name modes that only `modes`, `buffer-types` or the
-    // Vim-style preset declare, so those are validated together.
-    let with_modes = prospective.modes.is_some()
-        || prospective.buffer_types.is_some()
-        || crate::keymap::presets::layers_modes(&prospective);
-    if let Some(keys) = prospective.keys.as_ref() {
+    // Vim-style preset declare, so they are checked as loading them does.
+    if prospective.keys.is_some() {
         for fast in [false, true] {
-            let built_in = crate::keymap::keymap_for(fast);
-            let compiled = if with_modes {
-                crate::keymap::configured::compile_configuration_bindings(&prospective, &built_in)
-            } else {
-                crate::keymap::configured::compile(keys, &built_in)
-            };
+            let compiled = crate::keymap::configured::compile_configuration_bindings(
+                &prospective,
+                &crate::keymap::keymap_for(fast),
+            );
             if let Some(error) = compiled.errors.first() {
                 let remaining = compiled.errors.len() - 1;
                 let suffix = if remaining == 0 {
                     String::new()
                 } else {
-                    format!(" ({remaining} more key errors)")
+                    let plural = if remaining == 1 { "" } else { "s" };
+                    format!(" ({remaining} more key error{plural})")
                 };
                 return Err(SettingError::InvalidConfig(format!(
                     "keys with editor.fast_pane_keys={fast}: {error}{suffix}"

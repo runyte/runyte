@@ -15,6 +15,41 @@ pub(super) struct Tables {
     /// Exact tombstones block the same inherited key, not descendants.
     pub removed: HashMap<String, HashSet<KeySequence>>,
     pub plugin_modes: HashSet<String>,
+    /// The person's own sections, once they can affect the modes.
+    pub person: Option<std::sync::Arc<Person>>,
+}
+
+/// What the person wrote, which tells their modes, buffer types and keys from
+/// a preset's once both are merged.
+#[derive(Clone, Debug)]
+pub(super) struct Person {
+    pub modes: Option<serde_yaml::Value>,
+    pub buffer_types: Option<serde_yaml::Value>,
+    pub bind: Option<serde_yaml::Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Section {
+    Modes,
+    BufferTypes,
+}
+
+impl Section {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Modes => "modes",
+            Self::BufferTypes => "buffer-types",
+        }
+    }
+}
+
+/// Whether `section` has an entry at `path`.
+fn has(section: &Option<serde_yaml::Value>, path: &[&str]) -> bool {
+    section.as_ref().is_some_and(|section| {
+        path.iter()
+            .try_fold(section, |value, name| value.get(name))
+            .is_some()
+    })
 }
 
 pub(super) fn buffer_type(scope: BindingScope) -> &'static str {
@@ -112,6 +147,59 @@ impl Tables {
             mode == Mode::List
                 || (scope.is_merge_review() && self.mode_for(mode, scope) == Some(id))
         })
+    }
+
+    /// The mode a failure belongs to: the one whose `after-each` failed, or the
+    /// one the key was pressed in.
+    pub fn mistaken_mode(&self, failure: &super::flow::Failure) -> ModeId {
+        failure
+            .in_hook()
+            .then(|| self.graph.after_each_source(failure.start))
+            .flatten()
+            .unwrap_or(failure.start)
+    }
+
+    /// The person's modes or buffer types that make the key fail. None if the
+    /// failure does not come from them.
+    pub fn person_sections(&self, failure: &super::flow::Failure) -> Vec<(Section, String)> {
+        let Some(person) = &self.person else {
+            return Vec::new();
+        };
+        let name = |id| self.graph.get(id).expect("same graph").name();
+        let declares = |id, properties: &[&str]| {
+            properties
+                .iter()
+                .any(|property| has(&person.modes, &[name(id), property]))
+        };
+        let mode = self.mistaken_mode(failure);
+        if (failure.in_hook() && declares(mode, &["after-each"]))
+            || (failure.too_large && has(&person.modes, &[name(mode)]))
+        {
+            return vec![(Section::Modes, name(mode).into())];
+        }
+        let modes = self
+            .graph
+            .chain(failure.start)
+            .filter(|&id| declares(id, &["inherits", "use-bindings"]))
+            .map(|id| (Section::Modes, name(id).to_owned()))
+            .collect::<Vec<_>>();
+        if modes.is_empty() && has(&person.buffer_types, &[&failure.kind]) {
+            return vec![(Section::BufferTypes, failure.kind.clone())];
+        }
+        modes
+    }
+
+    /// Whether `binding` comes from a preset and fails because of what the
+    /// person's modes or buffer types make of it. The key is fine in the
+    /// preset's own modes, so it is not the one to drop.
+    pub fn fails_by_modes(&self, binding: &Binding, failure: &super::flow::Failure) -> bool {
+        let Some(person) = &self.person else {
+            return false;
+        };
+        let own = binding.source_paths.iter().any(
+            |path| matches!(path.as_slice(), [_, mode, key] if has(&person.bind, &[mode, key])),
+        );
+        !own && !self.person_sections(failure).is_empty()
     }
 
     pub fn mode_for(&self, mode: Mode, scope: BindingScope) -> Option<ModeId> {
@@ -351,6 +439,7 @@ pub(super) fn configure_graph(
         buffer_types: starts,
         removed: tables.removed.clone(),
         plugin_modes: tables.plugin_modes.clone(),
+        person: tables.person.clone(),
     }));
     let tables = candidate.overrides.1.as_ref().unwrap();
     for (id, mode) in tables.graph.modes() {
@@ -784,8 +873,11 @@ fn apply_candidate(
     }
     .into_iter()
     .filter(|failure| {
-        candidate.bindings[failure.binding].configured_actions
-            || failure.reason.contains("work bound")
+        // What remains is found again once `bind` is done, and the modes are
+        // rejected for it.
+        let binding = &candidate.bindings[failure.binding];
+        let tables = candidate.overrides.1.as_ref().expect("named graph");
+        !failure.too_large && binding.configured_actions && !tables.fails_by_modes(binding, failure)
     })
     .map(|failure| failure.violation(&candidate))
     .collect::<Vec<_>>();
@@ -1072,6 +1164,7 @@ mod tests {
             buffer_types: Default::default(),
             removed: Default::default(),
             plugin_modes: Default::default(),
+            person: None,
         };
         assert_eq!(tables.indices(&[binding], child), [0]);
     }

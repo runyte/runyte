@@ -1184,7 +1184,7 @@ impl App {
 
     /// Whether a confirmation is open that shows its own question. The status
     /// is that question then, and has no place on the message line.
-    fn confirmation_asks_for_itself(&self) -> bool {
+    pub(super) fn confirmation_asks_for_itself(&self) -> bool {
         self.plugins.provider_overwrite.is_some()
             || self.fs_confirmation.is_some()
             || self.directory_reload_confirmation.is_some()
@@ -1196,6 +1196,8 @@ impl App {
             || self.git_branch_deletion.is_some()
             || self.git_pull_rebase.is_some()
             || self.git_worktree_removal.is_some()
+            || self.directory_tree_delete.is_some()
+            || self.list_close.is_some()
     }
 
     pub(super) fn report_completed_action(
@@ -1273,6 +1275,12 @@ impl App {
         if feedback.id != action || feedback.is_error {
             return;
         }
+        feedback.is_error = true;
+        // Without the keys that asked, the text only tells how far it was.
+        if feedback.spelling.is_empty() {
+            feedback.text = message.to_owned();
+            return;
+        }
         let suffix = outcome_clause("failed", message);
         if feedback.text.ends_with(')') {
             feedback.text.pop();
@@ -1281,7 +1289,6 @@ impl App {
         } else {
             feedback.text.push_str(&suffix);
         }
-        feedback.is_error = true;
     }
 
     /// Shows how `action` went in its echo. A failure already there stays:
@@ -1331,18 +1338,38 @@ impl App {
     /// Puts the failure of `action` on the message line even when a later
     /// action has its echo there. A failure already shown stays.
     pub(super) fn show_failure_over_echo(&mut self, action: Option<u64>, message: &str) {
-        if let Some(id) = action
-            && !self
-                .action_feedback
-                .as_ref()
-                .is_some_and(|feedback| feedback.is_error)
+        let Some(id) = action else {
+            return;
+        };
+        let failure = ActionFeedback {
+            id,
+            spelling: String::new(),
+            text: message.to_owned(),
+            is_error: true,
+        };
+        if self.mode == Mode::Command {
+            self.reason_after_prompt = Some(failure.clone());
+        }
+        if !self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.is_error)
         {
-            self.action_feedback = Some(ActionFeedback {
-                id,
-                spelling: String::new(),
-                text: message.to_owned(),
-                is_error: true,
-            });
+            self.action_feedback = Some(failure);
+        }
+    }
+
+    /// Shows what a prompt kept covered, once a key has closed it. The key
+    /// may have left something newer there: a command that ran, or a question.
+    pub(super) fn show_reason_after_prompt(&mut self) {
+        if self.mode == Mode::Command {
+            return;
+        }
+        if let Some(reason) = self.reason_after_prompt.take()
+            && self.action_feedback.is_none()
+            && !self.confirmation_asks_for_itself()
+        {
+            self.action_feedback = Some(reason);
         }
     }
 

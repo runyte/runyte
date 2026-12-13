@@ -2230,6 +2230,8 @@ struct SessionActionMenu {
     actions: Vec<SessionAction>,
     selected: usize,
     force_armed: bool,
+    /// The last request sent from this menu. Its answer closes the menu.
+    request: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3349,6 +3351,9 @@ pub struct App {
     /// Presentation-only action echo for the last interactive command.
     /// Notifications never replace it; the next interaction does.
     action_feedback: Option<ActionFeedback>,
+    /// Why something did not open while a prompt covered the message line. It
+    /// is shown as the prompt closes, and never later.
+    reason_after_prompt: Option<ActionFeedback>,
     /// The last input was a repeat that would have accepted something, and the
     /// interaction line says so until the next one.
     refused_repeat: bool,
@@ -3463,6 +3468,13 @@ pub struct App {
     worktree_removal_generation: u64,
     #[cfg(windows)]
     native_worktree_removal_generation: u64,
+    /// The action that hears what becomes of the worktree removal in progress.
+    /// Its steps wait for the session service and for Git in turn.
+    #[cfg(any(unix, windows))]
+    worktree_removal_action: Option<u64>,
+    /// The latest request to change a session and the action that asked.
+    #[cfg(any(unix, windows))]
+    session_request: Option<(u64, u64)>,
     git_worktree_start: Option<String>,
     git_worktree_new_branch: Option<String>,
     git_worktree_upstream: Option<String>,
@@ -3502,9 +3514,9 @@ pub struct App {
         HashMap<crate::workspace::WorkspaceSelection, Result<SessionPreview, String>>,
     #[cfg(any(unix, windows))]
     workspace_pending_selection: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_forget: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_selector: Option<u64>,
     #[cfg(windows)]
     workspace_pending_clean: Option<u64>,
@@ -4219,6 +4231,7 @@ impl App {
             notifications: NotificationCenter::new(notification_limit),
             notifications_refresh_pending: false,
             action_feedback: None,
+            reason_after_prompt: None,
             refused_repeat: false,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
@@ -4289,6 +4302,10 @@ impl App {
             worktree_removal_generation: 0,
             #[cfg(windows)]
             native_worktree_removal_generation: 0,
+            #[cfg(any(unix, windows))]
+            worktree_removal_action: None,
+            #[cfg(any(unix, windows))]
+            session_request: None,
             git_worktree_start: None,
             git_worktree_new_branch: None,
             git_worktree_upstream: None,
@@ -4319,9 +4336,9 @@ impl App {
             workspace_previews: HashMap::new(),
             #[cfg(any(unix, windows))]
             workspace_pending_selection: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_forget: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_selector: None,
             #[cfg(windows)]
             workspace_pending_clean: None,
@@ -5810,7 +5827,7 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
-    use crate::keymap::configured::FlowCheck;
+    use crate::keymap::configured::{FlowCheck, has_mistake};
     let marker = match config.verified_keymaps.as_ref() {
         Some(store) if crate::keymap::configured::may_run_flow(config) => {
             crate::verified_keymaps::Store::key(config).map(|key| (store, key))
@@ -5845,7 +5862,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
             for error in normal
                 .errors
                 .iter()
-                .filter(|error| fast.errors.contains(error))
+                .filter(|error| has_mistake(&fast.errors, error))
             {
                 errors.push(error.clone());
             }
@@ -5853,13 +5870,13 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                 normal
                     .errors
                     .iter()
-                    .filter(|error| !fast.errors.contains(error))
+                    .filter(|error| !has_mistake(&fast.errors, error))
                     .map(|error| format!("fast_pane_keys=false: {error}")),
             );
             errors.extend(
                 fast.errors
                     .iter()
-                    .filter(|error| !normal.errors.contains(error))
+                    .filter(|error| !has_mistake(&normal.errors, error))
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }

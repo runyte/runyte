@@ -208,6 +208,9 @@ mod indentation;
 mod jump_word_viewport;
 mod language;
 mod late_answers;
+mod late_changes;
+#[cfg(unix)]
+mod late_sessions;
 mod line_endings;
 mod markdown_list_continuation;
 mod markdown_page_memory;
@@ -438,6 +441,7 @@ mod key_actions;
 mod keymap_compilation;
 mod program_undo;
 mod temporary_command;
+mod vim_preset_mistakes;
 
 mod pointer_scrolled_tabs;
 

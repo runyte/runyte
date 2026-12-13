@@ -94,8 +94,99 @@ impl App {
         self.session_navigation.health_unknown = true;
     }
 
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     pub fn apply_workspace_event(&mut self, event: WorkspaceEvent) {
+        let action = self.workspace_event_action(&event);
+        self.apply_late_answer(action, |app| app.apply_workspace_answer(event));
+    }
+
+    /// Numbers a request to change a session.
+    #[cfg(any(unix, windows))]
+    fn next_session_request(&mut self) -> u64 {
+        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
+        self.workspace_generation
+    }
+
+    /// Remembers who asked for a change that the session service has taken on.
+    /// Only the latest can still be on the message line, so a newer request
+    /// takes its place. An open action menu is the one that asked.
+    #[cfg(any(unix, windows))]
+    fn session_request_accepted(&mut self, generation: u64) {
+        self.session_request = self.active_action_id.map(|action| (generation, action));
+        if let Some(menu) = self.session_action_menu.as_mut() {
+            menu.request = Some(generation);
+        }
+    }
+
+    /// The action that is waiting for this answer of the session service.
+    #[cfg(unix)]
+    fn workspace_event_action(&self, event: &WorkspaceEvent) -> Option<u64> {
+        let removal = match event {
+            WorkspaceEvent::Inspected { .. } => true,
+            WorkspaceEvent::Stopped {
+                generation,
+                selector,
+                selection: None,
+                ..
+            } => self
+                .worktree_teardown
+                .as_ref()
+                .is_some_and(|teardown| teardown.awaits_stop(*generation, selector)),
+            WorkspaceEvent::Forgotten {
+                generation, path, ..
+            } => self
+                .worktree_teardown
+                .as_ref()
+                .is_some_and(|teardown| teardown.awaits_forget(*generation, path)),
+            _ => false,
+        };
+        if removal {
+            self.worktree_removal_action
+        } else {
+            self.session_change_action(event)
+        }
+    }
+
+    /// The action that is waiting for this answer of the session service.
+    #[cfg(windows)]
+    fn workspace_event_action(&self, event: &WorkspaceEvent) -> Option<u64> {
+        let removal = matches!(
+            event,
+            WorkspaceEvent::WorktreePrepared { .. }
+                | WorkspaceEvent::WorktreeInspected { .. }
+                | WorkspaceEvent::WorktreeFinalized { .. }
+        );
+        if removal {
+            self.worktree_removal_action
+        } else {
+            self.session_change_action(event)
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    fn session_change_action(&self, event: &WorkspaceEvent) -> Option<u64> {
+        let generation = match event {
+            WorkspaceEvent::Stopped { generation, .. }
+            | WorkspaceEvent::Renamed { generation, .. }
+            | WorkspaceEvent::Numbered { generation, .. }
+            | WorkspaceEvent::Forgotten { generation, .. } => *generation,
+            #[cfg(windows)]
+            WorkspaceEvent::Cleaned { generation, .. } => *generation,
+            WorkspaceEvent::Observed { .. } => {
+                return self
+                    .session_navigation
+                    .pending_cycle
+                    .and(self.session_navigation.cycle_action);
+            }
+            _ => return None,
+        };
+        self.session_request
+            .filter(|(request, _)| *request == generation)
+            .map(|(_, action)| action)
+    }
+
+    #[cfg(windows)]
+    fn apply_workspace_answer(&mut self, event: WorkspaceEvent) {
         match event {
             WorkspaceEvent::Refreshed { generation, result }
                 if generation == self.workspace_generation =>
@@ -184,14 +275,13 @@ impl App {
                 selection,
                 result,
             } => {
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &selector, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(()) => {
-                        self.status(format!("stopped session for {}", selector.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("stopped session for {}", selector.display()));
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -203,14 +293,13 @@ impl App {
                 name,
                 result,
             } => {
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &path, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(()) => {
-                        self.status(format!("renamed session for {} to {name}", path.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("renamed session for {} to {name}", path.display()));
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -222,10 +311,9 @@ impl App {
                 number,
                 result,
             } => {
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &path, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(displaced) => {
                         let subject = match number {
@@ -234,6 +322,7 @@ impl App {
                             }
                             None => format!("session for {} has no number", path.display()),
                         };
+                        self.request_workspace_refresh();
                         match displaced {
                             Some(displaced) => self.status(format!(
                                 "{subject}; {} took the number it gave up",
@@ -241,7 +330,6 @@ impl App {
                             )),
                             None => self.status(subject),
                         }
-                        self.request_workspace_refresh();
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -250,19 +338,14 @@ impl App {
                 generation,
                 path,
                 result,
-            } if self
-                .workspace_pending_forget
-                .as_ref()
-                .is_some_and(|(pending, selection)| {
-                    *pending == generation && selection.project_root() == path
-                }) =>
-            {
-                self.workspace_pending_forget = None;
-                self.session_action_menu = None;
+            } => {
+                if !self.takes_forget_answer(generation, &path, &result) {
+                    return;
+                }
                 match result {
                     Ok(true) => {
-                        self.status(format!("forgot session record for {}", path.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("forgot session record for {}", path.display()));
                     }
                     Ok(false) => self.status(format!(
                         "session for {} was not in the recent list",
@@ -271,14 +354,18 @@ impl App {
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
             }
-            WorkspaceEvent::Cleaned { generation, result }
-                if self.workspace_pending_clean == Some(generation) =>
-            {
-                self.workspace_pending_clean = None;
+            WorkspaceEvent::Cleaned { generation, result } => {
+                let awaited = self
+                    .workspace_pending_clean
+                    .take_if(|pending| *pending == generation)
+                    .is_some();
+                if !self.receive_session_answer(generation, None, awaited, &result) {
+                    return;
+                }
                 match result {
                     Ok(count) => {
-                        self.status(format!("cleaned {count} stopped session records"));
                         self.request_workspace_refresh();
+                        self.status(format!("cleaned {count} stopped session records"));
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -405,8 +492,7 @@ impl App {
             self.status("this session is already stopped");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -415,6 +501,7 @@ impl App {
             .and_then(|service| service.try_stop_selected(generation, selection.clone(), force));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status(if force {
                     "force-stopping session…"
@@ -440,8 +527,7 @@ impl App {
             self.status("this session is already stopped");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -450,6 +536,7 @@ impl App {
             .and_then(|service| service.try_number_selected(generation, selection.clone(), number));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status("numbering session…");
             }
@@ -467,8 +554,7 @@ impl App {
             self.status("stop this session before forgetting it");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -477,6 +563,7 @@ impl App {
             .and_then(|service| service.try_forget_selected(generation, selection.clone()));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_forget = Some((generation, selection));
                 self.status("forgetting session record…");
             }
@@ -495,8 +582,7 @@ impl App {
             self.action_failed("selected session changed; choose it again");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -505,6 +591,7 @@ impl App {
             .and_then(|service| service.try_rename_selected(generation, selection.clone(), &name));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status("renaming session…");
             }
@@ -514,8 +601,7 @@ impl App {
 
     #[cfg(windows)]
     pub(super) fn stop_session_selector(&mut self, selector: PathBuf) {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -531,6 +617,7 @@ impl App {
             });
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = None;
                 self.workspace_pending_selector = Some(generation);
                 self.status("stopping session…");
@@ -552,8 +639,7 @@ impl App {
             });
             return;
         };
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -562,6 +648,7 @@ impl App {
             .and_then(|service| service.try_stop_publication(generation, current.clone(), false));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selector = None;
                 self.workspace_pending_selection = Some((generation, current));
                 self.status("stopping session…");
@@ -572,8 +659,7 @@ impl App {
 
     #[cfg(windows)]
     pub(super) fn rename_session_selector(&mut self, selector: PathBuf, name: String) {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -589,6 +675,7 @@ impl App {
             });
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = None;
                 self.workspace_pending_selector = Some(generation);
                 self.status("renaming session…");
@@ -599,8 +686,7 @@ impl App {
 
     #[cfg(windows)]
     pub(super) fn clean_session_history(&mut self) {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let result = self
             .ports
             .workspace_service
@@ -609,6 +695,7 @@ impl App {
             .and_then(|service| service.try_clean(generation));
         match result {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_clean = Some(generation);
                 self.status("cleaning verified stopped session history…");
             }
@@ -689,36 +776,80 @@ impl App {
         true
     }
 
+    /// Whether this answer about a session is still waited for.
     #[cfg(any(unix, windows))]
-    fn matches_workspace_completion(
+    fn takes_session_answer<T>(
         &mut self,
         generation: u64,
+        path: &std::path::Path,
         selection: Option<&WorkspaceSelection>,
+        result: &Result<T, String>,
     ) -> bool {
-        match selection {
-            Some(selection) => {
-                if self.workspace_pending_selection.as_ref()
-                    == Some(&(generation, selection.clone()))
-                {
-                    self.workspace_pending_selection = None;
-                    true
-                } else {
-                    false
-                }
-            }
+        let awaited = match selection {
+            Some(selection) => self
+                .workspace_pending_selection
+                .take_if(|(pending, target)| *pending == generation && target == selection)
+                .is_some(),
             None => {
-                #[cfg(windows)]
-                if self.workspace_pending_selector == Some(generation) {
-                    self.workspace_pending_selector = None;
-                    return true;
-                }
-                generation == self.workspace_generation
+                self.workspace_pending_selector
+                    .take_if(|pending| *pending == generation)
+                    .is_some()
+                    || generation == self.workspace_generation
+            }
+        };
+        self.receive_session_answer(generation, Some(path), awaited, result)
+    }
+
+    /// Whether this answer about a session record is still waited for.
+    #[cfg(any(unix, windows))]
+    fn takes_forget_answer(
+        &mut self,
+        generation: u64,
+        path: &std::path::Path,
+        result: &Result<bool, String>,
+    ) -> bool {
+        let awaited = self
+            .workspace_pending_forget
+            .take_if(|(pending, target)| *pending == generation && target.project_root() == path)
+            .is_some();
+        self.receive_session_answer(generation, Some(path), awaited, result)
+    }
+
+    /// Closes the action menu that asked, and no other. A newer request may
+    /// have taken the place of this one. Its failure is still worth knowing,
+    /// so it goes to the notifications, with the session it is about. After a
+    /// success an open list is read again soon.
+    #[cfg(any(unix, windows))]
+    fn receive_session_answer<T>(
+        &mut self,
+        generation: u64,
+        session: Option<&std::path::Path>,
+        awaited: bool,
+        result: &Result<T, String>,
+    ) -> bool {
+        self.session_action_menu
+            .take_if(|menu| menu.request == Some(generation));
+        match result {
+            _ if awaited => {}
+            Ok(_) => self.next_workspace_status_poll = std::time::Instant::now(),
+            Err(error) => {
+                let message = match session {
+                    Some(session) => format!("session for {}: {error}", session.display()),
+                    None => error.clone(),
+                };
+                self.push_notification(crate::notification::NotificationDraft::new(
+                    crate::notification::NotificationSeverity::Error,
+                    "Host",
+                    "Host operation failed",
+                    message,
+                ));
             }
         }
+        awaited
     }
 
     #[cfg(unix)]
-    pub fn apply_workspace_event(&mut self, event: WorkspaceEvent) {
+    fn apply_workspace_answer(&mut self, event: WorkspaceEvent) {
         match event {
             WorkspaceEvent::DirectoryWorktrees { generation, result } => {
                 if generation == self.session_navigation.generation
@@ -746,6 +877,7 @@ impl App {
                 match result {
                     Ok(mut rows) => {
                         self.session_navigation.health_unknown = false;
+                        let none_running = !rows.iter().any(|row| row.running);
                         for row in &mut rows {
                             row.git = self
                                 .workspace_rows
@@ -769,7 +901,9 @@ impl App {
                                 row.running && (cfg!(unix) || row.publication_key.is_some())
                             }) {
                                 self.cycle_persistent_session(next);
-                            } else if cfg!(windows) {
+                            } else if none_running {
+                                // An open list keeps its own rows, so they
+                                // cannot tell that nothing is running.
                                 self.action_failed("no running sessions are available");
                             }
                         }
@@ -889,7 +1023,6 @@ impl App {
                 if self.worktree_teardown.as_ref().is_some_and(|teardown| {
                     selection.is_none() && teardown.awaits_stop(generation, &selector)
                 }) {
-                    self.session_action_menu = None;
                     match result {
                         Ok(()) => {
                             self.advance_worktree_teardown(super::WorktreeTeardownStage::Removing);
@@ -908,14 +1041,13 @@ impl App {
                     }
                     return;
                 }
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &selector, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(()) => {
-                        self.status(format!("stopped session for {}", selector.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("stopped session for {}", selector.display()));
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -936,7 +1068,6 @@ impl App {
                     .as_ref()
                     .is_some_and(|teardown| teardown.awaits_forget(generation, &path))
                 {
-                    self.session_action_menu = None;
                     // Queue the projection refresh before producing the
                     // compound action's final answer. Refresh submission has
                     // its own progress message; doing it afterwards would
@@ -954,14 +1085,13 @@ impl App {
                     }
                     return;
                 }
-                if generation != self.workspace_generation {
+                if !self.takes_forget_answer(generation, &path, &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(true) => {
-                        self.status(format!("forgot session record for {}", path.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("forgot session record for {}", path.display()));
                     }
                     // The row is listed by something other than history, so
                     // nothing was removed and a refresh would still show it.
@@ -979,14 +1109,13 @@ impl App {
                 name,
                 result,
             } => {
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &path, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(()) => {
-                        self.status(format!("renamed session for {} to {name}", path.display()));
                         self.request_workspace_refresh();
+                        self.status(format!("renamed session for {} to {name}", path.display()));
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -998,10 +1127,9 @@ impl App {
                 number,
                 result,
             } => {
-                if !self.matches_workspace_completion(generation, selection.as_ref()) {
+                if !self.takes_session_answer(generation, &path, selection.as_ref(), &result) {
                     return;
                 }
-                self.session_action_menu = None;
                 match result {
                     Ok(displaced) => {
                         // Numbering this workspace can change the one the
@@ -1015,6 +1143,7 @@ impl App {
                             }
                             None => format!("session for {} has no number", path.display()),
                         };
+                        self.request_workspace_refresh();
                         match displaced {
                             Some(displaced) => self.status(format!(
                                 "{subject}; {} took the number it gave up",
@@ -1022,7 +1151,6 @@ impl App {
                             )),
                             None => self.status(subject),
                         }
-                        self.request_workspace_refresh();
                     }
                     Err(error) => self.error_from("Host", "Host operation failed", error),
                 }
@@ -1476,7 +1604,11 @@ impl App {
             self.action_failed("stopping sessions needs mux mode");
             return;
         }
-        let _ = self.request_session_stop(selector, false);
+        if let Some(generation) = self.request_session_stop(selector, false) {
+            self.session_request_accepted(generation);
+            self.workspace_pending_selection = None;
+            self.workspace_pending_selector = Some(generation);
+        }
     }
 
     #[cfg(unix)]
@@ -1493,8 +1625,7 @@ impl App {
             self.status("this session is already stopped");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return;
@@ -1506,6 +1637,7 @@ impl App {
             force,
         ) {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status(if force {
                     "force-stopping session and its protected live state…"
@@ -1526,15 +1658,13 @@ impl App {
     /// halfway, for a reason that has nothing to do with the action.
     #[cfg(unix)]
     pub(super) fn request_session_stop(&mut self, selector: PathBuf, force: bool) -> Option<u64> {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return None;
         };
         match service.try_stop(generation, selector, self.working_directory.clone(), force) {
             Ok(()) => {
-                self.workspace_pending_selection = None;
                 self.status(if force {
                     "force-stopping session and its protected live state…"
                 } else {
@@ -1549,18 +1679,26 @@ impl App {
         }
     }
 
+    /// Forgets the session that the picker's action menu is about.
+    #[cfg(unix)]
+    pub(super) fn forget_selected_session(&mut self, selection: WorkspaceSelection) {
+        let path = selection.project_root().to_path_buf();
+        if let Some(generation) = self.forget_workspace(path) {
+            self.session_request_accepted(generation);
+            self.workspace_pending_forget = Some((generation, selection));
+        }
+    }
+
     /// Drops a stopped session from the visited history behind the picker.
     #[cfg(unix)]
     pub(super) fn forget_workspace(&mut self, path: PathBuf) -> Option<u64> {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return None;
         };
         match service.try_forget(generation, path) {
             Ok(()) => {
-                self.workspace_pending_selection = None;
                 self.status("forgetting session record…");
                 Some(generation)
             }
@@ -1573,15 +1711,16 @@ impl App {
 
     #[cfg(unix)]
     pub(super) fn rename_session(&mut self, path: PathBuf, name: String) {
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return;
         };
         match service.try_rename(generation, path, self.working_directory.clone(), name) {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = None;
+                self.workspace_pending_selector = Some(generation);
                 self.status("renaming session…");
             }
             Err(error) => self.error_from("Host", "Host operation failed", error),
@@ -1599,8 +1738,7 @@ impl App {
             self.action_failed("selected session changed; choose it again");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return;
@@ -1612,6 +1750,7 @@ impl App {
             name,
         ) {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status("renaming session…");
             }
@@ -1633,8 +1772,7 @@ impl App {
             self.status("this session is already stopped");
             return;
         }
-        self.workspace_generation = self.workspace_generation.wrapping_add(1).max(1);
-        let generation = self.workspace_generation;
+        let generation = self.next_session_request();
         let Some(service) = self.ports.workspace_service.as_ref() else {
             self.action_failed("session service is unavailable");
             return;
@@ -1646,6 +1784,7 @@ impl App {
             number,
         ) {
             Ok(()) => {
+                self.session_request_accepted(generation);
                 self.workspace_pending_selection = Some((generation, selection));
                 self.status("numbering session…");
             }
@@ -1741,6 +1880,8 @@ pub(super) struct SessionNavigationState {
     health_unknown: bool,
     directory: Option<SessionDirectoryChooser>,
     pub(super) pending_cycle: Option<bool>,
+    /// The action that asked for the pending cycle.
+    cycle_action: Option<u64>,
     pub(super) generation: u64,
     worktrees: Vec<PathBuf>,
     inventory: Option<SessionInventory>,
@@ -2178,6 +2319,7 @@ impl App {
                     return;
                 }
                 self.session_navigation.pending_cycle = Some(next);
+                self.session_navigation.cycle_action = self.active_action_id;
                 self.session_navigation.next_observation = None;
                 self.observe_session_strip();
                 return;

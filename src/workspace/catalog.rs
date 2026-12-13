@@ -134,6 +134,15 @@ struct WorkspacePreviewRequest {
 }
 
 impl WorkspaceServiceHandle {
+    /// A handle whose requests are kept and never answered, as long as the
+    /// second value lives.
+    #[cfg(test)]
+    pub(crate) fn idle_for_test() -> (Self, impl Sized) {
+        let (requests, received) = mpsc::channel(16);
+        let (previews, watched) = watch::channel(None);
+        (Self { requests, previews }, (received, watched))
+    }
+
     pub fn try_directory_worktrees(
         &self,
         generation: u64,

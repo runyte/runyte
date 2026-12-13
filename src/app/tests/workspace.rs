@@ -2814,15 +2814,15 @@ fn workspace_actions_match_the_selected_session_state() {
         ]
     );
 
-    // No session service is attached in an isolated project, so the
-    // request cannot be served; what matters here is that Forget asks to
-    // forget rather than to stop, and that the picker stays open.
+    // Forget asks to forget rather than to stop, and the picker stays open.
+    let (service, _requests) = WorkspaceServiceHandle::idle_for_test();
+    app.attach_workspace_service(service);
     app.session_action_menu.as_mut().unwrap().selected = 2;
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.take_workspace_switch().is_none());
     assert!(app.list.is_some());
+    assert_eq!(app.workspace_generation, 10);
 
-    app.workspace_generation = 10;
     app.apply_workspace_event(WorkspaceEvent::Forgotten {
         generation: 10,
         path: stopped.clone(),
@@ -3101,6 +3101,7 @@ fn workspace_lifecycle_events_keep_generation_gates_and_distinct_failures() {
     });
     assert_eq!((app.status.clone(), app.status_error), status_before_stale);
 
+    let forgotten = crate::workspace::WorkspaceSelection::project_only(path.clone());
     for (event, expected) in [
         (
             WorkspaceEvent::Stopped {
@@ -3140,11 +3141,13 @@ fn workspace_lifecycle_events_keep_generation_gates_and_distinct_failures() {
             "number refused",
         ),
     ] {
+        app.workspace_pending_forget = Some((7, forgotten.clone()));
         app.apply_workspace_event(event);
         assert!(app.status_error, "{}", app.status);
         assert_eq!(app.status, expected);
     }
 
+    app.workspace_pending_forget = Some((7, forgotten));
     app.apply_workspace_event(WorkspaceEvent::Forgotten {
         generation: 7,
         path: path.clone(),
@@ -4223,7 +4226,7 @@ fn session_strip_host_rejects_clicks_from_frames_with_replaced_identities() {
 }
 
 #[cfg(unix)]
-fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
+pub(super) fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
     WorkspaceRow {
         publication_key: None,
         unread_terminals: None,
@@ -4254,7 +4257,10 @@ fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> Works
 /// A session manager over one running and one stopped session, in a project
 /// that is not a Git repository.
 #[cfg(unix)]
-fn session_manager_with_running_and_stopped_rows(name: &str, persistent: bool) -> (App, PathBuf) {
+pub(super) fn session_manager_with_running_and_stopped_rows(
+    name: &str,
+    persistent: bool,
+) -> (App, PathBuf) {
     let root = temporary(name);
     let current = root.join("current");
     let stopped = root.join("stopped");
