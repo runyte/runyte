@@ -29,8 +29,8 @@ fn other_value(setting: SettingId, current: &SettingValue, config: &Config) -> S
         (SettingType::KeyPreset, SettingValue::KeyPreset(value)) => SettingValue::KeyPreset(
             KeyPreset::ALL
                 .iter()
-                .copied()
-                .find(|candidate| candidate != value)
+                .find(|candidate| *candidate != value)
+                .cloned()
                 .expect("a second key preset"),
         ),
         (SettingType::SessionStrip, SettingValue::SessionStrip(value)) => {

@@ -433,9 +433,14 @@ impl App {
                         discovery::display::binding_availability(binding.availability)
                     ));
                     // The keys section that supplies the binding.
-                    let keys = if binding.from_preset {
-                        crate::keymap::presets::overlay(&self.config)
-                            .and_then(|preset| preset.get("keys"))
+                    let preset_file = binding
+                        .from_preset_file
+                        .then(|| crate::keymap::presets::file(&self.config))
+                        .flatten();
+                    let keys = if let Some(file) = preset_file {
+                        file.document.get("keys")
+                    } else if binding.from_preset {
+                        crate::keymap::presets::vim_keys()
                     } else {
                         self.config.keys.as_ref()
                     };
@@ -445,14 +450,16 @@ impl App {
                         text.push_str("Source: built-in keymap\n");
                     } else {
                         for path in &binding.source_paths {
-                            if binding.from_preset {
+                            if binding.from_preset && preset_file.is_none() {
                                 text.push_str(&format!(
                                     "Source: Vim-style preset (keys.{})\n",
                                     path.join(".")
                                 ));
                                 continue;
                             }
-                            match self.config.key_sources.location(path) {
+                            let sources = preset_file
+                                .map_or(&self.config.key_sources, |file| &file.key_sources);
+                            match sources.location(path) {
                                 Some(location) => text.push_str(&format!(
                                     "Source: {}{} (keys.{})\n",
                                     location.file.display(),

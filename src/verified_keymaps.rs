@@ -57,7 +57,13 @@ fn configured_key(config: &crate::config::Config, build: &str, target: &str) -> 
     if build.is_empty() {
         return None;
     }
-    Some(key_for(&config.to_yaml().ok()?, build, target))
+    let mut identity = config.to_yaml().ok()?;
+    // The configuration only names a preset of the person's own.
+    if let Some(preset) = &config.preset_file {
+        identity.push_str("\0preset\0");
+        identity.push_str(&preset.source);
+    }
+    Some(key_for(&identity, build, target))
 }
 
 fn key_for(yaml: &str, build: &str, target: &str) -> String {

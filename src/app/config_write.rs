@@ -61,11 +61,17 @@ impl App {
             Ok(written) => {
                 let beside = written.len().saturating_sub(1);
                 self.status(format!(
-                    "wrote configuration to {} and {beside} file{} beside it in {} and {}",
+                    "wrote configuration to {} and {beside} file{} beside it in {}",
                     target.display(),
                     if beside == 1 { "" } else { "s" },
-                    crate::config::THEMES_DIRECTORY,
-                    crate::config::KEYBINDS_DIRECTORY,
+                    if written.iter().any(|path| path
+                        .parent()
+                        .is_some_and(|parent| parent.ends_with(crate::config::PRESETS_DIRECTORY)))
+                    {
+                        "themes.d, keybinds.d and presets.d"
+                    } else {
+                        "themes.d and keybinds.d"
+                    },
                 ))
             }
             Err(SettingError::AlreadyExists(path)) => self.action_warning(

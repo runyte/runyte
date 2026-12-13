@@ -148,7 +148,8 @@ impl FlowCheck {
 pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
     // The Vim-style preset brings its own modes, so it always runs flow
     // analysis and may record a verified marker.
-    super::presets::layers_modes(config)
+    super::presets::base(config) == super::presets::Base::Vim
+        || super::presets::file(config).is_some()
         || config.modes.is_some()
         || config.buffer_types.is_some()
         || config
@@ -197,13 +198,94 @@ fn compile_bindings(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let mut result = compile_layers(config, super::presets::overlay(config), built_in, flow);
+    let mut result = compile_selected(config, built_in, flow);
     let keymap = Arc::make_mut(&mut result.keymap);
     // Released first: it shares the mode tables, which the shorthand would
     // otherwise copy rather than change in place.
     keymap.analysed = None;
     keymap.apply_motion_shorthand(config.editor.selecting_motions);
     result
+}
+
+/// Compiles the person's sections over the preset they select.
+fn compile_selected(
+    config: &crate::config::Config,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> CompiledKeymap {
+    let mut errors = super::presets::selection_errors(config);
+    if !errors.is_empty() {
+        flow.rejected();
+    }
+    let base = super::presets::base(config).overlay();
+    let mut compiled = match super::presets::file(config) {
+        Some(file) => {
+            let (overlay, own) = compile_preset(config, file, base, built_in, flow);
+            let person = super::presets::without_preset(config);
+            let mut compiled = compile_layers(&person, Some(overlay), built_in, flow).compiled;
+            // What is wrong outside `bind` is still in what the person's keys
+            // go over, and was reported with the name of the file. The file's
+            // wrong keys are gone, so the same error there is the person's.
+            compiled
+                .errors
+                .retain(|error| error.starts_with("bind.") || !own.contains(error));
+            errors.extend(
+                own.into_iter()
+                    .map(|error| format!("{}: {error}", file.path())),
+            );
+            compiled
+        }
+        // The name of a preset that cannot be used was reported already.
+        None if super::presets::is_unknown(config) => {
+            let person = super::presets::without_preset(config);
+            compile_layers(&person, None, built_in, flow).compiled
+        }
+        // The embedded graph and its programs are validated as a fixture. An
+        // unchanged graph needs only the authored-rule validation in compile().
+        None if base.is_none() && !may_run_flow(config) => {
+            let empty = Value::Mapping(Mapping::new());
+            compile_checked(config.keys.as_ref().unwrap_or(&empty), built_in, flow)
+        }
+        None => compile_layers(config, base, built_in, flow).compiled,
+    };
+    errors.append(&mut compiled.errors);
+    compiled.errors = errors;
+    compiled
+}
+
+/// How an error starts that leaves out all of `keys`.
+const WHOLE_SECTION: &str = "keys section rejected: ";
+
+/// Compiles a preset file over the preset it builds on, as if it were the
+/// whole configuration, so its mistakes leave out no more than a person's own
+/// would. Returns what is left of it, to go under the person's keys, and what
+/// was wrong with it.
+fn compile_preset(
+    config: &crate::config::Config,
+    file: &crate::config::PresetFile,
+    base: Option<super::presets::Overlay>,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> (super::presets::Overlay, Vec<String>) {
+    let alone = super::presets::alone(config, file);
+    let mut settled = compile_layers(&alone, base, built_in, flow);
+    // A mistake in the section as a whole left nothing of it in the keymap.
+    // Under the person's keys it would take those with it.
+    if settled
+        .compiled
+        .errors
+        .iter()
+        .any(|error| error.starts_with(WHOLE_SECTION))
+    {
+        settled.candidate.person.keys = None;
+    }
+    let overlay = super::presets::combined(
+        &file.name,
+        settled.candidate.overlay.as_ref(),
+        &settled.candidate.person,
+        &settled.compiled.keymap,
+    );
+    (overlay, settled.compiled.errors)
 }
 
 pub(crate) fn motion_shorthand_diagnostic(
@@ -245,7 +327,7 @@ struct Candidate {
     person: crate::config::Config,
     /// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
     /// preset. `None` is the Runyte preset itself.
-    overlay: Option<&'static Value>,
+    overlay: Option<super::presets::Overlay>,
     /// Single modes or buffer types were left out already.
     narrowed: bool,
 }
@@ -267,10 +349,10 @@ struct Rejection {
     errors: Vec<String>,
 }
 
-/// A keymap that can be used, and the preset it was built on.
+/// A keymap that can be used, and what it was compiled from.
 struct Settled {
     compiled: CompiledKeymap,
-    preset: &'static str,
+    candidate: Candidate,
 }
 
 /// Compiles the person's sections over the preset they select. A mistake that
@@ -279,16 +361,10 @@ struct Settled {
 /// replaces another one only when that cannot be used even on its own.
 fn compile_layers(
     config: &crate::config::Config,
-    overlay: Option<&'static Value>,
+    overlay: Option<super::presets::Overlay>,
     built_in: &Keymap,
     flow: &mut FlowCheck,
-) -> CompiledKeymap {
-    // The embedded graph and its programs are validated as a fixture. An
-    // unchanged graph needs only the authored-rule validation in compile().
-    if !may_run_flow(config) {
-        let empty = Value::Mapping(Mapping::new());
-        return compile_checked(config.keys.as_ref().unwrap_or(&empty), built_in, flow);
-    }
+) -> Settled {
     let mut config = config.clone();
     let mut errors = remove_unnamed_tables(&mut config);
     let candidate = Candidate {
@@ -296,9 +372,9 @@ fn compile_layers(
         overlay,
         narrowed: false,
     };
-    let mut compiled = settle(candidate, &config, built_in, flow).compiled;
-    compiled.errors.append(&mut errors);
-    compiled
+    let mut settled = settle(candidate, &config, built_in, flow);
+    settled.compiled.errors.append(&mut errors);
+    settled
 }
 
 /// Removes the `bind` tables whose names no mode can have, and reports them.
@@ -351,14 +427,14 @@ fn settle(
                     flow.rejected();
                     let reason =
                         "the text buffer type's Normal-role mode has no open-command-palette";
-                    return fallback.after(left_out, vec![reason.into()], compiled.errors);
+                    return fallback.after(&left_out, vec![reason.into()], compiled.errors);
                 }
             }
             let failures = flow.reusing(&compiled.keymap, built_in);
             if failures.is_empty() {
                 return Settled {
                     compiled,
-                    preset: candidate.preset(),
+                    candidate,
                 };
             }
             // Without the modes, the keys rejected for a mode's `after-each`
@@ -389,11 +465,11 @@ fn settle(
                 keymap: Arc::new(built_in.clone()),
                 errors: rejection.reasons,
             },
-            preset: candidate.preset(),
+            candidate,
         };
     }
     let (next, left_out) = candidate.without(rejection.blame, config);
-    settle(next, config, built_in, flow).after(left_out, rejection.reasons, rejection.errors)
+    settle(next, config, built_in, flow).after(&left_out, rejection.reasons, rejection.errors)
 }
 
 /// The binding tables a text buffer's Normal mode reads, in order.
@@ -415,10 +491,10 @@ impl Settled {
     /// Reports the candidate this one replaces: first what was left out and
     /// which preset is in use, then the errors of both.
     fn after(mut self, left_out: &str, reasons: Vec<String>, errors: Vec<String>) -> Self {
-        let used = if self.compiled.keymap.defaults_disabled {
+        let used = if self.compiled.keymap.defaults_disabled && self.candidate.overlay.is_none() {
             "the rest of your keys kept".to_owned()
         } else {
-            format!("{} preset restored", self.preset)
+            format!("{} preset restored", self.candidate.preset())
         };
         let mut first = reasons
             .into_iter()
@@ -440,12 +516,11 @@ impl Settled {
 }
 
 impl Candidate {
-    fn preset(&self) -> &'static str {
-        if self.overlay.is_some() {
-            "Vim"
-        } else {
-            "Runyte"
-        }
+    /// The preset it is built on, as messages name it.
+    fn preset(&self) -> &str {
+        self.overlay
+            .as_ref()
+            .map_or("Runyte", |overlay| &overlay.name)
     }
 
     fn has_modes(&self) -> bool {
@@ -462,7 +537,7 @@ impl Candidate {
         flow: &mut FlowCheck,
     ) -> Result<CompiledKeymap, Rejection> {
         let person = &self.person;
-        let config = super::presets::layer(person, self.overlay);
+        let config = super::presets::layer(person, self.overlay.as_ref());
         let empty = Value::Mapping(Mapping::new());
         let section = config.keys.as_ref().unwrap_or(&empty);
         let graph = |bind| {
@@ -496,18 +571,29 @@ impl Candidate {
                     .as_ref()
                     .and_then(|keys| keys.get("bind"))
                     .cloned(),
-                preset_bind: self.overlay.and_then(super::presets::overlay_bind),
+                preset: self.overlay.clone(),
             }));
         }
         let compiled = compile_checked(section, &base, flow);
-        if self.overlay.is_some()
-            && !compiled
+        if let Some(overlay) = &self.overlay {
+            let starts = |prefix| {
+                compiled
+                    .errors
+                    .iter()
+                    .any(|error| error.starts_with(prefix))
+            };
+            let binds_none = !compiled
                 .keymap
                 .bindings()
                 .iter()
-                .any(|binding| binding.configured_actions)
-        {
-            return Err(lost_preset(compiled.errors));
+                .any(|binding| binding.configured_actions);
+            // A preset from a file may bind no keys, or so few that the person
+            // removed them all, so there it takes an error as well.
+            if starts(WHOLE_SECTION)
+                || (binds_none && (overlay.file_keys.is_none() || starts("bind rejected: ")))
+            {
+                return Err(lost_preset(compiled.errors));
+            }
         }
         Ok(compiled)
     }
@@ -600,7 +686,7 @@ impl Candidate {
         lines.extend(dependents);
         let next = Self {
             person,
-            overlay: self.overlay,
+            overlay: self.overlay.clone(),
             narrowed: true,
         };
         Some((next, lines))
@@ -611,8 +697,8 @@ impl Candidate {
         built_in
             .mode_graph()
             .is_some_and(|graph| graph.id(mode).is_some())
-            || self.overlay.is_some_and(|overlay| {
-                [overlay.get("modes"), super::presets::overlay_bind(overlay)]
+            || self.overlay.as_ref().is_some_and(|overlay| {
+                [overlay.document.get("modes"), overlay.bind()]
                     .into_iter()
                     .flatten()
                     .any(|section| section.get(mode).is_some())
@@ -622,30 +708,30 @@ impl Candidate {
     /// The candidate to try next, and what it leaves out: the blamed section,
     /// or the first after it that is there. Once a layered preset fails
     /// without any of them, all of them apply to the Runyte preset instead.
-    fn without(&self, blame: Blame, config: &crate::config::Config) -> (Self, &'static str) {
+    fn without(&self, blame: Blame, config: &crate::config::Config) -> (Self, String) {
         let mut next = Self {
             person: self.person.clone(),
-            overlay: self.overlay,
+            overlay: self.overlay.clone(),
             narrowed: self.narrowed,
         };
         if blame == Blame::Modes && self.has_modes() {
             next.person.modes = None;
             next.person.buffer_types = None;
-            return (next, "mode graph");
+            return (next, "mode graph".into());
         }
         if blame != Blame::Keys
             && let Some(Value::Mapping(keys)) = &mut next.person.keys
             && keys.remove("bind").is_some()
         {
-            return (next, "keys.bind");
+            return (next, "keys.bind".into());
         }
         if next.person.keys.take().is_some() {
-            return (next, "keys section");
+            return (next, "keys section".into());
         }
         next.person = config.clone();
         next.overlay = None;
         next.narrowed = false;
-        (next, "Vim preset")
+        (next, format!("{} preset", self.preset()))
     }
 }
 
@@ -653,7 +739,7 @@ impl Candidate {
 /// modes it starts in without any. Its own error says which section did it.
 fn lost_preset(mut errors: Vec<String>) -> Rejection {
     let cause = errors.iter().enumerate().find_map(|(index, error)| {
-        if let Some(reason) = error.strip_prefix("keys section rejected: ") {
+        if let Some(reason) = error.strip_prefix(WHOLE_SECTION) {
             return Some((index, Blame::Keys, reason.to_owned()));
         }
         let reason = error.strip_prefix("bind rejected: ")?;
@@ -1152,7 +1238,7 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
         Some(Value::String(name)) => {
             if !super::presets::NAMES.contains(&name.as_str()) {
                 errors.push(format!(
-                    "keys.preset: unknown embedded preset {name:?}; using runyte"
+                    "keys.preset: unknown preset {name:?}; Runyte preset used"
                 ));
             }
             false
@@ -2488,19 +2574,24 @@ mod tests {
 
     #[test]
     fn a_layered_preset_that_fails_on_its_own_names_the_one_in_use() {
-        let overlay: &'static Value = Box::leak(Box::new(
-            serde_yaml::from_str("modes: {broken: {inherits: missing}}").unwrap(),
-        ));
+        let overlay = crate::keymap::presets::Overlay {
+            name: "Vim".into(),
+            document: Arc::new(
+                serde_yaml::from_str("modes: {broken: {inherits: missing}}").unwrap(),
+            ),
+            file_keys: None,
+        };
         let config: crate::config::Config =
             serde_yaml::from_str("keys: {preset: vim, bind: {normal: {F6: undo}}}").unwrap();
         for fast in [false, true] {
             let mut flow = FlowCheck::verifying();
             let compiled = compile_layers(
                 &config,
-                Some(overlay),
+                Some(overlay.clone()),
                 &crate::keymap::keymap_for(fast),
                 &mut flow,
-            );
+            )
+            .compiled;
             assert!(
                 compiled
                     .errors
@@ -2585,7 +2676,7 @@ mod tests {
         for (preset, error) in [
             (
                 "'null'",
-                "keys.preset: unknown embedded preset \"null\"; using runyte",
+                "keys.preset: unknown preset \"null\"; Runyte preset used",
             ),
             (
                 "false",
