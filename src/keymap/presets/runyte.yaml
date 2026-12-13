@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
-# Runyte semantic preset. Internal steps become public in stage 5.
+# The Runyte preset. docs/keymaps/runyte.yaml lists the same modes and keys as
+# ordinary configuration, for the user guide; a test keeps the two equal.
 buffer-types:
   text:
     normal: normal
