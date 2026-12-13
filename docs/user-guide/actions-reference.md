@@ -7,7 +7,7 @@ bindings. Inside the editor, `:help key-actions` shows the same tables, and
 `Space h a` lets you search them.
 
 The four option columns say what each [step
-option](custom-key-bindings.md#per-step-count-register-and-motion-selection)
+option](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
 does for that action. Setting an option an action doesn't take is an error
 when the configuration loads:
 
@@ -26,7 +26,7 @@ only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `keep-count` applies only to `mode-enter` and `register-select`,
 `keep-register` only to `mode-enter`, and `continue-on-failure` to any action.
 See
-[Per-step count, register and motion selection](custom-key-bindings.md#per-step-count-register-and-motion-selection)
+[Per-step count, register and motion selection](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
@@ -1430,7 +1430,7 @@ can bind them with the Runyte preset too.
 #### Edit a rectangle of text
 
 These actions work in a mode with
-[`selection-extent: block`](custom-key-bindings.md#selection-extent), such as
+[`selection-extent: block`](key-binding-reference.md#selection-extent), such as
 the one `Ctrl-v` enters in the Vim preset. In other modes they fail. The
 rectangle is measured in columns on the screen, over one or more lines.
 
@@ -1674,4 +1674,4 @@ limit change nothing. `insert-counted` keeps the copies it has already made, the
 | `insert-counted` | A count of 10,000, and 1 MiB of text. With keys such as `Enter`, `Backspace` or `Tab` while you type, the limit depends on the size of the file and the count: `3 i` with one `Backspace` works up to about 10,000 characters |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Commands](commands.md) · [Next: Diagnostics and logging](diagnostics-and-logging.md)
+[Contents](README.md) · [Previous: Key binding reference](key-binding-reference.md) · [Next: Themes](themes.md)

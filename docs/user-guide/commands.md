@@ -288,4 +288,4 @@ The working directory starts where you launched Runyte.
 | `:plugin-restart <id>` | Restart a configured plugin after its cleanup finishes |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Bindable action reference](actions-reference.md)
+[Contents](README.md) · [Previous: Themes](themes.md) · [Next: Diagnostics and logging](diagnostics-and-logging.md)

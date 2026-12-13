@@ -708,7 +708,10 @@ keys:
 fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
     // A Windows checkout may convert the guide to CRLF.
     let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
-    let example = guide
+    let section = &guide[guide
+        .find("#### Text objects, counts and registers")
+        .unwrap()..];
+    let example = section
         .split("```yaml\n")
         .skip(1)
         .filter_map(|block| block.split_once("```").map(|(yaml, _)| yaml))

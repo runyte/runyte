@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn guide_contains_the_generated_mode_schema() {
         let guide =
-            include_str!("../../docs/user-guide/custom-key-bindings.md").replace("\r\n", "\n");
+            include_str!("../../docs/user-guide/key-binding-reference.md").replace("\r\n", "\n");
         let table = guide
             .split_once("<!-- mode-schema:start -->\n")
             .unwrap()

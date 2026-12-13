@@ -447,4 +447,4 @@ A few colours are computed from the theme, so every theme gets them:
   same background.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Custom key bindings](custom-key-bindings.md)
+[Contents](README.md) · [Previous: Bindable action reference](actions-reference.md) · [Next: Commands](commands.md)

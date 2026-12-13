@@ -727,16 +727,16 @@ Choose a topic below; existing fragment links remain as migration links.
 [key-binding-recipes](user-guide/custom-key-bindings.md#key-binding-recipes)
 
 <a id="without-the-built-in-keys"></a>
-[without-the-built-in-keys](user-guide/custom-key-bindings.md#without-the-built-in-keys)
+[without-the-built-in-keys](user-guide/building-your-own-keymap.md#without-the-built-in-keys)
 
 <a id="how-bindings-are-resolved"></a>
-[how-bindings-are-resolved](user-guide/custom-key-bindings.md#how-bindings-are-resolved)
+[how-bindings-are-resolved](user-guide/how-key-bindings-work.md#from-the-preset-to-your-keys)
 
 <a id="action-sequences"></a>
-[action-sequences](user-guide/custom-key-bindings.md#action-sequences)
+[action-sequences](user-guide/building-your-own-keymap.md#action-sequences)
 
 <a id="limits-and-errors"></a>
-[limits-and-errors](user-guide/custom-key-bindings.md#limits-and-errors)
+[limits-and-errors](user-guide/key-binding-reference.md#limits-and-errors)
 
 <a id="bindable-action-reference"></a>
 [bindable-action-reference](user-guide/actions-reference.md#bindable-action-reference)
