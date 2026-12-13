@@ -43,6 +43,7 @@ buffer-types:
 modes:
   common: {}
   modal-keys: {inherits: common}
+  git-browser-keys: {inherits: modal-keys} # no keys here: for your own in all the Git lists
   insert-keys: {inherits: common}
   normal: {inherits: modal-keys, motions: select, display-name: NOR}
   select: {inherits: normal, motions: extend, display-name: SEL}
@@ -60,11 +61,11 @@ modes:
   directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
   settings: {inherits: modal-keys, display-name: NOR, motions: select}
   settings-select: {inherits: settings, motions: extend, display-name: SEL}
-  git-status: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-status: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
-  git-branches: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-branches: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
-  git-conflicts: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-conflicts: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
   git-conflict-file: {inherits: modal-keys, display-name: NOR, motions: select}
   git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
@@ -80,19 +81,19 @@ modes:
   terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
   terminal-insert: {inherits: insert-keys, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
   terminal-replace: {inherits: insert-keys, motions: move, display-name: REP, unbound-keys: overwrite}
-  git-worktrees: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-worktrees: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
-  git-comparison: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-comparison: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
   git-revision-diff: {inherits: modal-keys, display-name: NOR, motions: select}
   git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
-  git-log: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-log: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
-  git-network: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-network: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
-  git-blame: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-blame: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
-  git-stash: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-stash: {inherits: git-browser-keys, display-name: NOR, motions: select}
   git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
   workspace-search: {inherits: modal-keys, display-name: NOR, motions: select}
   workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}

@@ -548,3 +548,64 @@ fn the_preset_example_loads_from_its_file() {
         }
     }
 }
+
+#[test]
+fn the_git_list_example_does_what_the_text_says() {
+    let source = block_after("#### Keys for all the Git lists", 0);
+    let runs = |app: &App, mode: &str, key: &str| {
+        let id = app.keymap.mode_graph().unwrap().id(mode).unwrap();
+        match app
+            .keymap
+            .lookup_named(id, &KeySequence::parse(key).unwrap())
+        {
+            crate::keymap::Lookup::Exact(binding) => Some(binding.target.name()),
+            _ => None,
+        }
+    };
+    for (preset, log_select) in [("runyte", "git-log-next-page"), ("vim", "move-down")] {
+        let source = source.replacen("keys:\n", &format!("keys:\n  preset: {preset}\n"), 1);
+        assert_eq!(compile(&source), [""; 0]);
+        let app = app_with(&source, LINES);
+        for list in [
+            "git-status",
+            "git-branches",
+            "git-worktrees",
+            "git-network",
+            "git-blame",
+            "git-stash",
+            "git-comparison",
+            "git-conflicts",
+        ] {
+            for mode in [list.to_owned(), format!("{list}-select")] {
+                assert_eq!(runs(&app, &mode, "Alt-j"), Some("move-down"), "{mode}");
+                assert_eq!(runs(&app, &mode, "Alt-k"), Some("move-up"), "{mode}");
+            }
+        }
+        assert_eq!(runs(&app, "git-log", "Alt-j"), Some("git-log-next-page"));
+        assert_eq!(runs(&app, "git-log-select", "Alt-j"), Some(log_select));
+        assert_eq!(runs(&app, "git-log", "Alt-k"), Some("move-up"));
+
+        // The stash list is the one without an Enter, and in the Vim preset
+        // so is Visual in all of them.
+        let graph = app.keymap.mode_graph().unwrap();
+        let without = graph
+            .modes()
+            .map(|(_, mode)| mode.name())
+            .filter(|name| {
+                name.starts_with("git-")
+                    && !name.starts_with("git-browser")
+                    && !name.contains("-conflict-")
+                    && !name.contains("-merge-")
+                    && !name.contains("-revision-")
+                    && (preset == "runyte" || !name.ends_with("-select"))
+                    && runs(&app, name, "Enter").is_none()
+            })
+            .collect::<Vec<_>>();
+        if preset == "runyte" {
+            assert_eq!(without, ["git-stash", "git-stash-select"]);
+        } else {
+            assert_eq!(without, ["git-stash"]);
+            assert_eq!(runs(&app, "git-log-select", "Enter"), None);
+        }
+    }
+}

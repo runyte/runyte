@@ -11,10 +11,10 @@ use crate::{
 use std::path::PathBuf;
 
 /// A configuration directory that a test fills.
-struct Directory(OwnedTempDir);
+pub(super) struct Directory(OwnedTempDir);
 
 impl Directory {
-    fn new(config: &str, presets: &[(&str, &str)]) -> Self {
+    pub(super) fn new(config: &str, presets: &[(&str, &str)]) -> Self {
         let directory = Self(OwnedTempDir::new().unwrap());
         fs::create_dir(directory.path("presets.d")).unwrap();
         directory.write("config.yaml", config);
@@ -32,7 +32,7 @@ impl Directory {
         fs::write(self.path(relative), source).unwrap();
     }
 
-    fn config(&self) -> Config {
+    pub(super) fn config(&self) -> Config {
         Config::load(Some(&self.path("config.yaml"))).unwrap().0
     }
 
@@ -54,7 +54,7 @@ impl Directory {
     }
 
     #[track_caller]
-    fn clean(&self) -> std::sync::Arc<Keymap> {
+    pub(super) fn clean(&self) -> std::sync::Arc<Keymap> {
         let (keymap, errors) = self.compiled();
         assert!(errors.is_empty(), "{errors:?}");
         keymap

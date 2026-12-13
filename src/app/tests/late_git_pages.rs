@@ -96,12 +96,12 @@ fn git_says(fixture: &MergeFixture, operation: &GitOperation) -> GitResponse {
 }
 
 /// One page, the place it is asked for from, and how to tell that it is open.
-struct Page {
-    name: &'static str,
+pub(super) struct Page {
+    pub(super) name: &'static str,
     /// Pages to open first.
     from: &'static [fn(&mut App)],
-    ask: fn(&mut App),
-    is_open: fn(&App) -> bool,
+    pub(super) ask: fn(&mut App),
+    pub(super) is_open: fn(&App) -> bool,
 }
 
 fn scope(app: &App) -> BindingScope {
@@ -129,7 +129,7 @@ fn generated(app: &App, matches: fn(&GeneratedViewIdentity) -> bool) -> bool {
         .is_some_and(matches)
 }
 
-const PAGES: &[Page] = &[
+pub(super) const PAGES: &[Page] = &[
     Page {
         name: "git-log",
         from: &[],
@@ -239,7 +239,7 @@ const PAGES: &[Page] = &[
 ];
 
 /// A repository with a staged and an unstaged change.
-fn changed() -> MergeFixture {
+pub(super) fn changed() -> MergeFixture {
     let fixture = MergeFixture::new(true, false);
     fs::write(fixture.0.join("file"), "staged\n").unwrap();
     fixture.git(&["add", "file"]);
@@ -248,7 +248,7 @@ fn changed() -> MergeFixture {
 }
 
 /// The place that the page is asked for from.
-fn before(fixture: &MergeFixture, page: &Page) -> (App, Receiver<GitOperation>) {
+pub(super) fn before(fixture: &MergeFixture, page: &Page) -> (App, Receiver<GitOperation>) {
     let (mut app, operations) = git_app(fixture);
     for open in page.from {
         open(&mut app);
@@ -258,14 +258,14 @@ fn before(fixture: &MergeFixture, page: &Page) -> (App, Receiver<GitOperation>) 
     (app, operations)
 }
 
-fn reply(fixture: &MergeFixture, app: &mut App, operations: &Receiver<GitOperation>) {
+pub(super) fn reply(fixture: &MergeFixture, app: &mut App, operations: &Receiver<GitOperation>) {
     answer(app, operations, |operation| {
         Ok(git_says(fixture, operation))
     });
 }
 
 /// Leaves out what opening a page reads in the background.
-fn settle(app: &mut App, operations: &Receiver<GitOperation>) {
+pub(super) fn settle(app: &mut App, operations: &Receiver<GitOperation>) {
     while operations.try_recv().is_ok() {}
     app.git_state.action_origins_mut().clear();
 }

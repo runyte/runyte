@@ -131,7 +131,8 @@ works in Select unless Select binds that key itself.
 
 Three shared tables sit above the modes. `common` holds keys for every mode,
 `modal-keys` for Normal and Select in almost every buffer type, and `insert-keys` for
-Insert, Replace and terminal input.
+Insert, Replace and terminal input. A fourth, `git-browser-keys`, holds keys for
+[the Git lists](#keys-for-all-the-git-lists).
 
 A **submode** is a mode you enter for a moment, such as `delete-pending`
 above. Runyte remembers where you came from, and `Esc` takes you back. Its
@@ -398,13 +399,14 @@ looks in the mode that one `inherits`, and so on up the chain. It runs the
 first binding it finds. There is no separate global table on top. Writing a
 table for a mode name declares that mode, even if the table is empty.
 
-The Runyte preset has three shared tables meant for your own keys:
+Both presets have four shared tables meant for your own keys:
 
 | Table | Reaches |
 | --- | --- |
 | `common` | Every editing mode and every buffer type, Insert and Replace included. An action here must make sense in all of them. |
 | `modal-keys` | Normal and Select in every buffer type except the Git merge review pages. Use it for keys that should work wherever you are not typing. |
 | `insert-keys` | Insert and Replace, terminal input included. |
+| `git-browser-keys` | Normal and Select in [the Git lists](#keys-for-all-the-git-lists). |
 
 ```yaml
 keys:
@@ -503,6 +505,61 @@ Markdown inherits `normal`. Other buffer types, such as `directory`,
 `terminal` and the Git pages, have their own modes. So `keys.bind.markdown`
 changes Markdown's Normal and its Select, while `keys.bind.markdown-select`
 changes only Select.
+
+#### Keys for all the Git lists
+
+`git-browser-keys` is one place for keys that should work in every Git list:
+
+```yaml
+keys:
+  bind:
+    git-browser-keys:
+      Alt-j: move-down
+      Alt-k: move-up
+    git-log:
+      Alt-j: git-log-next-page # only in the log
+```
+
+It reaches Normal and Select (Visual in the Vim preset) in `git-status`,
+`git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`,
+`git-stash`, `git-comparison` and `git-conflicts`. Those are the names of the
+modes, and the mode for Select adds `-select`, as in `git-log-select`.
+
+It does not reach diffs, commits, files with conflicts, commit messages or a
+merge review.
+
+A key that a buffer type has itself wins. `Enter` checks out a branch in the
+branch list and opens a commit in the log, and an `Enter` in `git-browser-keys`
+changes neither. It works only where there is no other `Enter`, as in the stash
+list. To change `Enter` in the log, bind it in `git-log`.
+
+The modes inherit from each other like this:
+
+```text
+Runyte    git-log         → git-browser-keys → modal-keys → common
+          git-log-select  → git-log → git-browser-keys → …
+
+Vim       git-log         → git-browser-keys → vim-normal → …
+          git-log-select  → git-browser-visual → visual → …
+                            + git-browser-keys
+```
+
+In the Vim preset, Visual does not inherit Normal. `git-browser-visual` takes the
+keys of `git-browser-keys` through [`use-bindings`](#sharing-binding-tables), and
+nothing else of Normal. So with the Vim preset:
+
+- A key in `git-log` works in Normal only. In Visual the shared key stays, unless
+  you bind it in `git-log-select` too.
+- An `Enter` in `git-browser-keys` also works in Visual, where the Git lists have
+  none of their own.
+- `V` and `Ctrl-v` enter modes that all buffer types share. They have no keys
+  for one buffer type, and not these either.
+
+If your configuration sets `inherits` for one of these modes, as a complete
+keymap from an earlier version does, that mode gets the shared keys only if it
+still inherits `git-browser-keys`.
+
+#### Keys while you type in a terminal
 
 Terminal input uses `keys.bind.terminal-insert`:
 
@@ -1999,6 +2056,7 @@ To find a key you use in text, look in these tables under `keys.bind`:
 | `modal-keys` | Normal and Select, in text and almost everywhere else |
 | `insert-keys` | Insert and Replace, and typing in a terminal |
 | `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal-keys` |
+| `git-browser-keys` | Nothing yet. It is for [your keys in all the Git lists](#keys-for-all-the-git-lists). |
 | `list` | The buffer list and the other result lists |
 
 As with the Vim preset, use it as a reference and write only your changes.
