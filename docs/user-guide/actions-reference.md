@@ -7,7 +7,7 @@ bindings. Inside the editor, `:help key-actions` shows the same tables, and
 `Space h a` lets you search them.
 
 The four option columns say what each [step
-option](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
+option](building-your-own-keymap.md#options-for-one-step)
 does for that action. Setting an option an action doesn't take is an error
 when the configuration loads:
 
@@ -26,7 +26,7 @@ only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `keep-count` applies only to `mode-enter` and `register-select`,
 `keep-register` only to `mode-enter`, and `continue-on-failure` to any action.
 See
-[Per-step count, register and motion selection](building-your-own-keymap.md#per-step-count-register-and-motion-selection)
+[Step options](key-binding-reference.md#step-options)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
@@ -48,7 +48,8 @@ end of this chapter, explains them.
 <a id="clipboard-register-and-macro-actions"></a>
 <!-- action-reference:start -->
 
-Use these names in `keys.bind`. Modes are independent. Position is `any` when another
+Use these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound
+in a mode also works in the modes that inherit it, such as Select from Normal. Position is `any` when another
 action may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,
 the count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.
 
