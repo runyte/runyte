@@ -29,6 +29,8 @@ def main():
     parser.add_argument("--cases", nargs="+", choices=["vim-defaults-off", "vim-defaults-on", "vim-preset"],
                         default=["vim-defaults-off", "vim-defaults-on"],
                         help="vim-preset compares keys.preset: vim with the candidate's default keys")
+    parser.add_argument("--baseline-defaults", action="store_true",
+                        help="the baseline predates keys.preset: null and needs keys.defaults: false")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
@@ -65,6 +67,8 @@ def main():
             text, default_keys = cases[case]
             if kind == "baseline" and default_keys is not None:
                 text = default_keys
+            if kind == "baseline" and args.baseline_defaults:
+                text = text.replace("preset: null", "defaults: false").replace("preset: runyte", "defaults: true")
             (config / "config.yaml").write_text(text + "\nlsp: {enable: false}\n")
             if kind == "miss":
                 marker.unlink(missing_ok=True)

@@ -198,7 +198,7 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
         id: SettingId::KeysPreset,
         key: "keys.preset",
         title: "Key preset",
-        description: "Runyte's keys, or Vim-style keys under your own bindings",
+        description: "The keys to start from: Runyte's or Vim-style ones, or null for only your own",
         value_type: SettingType::KeyPreset,
         preview: PreviewPolicy::OnSave,
         persistence: PersistencePolicy::ConfigFile,
@@ -1793,6 +1793,10 @@ fn replace_scalar(source: &str, line: &Line<'_>, scalar: &str) -> Result<String,
     }
     let mut patched = String::with_capacity(source.len() + scalar.len());
     patched.push_str(&source[..entry.value_start]);
+    // An empty value, as in `preset:`, starts right after the colon.
+    if source[..entry.value_start].ends_with(':') {
+        patched.push(' ');
+    }
     patched.push_str(scalar);
     if entry.value_start == entry.value_end && source[entry.value_end..].starts_with('#') {
         patched.push(' ');
@@ -2796,9 +2800,54 @@ mod tests {
         SettingId::KeysPreset.apply(&null, &mut applied).unwrap();
         assert_eq!(SettingId::KeysPreset.configured_value(&applied), null);
 
+        // Each spelling of a null can be changed, the empty one too.
         let vim = SettingValue::KeyPreset(KeyPreset::Vim);
-        let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
-        assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
+        for (null, patched) in [
+            ("preset: null # only mine", "preset: vim # only mine"),
+            ("preset: ~", "preset: vim"),
+            ("preset:", "preset: vim"),
+            ("preset: ", "preset: vim"),
+            ("preset: # only mine", "preset: vim # only mine"),
+        ] {
+            fs::write(&path, format!("keys:\n  {null}\n  leader: Ctrl-x\n")).unwrap();
+            let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+            assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("keys:\n  {patched}\n  leader: Ctrl-x\n")
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_key_file_decides_between_a_null_and_a_named_preset() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "keys:\n  preset: vim\n").unwrap();
+        fs::create_dir(directory.path("keybinds.d")).unwrap();
+        let (first, last) = (
+            directory.path("keybinds.d/10-first.yaml"),
+            directory.path("keybinds.d/20-last.yaml"),
+        );
+        for (one, two, expected) in [
+            ("runyte", "null", KeyPreset::Null),
+            ("null", "vim", KeyPreset::Vim),
+        ] {
+            fs::write(&first, format!("preset: {one}\n")).unwrap();
+            fs::write(&last, format!("preset: {two}\n")).unwrap();
+            let (config, _) = Config::load(Some(&path)).unwrap();
+            assert_eq!(
+                SettingId::KeysPreset.configured_value(&config),
+                SettingValue::KeyPreset(expected)
+            );
+        }
+
+        // Saving changes every file that sets it, the nulls too.
+        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+        persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
+        for file in [&first, &last] {
+            assert_eq!(fs::read_to_string(file).unwrap(), "preset: runyte\n");
+        }
     }
 
     #[test]

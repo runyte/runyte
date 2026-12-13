@@ -1538,7 +1538,7 @@ fn config_commands_and_binding_open_the_registry_backed_buffer() {
     assert!(text.contains("Description"));
     assert!(text.contains("Saved value"));
     assert!(text.contains("keys.preset"));
-    assert!(text.contains("Vim-style keys under your own bindings"));
+    assert!(text.contains("or null for only your own"));
     assert!(!text.contains("editor.grammar"));
     assert!(text.contains("runyte"));
 

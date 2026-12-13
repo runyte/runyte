@@ -415,10 +415,14 @@ impl Settled {
     /// Reports the candidate this one replaces: first what was left out and
     /// which preset is in use, then the errors of both.
     fn after(mut self, left_out: &str, reasons: Vec<String>, errors: Vec<String>) -> Self {
-        let preset = self.preset;
+        let used = if self.compiled.keymap.defaults_disabled {
+            "the rest of your keys kept".to_owned()
+        } else {
+            format!("{} preset restored", self.preset)
+        };
         let mut first = reasons
             .into_iter()
-            .map(|reason| format!("{left_out} rejected; {preset} preset restored: {reason}"))
+            .map(|reason| format!("{left_out} rejected; {used}: {reason}"))
             .collect();
         self.report(&mut first, errors);
         self
@@ -2593,6 +2597,24 @@ mod tests {
             assert_eq!(compiled.errors, [error]);
             assert!(exact(&compiled, Mode::Normal, "w").is_some());
         }
+    }
+
+    #[test]
+    fn a_rejected_mode_graph_without_a_preset_brings_none_back() {
+        let source = format!(
+            "modes: {{mine: {{inherits: missing}}}}\nkeys:\n  {}",
+            WAY_OUT.replace('\n', "\n  ")
+        );
+        let config: crate::config::Config = serde_yaml::from_str(&source).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].starts_with("mode graph rejected; the rest of your keys kept: "),
+            "{:?}",
+            compiled.errors
+        );
+        assert!(exact(&compiled, Mode::Normal, ":").is_some());
+        assert!(exact(&compiled, Mode::Normal, "w").is_none());
     }
 
     #[test]
