@@ -5,7 +5,7 @@
 | --- | --- |
 | PR targeting main, dev or exp | Full CI and Desktop edition |
 | Push to main | Full CI and Desktop edition on the exact pushed commit |
-| Push to dev or exp | Development checks: Linux formatting, Clippy and ordinary tests; ordinary macOS tests |
+| Push to dev or exp | Development checks on Linux: formatting, Clippy and ordinary tests |
 | Nightly | Full CI on dev at 02:17 UTC; Desktop edition on dev at 02:47 UTC |
 | Manual CI or Desktop edition dispatch | Full selected workflow on the selected ref |
 | Manual Development checks dispatch | Slim checks on the selected ref, with development-only check names |
@@ -15,6 +15,9 @@ Windows acceptance, both 10× lifecycle stress jobs, performance budgets, plugin
 contracts and frozen compatibility, installers, release/MSRV builds, desktop
 packaging and GUI acceptance. Main push checks are required by the release
 procedure; PR results cannot replace them.
+
+Pushes to dev and exp don't test macOS. Pull requests and the nightly runs on dev
+do, so a macOS failure after a direct push shows up there.
 
 Development check names differ from the required PR check names. A successful
 slim run must not stand in for a full merge check. Both ordinary and instrumented

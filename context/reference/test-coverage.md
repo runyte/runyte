@@ -80,7 +80,7 @@ On pull requests, main pushes, manual full runs and nightly dev runs, the
 canonical instrumented suite is the test execution inside the existing required
 `Gates (ubuntu-latest)` and `Tests (macos-latest)` checks. There is no second
 uninstrumented run of the same suite in those jobs. Direct dev/exp pushes run
-ordinary Linux/macOS tests in the separately named Development checks workflow;
+ordinary Linux tests in the separately named Development checks workflow;
 those results do not substitute for the full PR checks. See
 [CI scheduling](ci-scheduling.md).
 
