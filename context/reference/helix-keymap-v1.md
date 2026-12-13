@@ -664,7 +664,8 @@ command-only identities in the Configuration category with no default binding.
 Helix has no counterpart, so both are deliberate Runyte additions. They write
 the saved configuration and language servers to the per-user configuration file
 when no path is given, even when `--config` loaded another file. Custom themes
-and key bindings go into `themes.d` and `keybinds.d` beside it. Unchanged built-in
+and key bindings go into `themes.d` and `keybinds.d` beside it, and a preset
+of the person's own is copied into `presets.d`. Unchanged built-in
 bindings are commented examples, and there are none under `keys.preset:
 null`; explicit assignments remain active. The
 65,536-assignment bound counts active `bind` entries across all files. Export

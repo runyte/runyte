@@ -127,7 +127,7 @@ pub enum PreviewPolicy {
 ///
 /// `editor.grammar` names the input interpreter, which is Runyte's for every
 /// preset; a preset is the set of modes and bindings that interpreter runs.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum KeyPreset {
     #[default]
     Runyte,
@@ -137,35 +137,43 @@ pub enum KeyPreset {
     /// is configured, but does not offer it otherwise: it needs a `bind` that
     /// the page cannot write.
     Null,
+    /// The file `presets.d/<name>.yaml` beside the configuration.
+    File(String),
 }
 
 impl KeyPreset {
     pub const ALL: &'static [Self] = &[Self::Runyte, Self::Vim];
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Runyte => "runyte",
             Self::Vim => "vim",
             Self::Null => "null",
+            Self::File(name) => name,
         }
     }
 
     fn configured(config: &Config) -> Self {
         let preset = config.keys.as_ref().and_then(|keys| keys.get("preset"));
-        if crate::keymap::presets::layers_modes(config) {
-            Self::Vim
-        } else if preset.is_some_and(serde_yaml::Value::is_null) {
-            Self::Null
-        } else {
-            Self::Runyte
+        match preset {
+            Some(serde_yaml::Value::Null) => Self::Null,
+            Some(serde_yaml::Value::String(name)) => match name.as_str() {
+                "runyte" => Self::Runyte,
+                "vim" => Self::Vim,
+                // Also one that is missing, so the page says what is set.
+                name => Self::File(name.to_owned()),
+            },
+            _ => Self::Runyte,
         }
     }
 
     /// What the settings page offers for `config`.
     pub fn choices(config: &Config) -> Vec<Self> {
         let mut choices = Self::ALL.to_vec();
-        if Self::configured(config) == Self::Null {
-            choices.push(Self::Null);
+        choices.extend(config.preset_names.iter().cloned().map(Self::File));
+        let configured = Self::configured(config);
+        if !choices.contains(&configured) {
+            choices.push(configured);
         }
         choices
     }
@@ -198,7 +206,7 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
         id: SettingId::KeysPreset,
         key: "keys.preset",
         title: "Key preset",
-        description: "The keys to start from: Runyte's or Vim-style ones, or null for only your own",
+        description: "The keys to start from: Runyte's, Vim-style, or a preset in presets.d",
         value_type: SettingType::KeyPreset,
         preview: PreviewPolicy::OnSave,
         persistence: PersistencePolicy::ConfigFile,
@@ -1340,12 +1348,13 @@ pub(crate) fn write_new_fragment(path: &Path, source: &str) -> Result<(), Settin
 }
 
 /// Write `config` to `path` and, beside it, its custom themes in `themes.d`
-/// and its `keys` section in `keybinds.d`, returning every file written.
+/// its `keys` section in `keybinds.d` and the preset it names in `presets.d`,
+/// returning every file written.
 ///
 /// Nothing is written if any of those files, or a link to one, exists,
 /// unless `replace` is set. When it is, they are replaced, a symlink's target
 /// rather than the link as [`persist_setting`] does, and any other file in the
-/// two directories is left alone. Before writing, validate the generated files
+/// directories is left alone. Before writing, validate the generated files
 /// together with retained destination fragments in load order, including file
 /// counts and both keymap variants. Validation failure changes no files; an I/O
 /// failure while writing can leave a partial export. The main file is last.
@@ -1832,6 +1841,7 @@ fn newline(source: &str) -> &'static str {
 
 fn yaml_scalar(value: &SettingValue) -> String {
     match value {
+        SettingValue::KeyPreset(KeyPreset::File(name)) => quoted(name),
         SettingValue::KeyPreset(value) => value.to_string(),
         SettingValue::Boolean(value) => value.to_string(),
         SettingValue::Integer(value) => value.to_string(),
@@ -1841,8 +1851,12 @@ fn yaml_scalar(value: &SettingValue) -> String {
         SettingValue::PaneStyle(value) => value.to_string(),
         SettingValue::Indent(value) => value.to_string(),
         SettingValue::SameAsMainTheme => "null".to_owned(),
-        SettingValue::Text(value) => format!("'{}'", value.replace('\'', "''")),
+        SettingValue::Text(value) => quoted(value),
     }
+}
+
+fn quoted(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 fn resolve_write_target(path: &Path) -> Result<PathBuf, SettingError> {

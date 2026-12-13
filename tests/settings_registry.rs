@@ -29,7 +29,7 @@ fn other_value(setting: SettingId, current: &SettingValue, config: &Config) -> S
         (SettingType::KeyPreset, SettingValue::KeyPreset(value)) => SettingValue::KeyPreset(
             KeyPreset::ALL
                 .iter()
-                .copied()
+                .cloned()
                 .find(|candidate| candidate != value)
                 .expect("a second key preset"),
         ),

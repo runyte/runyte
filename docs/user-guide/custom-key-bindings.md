@@ -192,7 +192,7 @@ fine, and so is one with no `keys` at all.
 
 | Key | What it does |
 | --- | --- |
-| `keys.preset` | The preset to start from: `runyte` (the default), `vim`, or `null` for none. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
+| `keys.preset` | The preset to start from: `runyte` (the default), `vim`, the name of [one of your own](custom-key-bindings.md#presets-of-your-own), or `null` for none. See [Without the built-in keys](custom-key-bindings.md#without-the-built-in-keys). |
 | `keys.leader` | Replaces `Space` as the leader prefix. |
 | `keys.window` | Replaces `Ctrl-w` as the window prefix. |
 | `keys.rebind` | Moves keys Runyte already ships to other keys. |
@@ -2077,6 +2077,82 @@ built-in keys underneath your `bind`.
 
 `:write-config` keeps `preset: null` and writes only your own keys, without
 the commented built-in examples.
+
+### Presets of your own
+
+A preset is a file with the same three sections you write in your configuration:
+`keys`, `modes` and `buffer-types`. Save it as `presets.d/<name>.yaml` beside your
+configuration file, and choose it by that name:
+
+```yaml
+# presets.d/colemak.yaml
+keys:
+  preset: runyte             # start from Runyte's keys
+  bind:
+    normal:
+      n: move-visual-line-down
+      e: move-visual-line-up
+      i: move-right
+```
+
+```yaml
+# config.yaml
+keys:
+  preset: colemak
+```
+
+`preset` inside the file says what it builds on: `runyte`, `vim`, or `null` for
+nothing. It can't build on another preset of your own. Everything else you can write
+under `keys` works in a preset too, such as `leader`, `rebind`, `macros` and `ui`.
+
+Runyte puts the three together one mode at a time. If the same key is in the same
+mode more than once, the first of these wins:
+
+1. Your own configuration: `config.yaml` and `keybinds.d/`.
+2. The preset you chose: `presets.d/colemak.yaml`.
+3. What that preset builds on: `runyte`.
+
+This only decides what is in each mode. Which mode a key comes from is decided when
+you press it, as always. So your `Enter` in `modal-keys` doesn't replace the preset's
+`Enter` in `directory`.
+
+The settings page lists the presets in `presets.d`. Only the one you chose is read.
+Run `:config-reload` after you change or add one.
+
+#### Turn your keys into a preset
+
+Cut the `keys`, `modes` and `buffer-types` sections out of `config.yaml` and put
+them in `presets.d/<name>.yaml`. Then write `keys: {preset: <name>}` in
+`config.yaml`. If you have files in `keybinds.d/`, move what is in them too.
+
+The name can have letters, digits, dots, hyphens and underscores. It can't be
+`runyte`, `vim` or `null`.
+
+#### Share it
+
+A preset is one file of up to 1 MiB, so you can send it, or keep it in a Git
+repository. Start it with a comment that says what it is for and which version of
+Runyte you made it with. Include the macros it uses under `keys.macros`, because files
+in `macros.d` don't come along.
+
+A key can run any program. Read a preset that somebody else made before you use it, as
+you would read a shell script.
+
+#### presets.d or keybinds.d?
+
+| Directory | What's in it | When it's used |
+| --- | --- | --- |
+| `presets.d/` | Complete presets, one per file | Only the one you choose |
+| `keybinds.d/` | Pieces of your own `keys` section | Always, all of them |
+
+#### When a preset has a mistake
+
+Runyte reports it with the name of the file, and leaves out only the part that is
+wrong. What the preset builds on takes its place there.
+
+If there is no preset with the name you chose, or its file can't be read, Runyte says
+so and uses its own keys. It also puts its own keys under a preset that builds on
+`null` and has no way to open the command palette or to leave a mode.
 
 ### Configured macros
 

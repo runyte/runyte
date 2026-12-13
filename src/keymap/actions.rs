@@ -1348,21 +1348,25 @@ const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::R
 /// Explicit assignments are omitted, including null removals. Compile only the
 /// prefix/remap section: the examples never need to materialize custom rules.
 /// Fast pane keys and sequences `bind` cannot express stay implicit.
-pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str, Mapping> {
+pub(crate) fn default_bindings(
+    section: Option<&Value>,
+    starts_empty: bool,
+) -> BTreeMap<&'static str, Mapping> {
     let mut section = section
         .and_then(Value::as_mapping)
         .cloned()
         .unwrap_or_default();
     let mut bind = BTreeMap::new();
-    // `keys.preset: null` leaves no built-in binding underneath to suggest.
+    // Without a preset there is no built-in binding underneath to suggest.
     // Export refuses a section with key errors, so it was not rejected here.
-    if section.get("preset") == Some(&Value::Null) {
+    if starts_empty {
         for mode in BIND_MODES {
             bind.insert(mode_name(mode), Mapping::new());
         }
         return bind;
     }
     let own_bind = section.remove("bind");
+    section.remove("preset");
     let keymap =
         super::configured::compile(&Value::Mapping(section), &super::keymap_for(false)).keymap;
 
@@ -1399,7 +1403,7 @@ pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str
 }
 
 /// The sequence a `bind` key names, as [`parse_rule`] reads it.
-fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
+pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
     source
         .split_whitespace()
         .map(|token| match token {
@@ -1710,7 +1714,7 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_but_never_exported_as_bare_actions() {
         use super::{BindingScope, Key, KeySequence, Mode, Value, default_bindings};
-        let defaults = default_bindings(None);
+        let defaults = default_bindings(None, false);
         for mode in ["normal", "select"] {
             for key in ["%", ";", "~", "r"] {
                 assert!(!defaults[mode].contains_key(Value::String(key.into())));

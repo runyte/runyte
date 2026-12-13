@@ -138,12 +138,13 @@ while Runyte is running, a reload starts using it.
 
 ### Themes and key bindings in their own files
 
-Three directories beside the configuration file add to it:
+Four directories beside the configuration file add to it:
 
 | Directory | Each `.yaml` file holds |
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
+| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](custom-key-bindings.md#presets-of-your-own). |
 | `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](custom-key-bindings.md#configured-macros). |
 
 ```yaml
@@ -153,8 +154,8 @@ bind:
     F5: save
 ```
 
-They are read after the configuration file, in file-name order, and a later
-file wins. A theme file replaces a theme of the same name, built-in or inline.
+Apart from `presets.d/`, they are read after the configuration file, in file-name
+order, and a later file wins. A preset goes under your own keys instead. A theme file replaces a theme of the same name, built-in or inline.
 Key files merge one binding at a time, so a later file can change one key in
 `bind` or `rebind` without repeating the rest. `leader` and `window` are
 replaced whole. Inline `themes:` and `keys:` keep working alongside these
@@ -381,7 +382,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte` | `runyte`, `vim`, `null` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](custom-key-bindings.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
+| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](custom-key-bindings.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |
@@ -517,6 +518,7 @@ own](configuration.md#themes-and-key-bindings-in-their-own-files) beside it:
 | File | What it holds |
 | --- | --- |
 | `themes.d/<name>.yaml` | Each theme that is not exactly a built-in one. Built-in themes are not written. |
+| `presets.d/<name>.yaml` | The preset that `keys.preset` names, if it is one of your own. Copied as it is. |
 | `keybinds.d/00-prefixes.yaml` | `preset`, `leader`, `window` and `rebind`, when any are set. |
 | `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.preset: null`, only the explicit bindings. |
 
@@ -542,7 +544,7 @@ the working directory, `~` is your home directory, and missing directories
 are created.
 
 Nothing is written if any of these files already exists - the message names
-it. `:write-config! [path]` replaces them. Other files in `themes.d/` and
+it. `:write-config! [path]` replaces them. Other files in `themes.d/`, `presets.d/` and
 `keybinds.d/` are left alone and still read. Runyte checks that the new files
 load, together with the ones it keeps, before writing anything. The files are
 written one by one, with the configuration file last, so a disk error halfway

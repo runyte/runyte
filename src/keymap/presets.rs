@@ -7,51 +7,334 @@ use serde::{
     Deserialize, Deserializer,
     de::{MapAccess, Visitor},
 };
-use serde_yaml::Value;
+use serde_yaml::{Mapping, Value};
 
 pub const NAMES: &[&str] = &["runyte", "vim"];
 pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
 /// The Vim-style preset is ordinary configuration over the Runyte preset:
 /// modes, buffer-type roles and bindings, layered under the person's own.
 pub const VIM: &str = include_str!("presets/vim.yaml");
-static VIM_OVERLAY: LazyLock<Value> =
-    LazyLock::new(|| serde_yaml::from_str(VIM).expect("embedded Vim-style preset YAML"));
+static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| Overlay {
+    name: "Vim".into(),
+    document: std::sync::Arc::new(
+        serde_yaml::from_str(VIM).expect("embedded Vim-style preset YAML"),
+    ),
+});
 
-/// The sections the selected preset layers under the person's, if it does.
-pub(crate) fn overlay(config: &crate::config::Config) -> Option<&'static Value> {
-    layers_modes(config).then(|| &*VIM_OVERLAY)
+/// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
+/// preset and under the person's own.
+#[derive(Clone, Debug)]
+pub(crate) struct Overlay {
+    /// As messages name it.
+    pub name: std::sync::Arc<str>,
+    pub document: std::sync::Arc<Value>,
 }
 
-/// The configuration a preset compiles: `keys.preset: vim` merges the
-/// embedded Vim-style `modes`, `buffer-types` and `keys.bind` under the
-/// person's sections. A mode or buffer type they define merges its members
-/// over the preset's, and a key they bind in a mode replaces the preset's.
-/// The person's own configuration value is never changed, so writing
+impl Overlay {
+    pub(super) fn bind(&self) -> Option<&Value> {
+        overlay_bind(&self.document)
+    }
+}
+
+/// What a preset starts from. A preset of the person's own names one of them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Base {
+    #[default]
+    Runyte,
+    Vim,
+    /// `null`: none of the built-in keys `bind` could assign.
+    Empty,
+}
+
+impl Base {
+    /// The base a `preset` member names. Neither a name that is not built in
+    /// nor a value that is no name has one.
+    fn named(preset: Option<&Value>) -> Option<Self> {
+        match preset {
+            None => Some(Self::Runyte),
+            Some(Value::Null) => Some(Self::Empty),
+            Some(preset) => match preset.as_str()? {
+                "runyte" => Some(Self::Runyte),
+                "vim" => Some(Self::Vim),
+                _ => None,
+            },
+        }
+    }
+
+    pub(super) fn overlay(self) -> Option<Overlay> {
+        (self == Self::Vim).then(|| VIM_OVERLAY.clone())
+    }
+
+    /// The `preset` member that starts from this base.
+    pub(super) fn member(self) -> Value {
+        match self {
+            Self::Runyte => "runyte".into(),
+            Self::Vim => "vim".into(),
+            Self::Empty => Value::Null,
+        }
+    }
+}
+
+/// Names a file in `presets.d` cannot have: the built-in presets, and what
+/// YAML reads as something other than a name.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    NAMES.contains(&name)
+        || !serde_yaml::from_str::<Value>(name).is_ok_and(|value| value.as_str() == Some(name))
+}
+
+fn preset_member(keys: Option<&Value>) -> Option<&Value> {
+    keys.and_then(|keys| keys.get("preset"))
+}
+
+/// The preset file the configuration selects, if it could be read.
+pub(crate) fn file(config: &crate::config::Config) -> Option<&crate::config::PresetFile> {
+    let file = config.preset_file.as_deref()?;
+    (preset_member(config.keys.as_ref())?.as_str() == Some(&file.name)).then_some(file)
+}
+
+/// What the configuration starts from, through its preset file if it has one.
+pub(crate) fn base(config: &crate::config::Config) -> Base {
+    let preset = match file(config) {
+        Some(file) => preset_member(file.document.get("keys")),
+        None => preset_member(config.keys.as_ref()),
+    };
+    Base::named(preset).unwrap_or_default()
+}
+
+/// Whether the configuration starts without any of the built-in keys.
+pub(crate) fn starts_empty(config: &crate::config::Config) -> bool {
+    base(config) == Base::Empty
+}
+
+/// Whether the configuration names a preset that is neither built in nor a
+/// file that could be read.
+pub(super) fn is_unknown(config: &crate::config::Config) -> bool {
+    file(config).is_none()
+        && preset_member(config.keys.as_ref())
+            .and_then(Value::as_str)
+            .is_some_and(|name| !NAMES.contains(&name))
+}
+
+/// What is wrong with the choice of a preset itself.
+pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
+    let mut errors = config.preset_errors.clone();
+    if let Some(file) = file(config) {
+        let preset = preset_member(file.document.get("keys"));
+        if Base::named(preset).is_none() {
+            errors.push(format!(
+                "{}: keys.preset can be runyte, vim or null in a preset of your own; Runyte preset used",
+                file.path()
+            ));
+        }
+        for key in file
+            .document
+            .as_mapping()
+            .into_iter()
+            .flat_map(Mapping::keys)
+        {
+            let name = key.as_str().unwrap_or("a key that is no string");
+            if !matches!(name, "keys" | "modes" | "buffer-types") {
+                errors.push(format!(
+                    "{}: {name} is ignored; a preset has keys, modes and buffer-types",
+                    file.path()
+                ));
+            }
+        }
+    } else if errors.is_empty()
+        && is_unknown(config)
+        && let Some(Value::String(name)) = preset_member(config.keys.as_ref())
+    {
+        errors.push(format!(
+            "keys.preset: unknown preset {name:?}; Runyte preset used"
+        ));
+    }
+    errors
+}
+
+/// A configuration with only what the preset file has in it, to compile it
+/// over its base as if it were the person's own.
+pub(super) fn alone(
+    config: &crate::config::Config,
+    file: &crate::config::PresetFile,
+) -> crate::config::Config {
+    let mut keys = file.document.get("keys").cloned();
+    if let Some(Value::Mapping(members)) = &mut keys
+        && members.contains_key("preset")
+    {
+        members.insert("preset".into(), base(config).member());
+    }
+    let mut config = config.clone();
+    config.keys = keys;
+    config.modes = file.document.get("modes").cloned();
+    config.buffer_types = file.document.get("buffer-types").cloned();
+    config.key_sources = file.key_sources.clone();
+    config.preset_file = None;
+    config
+}
+
+/// The person's configuration with a `preset` that the section compiler knows,
+/// or without any, where an overlay says what to start from.
+pub(super) fn without_preset(config: &crate::config::Config) -> crate::config::Config {
+    let mut config = config.clone();
+    if let Some(Value::Mapping(keys)) = &mut config.keys {
+        keys.remove("preset");
+    }
+    config
+}
+
+/// What a preset file and its base put under the person's keys together, once
+/// the file was compiled over that base. `kept` is what was left of the file,
+/// and `keymap` the result, which says which keys of both could be used.
+pub(super) fn combined(
+    name: &str,
+    base: Option<&Overlay>,
+    kept: &crate::config::Config,
+    keymap: &Keymap,
+) -> Overlay {
+    let section = |name| base.and_then(|base| base.document.get(name));
+    let mut keys = Mapping::new();
+    if let Some(Value::Mapping(own)) = &kept.keys {
+        keys = own.clone();
+    }
+    let own_bind = keys.remove("bind");
+    let start = if keymap.defaults_disabled {
+        Base::Empty
+    } else {
+        Base::Runyte
+    };
+    keys.insert("preset".into(), start.member());
+    keys.insert(
+        "bind".into(),
+        combined_bind(base.and_then(Overlay::bind), own_bind.as_ref(), keymap),
+    );
+    let mut document = Mapping::new();
+    document.insert(
+        "modes".into(),
+        layered(section("modes"), kept.modes.as_ref(), 2),
+    );
+    document.insert(
+        "buffer-types".into(),
+        layered(section("buffer-types"), kept.buffer_types.as_ref(), 2),
+    );
+    document.insert("keys".into(), keys.into());
+    Overlay {
+        name: name.into(),
+        document: std::sync::Arc::new(document.into()),
+    }
+}
+
+/// The tables of both without the keys that were rejected, and without the
+/// keys of `base` that those of the file take the place of.
+fn combined_bind(base: Option<&Value>, own: Option<&Value>, keymap: &Keymap) -> Value {
+    let mut used = std::collections::HashSet::new();
+    for binding in &keymap.bindings {
+        for path in &binding.source_paths {
+            if let [section, mode, source] = path.as_slice()
+                && section == "bind"
+            {
+                used.insert((binding.from_preset, mode.as_str(), source.as_str()));
+            }
+        }
+    }
+    let mut combined = Mapping::new();
+    for (tables, from_base) in [(own, false), (base, true)] {
+        for (mode, table) in tables.and_then(Value::as_mapping).into_iter().flatten() {
+            let (Some(name), Some(table)) = (mode.as_str(), table.as_mapping()) else {
+                continue;
+            };
+            let into = combined
+                .entry(mode.clone())
+                .or_insert_with(|| Mapping::new().into())
+                .as_mapping_mut()
+                .expect("inserted as a mapping");
+            let over: Vec<KeySequence> = if from_base {
+                into.keys()
+                    .filter_map(|key| super::actions::sequence_for(key.as_str()?, keymap))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            for (key, value) in table {
+                let Some(source) = key.as_str() else { continue };
+                // Nothing in the keymap says that a null was accepted. It only
+                // needs a key that can be read.
+                let kept = used.contains(&(from_base, name, source))
+                    || (value.is_null()
+                        && super::actions::sequence_for(source, keymap).is_some_and(|sequence| {
+                            !over
+                                .iter()
+                                .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
+                        }));
+                if kept {
+                    into.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    combined.into()
+}
+
+/// The configuration a preset compiles: its `modes`, `buffer-types` and `keys`
+/// go under the person's sections. A mode or buffer type they define merges its
+/// members over the preset's, and a key they bind in a mode replaces the
+/// preset's. The person's own configuration value is never changed, so writing
 /// settings back cannot copy the preset into their file.
 pub(super) fn layer<'a>(
     config: &'a crate::config::Config,
-    overlay: Option<&Value>,
+    overlay: Option<&Overlay>,
 ) -> std::borrow::Cow<'a, crate::config::Config> {
     let Some(overlay) = overlay else {
         return std::borrow::Cow::Borrowed(config);
     };
+    let document = &overlay.document;
     let mut merged = config.clone();
-    merged.modes = Some(layered(overlay.get("modes"), config.modes.as_ref(), 2));
+    merged.modes = Some(layered(document.get("modes"), config.modes.as_ref(), 2));
     merged.buffer_types = Some(layered(
-        overlay.get("buffer-types"),
+        document.get("buffer-types"),
         config.buffer_types.as_ref(),
         2,
     ));
-    let mut keys = config
+    let person = config
         .keys
         .clone()
         .unwrap_or_else(|| Value::Mapping(Default::default()));
-    if let Value::Mapping(keys) = &mut keys {
-        let bind = layered_bind(overlay_bind(overlay), keys.get("bind"));
-        keys.insert(Value::String("bind".into()), bind);
-    }
-    merged.keys = Some(keys);
+    merged.keys = Some(match person {
+        Value::Mapping(mut person) => {
+            let bind = layered_bind(overlay.bind(), person.remove("bind").as_ref());
+            let mut keys = document
+                .get("keys")
+                .cloned()
+                .unwrap_or_else(|| Value::Mapping(Default::default()));
+            if let Value::Mapping(keys) = &mut keys {
+                keys.remove("bind");
+            }
+            crate::config::merge_keys(&mut keys, person.into());
+            if let Value::Mapping(keys) = &mut keys {
+                keys.insert("bind".into(), bind);
+            }
+            keys
+        }
+        person => person,
+    });
     std::borrow::Cow::Owned(merged)
+}
+
+/// The `keys` section that supplies a key of a preset, and the preset file it
+/// is in. Without a file it is the Vim-style preset's.
+pub(crate) fn supplying<'a>(
+    config: &'a crate::config::Config,
+    path: &[String],
+) -> (Option<&'a Value>, Option<&'a crate::config::PresetFile>) {
+    if let Some(file) = file(config)
+        && let Some(keys) = file.document.get("keys")
+        && path
+            .iter()
+            .try_fold(keys, |value, name| value.get(name.as_str()))
+            .is_some()
+    {
+        return (Some(keys), Some(file));
+    }
+    (VIM_OVERLAY.document.get("keys"), None)
 }
 
 /// The preset's `keys.bind` tables, each replaced by the person's table of the
@@ -72,18 +355,8 @@ fn layered_bind(preset: Option<&Value>, person: Option<&Value>) -> Value {
 }
 
 /// The `keys.bind` tables of a layered preset.
-pub(super) fn overlay_bind(overlay: &Value) -> Option<&Value> {
+fn overlay_bind(overlay: &Value) -> Option<&Value> {
     overlay.get("keys").and_then(|keys| keys.get("bind"))
-}
-
-/// Whether the selected preset adds modes and buffer types of its own.
-pub(crate) fn layers_modes(config: &crate::config::Config) -> bool {
-    config
-        .keys
-        .as_ref()
-        .and_then(|keys| keys.get("preset"))
-        .and_then(Value::as_str)
-        == Some("vim")
 }
 
 /// Merges `person` over `preset` for `depth` levels of mappings; below that,
@@ -778,7 +1051,7 @@ mod tests {
     fn the_vim_preset_layers_under_the_persons_own_sections() {
         let plain: crate::config::Config = serde_yaml::from_str("keys: {leader: Space}\n").unwrap();
         assert!(matches!(
-            layer(&plain, overlay(&plain)),
+            layer(&plain, base(&plain).overlay().as_ref()),
             std::borrow::Cow::Borrowed(_)
         ));
         let config: crate::config::Config = serde_yaml::from_str(
@@ -786,7 +1059,7 @@ mod tests {
              modes:\n  vim-normal: {display-name: MINE}\n",
         )
         .unwrap();
-        let merged = layer(&config, overlay(&config));
+        let merged = layer(&config, base(&config).overlay().as_ref());
         let modes = merged.modes.as_ref().unwrap();
         // A mode the person defines keeps the preset's other properties.
         assert_eq!(modes["vim-normal"]["display-name"], Value::from("MINE"));
@@ -1110,12 +1383,7 @@ mod tests {
             }
             let unknown =
                 configured::compile(&serde_yaml::from_str("preset: ../../file").unwrap(), &base);
-            assert!(
-                unknown
-                    .errors
-                    .iter()
-                    .any(|e| e.contains("unknown embedded preset"))
-            );
+            assert!(unknown.errors.iter().any(|e| e.contains("unknown preset")));
             assert_eq!(unknown.keymap.bindings(), base.bindings());
             for source in [
                 "preset: 12",

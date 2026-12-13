@@ -758,6 +758,12 @@ impl App {
             }
         };
         self.persisted_config = updated;
+        if setting == SettingId::KeysPreset {
+            // The value is only a name. The keys are in the file it names.
+            self.config.preset_file = self.persisted_config.preset_file.clone();
+            self.config.preset_names = self.persisted_config.preset_names.clone();
+            self.config.preset_errors = self.persisted_config.preset_errors.clone();
+        }
         if setting.descriptor().preview != PreviewPolicy::RestartRequired
             && let Err(error) = setting.apply(&value, &mut self.config)
         {

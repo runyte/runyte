@@ -26,8 +26,8 @@ pub(super) struct Person {
     pub modes: Option<serde_yaml::Value>,
     pub buffer_types: Option<serde_yaml::Value>,
     pub bind: Option<serde_yaml::Value>,
-    /// The tables a layered preset puts under those of `bind`.
-    pub preset_bind: Option<&'static serde_yaml::Value>,
+    /// The preset whose tables go under those of `bind`.
+    pub preset: Option<super::presets::Overlay>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -640,11 +640,11 @@ fn apply_candidate(
         // valid, so a mistake leaves the preset's key in place.
         let person = tables.person.as_ref();
         let preset = person
-            .and_then(|person| person.preset_bind?.get(name)?.as_mapping())
+            .and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping())
             .into_iter()
             .flatten();
         let authored = person.is_none_or(|person| {
-            person.preset_bind.is_none()
+            person.preset.is_none()
                 || person
                     .bind
                     .as_ref()
@@ -710,7 +710,7 @@ fn apply_candidate(
             // does over the built-in keys.
             if from_preset
                 && (dropped.contains(&(name.into(), source.into()))
-                    || KeySequence::parse(source).is_ok_and(|sequence| {
+                    || actions::sequence_for(source, &base).is_some_and(|sequence| {
                         own.iter()
                             .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
                     }))

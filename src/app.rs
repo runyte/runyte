@@ -5736,6 +5736,9 @@ struct KeymapConfiguration {
     mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
     selecting_motions: bool,
     selecting_motions_authored: bool,
+    /// The text of the preset file, which `keys` only names.
+    preset: Option<String>,
+    preset_errors: Vec<String>,
     macro_errors: Vec<String>,
     macro_conflicts: BTreeMap<String, String>,
     keys: Option<OrderedKeymapValue>,
@@ -5754,6 +5757,11 @@ impl From<&Config> for KeymapConfiguration {
                 .collect(),
             selecting_motions: config.editor.selecting_motions,
             selecting_motions_authored: config.editor.selecting_motions_authored,
+            preset: config
+                .preset_file
+                .as_ref()
+                .map(|preset| preset.source.clone()),
+            preset_errors: config.preset_errors.clone(),
             macro_errors: config.macro_errors.clone(),
             macro_conflicts: config.macro_conflicts.clone(),
             keys: config.keys.clone().map(OrderedKeymapValue),

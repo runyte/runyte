@@ -433,11 +433,11 @@ impl App {
                         discovery::display::binding_availability(binding.availability)
                     ));
                     // The keys section that supplies the binding.
-                    let keys = if binding.from_preset {
-                        crate::keymap::presets::overlay(&self.config)
-                            .and_then(|preset| preset.get("keys"))
+                    let path = binding.source_paths.first().map(Vec::as_slice);
+                    let (keys, preset_file) = if binding.from_preset {
+                        crate::keymap::presets::supplying(&self.config, path.unwrap_or_default())
                     } else {
-                        self.config.keys.as_ref()
+                        (self.config.keys.as_ref(), None)
                     };
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
@@ -445,14 +445,16 @@ impl App {
                         text.push_str("Source: built-in keymap\n");
                     } else {
                         for path in &binding.source_paths {
-                            if binding.from_preset {
+                            if binding.from_preset && preset_file.is_none() {
                                 text.push_str(&format!(
                                     "Source: Vim-style preset (keys.{})\n",
                                     path.join(".")
                                 ));
                                 continue;
                             }
-                            match self.config.key_sources.location(path) {
+                            let sources = preset_file
+                                .map_or(&self.config.key_sources, |file| &file.key_sources);
+                            match sources.location(path) {
                                 Some(location) => text.push_str(&format!(
                                     "Source: {}{} (keys.{})\n",
                                     location.file.display(),
