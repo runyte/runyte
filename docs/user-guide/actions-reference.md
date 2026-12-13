@@ -31,12 +31,9 @@ for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
 
-Some actions need more than a table row. Their details are at the end of this
-chapter: [motions](#notes-on-motions), [search](#notes-on-search), [selections
-and text objects](#notes-on-selections-and-text-objects), [editing
-actions](#notes-on-editing-actions), [modes, macros and
-repeat](#notes-on-modes-macros-and-repeat), [visual
-block](#notes-on-visual-block).
+Some actions need more than a table row, such as the ones that work on a
+rectangle of text. [More about some actions](#more-about-some-actions), at the
+end of this chapter, explains them.
 
 <!-- Regenerate the block below with `cargo run --example action_reference`. -->
 
@@ -1421,360 +1418,260 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `media-has-selection` | PDF text or an image region is selected | media |
 <!-- action-reference:end -->
 
-### Notes on motions
+### More about some actions
 
-`move-last-line` visits the first nonblank character of the last logical
-line, or its last whitespace character when the line contains only whitespace.
-A count addresses a line, clamped to that same last line. The empty
-sentinel after a final newline is excluded, while actual trailing blank
-lines remain addressable. `move-file-end` keeps its existing behavior.
+The tables above give each action one line. This section has the details for
+the actions that need more than that. Most of them were added for the
+[Vim preset](vim-preset.md), so the Vim key is given where there is one. You
+can bind them with the Runyte preset too.
 
-`goto-next-paragraph-boundary` and `goto-previous-paragraph-boundary` stop on
-empty separator lines. They leave the current run of empty lines before
-finding another separator; whitespace-only lines count as paragraph text.
-At a document boundary they stop at its first or last character. The existing
-paragraph actions continue to move to paragraph starts.
+<a id="notes-on-visual-block"></a>
 
-`match-pair` searches from the caret to the first `()`, `[]` or `{}` delimiter
-on the current line, then moves to its balanced partner. It works without a
-syntax tree. Candidate search and pair scanning are bounded to 65,536
-characters; pairs beyond that reach are unavailable. It uses the text-object
-scanner's escaping rules, and treats strings and comments as ordinary text.
-`match-bracket` retains syntax-aware matching. Unlike Vim `%`, `match-pair`
-counts delimiters inside quotes and skips escaped delimiters. For example,
-it cannot match the outer pair in `("(")` or the escaped pair in `\( abc \)`.
+#### Edit a rectangle of text
 
-`move-line-end-down` is `move-line-end` with a count: it goes to the end of the
-line that many lines down, the caret's own included, and stops at the last line.
-With a count above one it fails when no caret has a line below. The vertical
-motions that follow it go to line ends.
-`select-lines-for-delete` applies the rule of Vim's delete operator described
-above to the selection, and changes nothing unless the rule holds for every
-range. `join-lines-down` joins lines as Vim's `J` does. The count is the number of
-lines to join, two at least, where the selection is within one line. Each line
-keeps the blanks it ends with, no space is added after a blank or before `)`,
-and the caret goes to where the last line was joined. They supply the Vim
-preset's `$`, `D`, `C` and `J`.
+These actions work in a mode with
+[`selection-extent: block`](custom-key-bindings.md#selection-extent), such as
+the one `Ctrl-v` enters in the Vim preset. In other modes they fail. The
+rectangle is measured in columns on the screen, over one or more lines.
 
-`move-first-non-blank` goes to the line's first character that is not whitespace,
-or where there is none to the line's last character. `move-first-non-whitespace`
-differs only there: it goes to the line's start. With a count
-`move-first-non-blank-down` goes to a line below, as `move-line-end-down` does.
-`move-to-pasted-text`, right after a paste, goes to where Vim's `p` leaves the
-cursor: the first non-blank character of pasted lines, the last character of text
-pasted within a line, and the first character of other text. Right after an undo
-or redo, `move-to-undone-change` goes to where that change's first edit began: the
-start of what was selected, or the cursor. When that is not beside what changed, it
-goes to the first line that did. Several cursors move only if the change was made
-with as many. They supply the Vim preset's `^` and its cursor positions after `dd`,
-`>>`, `gUU`, `p` and `u`.
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `block-insert`, `block-append` | `I`, `A` | You type on the top line, before or after the rectangle. When you leave Insert, Runyte copies the text to the other lines |
+| `block-change` | `c` | Cuts the rectangle, and then works like `block-insert` |
+| `block-cut`, `block-yank` | `d`, `y` | Cuts or copies the rectangle. `paste-after` and `paste-before` put it back as a rectangle |
+| `block-put` | `p` | Replaces the rectangle with the register, and keeps the old text in the unnamed register |
+| `block-replace` | `r` | Fills the rectangle with one character |
+| `block-indent`, `block-unindent` | `>`, `<` | Moves the text from the left edge on by one indentation level, or by as many as the count |
 
-`extend-by-count` moves the head of each selection forward by one less than the
-count: characters of its line, or lines in a linewise mode. A cursor becomes a
-selection as long as the count, a longer selection grows by one less, and the line's
-or the text's end stops it. It extends in every mode. `goto-counted-line` goes to
-the line the count names, in the same column. Unless the mode extends selections,
-it keeps only the primary cursor. Neither does anything without a count. They supply
-the count of the Vim preset's `v`, `V` and `Ctrl-v`, and of `zz`, `zt` and `zb`.
+For example, to comment out two lines with the Vim preset, put the caret at the
+start of the first one and press `Ctrl-v j I`, type `# ` and press `Esc`:
 
-`move-left-on-line` and `move-right-on-line` move one character as Vim's `h`
-and `l` do, stopping at the row's first and last character; a count that goes
-further stops there too. An exclusive `move-right-on-line` step can end just
-past the last character, so an operator can take it. An exclusive step that
-cannot move is an [empty operand](custom-key-bindings.md#per-step-count-register-and-motion-selection).
-In terminal review they move as `move-left` and `move-right` do, crossing
-rows. They supply the Vim preset's `h`, `l`, Left and Right; the default preset
-keeps `move-left` and `move-right`.
+```text
+one            # one
+two            # two
+```
 
-`move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` and
-their `move-long-word-or-empty-row-` forms move to the next or previous word
-start as Vim's `w`, `b`, `W` and `B` do: an empty row counts as a word and is
-a stop, while a row holding only spaces or tabs is crossed. A forward motion
-that runs out of words stops on the last row's last character, or on that row
-when it is empty; with an exclusive step it ends just past that character
-instead. They accept counts, and in a mode whose motions extend they extend
-to the same offset. They supply the Vim preset's `w`, `W`, `b` and `B` in
-Normal and Visual mode and its operator `b` and `B`; the default preset's word
-motions, which step over empty rows, are unchanged.
+- Lines too short to reach the rectangle are skipped, except by `block-append`
+  and `block-put`, which add spaces to them first. After `$`, `block-append`
+  adds the text at the end of each line instead.
+- `block-unindent` removes only blanks that start at the left edge.
+- If you start a new line or move to another line while typing, nothing is
+  copied to the other lines.
+- A tab or a wide character that is only partly inside the rectangle becomes
+  spaces when you cut it.
+- What `block-put` does depends on the register. A rectangle goes in line by
+  line, and text from within one line goes on every line. Text that spans
+  several lines goes in at the top left corner, and whole lines go below the
+  rectangle.
 
-`move-word-end-forward` and `move-long-word-end-forward` move to the next
-word end as Vim's `e` and `E` do, crossing empty rows. A motion that runs out
-of words stops on the last row's last character, or on that row when it is
-empty; with an exclusive step it ends just past that character instead.
-`move-word-end-backward` and `move-long-word-end-backward` move to the
-preceding word end as Vim's `ge` and `gE` do, treating empty rows as stops.
-All four accept counts, and in a mode whose motions extend they extend to the
-same offset, so an operator's `e` takes the text through the word end. In a
-submode with an `after-each` program or `leave-on-failure`, such as an
-operator's, the two forward actions select each caret's operand through the
-character they reach, so a caret with no word end left to reach still takes
-the character under it, as Vim's inclusive `e` does. A caret on an empty last
-row takes nothing, and with every caret there the step is a no-op. They supply
-the Vim preset's `e`, `E`, `ge` and `gE`; punctuation splits words only in the
-`word` forms.
+<a id="notes-on-editing-actions"></a>
 
-These four actions, the `move-word-or-empty-row-` actions and the
-`select-word-for-` and `select-long-word-for-` operands read words as Vim
-does. Its blanks are spaces, tabs, U+00A0, U+1680, U+2000 to U+200B, U+2028,
-U+2029, U+202F, U+205F and U+3000: a carriage return inside a row, a vertical
-tab, a form feed and a next-line character (U+0085) are punctuation, and a
-zero-width space is blank. The default preset's word motions and the word
-objects keep Runyte's reading, where those four characters are whitespace and
-a zero-width space is punctuation. Both readings tell apart the same
-[kinds of word](key-bindings.md#text-objects).
+#### Change a number
 
-`find-next-char-on-line`, `find-previous-char-on-line`,
-`find-till-next-char-on-line` and `find-till-previous-char-on-line` find the
-counted character on each caret’s logical line. Till motions stop one grapheme
-before it. A missing target leaves all selections unchanged. `repeat-find`
-repeats the last character find; `repeat-find-reverse` reverses its direction
-for this invocation. A till repeat with count one skips an adjacent delimiter that
-would leave the caret stationary. Failed finds are remembered too. The
-existing cross-line find actions retain their behavior and also establish
-the remembered find.
+`number-increment` adds the count to the number at the caret, or to the next one
+on the line. `number-decrement` subtracts it. In the Vim preset they are `Ctrl-a`
+and `Ctrl-x`:
 
-### Notes on search
+| Text | Keys | Result |
+| --- | --- | --- |
+| `port = 8080` | `Ctrl-a` | `port = 8081` |
+| `x = 3` | `5 Ctrl-x` | `x = -2` |
+| `007` | `Ctrl-a` | `008` |
+| `0xff` | `Ctrl-a` | `0x100` |
 
-`search-cursor-forward` and `search-cursor-backward` search the whole document
-with Runyte's regular-expression syntax and move each caret to a match start.
-A count chooses the nth match, wrapping at either end. Matches are normalized
-to whole graphemes before choosing the destination; the empty sentinel after a
-final newline is not a cursor destination. Select modes retain their anchors.
-The accepted prompt keeps the source mode and resumes its binding program.
-An empty prompt reuses the query. A valid unmatched query becomes the remembered
-query; invalid regular expressions preserve the previous query and direction.
-`search-cursor-repeat` follows the remembered direction;
-`search-cursor-reverse` reverses it for one motion without changing that memory.
+They read decimal, hexadecimal (`0x`) and binary (`0b`) numbers. A `-` right
+before a decimal number counts as its sign, so `Ctrl-a` on the `12` in
+`2026-12-13` gives `2026-11-13`.
 
-`search-cursor-word-forward` and `search-cursor-word-backward` establish the
-query from the primary caret's word, or the next keyword on its line. If no
-keyword remains, they use the next punctuation run. Keyword searches require
-whole-word boundaries, including combining marks. All carets then move with the
-same query. These actions share search state with ordinary Runyte searches,
-but ignore selection-scoped regions. The ordinary Runyte search actions retain
-their existing all-match selection and repeat behavior.
+With a selection, they change the first number in each selected line. The
+`-progressive` actions add the count on the first line, twice the count on the
+second, and so on. With the Vim preset, `V 2 j g Ctrl-a` on three lines with `0`
+gives `1`, `2` and `3`.
 
-### Notes on selections and text objects
+#### Insert text several times
 
-`select-last-visual` restores the last area selected in a Select-role mode of
-this buffer, in the mode that selected it, and `insert-at-last-insert` enters
-Insert where Insert or Replace last ended in this buffer. Both positions move
-with edits to the buffer, including undo and redo, and are forgotten when the
-buffer's whole text is replaced, as a reload does. Keys replayed by a macro
-or `.` leave a Visual area as typed keys do. When the mode that selected the
-area does not exist for the buffer type shown, the buffer type's Select role
-takes its place.
+`insert-counted` enters Insert. When you leave, the text you typed is there as
+many times as the count. With the Vim preset, `3 i`, `-` and `Esc` insert `---`.
+The argument says where to start:
 
-`select-word-for-operator` and `select-long-word-for-operator` select from
-each caret up to the counted next word start, following Vim's `w` and `W`
-under an operator: empty rows are words, and the last counted word stops at
-the end of its row rather than at the next row's first word. A scan that
-reaches the end of a row, or runs out of text, includes the row's last
-character and keeps its line break. When the scan ends at the start of a
-later row, the selection ends with the previous row; if only indentation
-precedes the caret, it covers those rows whole instead, as a linewise
-selection. `select-word-for-delete` and `select-long-word-for-delete` add the
-rule of Vim's delete operator: a selection that spans rows, starts in
-indentation and leaves only spaces or tabs after its end on the last row
-covers those rows whole. With several carets the selection is linewise only
-when every caret's is; otherwise whole rows are taken as characters. They
-supply the Vim preset's operator `w` and `W` (`dw`, `yw`, `>w` and so on).
+| Argument | Vim key | Where you type |
+| --- | --- | --- |
+| `before`, `after` | `i`, `a` | Before or after the caret |
+| `line-start`, `line-end` | `I`, `A` | Before the first character that isn't a blank, or at the end of the line |
+| `below`, `above` | `o`, `O` | On a new line below or above |
 
-`select-lines-for-operator`, `select-lines-down-for-operator` and
-`select-lines-up-for-operator` select each caret's line whole. The first selects
-as many lines as the count, from the caret's line down; the others add as many
-lines as the count, below or above. A count that goes past the first or last
-line stops there. A caret that needs another line and has none is dropped from
-the selection. When that leaves no caret, the step fails: it keeps the selection
-as it was and stops the rest of the binding, as Vim's `dj` and `2dd` do on the
-last line. A `selection-collapse-start` that follows goes to the column the caret
-or selection had, rather than to the line's first. They supply the Vim preset's
-`j`, `k`, Down and Up after an operator, its doubled operators and `S`.
+The text is inserted only once if you move the caret, delete text that was
+there before, or press `Ctrl-o`. In a large file, pressing a key such as `Enter`
+or `Backspace` while you type can also stop the copies, see [Limits](#limits).
+One undo removes all the copies.
 
-`select-around-word-keep-indent` and `select-around-long-word-keep-indent` select as
-`select-around-word` and `select-around-long-word` do, but leave the whitespace a
-line starts with, unless the cursor is in it. They supply the Vim preset's `aw` and
-`aW`.
+`insert-register` asks for a register name and inserts its text while you stay
+in Insert. In the Vim preset it is `Ctrl-r`.
 
-`select-inside-tag` and `select-around-tag` select the counted enclosing tag
-pair without requiring a syntax tree. Names use ASCII letters, digits,
-namespace colons, underscores, dots and hyphens, and compare without case.
-Quoted attributes, comments, CDATA and declarations are skipped; self-closing
-and unmatched tags do not form objects. Inside an empty pair selects its
-opening tag. Repeating an inside selection includes its tags before growing
-outwards; a count selects the corresponding enclosing pair and fails if there
-are not enough pairs. Visual-line becomes characterwise through the buffer's
-Select role. Every returned endpoint includes whole graphemes, even when a
-combining character or Unicode Prepend crosses a markup boundary.
+#### Cut and copy without selecting
 
-The scanner reaches at most 65,536 characters on either side of a selection,
-refuses selections wider than that, and shares a 196,608-character scan budget
-across all carets. Exhausting the budget leaves every selection unchanged.
-This bounded text scanner does not implement a browser's HTML repair rules,
-non-ASCII tag names, or language-specific embedded script parsing.
+These actions work from the caret, and a count says how much to take:
 
-### Notes on editing actions
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `cut-characters` | `x` | Cuts as many characters as the count, but stops at the end of the line |
+| `cut-characters-for-change` | `s` | The same, for a binding that then enters Insert |
+| `replace-characters` | `r` | Replaces characters. Changes nothing if the line has fewer than the count |
+| `toggle-case-characters` | `~` | Switches the case of characters and moves past them |
+| `yank-lines` | `Y` | Copies whole lines, without moving the caret |
+| `join-lines-down` | `J` | Joins lines as Vim does: no space before `)`, and blanks at the end of a line stay. The count includes the caret's own line |
 
-`number-increment` and `number-decrement` add the count to, or subtract it
-from, the first number that ends at or after each caret on its row, leaving
-the caret on its last digit; a caret with no number there is dropped. In a
-mode whose motions extend, such as Select or Visual, they read only the
-selected characters of each row (whole rows when the selection is linewise),
-change the first number found there and leave the caret at the area's start;
-the `-progressive` forms add one, two, three times the count on successive
-changed rows. Decimal numbers take a `-` written immediately before them, and
-in a selection only when it is selected too; `0x` hexadecimal and `0b` binary
-numbers wrap as unsigned 64-bit values, and decimal results beyond 38 digits
-are refused. Hexadecimal and binary numbers keep their digit count, decimal
-numbers keep it when written with a leading zero, and hexadecimal keeps the
-case of its last letter. Rows longer than 65,536 characters are not scanned.
+Two actions cut the selection for a binding that then enters Insert. They
+differ when whole lines are selected. Both leave an empty line to type on:
 
-`lowercase` and `uppercase` convert every operative selection in one
-transaction. `select-word-for-change` and `select-long-word-for-change` select
-from each caret through the counted word end, or, when starting on a space, a
-tab or an empty row, up to the next counted word start. They follow Vim's scan
-for an operator. From a space, a tab or an empty row, empty rows are stops
-and the last counted word ends at its row's end; from a word, empty rows are
-skipped. A count past the last word stops at the end of the last row. When
-the scan ends at the start of a later row and only indentation precedes the
-caret, the selection starts at the caret row's first column instead, as Vim's
-change becomes linewise there. They supply the Vim preset's `cw` and `cW`
-operands; ordinary word motions are unchanged.
+- `cut-selection-for-change` cuts the lines as ordinary text, so you can paste
+  them inside another line. On an empty line it also removes the line break.
+- `cut-selection-or-lines-for-change` cuts them as lines, so they paste as
+  lines, like Vim's `cc`.
 
-Counted caret edits are opt-in actions. `cut-characters`,
-`cut-characters-for-change`, `toggle-case-characters` and `replace-characters`
-use the count as a forward extent of whole graphemes on each caret's line.
-Cuts stop at the line end and write the complete extent to the selected
-register. Replacement refuses the entire edit if any caret lacks enough
-characters. Case conversion advances past the changed extent; replacement
-lands on its last character. These actions leave ordinary carets afterward.
-`cut-characters-for-change` permits an insertion caret at the end of the line;
-follow it with `mode-enter` targeting `insert` to enter Insert.
+#### Indent
 
-`cut-selection-for-change` and `cut-selection-or-lines-for-change` differ only
-for a linewise selection, such as one made by `select-line` or a paragraph
-object. `cut-selection-for-change` yanks and deletes it as characters, and on
-an empty line it deletes the line break. `cut-selection-or-lines-for-change`
-yanks whole lines, which paste as lines, and leaves one empty line in their
-place, as Vim's `cc` does. The Vim preset's `c` and `S` use it, as do `c` and
-`s` in Visual; the default preset's `c` keeps `cut-selection-for-change`.
+`indent` and `unindent` move the selected lines by one level, or by as many as
+the count. They rewrite the whole indentation in your
+[`editor.indent`](configuration.md#indentation-overrides) style, so mixed tabs
+and spaces are cleaned up. Empty lines stay empty. In Insert they move the
+current line to the next or previous level instead, and ignore the count. In
+the Vim preset they are `>` and `<`, and `Ctrl-t` and `Ctrl-d` in Insert.
 
-`yank-lines` copies the counted lines starting at each caret and preserves
-selection and mode. With a count above 1, a caret on the last line copies
-nothing, and when every caret is there the action fails. In directory buffers
-its file payload covers exactly the same rows as its text. Existing
-selection-wide actions retain their original count policies.
+`reindent` works out the indentation from the code. It knows Rust, JSON and
+Python, and keeps the indentation of lines it can't work out, such as those
+with a syntax error. In the Vim preset it is `=`.
 
-`reindent` replaces leading whitespace on the selected rows in one undoable
-transaction, using the active indentation style and width. Absolute indentation
-currently supports Rust, JSON and Python with explicit syntax captures. Python
-keeps the nesting represented by its existing parse; it cannot infer intended
-nesting from malformed indentation. Unsupported syntax, injected code, blank
-rows, multiline literal content, captured continuations and parser-error layers
-keep their original whitespace. This differs from Vim's language indent scripts
-and `indentexpr`; it does not invoke an external formatter.
+<a id="notes-on-motions"></a>
 
-Reindentation is bounded to a 4 MiB source, 16,384 selected rows, 262,144 scan
-work units, 128 structural levels and 1 MiB of replacement indentation. A limit
-failure leaves the entire document unchanged.
+#### Move as Vim does
 
-In Normal and Select, `indent` and `unindent` make each selected row's
-indentation exactly one `editor.tab_width` wider or narrower, measured in
-display columns and stopping at zero. They rewrite the row's whole indentation
-in the active style, so mixed tabs and spaces become spaces, or tabs followed by
-any spaces left over. Empty rows stay empty. A count is the number of levels, in
-one edit. An indent whose count would add more than 65,536 columns to a row, or
-more than 64 Mi columns across all the selected rows, is refused. In Insert, they
-round the current lines up or down to the next indentation-width boundary,
-including empty lines, and ignore a count.
+Runyte's own motions and Vim's differ in small ways, so there are actions for
+both:
 
-`insert-counted` enters Insert at a supplied position: `before`, `after`,
-`line-start` (first non-whitespace), `line-end`, `above` or `below`. A count
-repeats the accepted insertion when it ends. Subsequent copies of an open-line
-insertion go below the previous copy, including when the first row was opened
-above. Accepted register payloads are frozen. Indentation, newline and deletion
-commands repeat their editing behavior. Moving a caret, deleting outside the
-inserted span, Ctrl-o, changing the owned surface, or reloading keys cancels
-remaining copies. Normal Insert-entry actions retain their existing behavior.
+| Action | Vim key | How it differs from Runyte's action |
+| --- | --- | --- |
+| `move-left-on-line`, `move-right-on-line` | `h`, `l` | Stays on the line, where `move-left` and `move-right` cross to the line above or below |
+| `move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` | `w`, `b` | Also stops on empty lines, unlike `move-word-forward` and `move-word-backward` |
+| `move-word-end-forward` | `e` | Reads words as Vim does, where `move-word-end` reads them Runyte's way |
+| `move-first-non-blank` | `^` | On a line with only blanks it goes to the last one, where `move-first-non-whitespace` goes to the start |
+| `move-last-line` | `G` | Goes to the first character that isn't a blank in the last line, or in the line the count names |
+| `goto-next-paragraph-boundary`, `goto-previous-paragraph-boundary` | `}`, `{` | Goes to the empty line between paragraphs, where `goto-next-paragraph` goes to the start of one |
 
-Counts are bounded at 10,000 and generated text at 1 MiB. Plain text expands
-in one transaction. Other Insert edits admit at most 128 operations multiplied
-by the caret count, on documents up to 256 KiB, with a cumulative scan-work
-budget of 65,536 characters (document and payload sizes charged per caret).
-The recording retains at most 128 operation groups and 1 MiB of payload;
-consecutive ordinary ASCII input shares a group. Refusal before repetition
-retains the first copy. A limit reached during repetition stops immediately,
-reports the copy number and keeps all accepted edits, including a partial
-copy. The whole insertion remains one undo unit, and Escape still leaves
-Insert. These limits prevent a count from monopolizing the input loop.
+`W`, `B` and `E` run the `move-long-word-` actions, which work the same way on
+WORDs. The [Vim preset](vim-preset.md#keys) chapter says
+which characters make a word.
 
-`insert-register` takes a printable register name and inserts its text literally
-at every caret, including a linewise register’s newline. It is available in Insert
-and Replace, does not overwrite existing text, and does not change the register.
-Uppercase names read the corresponding lowercase register. Missing registers
-report an error; Escape cancels the pending operand and keeps the input mode.
-The insertion belongs to the current input undo group and leaves carets on
-grapheme boundaries.
+Some actions use a count, or the edit before them:
 
-### Notes on modes, macros and repeat
+| Action | Vim key | Where it goes |
+| --- | --- | --- |
+| `move-line-end-down` | `$` | The end of the line. A count of 2 goes to the end of the next line |
+| `move-first-non-blank-down` | `g U U` uses it | The same, for the first character that isn't a blank |
+| `goto-counted-line` | `20 z z` uses it | The line the count names, in the same column. Does nothing without a count |
+| `extend-by-count` | `3 v` uses it | Extends the selection to as many characters or lines as the count |
+| `move-to-pasted-text` | `p` uses it | After a paste, to the text it put in |
+| `move-to-undone-change` | `u` uses it | After undo or redo, to where the change began |
 
-`mode-enter` also accepts `temporary: command` in a binding step. It restores
-the originating mode after one complete command, including an operator,
-character operand, prompt or macro. This is separate from the existing
-`temporary: true` selection gesture. The [temporary mode contracts](custom-key-bindings.md)
-cover named submodes, explicit Insert/Replace entry and owner changes.
+#### Find a character or a bracket
 
-`macro-replay-or-last` takes a macro register as its operand; `@` means the
-last replayed register. `macro-replay-last` repeats that register without an
-operand. Counts repeat the replay. Only an accepted recorded macro call updates
-the remembered register, including nested calls; recording another macro,
-configured macros, and dot repeat leave it alone. Before the first replay,
-these actions report that no macro has been replayed. `macro-replay` and
-`macro-replay-default` keep their existing register semantics.
+`find-next-char-on-line` and the other three `-on-line` actions stay on the
+line, and a count picks which match to use. The `till` ones stop just before
+the character. `repeat-find` repeats the last find, and `repeat-find-reverse`
+repeats it the other way. If the character isn't there, nothing moves. In the
+Vim preset these are `f`, `F`, `t`, `T`, `;` and `,`.
 
-`repeat-last-change` and `repeat-last-change-command` both
-[repeat a change](key-bindings.md#repeating-a-change) and differ in two ways,
-in which the second follows Vim's `.`:
+`match-pair` takes the first `()`, `[]` or `{}` bracket on the line, starting at
+the caret, and goes to its partner. It reads only the text, so it works in any
+file, but it also counts brackets inside strings. `match-bracket` uses the syntax tree and tells them apart.
 
-- `repeat-last-change` skips a gesture that left the text as it was.
-  `repeat-last-change-command` repeats the last editing command that ran, even
-  if it changed nothing: a cut of an empty row, an indent with nothing to
-  shift, or Insert left without typing. A command that failed, or an operator
-  whose motion failed, is not repeated.
-- A count replaces the count typed before the gesture in both.
-  `repeat-last-change-command` also drops the counts typed in a submode, such as
-  the 2 of `d2w`, and later repeats keep the new count. For a change made
-  through Visual or Select mode it ignores the count.
+<a id="notes-on-search"></a>
 
-The Vim preset binds `.` to `repeat-last-change-command`; the default preset
-keeps `repeat-last-change`.
+#### Search by moving the caret
 
-### Notes on visual block
+Runyte's `search` selects what it finds. The `search-cursor-` actions move the
+caret to the start of a match instead, and keep the mode you are in. In Select
+they extend the selection.
 
-Visual-block actions act on the rectangle that a mode with
-`selection-extent: block` owns, and fail outside one. The rectangle is a
-range of display columns over a run of rows, projected as one selection per
-row; motions move its active corner, and `move-line-end` makes its right edge
-follow each row's end until a horizontal motion. Rows shorter than the left
-edge are skipped by edits, except that `block-append` pads them to the right
-edge. A tab or wide character that the rectangle covers in part becomes spaces
-when it is cut, keeping the cells outside it. Text inserted or put at an edge
-splits a tab there into spaces, but moves any other wide character to its
-right. `block-cut`, `block-change` and `block-yank` write a blockwise
-register, which `paste-after` and `paste-before` put back as a rectangle
-beside a single caret, padding short rows and adding rows at the end of the
-buffer. `block-put` cuts the block into the unnamed register and puts the
-register in its place: a blockwise register row by row (rows below a
-shorter register only lose their block), a one-line characterwise register
-on every row, a longer characterwise register as text at the block's top-left
-corner, and a linewise register below the block. `block-insert`,
-`block-append` and `block-change` enter Insert on the top row; when Insert
-ends, the text the top row gained is copied to the other rows, unless a new
-line was typed or the caret left that row. `block-replace` writes the
-character once per display cell. `block-indent` and `block-unindent` shift
-the text after the left edge by the indentation width times the count.
-Projections are bounded at 4096 rows, 65,536 columns, 262,144 scanned
-characters and about a million cells; larger blocks are refused.
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `search-cursor-forward`, `search-cursor-backward` | `/`, `?` | Asks for a [regular expression](key-bindings.md#regular-expressions). Press `Enter` without typing to use the last one again |
+| `search-cursor-word-forward`, `search-cursor-word-backward` | `*`, `#` | Searches for the word at the caret, or the next one on the line |
+| `search-cursor-repeat`, `search-cursor-reverse` | `n`, `N` | Goes to the next match, in the same or the opposite direction |
+
+They search the whole text and wrap around at the end. A count picks a later
+match.
+
+<a id="notes-on-selections-and-text-objects"></a>
+
+#### Select text for an operator
+
+An operator such as Vim's `d` waits for something to act on. These actions
+select it, following Vim's rules for each operator:
+
+| Action | Vim keys | What it selects |
+| --- | --- | --- |
+| `select-word-for-operator` | `y w`, `> w` | Up to the next word. The last word stops at the end of its line |
+| `select-word-for-delete` | `d w` | The same. If that covers several lines and would leave only blanks on them, it takes those lines whole |
+| `select-word-for-change` | `c w` | Up to the end of the word |
+| `select-lines-for-operator` | `d d`, `y y` | As many whole lines as the count |
+| `select-lines-down-for-operator`, `select-lines-up-for-operator` | `d j`, `d k` | The caret's line, and as many lines below or above as the count. Fails when there is none |
+| `select-lines-for-delete` | `2 D` uses it | Extends a selection over several lines to whole lines, if only blanks would be left on them |
+| `select-around-word-keep-indent` | `d a w` | The word and the space beside it, but not the line's indentation |
+
+The `-long-word-` actions do the same for WORDs. The [Vim
+preset](vim-preset.md#keys) chapter has examples of the rules.
+
+#### Select an HTML or XML tag
+
+`select-inside-tag` selects what is between an opening and a closing tag, and
+`select-around-tag` takes the tags too. A count of 2 picks the tag around that
+one. If you run `select-inside-tag` again, it adds the tags, and then goes on
+to the tag around them. In the Vim preset these are `i t` and `a t`.
+
+They read only the text, so they work in any file. Tags without a partner are
+skipped. When there is nothing between the tags, `select-inside-tag` selects the
+opening tag. Tag names can have only ASCII letters, digits and `:`, `_`, `.`, `-`.
+
+#### Go back to the last selection or insert
+
+`select-last-visual` selects again what you last selected in Select or Visual
+mode in this buffer, and `insert-at-last-insert` enters Insert where you last
+stopped typing. Both places
+move along when you edit the text before them. Reloading the file forgets them.
+In the Vim preset they are `g v` and `g i`.
+
+<a id="notes-on-modes-macros-and-repeat"></a>
+
+#### Repeat a change or a macro
+
+There are two actions for [repeating a
+change](key-bindings.md#repeating-a-change):
+
+| | `repeat-last-change` | `repeat-last-change-command` |
+| --- | --- | --- |
+| Used for `.` in | The Runyte preset | The Vim preset |
+| The last command changed nothing, such as a cut on an empty line | Repeats the change before it | Repeats that command |
+| A count before `.` | Replaces the count you typed before the change | Also replaces a count typed in the middle, such as the 2 in `d 2 w` |
+| A count before `.`, when the change started in Select or Visual | Goes to the first key of the change, such as the `x` in `x d` | Is ignored |
+
+`macro-replay-or-last` asks for the macro's register, and `@` there means the
+one you replayed last. `macro-replay-last` replays that one without asking.
+
+#### Limits
+
+These keep one key from blocking the editor. Most actions that reach their
+limit change nothing. `insert-counted` keeps the copies it has already made, the
+`block-` actions that enter Insert keep what you typed on the top line, and the
+`number-` actions leave out only the number that is too long.
+
+| Action | Limit |
+| --- | --- |
+| `match-pair`, tags | 65,536 characters from the caret or selection |
+| `number-` actions | Lines of 65,536 characters, and decimal numbers of 38 digits |
+| `block-` actions | 4,096 lines, 65,536 columns, and about 262,000 characters in the lines of the rectangle |
+| `reindent` | Files of 4 MiB, and 16,384 selected lines |
+| `insert-counted` | A count of 10,000, and 1 MiB of text. With keys such as `Enter`, `Backspace` or `Tab` while you type, the limit depends on the size of the file and the count: `3 i` with one `Backspace` works up to about 10,000 characters |
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Commands](commands.md) · [Next: Diagnostics and logging](diagnostics-and-logging.md)

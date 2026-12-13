@@ -595,3 +595,57 @@ fn the_git_list_example_does_what_the_text_says() {
         }
     }
 }
+
+/// The examples in "More about some actions" of the action reference.
+#[test]
+fn the_action_details_do_what_the_text_says() {
+    let mut wrong = Vec::new();
+    for (before, keys, after) in [
+        ("one\ntwo\n", "Ctrl-v j I # Space Esc", "# one\n# two\n"),
+        ("port = 8080\n", "Ctrl-a", "port = 8081\n"),
+        ("x = 3\n", "5 Ctrl-x", "x = -2\n"),
+        ("007\n", "Ctrl-a", "008\n"),
+        ("0xff\n", "Ctrl-a", "0x100\n"),
+        ("0\n0\n0\n", "V 2 j g Ctrl-a", "1\n2\n3\n"),
+        ("one\n", "3 i - Esc", "---one\n"),
+        ("one\n", "3 i - Esc u", "one\n"),
+        ("one\n", "4 r x", "one\n"),
+        ("one\ntwo\nthree\n", "2 J", "one two\nthree\n"),
+        ("one\ntwo\n", "2 $ x", "one\ntw\n"),
+        ("<a><b>x</b></a>\n", "4 l d i t", "<a><b></b></a>\n"),
+        ("<a><b>x</b></a>\n", "6 l 2 d i t", "<a></a>\n"),
+        ("<a><b>xy</b></a>\n", "6 l v i t i t d", "<a></a>\n"),
+        // Keys on a rectangle.
+        ("one\nx\ntwo\n", "2 l Ctrl-v 2 j I - Esc", "on-e\nx\ntw-o\n"),
+        (
+            "one\nx\ntwo\n",
+            "2 l Ctrl-v 2 j A - Esc",
+            "one-\nx  -\ntwo-\n",
+        ),
+        ("one\ntwo\n", "Ctrl-v j I - Enter Esc", "-\none\ntwo\n"),
+        ("ab\ncd\n", "y l Ctrl-v j l p", "a\na\n"),
+        ("ab\ncd\n", "y y Ctrl-v j d", "b\nd\n"),
+        ("ab\ncd\n", "y y Ctrl-v j p", "b\nd\nab\n"),
+        (
+            "one\nx\ntwo\n",
+            "2 l Ctrl-v 2 j $ A - Esc",
+            "one-\nx-\ntwo-\n",
+        ),
+        ("2026-12-13\n", "5 l Ctrl-a", "2026-11-13\n"),
+        ("<a></a>\n", "d i t", "</a>\n"),
+        ("f(\n)\n", "J", "f()\n"),
+        ("a (b) c\n", "% x", "a (b c\n"),
+        // Whole lines only when the delete covers several.
+        ("one\ntwo\n", "d w", "\ntwo\n"),
+        ("one\ntwo\nthree\n", "2 d w", "three\n"),
+        ("one two\nthree\n", "w y w P", "one twotwo\nthree\n"),
+    ] {
+        let mut app = app_with("keys: {preset: vim}\n", before);
+        app.prepare_view(super::prompt_continuation::preview_geometry());
+        press(&mut app, keys);
+        if text(&app) != after {
+            wrong.push((before, keys, after, text(&app)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

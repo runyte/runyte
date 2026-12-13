@@ -722,6 +722,10 @@ characters. A command run from a prompt opened in a linewise mode still gets
 the rows. The Runyte preset stays characterwise and has its own keys for line
 selections.
 
+`selection-extent: block` selects a rectangle of columns over one or more rows,
+and the [`block-` actions](actions-reference.md#edit-a-rectangle-of-text) work
+on it. It applies only over text.
+
 #### Vim-style properties
 
 These are off in the Runyte preset. The Vim preset uses them to behave the way
@@ -1024,7 +1028,7 @@ terminal session or buffer type cancels the return.
 `{action: insert-counted, arg: before}` turns on counted insertion, where a
 count repeats what you type. The Vim preset binds `i` to it. Other positions
 are `after`, `line-start`, `line-end`, `above` and `below`. The [action
-reference](actions-reference.md) describes the limits. `mode-enter`,
+reference](actions-reference.md#limits) describes the limits. `mode-enter`,
 `append-after` and the open-line actions keep their own count rules.
 
 An Insert mode can set `insert-exit-previous: true`, so that `Esc` leaves the

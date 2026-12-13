@@ -1759,7 +1759,11 @@ mod tests {
         let section = section
             .split_once("\n### ")
             .expect("the action reference has category tables")
-            .1;
+            .1
+            // The hand-written sections have tables of examples, not actions.
+            .split_once("\n### More about some actions\n")
+            .expect("the hand-written sections follow the generated tables")
+            .0;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();
