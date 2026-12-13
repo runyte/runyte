@@ -1492,7 +1492,7 @@ step of a program, even when you give it `arg`.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL

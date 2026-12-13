@@ -711,6 +711,23 @@ fn the_action_sequences_do_what_the_text_says() {
     }
 
     // `pipe` has to come last, also with an argument. Renaming a terminal does not.
+    for last in [
+        "save",
+        "goto-definition",
+        "repeat-last-change",
+        "macro-replay",
+        "goto-word",
+    ] {
+        let source = format!("keys: {{bind: {{normal: {{F6: [{last}, move-right]}}}}}}");
+        assert!(!compile(&source).is_empty(), "{last}");
+    }
+    for works in [
+        "[pane-focus-right, move-left]",
+        "[show-help, move-file-end]",
+    ] {
+        let source = format!("keys: {{bind: {{normal: {{F6: {works}}}}}}}");
+        assert!(compile(&source).is_empty(), "{works}");
+    }
     let list = |first: &str| {
         compile(&format!(
             "keys: {{bind: {{terminal: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
@@ -759,7 +776,12 @@ fn one_key_copies_the_selection_or_the_whole_buffer() {
     assert_eq!(text(&app), "\nxone\n");
 
     let source = block_after("#### One key with two jobs", 0);
-    for (keys, copied) in [("F7", LINES), ("v l F7", "on")] {
+    for (keys, copied) in [
+        ("F7", LINES),
+        ("v l F7", "on"),
+        ("w F7", "one "),
+        ("x F7", "one two three\n"),
+    ] {
         let mut app = app_with(&source, LINES);
         press(&mut app, keys);
         assert_eq!(app.registers[&'"'].text, copied, "{keys}");
@@ -785,6 +807,105 @@ fn a_binding_and_null_hide_what_the_table_says() {
         let app = app_with(&source, LINES);
         assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");
         assert_eq!(bound(&app, "Space g l"), log, "{binding}");
+    }
+}
+
+/// The last row of the table in "Temporary modes", the sentence below it, and
+/// what ends `temporary: command`.
+#[test]
+fn a_temporary_mode_ends_as_the_text_says() {
+    let source = "keys: {bind: {normal: {F6: {if: {mode: select}, then: [delete-selection], else: []}}, \
+                  insert: {Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}}}";
+    let mut app = app_with(source, LINES);
+    press(&mut app, "x F6");
+    assert_eq!(text(&app), LINES, "the temporary Select is not seen");
+    press(&mut app, "v l F6");
+    assert_ne!(text(&app), LINES);
+
+    for failing in ["F11", "m i ("] {
+        let mut app = app_with(source, LINES);
+        press(&mut app, &format!("i Ctrl-o {failing}"));
+        assert_eq!(app.mode, Mode::Insert, "{failing}");
+    }
+}
+
+/// "Sharing binding tables": the mode itself, what it borrows from left to
+/// right, and then its parent. A borrowed `null` counts.
+#[test]
+fn borrowed_tables_are_searched_in_the_order_the_text_gives() {
+    let source = "modes: {a: {inherits: c}, b: {}, c: {}, normal: {use-bindings: [a, b]}}\n\
+                  keys: {bind: {normal: {F5: save}, a: {F5: undo, F6: undo, F7: null}, \
+                  b: {F6: redo, F7: redo, F8: redo}, c: {F9: redo}, \
+                  modal-keys: {F7: yank, F8: yank, F10: yank}}}";
+    assert!(compile(source).is_empty());
+    let app = app_with(source, "");
+    for (key, action) in [
+        ("F5", Some("save")),
+        ("F6", Some("undo")),
+        ("F7", None),
+        ("F8", Some("redo")),
+        ("F9", None),
+        ("F10", Some("yank")),
+    ] {
+        let found = match app.lookup_active_binding(&KeySequence::parse(key).unwrap()) {
+            crate::keymap::Lookup::Exact(binding) => Some(binding.target.name().to_owned()),
+            _ => None,
+        };
+        assert_eq!(found.as_deref(), action, "{key}");
+    }
+}
+
+/// The tables in "Without the built-in keys".
+#[test]
+fn without_a_preset_the_keys_the_table_names_stay() {
+    let source = block_after("### Without the built-in keys", 0);
+    let app = app_with(&source, "");
+    let has = |scope, mode, key: &str| {
+        matches!(
+            app.keymap
+                .lookup_in(mode, scope, &KeySequence::parse(key).unwrap()),
+            crate::keymap::Lookup::Exact(_)
+        )
+    };
+    use crate::keymap::BindingScope;
+    for (scope, mode, key, stays) in [
+        (BindingScope::Global, Mode::Normal, "h", true),
+        (BindingScope::Global, Mode::Normal, "w", false),
+        (BindingScope::Global, Mode::Normal, "Space f", false),
+        (BindingScope::Global, Mode::Normal, "Ctrl-w v", false),
+        (BindingScope::Global, Mode::Normal, "Ctrl-\\", true),
+        (BindingScope::Global, Mode::Insert, "Delete", false),
+        (BindingScope::Global, Mode::Insert, "Home", false),
+        (BindingScope::Markdown, Mode::Normal, "w", false),
+        (BindingScope::Markdown, Mode::Normal, "?", true),
+        (BindingScope::Directory, Mode::Normal, "j", true),
+        (BindingScope::Directory, Mode::Normal, "Space f", true),
+        (BindingScope::GitLog, Mode::Normal, "Ctrl-w v", true),
+        (BindingScope::Help, Mode::Normal, "j", true),
+    ] {
+        assert_eq!(has(scope, mode, key), stays, "{scope:?} {mode:?} {key}");
+    }
+}
+
+/// The example in "Keys while you type in a terminal".
+#[test]
+fn the_terminal_example_keeps_and_gives_back_the_keys_it_names() {
+    use crate::keymap::terminal_input::Route;
+    let source = block_after("#### Keys while you type in a terminal", 0);
+    let reaches_the_program = |source: &str, key: &str| {
+        let app = app_with(source, "");
+        let key = KeySequence::parse(key).unwrap().as_slice()[0];
+        app.keymap.terminal_input_route(key, false, false) == Route::Child
+    };
+    for (key, before, after) in [
+        ("F6", true, false),
+        ("F7", true, false),
+        ("Ctrl-\\", false, true),
+        ("Ctrl-4", false, true),
+        ("a", true, true),
+    ] {
+        assert_eq!(reaches_the_program("{}", key), before, "{key}");
+        assert_eq!(reaches_the_program(&source, key), after, "{key}");
     }
 }
 

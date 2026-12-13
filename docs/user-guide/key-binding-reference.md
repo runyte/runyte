@@ -192,12 +192,11 @@ Vim does.
 | `stop-at-final-line-break` | Runyte shows an empty row after a final line break, where Vim has none. No motion, whole-row deletion, undo, jump or click puts a caret there. A caret already there, for example after typing, stays. | Normal, Visual, operators |
 | `collapse-on-prompt-cancel` | Cancelling a prompt opened in this mode, such as the command palette, ends the selection, so the next command doesn't act on it. A command run from the prompt still gets the selection. | Visual |
 | `escape-runs-after-count` | One `Esc` leaves the mode even after a count was typed. `Esc` in an unfinished key sequence still cancels only the sequence. | Visual |
-| `insert-exit-previous` | `Esc` leaves the caret on the last character you typed, and not after it. It never goes back to the line before. This works only in modes with `unbound-keys: pass-to-buffer`. | Insert |
+| `insert-exit-previous` | `Esc` leaves the caret on the last character you typed, and not after it. It never goes back to the line before. When you come back from a `temporary: command`, the caret only stays on its line. This works only in modes with `unbound-keys: pass-to-buffer`. | Insert |
 
 <a id="counted-insertion"></a>
-Vim also repeats what you type after a count, as in `3 i`. That isn't a property but an
-action, [`insert-counted`](actions-reference.md#insert-text-several-times). After
-`temporary: command`, the caret only stays on its line.
+Vim also repeats what you type after a count, as in `3 i`. An action does that,
+[`insert-counted`](actions-reference.md#insert-text-several-times).
 
 ### Programs
 
@@ -205,12 +204,6 @@ A **program** is what a key runs: one action, a list of actions, or a condition 
 `then` and `else`. [Building your own keymap](building-your-own-keymap.md#action-sequences)
 shows how to write them. These are the rules. How long a program can be is under [Limits and
 errors](#limits-and-errors).
-
-| Limit | Value |
-| --- | --- |
-| A typed or written count | 999,999 |
-| A counted binding with several actions, replayed by a macro | 128 times. A larger count stops the replay before it does anything. |
-| A paste with a count | 64 MiB for all selections together, 1 MiB into a terminal |
 
 #### Step options
 
@@ -236,18 +229,19 @@ a branch that doesn't run. What is left at the end is dropped.
 
 The steps after a failed one run, so they can put the selection or the mode back. The key
 still counts as failed: its message stays, `.` doesn't repeat it, and
-[`after-each`](#after-each-details) doesn't run.
+the mode's [`after-each`](#after-each-details) doesn't run after it.
 
-The Vim preset uses it so that a `=` that can't indent leaves a caret and no selected
-rows:
+The Vim preset uses it for `=`. If the lines can't be indented, you still get back to
+Normal, with a caret and no selected rows:
 
 ```yaml
 modes:
   reindent-pending:
     after-each:
       - {action: reindent, continue-on-failure: true}
-      - {action: mode-enter, arg: normal}
       - selection-collapse-start
+      - {action: mode-enter, arg: normal}
+      - move-first-non-blank
 ```
 
 #### `extend`
@@ -275,14 +269,16 @@ what is selected.
 - A forward word motion at the end of the text has no next word, so it takes the last
   character too. The final line break stays.
 - If the motion ends at the start of a later line, the line break before it is left out.
-  If it also started at or before the first character of its line that isn't a blank,
+  If it also started in the indentation of its line, or on the first character after it,
   it takes whole lines instead. A cut then puts lines in the register, and a change
   leaves an empty line to type on.
-- A motion that selects nothing doesn't count as failed, so `after-each` still runs. A
-  cut deletes nothing then and keeps the register, a copy empties the register, and a
-  change still enters Insert. This is what happens with `move-left-on-line`,
-  `move-right-on-line`, `move-line-start`, `move-first-non-whitespace` and
-  `move-first-non-blank` when they can't move.
+- `move-left-on-line`, `move-right-on-line`, `move-line-start`,
+  `move-first-non-whitespace` and `move-first-non-blank` select nothing when they can't
+  move. That doesn't count as failed, so `after-each` still runs. A cut then deletes nothing
+  and keeps the register, a copy empties the register, and a change still enters Insert.
+- `find-till-next-char` and `find-till-previous-char` also succeed when the caret is
+  already beside the character. Forward takes the character under the caret, and backward
+  selects nothing.
 - The next ordinary motion includes both ends again.
 - Selections you make with the mouse or with syntax actions don't follow this rule.
 - Images, PDFs, the directory tree and terminals don't support it.
@@ -306,7 +302,7 @@ and `search-cursor-backward`) moves when you accept it, not while you type.
 
 A key with only one of these actions, in a mode without `after-each`, works like
 Runyte's own key for it. Accepting `selections-keep-matching`, for example, takes you back
-to Normal then, and `.` doesn't repeat it.
+to Normal, and `.` doesn't repeat it.
 
 If a step opens a list or a popup, a later step that waits for a character can't run, and
 the program stops there.
@@ -329,9 +325,13 @@ doesn't run. If the first action can't run, the key isn't shown in help and key 
 
 In a buffer type's own mode, the same mistake is reported when the configuration loads.
 
-In an image or a PDF, `media-leave` shows the text of the PDF, or the directory the file
-is in. A step after it has to work in both. Without a desktop window, a persistent session
-sees its images and PDFs as not zoomed and without a selection.
+#### Programs for images and PDFs
+
+`media-leave` shows the text of a PDF, or the directory an image is in. A step after it has
+to work in both.
+
+While no desktop window is attached to a persistent session, `media-at-fit` is true there
+and `media-has-selection` is false.
 
 #### How programs are checked
 
@@ -353,18 +353,18 @@ Three things are easy to miss:
 - Whether a buffer is read-only, a terminal is running or a language server is there is
   checked only when you press the key.
 
-### Submodes in detail
+### Submodes and after-each
 
-[Submodes](building-your-own-keymap.md#submodes-and-completion-programs) shows how to build
-a key that waits for another one. This is how it works in every case.
+[Submodes and completion programs](building-your-own-keymap.md#submodes-and-completion-programs)
+shows how to build a key that waits for another one. These are the rules.
 
 <a id="what-makes-a-mode-a-submode"></a>
 
 #### Submode details
 
-Any mode that isn't one of the four
-[roles](how-key-bindings-work.md#roles-and-mode-names) of the buffer is a submode when you
-enter it.
+A buffer type has one mode for each of the four
+[roles](how-key-bindings-work.md#roles-and-mode-names). Any other mode you enter with
+`mode-enter` is a submode.
 
 - It edits like the role mode it inherits from, or like Normal if it inherits from none.
   `delete-pending` inherits `normal`, so it edits as Normal. Properties such as `motions`
@@ -460,8 +460,8 @@ keys:
 #### Merge reviews
 
 `git-merge-review`, `git-merge-detail` and `git-merge-input` run programs of
-`git-review-*` actions in the same way. They are three parts of one place, so a program can
-go from one to another. Each step has to make sense in the part it is then in.
+`git-review-*` actions in the same way. The review, its details and the field where you type
+an answer belong together, so a program can go from one to another. Each step has to make sense in the part it is then in.
 
 - `count` works for `git-review-next` and `git-review-previous`.
 - The conditions are `recording-macro` and `register-empty`.
@@ -905,6 +905,9 @@ gestures in effect, and removed ones as `unbound`.
 | Steps in a program | 16, and at least one action |
 | Argument length | 4,096 bytes. `insert-text` allows LF, CR and tab, and other arguments allow no control characters. |
 | Conditions inside conditions | 4 levels |
+| A typed or written count | 999,999 |
+| A counted binding with several actions, replayed by a macro | 128 times. A larger count stops the replay before it does anything. |
+| A paste with a count | 64 MiB for all selections together, 1 MiB into a terminal |
 | Modes | 256. Each can borrow from 64 others. |
 | Inheritance | 64 levels |
 | Mode name | 1-64 letters, digits, hyphens or underscores |

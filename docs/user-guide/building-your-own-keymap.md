@@ -6,15 +6,22 @@ key bindings work](how-key-bindings-work.md).
 | You want | Read |
 | --- | --- |
 | A key that runs several actions | [Action sequences](#action-sequences) |
+| To give one step its own count or register | [Options for one step](#options-for-one-step) |
 | A key that does one thing here and another there | [One key with two jobs](#one-key-with-two-jobs) |
 | To leave a mode for one command and come back | [Temporary modes](#temporary-modes) |
 | Other keys for one kind of buffer | [Named modes and buffer types](#named-modes-and-buffer-types) |
+| The same keys in several modes | [Sharing binding tables](#sharing-binding-tables) |
 | A key that waits for the next one, like Vim's `d` | [Submodes](#submodes-and-completion-programs) |
+| No keys but your own | [Without the built-in keys](#without-the-built-in-keys) |
 | A complete keymap to keep or to share | [Presets of your own](#presets-of-your-own) |
+| A file with all the keys you have now | [Exporting your keymap](#exporting-your-keymap) |
 
 Start from a preset and add to it. The [complete examples](#complete-examples) show
 what that looks like, for Runyte's and for Vim's keys. The exact rules and limits are
 in the [reference](key-binding-reference.md#programs).
+
+The other examples are for the Runyte preset. With the Vim preset, write `vim-normal`
+where they say `normal`, and `visual` where they say `select`.
 
 ### Complete examples
 
@@ -105,8 +112,9 @@ keys:
       F6: [select-all, clipboard-yank]
 ```
 
-A list like this is a **program**. It runs the actions themselves and doesn't press any
-keys, so it keeps working when you change your other keys.
+What a key runs is called a **program**. This one is a list. It runs the actions
+themselves and doesn't press any keys, so it keeps working when you change your other
+keys.
 
 #### Selection and mode steps
 
@@ -159,7 +167,11 @@ and copies it. `F8` changes the round brackets around the caret to square ones.
 | `join-selections` | The text to put between the joined lines. `""` puts nothing there. |
 | `insert-text` | The text to insert, which can have several lines |
 
-A character is written as itself, so a space is `" "` and not `Space`.
+Write a character as itself, so a space is `" "`. A pattern can't be empty.
+
+Other actions and colon commands take an argument too. The `arg` column of the [action
+reference](actions-reference.md#bindable-action-reference) says what each one takes. An
+argument never answers a question such as whether to delete a file.
 
 `insert-text` inserts at every caret and leaves selected text alone. To replace the
 selection, put `delete-selection` before it.
@@ -182,8 +194,8 @@ the list stops there.
 These actions can wait in a list: `search`, `search-regex`, `search-cursor-forward`,
 `search-cursor-backward`, `selections-keep-matching`, `selections-remove-matching`,
 `join-selections`, `terminal-search`, `terminal-search-regex` and
-`directory-tree-search`. So can every action that waits for one character, such as
-`find-next-char`.
+`directory-tree-search`. So can the actions that wait for one character, such as
+`find-next-char`, but not `macro-replay`.
 
 After a `search` or `search-regex` that finds something you are in Select. After the
 others you are in the mode you started from. [Prompts in a
@@ -191,18 +203,22 @@ program](key-binding-reference.md#prompts-in-a-program) has the details.
 
 #### What has to come last
 
-Some actions start work that goes on in the background, or open something else for you
-to use. A list can't wait for them, so they can only be its last step:
+Some actions start work that goes on in the background, or ask you something in a way
+that a list can't wait for. They can only be its last step:
 
 - pickers, confirmations, the command palette, and the Git, rename, settings and file
   prompts,
-- workspace search, `pipe`, and other work in the background,
-- plugin commands, `macro-replay` and `goto-word`,
+- `save`, `pipe`, workspace search, and the actions that ask a language server, such as
+  `goto-definition`,
+- plugin commands, `macro-replay`, `repeat-last-change` and `goto-word`,
 - `pane-split-vertical` and `pane-split-horizontal`.
 
 If one of them is in the middle, Runyte reports the key when it loads your
 configuration. The [action reference](actions-reference.md#bindable-action-reference)
 says `last` in the Position column for these actions.
+
+Going to another pane or opening help is done at once, so `[pane-focus-right, move-left]`
+and `[show-help, move-file-end]` work.
 
 With an argument, an action that only opened a prompt can stand anywhere. So
 `{action: terminal-rename, arg: build}` can have steps after it. `pipe` can't, because
@@ -214,10 +230,10 @@ The list stops. `[select-inside-parentheses, move-right]` doesn't move the caret
 there are no parentheses around it, and a search that finds nothing doesn't go on to
 the step that deletes the match.
 
-What ran before that stays. If the first step saved the file, the file is saved.
+What ran before that stays. If the first step deleted something, it stays deleted.
 
-To go on after a step that fails, add `continue-on-failure: true` to that step. The next
-section shows how to write it.
+To go on after a step that fails, add `continue-on-failure: true` to that step. [Options
+for one step](#options-for-one-step) shows how to write it.
 
 #### Counts
 
@@ -243,7 +259,7 @@ brings back what you deleted.
 ### Options for one step
 
 A step can say for itself which count and register it uses, and whether it selects.
-Write it in curly brackets then:
+Write such a step in curly brackets:
 
 ```yaml
 keys:
@@ -278,7 +294,8 @@ options](key-binding-reference.md#step-options).
 
 `mode-enter` changes the mode and keeps the selection. Its `arg` is one of the four roles,
 `normal`, `select`, `insert` and `replace`, or the name of a mode. With a role, you get
-the mode that the buffer uses for it.
+the mode that the buffer uses for it. In an image or a PDF, entering Select starts a
+selection, and in a terminal it lets you go through the output.
 
 This starts a new line from Normal, and leaves you typing on it:
 
@@ -295,19 +312,19 @@ Insert.
 #### One key with two jobs
 
 A program can look at where you are before it does something. `F7` copies the
-selection if you are in Select, and the whole buffer if you are not:
+selection if there is one, and the whole buffer if there is none:
 
 ```yaml
 keys:
   bind:
     normal:
       F7:
-        if: {mode: select}
+        if: selection-has-text
         then: [yank]
         else: [select-all, yank]
 ```
 
-You need to bind it only in `normal`, because Select inherits it. Both `then` and `else`
+It works in Select too, because Select inherits Normal. Both `then` and `else`
 have to be there. Write `[]` if there is nothing to do.
 
 | Condition | Is true when |
@@ -322,8 +339,8 @@ have to be there. Write `[]` if there is nothing to do.
 | `recording-macro` | You are recording a macro |
 
 There are [a few more](actions-reference.md#condition-contracts), for lists, the directory
-tree, images and PDFs. They work only there. This one belongs to images and PDFs. If
-you have zoomed in, it zooms back out first. If you see the whole page, it leaves it:
+tree, images and PDFs. They work only there. `media-at-fit` is one of them. This key
+zooms back out if you have zoomed in, and leaves the image or PDF if you see all of it:
 
 ```yaml
 keys:
@@ -359,7 +376,12 @@ moves the caret and doesn't extend the selection.
 | --- | --- |
 | Select more lines or paragraphs with `x`, `X` or `m i p`, or undo and redo a selection | You stay in the temporary Select |
 | Cut, copy or paste, or select something new, such as everything | You stay in Select, and it is no longer temporary. That's why Runyte's `d` has a step to Normal. |
+| Enter a mode with a key of its own, such as `v` | The temporary Select is over |
 | Most other things, such as moving or `indent` | Runyte goes back to the mode you came from, and then runs the key |
+
+Because of the last row, a key that starts with `if: {mode: select}` doesn't see the
+temporary Select. Ask for `selection-has-text` if you want to know whether something is
+selected.
 
 `temporary: command` lasts for one command:
 
@@ -374,10 +396,11 @@ While you type, press `Ctrl-o` and then `g g`. The caret goes to the start of th
 and you are back in Insert. The Vim preset has this key already.
 
 One command can be several keys. `Ctrl-o d w` deletes a word and comes back, if your `d`
-is [an operator](#an-operator-like-vims-d). It also comes back if the key fails or
-isn't bound. If the command itself enters Insert or Replace, you stay there.
+is [an operator](#an-operator-like-vims-d). Runyte also takes you back if the
+key fails or isn't bound. After a `v`, it takes you back when you have used or cancelled
+the selection. If the command itself enters Insert or Replace, you stay there.
 
-Going to another pane or buffer ends both kinds.
+If you go to another pane or buffer, Runyte no longer takes you back.
 
 ### Named modes and buffer types
 
@@ -406,8 +429,8 @@ keys:
       Alt-b: { action: insert-text, arg: "**" }
 ```
 
-Write all four roles. A list under `buffer-types` replaces the preset's whole list
-for that buffer type.
+Write all four roles. What you write for a buffer type replaces everything the preset has
+for it.
 
 #### Another Normal mode for one buffer type
 
@@ -451,7 +474,7 @@ longer keys that start with it depends on what you write:
 
 | You write in your mode | The parent's `Space g` menu |
 | --- | --- |
-| `Space g: null` | Stays. Only a key that is exactly `Space g` is gone, and there is none. |
+| `Space g: null` | Stays. `null` removes only a key that is exactly `Space g`, and the parent has no such key. |
 | `Space g: save` | Is gone, because `Space g` runs an action now |
 | `Space g l: null` | Loses one key, `Space g l` |
 
@@ -752,7 +775,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 
 | Where | What you have left |
 | --- | --- |
-| Normal and Select, in text and Markdown | Nothing, not even the `Space` and `Ctrl-w` menus |
+| Normal and Select, in text and Markdown | None of the preset's keys, not even the `Space` and `Ctrl-w` menus. Markdown keeps its own `?`. |
 | Insert and Replace | Characters are typed. `Enter`, `Backspace`, `Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing. |
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
 | Lists, such as the buffer list | All their keys |
@@ -865,7 +888,8 @@ so and uses its own keys. It also puts its own keys under a preset that builds o
 `:keymap-export` writes all the keys you have now to `keymap.yaml`, beside your
 configuration file: the preset's and your own, with modes, macros, `keys.ui` and
 `keys.pointer`. Use it to look something up, or as the start of a [preset of your
-own](#turn-your-keys-into-a-preset).
+own](#turn-your-keys-into-a-preset). If you export from the Vim preset, write `preset: vim`
+under `keys` at the top, because the file doesn't say what it was made from.
 
 Give it a path to write somewhere else, as in `:keymap-export ~/keys.yaml`. It never
 replaces a file.
