@@ -679,6 +679,38 @@ fn auto_close_terminal_setting_previews_rolls_back_persists_and_reloads() {
 }
 
 #[test]
+fn native_cursor_setting_is_off_by_default_persists_and_reloads() {
+    let (mut app, path) = editor("native-cursor.yaml", "# kept\n");
+    assert!(!app.config.editor.native_cursor);
+    app.open_setting_values(SettingId::EditorNativeCursor);
+    let yes = app
+        .list_actions
+        .iter()
+        .position(|action| {
+            matches!(
+                action,
+                ListAction::SettingValue {
+                    setting: SettingId::EditorNativeCursor,
+                    value: SettingValue::Boolean(true)
+                }
+            )
+        })
+        .unwrap();
+    app.list.as_mut().unwrap().selected = yes;
+    app.preview_selected_setting_value();
+    assert!(app.config.editor.native_cursor);
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "# kept\neditor:\n  native_cursor: true\n"
+    );
+    fs::write(&path, "# kept\n").unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert!(!app.config.editor.native_cursor);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn font_size_reload_preserves_running_value_and_records_next_window_default() {
     let (mut app, path) = editor("font-size.yaml", "editor:\n  font_size: 15\n");
     fs::write(&path, "editor:\n  font_size: 21\n").unwrap();

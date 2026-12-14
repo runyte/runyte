@@ -346,6 +346,23 @@ its semantic snapshots and local protocol frames, so clients attached through
 different terminals render the same workspace at their own supported depth.
 Detection performs no terminal query and adds no first-frame round trip.
 
+## Output to the outer terminal
+
+Every terminal client draws through `src/tui/frame_backend.rs`, which writes a
+frame in one piece. If cells changed and the cursor is visible before or after
+the frame, the frame begins a synchronized update (private mode 2026), hides the
+cursor, changes the cells, moves the cursor and shows it again. If no cell
+changed, only a needed cursor move or visibility change is written, so a visible
+cursor that stays where it is keeps blinking undisturbed. A frame with no cursor
+before or after keeps Crossterm's plain output. Frames are encoded before they
+are written, so a Windows console needs virtual terminal output, which Runyte
+turns on at startup.
+
+Mode 2026 is sent without asking for support. A terminal that ignores it still
+gets the cursor hidden while cells change. The order is tested on bytes and
+through Runyte's own emulator; no other terminal has been verified. Runyte sends
+no cursor shape (`CSI Ps SP q`), so nothing needs restoring on exit.
+
 ## Parent navigation and external editors
 
 Terminal Insert reserves the remappable persistent-session previous/next

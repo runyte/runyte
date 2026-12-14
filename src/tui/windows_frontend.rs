@@ -13,7 +13,7 @@ use crate::{
         DestinationVisit, MAX_POINTER_REPETITIONS, NativeSwitchCandidate, WaitStatus, WaitToken,
         decode_path, encode_path, validate_welcome,
     },
-    tui::{input::convert_event, windows_input::EventStream},
+    tui::{frame_backend::TerminalBackend, input::convert_event, windows_input::EventStream},
     ui::{self, TerminalColorDepth},
     workspace::{
         FrameId, HostFrame, NativeHostExit, PublicationKey, WorkspaceSelection,
@@ -27,7 +27,7 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use crossterm::event::Event as CrosstermEvent;
-use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};
+use ratatui::{Terminal, layout::Rect};
 use std::{
     collections::VecDeque,
     io::stdout,
@@ -215,7 +215,7 @@ async fn attach_exact_with_options(
     let depth = terminal_color_depth();
     let guard = TerminalGuard::enter(mouse_enabled)
         .context("cannot prepare Windows console for persistent session attachment")?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+    let mut terminal = Terminal::new(TerminalBackend::new(stdout()))?;
     let geometry = ui::frame_geometry(terminal.size()?.into());
     let result = tokio::select! {
         biased;
@@ -245,7 +245,7 @@ async fn attach_exact_with_options(
 
 async fn run_switching_session(
     metadata: &EndpointMetadata,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     geometry: crate::app::FrameGeometry,
     wait_token: Option<WaitToken>,
@@ -401,7 +401,7 @@ async fn run_switching_session(
 
 async fn attach_wait(
     attachment: &mut Attachment,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     token: WaitToken,
 ) -> Result<()> {
@@ -480,7 +480,7 @@ async fn attach_wait(
 async fn visit_destination(
     attachment: &mut Attachment,
     visit: DestinationVisit,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     deadline: tokio::time::Instant,
 ) -> Result<()> {
@@ -574,7 +574,7 @@ async fn visit_destination(
 async fn record_previous_publication(
     attachment: &mut Attachment,
     previous: &WorkspaceSelection,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     deadline: tokio::time::Instant,
 ) -> Result<()> {
@@ -636,7 +636,7 @@ async fn return_from_quit(
     history: &VecDeque<WorkspaceSelection>,
     stopped: &WorkspaceSelection,
     loop_state: &FrontendLoop,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     directory_handoff: bool,
 ) -> Result<Option<Attachment>> {
@@ -789,7 +789,7 @@ async fn acknowledge_initial_frame(attachment: &mut Attachment) -> Result<()> {
 
 async fn run_attachment(
     attachment: &mut Attachment,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     depth: TerminalColorDepth,
     loop_state: &mut FrontendLoop,
 ) -> Result<AttachmentOutcome> {
@@ -1100,7 +1100,7 @@ fn convert_native_event(event: CrosstermEvent) -> Result<Option<InputEvent>> {
 }
 
 fn draw(
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    terminal: &mut Terminal<TerminalBackend>,
     frame: &HostFrame,
     depth: TerminalColorDepth,
 ) -> Result<()> {

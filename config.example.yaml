@@ -43,6 +43,8 @@ editor:
   command_mode_dim: true
   auto_close_terminal: true # forget terminal output when its program exits
   terminal_theme_colors: true # use the theme for terminal ANSI colours 0–15
+  # Draw the cursor with the terminal's own shape, colour and blinking.
+  native_cursor: false
   # Paint :preview documents in the active theme; false keeps them light.
   preview_theme_colors: true
 

@@ -2,6 +2,7 @@
 
 //! Terminal-frontend adapters.
 
+pub(crate) mod frame_backend;
 pub mod input;
 
 #[cfg(windows)]

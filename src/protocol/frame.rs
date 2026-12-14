@@ -337,6 +337,7 @@ fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
         theme,
         inactive_theme,
         terminal_theme_colors,
+        native_cursor,
         preview_theme_colors,
         focus,
         mode,
@@ -361,6 +362,7 @@ fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
         && theme == &new.theme
         && inactive_theme == &new.inactive_theme
         && terminal_theme_colors == &new.terminal_theme_colors
+        && native_cursor == &new.native_cursor
         && preview_theme_colors == &new.preview_theme_colors
         && focus == &new.focus
         && mode == &new.mode
@@ -724,6 +726,7 @@ pub struct EditorSnapshot {
     pub geometry: FrameGeometry,
     pub theme: Theme,
     pub terminal_theme_colors: bool,
+    pub native_cursor: bool,
     pub preview_theme_colors: bool,
     pub mode: Mode,
     pub directory_tree: Option<DirectoryTreeSnapshot>,
@@ -816,6 +819,7 @@ impl From<core::EditorSnapshot> for EditorSnapshot {
                 )
             }),
             terminal_theme_colors: value.terminal_theme_colors,
+            native_cursor: value.native_cursor,
             preview_theme_colors: value.preview_theme_colors,
             mode: value.mode.into(),
             directory_tree: value.directory_tree.map(Into::into),
@@ -974,6 +978,7 @@ impl TryFrom<EditorSnapshot> for core::EditorSnapshot {
                 },
             ),
             terminal_theme_colors: value.terminal_theme_colors,
+            native_cursor: value.native_cursor,
             preview_theme_colors: value.preview_theme_colors,
             mode: value.mode.into(),
             directory_tree: value.directory_tree.map(TryInto::try_into).transpose()?,
@@ -1402,6 +1407,7 @@ mod tests {
                 focus: None,
                 inactive_theme: None,
                 terminal_theme_colors: true,
+                native_cursor: false,
                 preview_theme_colors: true,
                 mode: Mode::Normal,
                 panes: vec![PaneSnapshot {
@@ -2909,6 +2915,7 @@ pub struct VisibleRow {
     pub diff: Option<DiffLine>,
     pub compared: Option<Change>,
     pub notification_severity: Option<NotificationSeverity>,
+    pub under_caret: Option<TextRole>,
     pub runs: Vec<TextRun>,
 }
 impl From<core::VisibleRow> for VisibleRow {
@@ -2923,6 +2930,7 @@ impl From<core::VisibleRow> for VisibleRow {
             diff: value.diff.map(Into::into),
             compared: value.compared.map(Into::into),
             notification_severity: value.notification_severity.map(Into::into),
+            under_caret: value.under_caret.map(Into::into),
             runs: value.runs.into_iter().map(Into::into).collect(),
         }
     }
@@ -2940,6 +2948,7 @@ impl TryFrom<VisibleRow> for core::VisibleRow {
             diff: value.diff.map(Into::into),
             compared: value.compared.map(Into::into),
             notification_severity: value.notification_severity.map(Into::into),
+            under_caret: value.under_caret.map(Into::into),
             runs: value
                 .runs
                 .into_iter()
