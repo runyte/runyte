@@ -376,7 +376,7 @@ pub struct Binding {
     /// Assigned through keys.bind (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
     /// A built-in key a specialized buffer type's mode inherited from a shared
-    /// table, kept in that mode's own table when `keys.defaults: false` empties
+    /// table, kept in that mode's own table when `keys.preset: null` empties
     /// the shared one. It yields to what `bind` assigns in the tables it came
     /// from, and an export leaves it out, since loading recreates it.
     pub retained_default: bool,
@@ -389,6 +389,9 @@ pub struct Binding {
     /// A preset layered under the configuration supplies it: `source_paths`
     /// are in the preset, whether or not the person's file has them as well.
     pub from_preset: bool,
+    /// That preset is a file in `presets.d` and has the key itself, rather than
+    /// the preset it builds on.
+    pub from_preset_file: bool,
     pub description: std::borrow::Cow<'static, str>,
     pub availability: BindingAvailability,
     pub role: BindingRole,
@@ -539,6 +542,7 @@ impl Binding {
             retained_modes: None,
             source_paths: Vec::new(),
             from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
@@ -567,6 +571,7 @@ impl Binding {
             retained_modes: None,
             source_paths: Vec::new(),
             from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
@@ -630,6 +635,7 @@ impl Binding {
             retained_modes: None,
             source_paths: Vec::new(),
             from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Planned(reason),
             role: BindingRole::Primary,
@@ -658,6 +664,7 @@ impl Binding {
             retained_modes: None,
             source_paths: Vec::new(),
             from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Unsupported(reason),
             role: BindingRole::Primary,

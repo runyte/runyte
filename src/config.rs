@@ -26,8 +26,9 @@ mod paths;
 mod terminal_palette;
 mod zenbones;
 
-pub(crate) use fragments::key_files;
 pub use fragments::{KEYBINDS_DIRECTORY, MACROS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
+pub use fragments::{PRESETS_DIRECTORY, PresetFile};
+pub(crate) use fragments::{key_files, merge_keys};
 pub use paths::default_config_root;
 
 /// What [`Config::reload`] read.
@@ -100,6 +101,14 @@ pub struct Config {
     pub buffer_types: Option<serde_yaml::Value>,
     #[serde(skip)]
     pub key_sources: KeySources,
+    /// The file in `presets.d` that `keys.preset` names.
+    #[serde(skip)]
+    pub preset_file: Option<std::sync::Arc<PresetFile>>,
+    /// Every preset in `presets.d` that could be chosen.
+    #[serde(skip)]
+    pub preset_names: Vec<String>,
+    #[serde(skip)]
+    pub preset_errors: Vec<String>,
     #[serde(skip)]
     pub macro_errors: Vec<String>,
     #[serde(skip)]
@@ -1262,6 +1271,9 @@ impl Default for Config {
             modes: None,
             buffer_types: None,
             key_sources: KeySources::default(),
+            preset_file: None,
+            preset_names: Vec::new(),
+            preset_errors: Vec::new(),
             macro_errors: Vec::new(),
             macro_conflicts: Default::default(),
             theme: None,

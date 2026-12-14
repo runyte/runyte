@@ -131,7 +131,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     }
     let mut keys = Mapping::new();
     if map.defaults_disabled {
-        keys.insert("defaults".into(), false.into());
+        keys.insert("preset".into(), Value::Null);
     }
     if !map.macros.is_empty() {
         keys.insert(
@@ -525,7 +525,7 @@ keys:
         round_trip(
             r#"
 keys:
-  defaults: false
+  preset: null
   bind:
     normal:
       ':': open-command-palette

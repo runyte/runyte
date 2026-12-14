@@ -1538,7 +1538,7 @@ fn config_commands_and_binding_open_the_registry_backed_buffer() {
     assert!(text.contains("Description"));
     assert!(text.contains("Saved value"));
     assert!(text.contains("keys.preset"));
-    assert!(text.contains("Vim-style keys under your own bindings"));
+    assert!(text.contains("or a preset in presets.d"));
     assert!(!text.contains("editor.grammar"));
     assert!(text.contains("runyte"));
 
@@ -3066,7 +3066,7 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
 #[test]
 fn standalone_terminal_paste_does_not_require_insert_role() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
     )
     .unwrap();
     let compiled =

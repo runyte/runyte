@@ -39,13 +39,17 @@ the [main README](../../README.md).
 **Make it yours**
 
 - [Configuration - The configuration file and every setting](configuration.md)
+- [Custom key bindings - Change any key, from one shortcut to a whole keymap](custom-key-bindings.md)
+  - [Basics - Presets, your own keys, moving keys, the leader and macros](key-binding-basics.md)
+  - [Syntax - Every word you can write, and how modes work, with diagrams](key-binding-syntax.md)
+  - [Advanced - Programs, submodes, and modes and presets of your own](key-binding-advanced.md)
+  - [Key binding reference - Every setting, mode and buffer type, and both presets in full](key-binding-reference.md)
+  - [Action reference - Every action you can bind](actions-reference.md)
 - [Themes - Built-in and custom themes](themes.md)
-- [Custom key bindings - Remapping keys and binding actions](custom-key-bindings.md)
 
 **Reference**
 
 - [Commands - The command palette and every `:` command](commands.md)
-- [Bindable action reference - Every action you can bind](actions-reference.md)
 - [Diagnostics and logging - The diagnostic log](diagnostics-and-logging.md)
 - [Migrating to 0.5 - Configuration changes and compatibility](migrating-to-0.5.md)
 - [Project layout - How the source code is organised](project-layout.md)
@@ -54,7 +58,8 @@ the [main README](../../README.md).
 ## Maintaining the guide
 
 These chapters are the authoritative guide for the repository, embedded `:help`,
-and runyte.com. The Contents list above defines their assembly order. Keep chapter
+and runyte.com. The Contents list above defines their
+assembly order, and an indented entry belongs to the chapter above it. Keep chapter
 headings and anchors stable. Links may point directly to another chapter.
 Run `python3 contrib/check_user_guide.py` from the repository root to check
 chapter navigation and local links.

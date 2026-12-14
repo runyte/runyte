@@ -25,7 +25,7 @@ modes:
     inherits: operator-motions
     after-each: [{action: unindent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
 keys:
-  defaults: false
+  preset: null
   bind:
     vim-normal:
       ":": open-command-palette

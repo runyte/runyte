@@ -5,7 +5,9 @@
 //! `themes.d` holds one theme per file, named after the file. `keybinds.d`
 //! holds fragments of the `keys` section. Both are read in file-name order
 //! after the configuration file itself, so a later file wins over an earlier
-//! one and over what the configuration file says inline.
+//! one and over what the configuration file says inline. `presets.d` holds one
+//! keymap preset per file. Only the one `keys.preset` names is read, and it
+//! goes under the person's own keys instead of over them.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -27,6 +29,57 @@ pub const KEYBINDS_DIRECTORY: &str = "keybinds.d";
 pub const MACROS_DIRECTORY: &str = "macros.d";
 /// The `keybinds.d` file `:write-config` gives everything other than `bind`.
 pub const PREFIXES_FILE: &str = "00-prefixes.yaml";
+/// Keymap presets beside the configuration file, one per file. Only the one
+/// `keys.preset` names is read.
+pub const PRESETS_DIRECTORY: &str = "presets.d";
+const MAX_PRESET_FILE_BYTES: usize = 1024 * 1024;
+
+/// A preset from `presets.d`, as it was read.
+#[derive(Clone, Debug)]
+pub struct PresetFile {
+    pub name: String,
+    pub file: PathBuf,
+    /// The text of the file, which `:write-config` writes back unchanged.
+    pub source: String,
+    /// Its `keys`, `modes` and `buffer-types`.
+    pub document: Value,
+    pub key_sources: super::KeySources,
+}
+
+impl PresetFile {
+    /// The file relative to the configuration's directory, for messages.
+    pub fn path(&self) -> String {
+        preset_path(&self.name)
+    }
+
+    fn read(name: &str, file: &Path, source: Option<&String>) -> Result<Self> {
+        let source = match source {
+            Some(source) => source.clone(),
+            None => read_bounded(file, MAX_PRESET_FILE_BYTES, "a preset file")?,
+        };
+        let mut document: Value = serde_yaml::from_str(&source)?;
+        if document.is_null() {
+            document = Value::Mapping(Mapping::new());
+        }
+        if !document.is_mapping() {
+            bail!("a preset is a mapping with keys, modes and buffer-types");
+        }
+        let mut key_sources = super::KeySources::default();
+        key_sources.merge(&source, file, true);
+        Ok(Self {
+            name: name.to_owned(),
+            file: file.to_owned(),
+            source,
+            document,
+            key_sources,
+        })
+    }
+}
+
+fn preset_path(name: &str) -> String {
+    format!("{PRESETS_DIRECTORY}/{name}.yaml")
+}
+
 /// A directory with more files than this is refused rather than read.
 const MAX_FILES: usize = 256;
 const MAX_MACRO_FILE_BYTES: usize = 1024 * 1024;
@@ -80,16 +133,7 @@ impl Config {
                                 }
                                 source.clone()
                             }
-                            None => {
-                                let mut bytes = Vec::new();
-                                crate::path_safety::open_regular_file(&file, false)?
-                                    .take((MAX_MACRO_FILE_BYTES + 1) as u64)
-                                    .read_to_end(&mut bytes)?;
-                                if bytes.len() > MAX_MACRO_FILE_BYTES {
-                                    bail!("macro file exceeds 1 MiB");
-                                }
-                                String::from_utf8(bytes)?
-                            }
+                            None => read_bounded(&file, MAX_MACRO_FILE_BYTES, "macro file")?,
                         };
                         let value: Value = serde_yaml::from_str(&source)?;
                         if !value.is_mapping() {
@@ -119,7 +163,78 @@ impl Config {
                 .macro_errors
                 .push(format!("macros.d rejected: {error:#}")),
         }
+        self.load_preset(directory, generated);
         Ok(())
+    }
+
+    /// Reads the preset `keys.preset` names, once every file that can name it
+    /// is merged. A file that cannot be used is reported with the key errors,
+    /// and the Runyte preset takes its place.
+    fn load_preset(&mut self, directory: &Path, generated: &[(PathBuf, String)]) {
+        self.preset_file = None;
+        self.preset_names.clear();
+        self.preset_errors.clear();
+        let chosen = self
+            .keys
+            .as_ref()
+            .and_then(|keys| keys.get("preset"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let built_in = |name: &str| crate::keymap::presets::is_reserved(name);
+        let files = match prospective_files(directory, PRESETS_DIRECTORY, generated) {
+            Ok(files) => files,
+            Err(error) => {
+                if chosen.is_some_and(|name| !built_in(&name)) {
+                    self.preset_errors
+                        .push(format!("{PRESETS_DIRECTORY} rejected: {error:#}"));
+                }
+                return;
+            }
+        };
+        for (file, source) in files {
+            let Some(name) = file.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let is_chosen = chosen.as_deref() == Some(name);
+            if built_in(name) {
+                if is_chosen {
+                    self.preset_errors.push(format!(
+                        "{} is not used: {name} is a built-in preset; give the file another name",
+                        preset_path(name)
+                    ));
+                }
+                continue;
+            }
+            if !is_portable_file_name(name) {
+                if is_chosen {
+                    self.preset_errors.push(format!(
+                        "{} is not used: the name of a preset has letters, digits, dots, hyphens and underscores; Runyte preset used",
+                        preset_path(name)
+                    ));
+                }
+                continue;
+            }
+            self.preset_names.push(name.to_owned());
+            if !is_chosen {
+                continue;
+            }
+            match PresetFile::read(name, &file, source) {
+                Ok(preset) => self.preset_file = Some(std::sync::Arc::new(preset)),
+                Err(error) => self.preset_errors.push(format!(
+                    "{} rejected; Runyte preset used: {error:#}",
+                    preset_path(name)
+                )),
+            }
+        }
+        if let Some(name) = chosen.filter(|name| !built_in(name))
+            && self.preset_file.is_none()
+            && self.preset_errors.is_empty()
+        {
+            self.preset_errors.push(format!(
+                "keys.preset: there is no preset {name:?}; Runyte preset used. A preset of your own is a file {}",
+                preset_path(&name)
+            ));
+        }
     }
 
     pub(crate) fn merge_theme_source(&mut self, name: String, source: &str) -> Result<()> {
@@ -221,7 +336,13 @@ impl Config {
         }
         let mut files = vec![(file_name.to_path_buf(), main.to_yaml()?)];
         files.extend(themes);
-        let examples = crate::keymap::actions::default_bindings(keys.as_ref());
+        if let Some(preset) = &self.preset_file {
+            files.push((PathBuf::from(preset.path()), preset.source.clone()));
+        }
+        let examples = crate::keymap::actions::default_bindings(
+            keys.as_ref(),
+            crate::keymap::presets::starts_empty(self),
+        );
         let mut fragments = keys
             .map(split_keys)
             .unwrap_or_default()
@@ -249,7 +370,7 @@ impl Config {
                     "\n# Built-in defaults. Uncomment individual entries to customize.\n",
                 ),
                 (true, false) => text.push_str(&format!(
-                    "# No {mode} bindings, and keys.defaults is false, so no built-in ones.\n"
+                    "# No {mode} bindings, and keys.preset is null, so no built-in ones.\n"
                 )),
                 (false, false) => {}
             }
@@ -273,7 +394,7 @@ impl Config {
 /// Merges a later `keys` fragment into an earlier one. `bind` merges per
 /// mode and per key, `rebind` per key, and anything else is replaced whole,
 /// so a later file can override one binding without restating the others.
-fn merge_keys(into: &mut Value, fragment: Value) {
+pub(crate) fn merge_keys(into: &mut Value, fragment: Value) {
     let (Value::Mapping(into), Value::Mapping(fragment)) = (&mut *into, &fragment) else {
         *into = fragment;
         return;
@@ -282,7 +403,7 @@ fn merge_keys(into: &mut Value, fragment: Value) {
         let levels = match key.as_str() {
             Some("scopes") => 3,
             Some("bind" | "ui") => 2,
-            Some("rebind" | "pointer") => 1,
+            Some("rebind" | "pointer" | "macros") => 1,
             _ => 0,
         };
         match into.get_mut(&key) {
@@ -386,6 +507,17 @@ fn yaml_files(directory: &Path) -> Result<Vec<PathBuf>> {
 pub(crate) fn key_files(path: &Path) -> Result<Vec<PathBuf>> {
     let directory = path.parent().unwrap_or(Path::new("."));
     yaml_files(&directory.join(KEYBINDS_DIRECTORY))
+}
+
+fn read_bounded(path: &Path, limit: usize, what: &str) -> Result<String> {
+    let mut bytes = Vec::new();
+    crate::path_safety::open_regular_file(path, false)?
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        bail!("{what} exceeds {} MiB", limit / (1024 * 1024));
+    }
+    Ok(String::from_utf8(bytes)?)
 }
 
 fn read(path: &Path) -> Result<String> {

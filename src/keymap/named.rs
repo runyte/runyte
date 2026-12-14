@@ -26,8 +26,8 @@ pub(super) struct Person {
     pub modes: Option<serde_yaml::Value>,
     pub buffer_types: Option<serde_yaml::Value>,
     pub bind: Option<serde_yaml::Value>,
-    /// The tables a layered preset puts under those of `bind`.
-    pub preset_bind: Option<&'static serde_yaml::Value>,
+    /// The preset whose tables go under those of `bind`.
+    pub preset: Option<super::presets::Overlay>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -640,11 +640,11 @@ fn apply_candidate(
         // valid, so a mistake leaves the preset's key in place.
         let person = tables.person.as_ref();
         let preset = person
-            .and_then(|person| person.preset_bind?.get(name)?.as_mapping())
+            .and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping())
             .into_iter()
             .flatten();
         let authored = person.is_none_or(|person| {
-            person.preset_bind.is_none()
+            person.preset.is_none()
                 || person
                     .bind
                     .as_ref()
@@ -710,7 +710,7 @@ fn apply_candidate(
             // does over the built-in keys.
             if from_preset
                 && (dropped.contains(&(name.into(), source.into()))
-                    || KeySequence::parse(source).is_ok_and(|sequence| {
+                    || actions::sequence_for(source, &base).is_some_and(|sequence| {
                         own.iter()
                             .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
                     }))
@@ -827,6 +827,10 @@ fn apply_candidate(
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];
                 binding.from_preset = from_preset;
+                binding.from_preset_file = from_preset
+                    && person
+                        .and_then(|person| person.preset.as_ref())
+                        .is_some_and(|preset| preset.file_has(name, source));
                 additions.push(binding);
             }
             // Compatibility provenance for view-based teaching metadata only.
@@ -1244,7 +1248,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {defaults: false, bind: {normal: {':': open-command-palette}}}",
+            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null, bind: {normal: {':': open-command-palette}}}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1472,7 +1476,7 @@ keys:
             program::{Condition, Program},
         };
         let result = compile(
-            "modes:\n  extra: {}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    extra: {F7: yank}\n",
+            "modes:\n  extra: {}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n    extra: {F7: yank}\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -1635,7 +1639,7 @@ keys:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n",
+            "buffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(

@@ -127,30 +127,55 @@ pub enum PreviewPolicy {
 ///
 /// `editor.grammar` names the input interpreter, which is Runyte's for every
 /// preset; a preset is the set of modes and bindings that interpreter runs.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum KeyPreset {
     #[default]
     Runyte,
     /// Vim-style keys layered under the person's own.
     Vim,
+    /// `null`: only the person's own keys. The settings page shows it when it
+    /// is configured, but does not offer it otherwise: it needs a `bind` that
+    /// the page cannot write.
+    Null,
+    /// The file `presets.d/<name>.yaml` beside the configuration.
+    File(String),
 }
 
 impl KeyPreset {
     pub const ALL: &'static [Self] = &[Self::Runyte, Self::Vim];
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Runyte => "runyte",
             Self::Vim => "vim",
+            Self::Null => "null",
+            Self::File(name) => name,
         }
     }
 
     fn configured(config: &Config) -> Self {
-        if crate::keymap::presets::layers_modes(config) {
-            Self::Vim
-        } else {
-            Self::Runyte
+        let preset = config.keys.as_ref().and_then(|keys| keys.get("preset"));
+        match preset {
+            Some(serde_yaml::Value::Null) => Self::Null,
+            Some(serde_yaml::Value::String(name)) => match name.as_str() {
+                "runyte" => Self::Runyte,
+                "vim" => Self::Vim,
+                // Also one that is missing, so the page says what is set.
+                name => Self::File(name.to_owned()),
+            },
+            _ => Self::Runyte,
         }
+    }
+
+    /// What the settings page offers for `config`.
+    pub fn choices(config: &Config) -> Vec<Self> {
+        let mut choices = Self::ALL.to_vec();
+        choices.extend(config.preset_names.iter().cloned().map(Self::File));
+        let configured = Self::configured(config);
+        if !choices.contains(&configured) {
+            choices.push(configured);
+        }
+        choices
     }
 }
 
@@ -181,7 +206,7 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
         id: SettingId::KeysPreset,
         key: "keys.preset",
         title: "Key preset",
-        description: "Runyte's keys, or Vim-style keys under your own bindings",
+        description: "The keys to start from: Runyte's, Vim-style, or a preset in presets.d",
         value_type: SettingType::KeyPreset,
         preview: PreviewPolicy::OnSave,
         persistence: PersistencePolicy::ConfigFile,
@@ -740,7 +765,7 @@ impl SettingId {
     /// Values a discovery surface can present without duplicating policy.
     pub fn allowed_values(self, config: &Config) -> Vec<String> {
         match self.descriptor().value_type {
-            SettingType::KeyPreset => KeyPreset::ALL
+            SettingType::KeyPreset => KeyPreset::choices(config)
                 .iter()
                 .map(|value| value.name().to_owned())
                 .collect(),
@@ -831,7 +856,11 @@ impl SettingId {
                     *keys = serde_yaml::Value::Mapping(Default::default());
                 }
                 if let serde_yaml::Value::Mapping(keys) = keys {
-                    keys.insert("preset".into(), value.name().into());
+                    let preset = match value {
+                        KeyPreset::Null => serde_yaml::Value::Null,
+                        _ => value.name().into(),
+                    };
+                    keys.insert("preset".into(), preset);
                 }
             }
             (Self::EditorLineNumbers, SettingValue::Boolean(value)) => {
@@ -1319,12 +1348,13 @@ pub(crate) fn write_new_fragment(path: &Path, source: &str) -> Result<(), Settin
 }
 
 /// Write `config` to `path` and, beside it, its custom themes in `themes.d`
-/// and its `keys` section in `keybinds.d`, returning every file written.
+/// its `keys` section in `keybinds.d` and the preset it names in `presets.d`,
+/// returning every file written.
 ///
 /// Nothing is written if any of those files, or a link to one, exists,
 /// unless `replace` is set. When it is, they are replaced, a symlink's target
 /// rather than the link as [`persist_setting`] does, and any other file in the
-/// two directories is left alone. Before writing, validate the generated files
+/// directories is left alone. Before writing, validate the generated files
 /// together with retained destination fragments in load order, including file
 /// counts and both keymap variants. Validation failure changes no files; an I/O
 /// failure while writing can leave a partial export. The main file is last.
@@ -1337,9 +1367,24 @@ pub fn write_config(
         SettingError::InvalidConfig(format!("{} does not name a file", path.display()))
     })?;
     let directory = path.parent().unwrap_or(Path::new(""));
-    let files = config
+    let mut files = config
         .to_files(Path::new(file_name))
         .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))?;
+    // A preset is written by hand. Where it already is, it stays as it is now,
+    // with any change made since it was loaded.
+    if let Some(preset) = &config.preset_file {
+        let copy = PathBuf::from(preset.path());
+        let in_place = match (
+            fs::canonicalize(directory.join(&copy)),
+            fs::canonicalize(&preset.file),
+        ) {
+            (Ok(copy), Ok(original)) => copy == original,
+            _ => false,
+        };
+        if in_place {
+            files.retain(|(relative, _)| *relative != copy);
+        }
+    }
     if !replace {
         for (relative, _) in &files {
             let target = directory.join(relative);
@@ -1772,6 +1817,10 @@ fn replace_scalar(source: &str, line: &Line<'_>, scalar: &str) -> Result<String,
     }
     let mut patched = String::with_capacity(source.len() + scalar.len());
     patched.push_str(&source[..entry.value_start]);
+    // An empty value, as in `preset:`, starts right after the colon.
+    if source[..entry.value_start].ends_with(':') {
+        patched.push(' ');
+    }
     patched.push_str(scalar);
     if entry.value_start == entry.value_end && source[entry.value_end..].starts_with('#') {
         patched.push(' ');
@@ -1807,6 +1856,7 @@ fn newline(source: &str) -> &'static str {
 
 fn yaml_scalar(value: &SettingValue) -> String {
     match value {
+        SettingValue::KeyPreset(KeyPreset::File(name)) => quoted(name),
         SettingValue::KeyPreset(value) => value.to_string(),
         SettingValue::Boolean(value) => value.to_string(),
         SettingValue::Integer(value) => value.to_string(),
@@ -1816,8 +1866,12 @@ fn yaml_scalar(value: &SettingValue) -> String {
         SettingValue::PaneStyle(value) => value.to_string(),
         SettingValue::Indent(value) => value.to_string(),
         SettingValue::SameAsMainTheme => "null".to_owned(),
-        SettingValue::Text(value) => format!("'{}'", value.replace('\'', "''")),
+        SettingValue::Text(value) => quoted(value),
     }
+}
+
+fn quoted(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 fn resolve_write_target(path: &Path) -> Result<PathBuf, SettingError> {
@@ -2746,6 +2800,83 @@ mod tests {
             fs::read_to_string(&bare).unwrap(),
             "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
         );
+    }
+
+    #[test]
+    fn starting_without_a_preset_is_shown_and_kept() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let null = SettingValue::KeyPreset(KeyPreset::Null);
+        let source = "keys:\n  preset: null # only mine\n";
+        fs::write(&path, source).unwrap();
+        let (config, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), null);
+        assert_eq!(
+            SettingId::KeysPreset.allowed_values(&config),
+            ["runyte", "vim", "null"]
+        );
+        // It is offered only while it is configured.
+        assert_eq!(
+            SettingId::KeysPreset.allowed_values(&Config::default()),
+            ["runyte", "vim"]
+        );
+
+        // Saving it again keeps it a null, not the name "null".
+        let saved = persist_setting(&path, SettingId::KeysPreset, &null).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&saved), null);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        let mut applied = Config::default();
+        SettingId::KeysPreset.apply(&null, &mut applied).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&applied), null);
+
+        // Each spelling of a null can be changed, the empty one too.
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        for (null, patched) in [
+            ("preset: null # only mine", "preset: vim # only mine"),
+            ("preset: ~", "preset: vim"),
+            ("preset:", "preset: vim"),
+            ("preset: ", "preset: vim"),
+            ("preset: # only mine", "preset: vim # only mine"),
+        ] {
+            fs::write(&path, format!("keys:\n  {null}\n  leader: Ctrl-x\n")).unwrap();
+            let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+            assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("keys:\n  {patched}\n  leader: Ctrl-x\n")
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_key_file_decides_between_a_null_and_a_named_preset() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        fs::write(&path, "keys:\n  preset: vim\n").unwrap();
+        fs::create_dir(directory.path("keybinds.d")).unwrap();
+        let (first, last) = (
+            directory.path("keybinds.d/10-first.yaml"),
+            directory.path("keybinds.d/20-last.yaml"),
+        );
+        for (one, two, expected) in [
+            ("runyte", "null", KeyPreset::Null),
+            ("null", "vim", KeyPreset::Vim),
+        ] {
+            fs::write(&first, format!("preset: {one}\n")).unwrap();
+            fs::write(&last, format!("preset: {two}\n")).unwrap();
+            let (config, _) = Config::load(Some(&path)).unwrap();
+            assert_eq!(
+                SettingId::KeysPreset.configured_value(&config),
+                SettingValue::KeyPreset(expected)
+            );
+        }
+
+        // Saving changes every file that sets it, the nulls too.
+        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+        persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
+        for file in [&first, &last] {
+            assert_eq!(fs::read_to_string(file).unwrap(), "preset: runyte\n");
+        }
     }
 
     #[test]

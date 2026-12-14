@@ -390,7 +390,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         }
 }
 
-/// Whether `keys.defaults: false` leaves `binding` out in `mode`. That is
+/// Whether `keys.preset: null` leaves `binding` out in `mode`. That is
 /// every built-in global binding `bind` could put on the same key, and the
 /// unimplemented ones that only answer with a message, since a keyboard of
 /// someone's own should not advertise Runyte's plans. Kept are the keys
@@ -433,7 +433,7 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
         }
 }
 
-/// `keymap` without its defaults, for `keys.defaults: false`; see
+/// `keymap` without its defaults, for `keys.preset: null`; see
 /// [`is_default`]. Inside terminals the removed Insert and Replace keys that
 /// reach the keymap there keep their meaning, as they do when `bind` replaces
 /// them with the defaults underneath, since nothing `bind` assigns is visible
@@ -557,7 +557,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// The built-in keys a specialized buffer type inherits from the shared tables,
 /// such as `modal-keys`, kept so they outlast the defaults.
 ///
-/// `keys.defaults: false` empties the shared tables as well as Normal, Select,
+/// `keys.preset: null` empties the shared tables as well as Normal, Select,
 /// Insert and Replace, and a directory listing or a Git page would be left with
 /// only its handful of own keys: no movement, no command palette and no way
 /// out. Each Normal and Select mode of a buffer type other than text keeps
@@ -1348,21 +1348,25 @@ const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::R
 /// Explicit assignments are omitted, including null removals. Compile only the
 /// prefix/remap section: the examples never need to materialize custom rules.
 /// Fast pane keys and sequences `bind` cannot express stay implicit.
-pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str, Mapping> {
+pub(crate) fn default_bindings(
+    section: Option<&Value>,
+    starts_empty: bool,
+) -> BTreeMap<&'static str, Mapping> {
     let mut section = section
         .and_then(Value::as_mapping)
         .cloned()
         .unwrap_or_default();
     let mut bind = BTreeMap::new();
-    // `keys.defaults: false` leaves no built-in binding underneath to suggest.
+    // Without a preset there is no built-in binding underneath to suggest.
     // Export refuses a section with key errors, so it was not rejected here.
-    if section.get("defaults") == Some(&Value::Bool(false)) {
+    if starts_empty {
         for mode in BIND_MODES {
             bind.insert(mode_name(mode), Mapping::new());
         }
         return bind;
     }
     let own_bind = section.remove("bind");
+    section.remove("preset");
     let keymap =
         super::configured::compile(&Value::Mapping(section), &super::keymap_for(false)).keymap;
 
@@ -1399,7 +1403,7 @@ pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str
 }
 
 /// The sequence a `bind` key names, as [`parse_rule`] reads it.
-fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
+pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
     source
         .split_whitespace()
         .map(|token| match token {
@@ -1488,7 +1492,7 @@ step of a program, even when you give it `arg`.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL
@@ -1652,7 +1656,7 @@ mod tests {
                 "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { action: pipe, arg: sort }\n  insert:\n    Ctrl-s: save\n",
             ),
             Some(
-                "defaults: false\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "preset: null\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1671,7 +1675,7 @@ mod tests {
                 .join("\n");
             // Without the defaults there is nothing built in to suggest: the
             // written section is the configured one.
-            let standalone = source.is_some_and(|source| source.starts_with("defaults: false"));
+            let standalone = source.is_some_and(|source| source.starts_with("preset: null"));
             assert_eq!(
                 text.contains("#     w: move-word-forward\n"),
                 !standalone,
@@ -1710,13 +1714,13 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_but_never_exported_as_bare_actions() {
         use super::{BindingScope, Key, KeySequence, Mode, Value, default_bindings};
-        let defaults = default_bindings(None);
+        let defaults = default_bindings(None, false);
         for mode in ["normal", "select"] {
             for key in ["%", ";", "~", "r"] {
                 assert!(!defaults[mode].contains_key(Value::String(key.into())));
             }
         }
-        let source: Value = serde_yaml::from_str("defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let source: Value = serde_yaml::from_str("preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         for mode in [Mode::Normal, Mode::Select] {
@@ -1745,8 +1749,8 @@ mod tests {
         // Windows checkouts may carry CRLF chapters into the assembled guide.
         let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
-            .split_once("\n## Bindable action reference\n")
-            .expect("user guide has a bindable action reference")
+            .split_once("\n## Action reference\n")
+            .expect("user guide has an action reference")
             .1
             .split_once("\n## ")
             .expect("the action reference ends at the next chapter")
@@ -1755,7 +1759,11 @@ mod tests {
         let section = section
             .split_once("\n### ")
             .expect("the action reference has category tables")
-            .1;
+            .1
+            // The hand-written sections have tables of examples, not actions.
+            .split_once("\n### More about some actions\n")
+            .expect("the hand-written sections follow the generated tables")
+            .0;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();

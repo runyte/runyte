@@ -158,7 +158,7 @@ fn temporary_return_is_applied_before_action_admission() {
 #[test]
 fn completed_inheritance_tables_include_removals_before_flow_validation() {
     let good = compile(
-        "modes:\n  parent: {}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: select, insert: parent, replace: replace}\nkeys:\n  defaults: false\n  bind:\n    parent: {F6: insert-newline}\n    child: {F6: null, Enter: null, Tab: null, S-Tab: null}\n",
+        "modes:\n  parent: {}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: select, insert: parent, replace: replace}\nkeys:\n  preset: null\n  bind:\n    parent: {F6: insert-newline}\n    child: {F6: null, Enter: null, Tab: null, S-Tab: null}\n",
     );
     // This graph still inherits other Insert defaults, so the graph as a whole
     // may be restored, but the removed authored F6 must never cause an error.
@@ -168,7 +168,7 @@ fn completed_inheritance_tables_include_removals_before_flow_validation() {
         good.errors
     );
     let bad = compile(
-        "modes:\n  parent: {}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: select, insert: parent, replace: replace}\nkeys:\n  defaults: false\n  bind:\n    parent: {F6: insert-newline}\n    normal: {F7: yank}\n",
+        "modes:\n  parent: {}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: select, insert: parent, replace: replace}\nkeys:\n  preset: null\n  bind:\n    parent: {F6: insert-newline}\n    normal: {F7: yank}\n",
     );
     assert!(
         bad.errors
@@ -303,7 +303,7 @@ fn legacy_maps_keep_starting_mode_admission_without_a_graph() {
 #[test]
 fn standalone_program_does_not_inherit_removed_temporary_origins() {
     let result = compile(
-        "keys:\n  defaults: false\n  bind:\n    normal:\n      F5: open-command-palette\n    select:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
+        "keys:\n  preset: null\n  bind:\n    normal:\n      F5: open-command-palette\n    select:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }

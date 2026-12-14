@@ -150,4 +150,4 @@ as such (it shows as a stop and a start).
   never hangs.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Bindable action reference](actions-reference.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)
+[Contents](README.md) · [Previous: Commands](commands.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)

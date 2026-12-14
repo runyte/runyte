@@ -25,7 +25,7 @@ fn migration_table(document: &str, heading: &str) -> Vec<(String, String)> {
 #[test]
 fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
     let guide = migration_table(
-        include_str!("../docs/user-guide/custom-key-bindings.md"),
+        include_str!("../docs/user-guide/migrating-to-0.5.md"),
         "### Action name migration",
     );
     let mut plan = migration_table(

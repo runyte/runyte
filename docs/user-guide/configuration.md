@@ -138,13 +138,14 @@ while Runyte is running, a reload starts using it.
 
 ### Themes and key bindings in their own files
 
-Three directories beside the configuration file add to it:
+Four directories beside the configuration file add to it:
 
 | Directory | Each `.yaml` file holds |
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
-| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](custom-key-bindings.md#configured-macros). |
+| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](key-binding-advanced.md#presets-of-your-own). |
+| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](key-binding-basics.md#configured-macros). |
 
 ```yaml
 # keybinds.d/normal.yaml
@@ -153,8 +154,8 @@ bind:
     F5: save
 ```
 
-They are read after the configuration file, in file-name order, and a later
-file wins. A theme file replaces a theme of the same name, built-in or inline.
+Apart from `presets.d/`, they are read after the configuration file, in file-name
+order, and a later file wins. A preset goes under your own keys instead. A theme file replaces a theme of the same name, built-in or inline.
 Key files merge one binding at a time, so a later file can change one key in
 `bind` or `rebind` without repeating the rest. `leader` and `window` are
 replaced whole. Inline `themes:` and `keys:` keep working alongside these
@@ -349,7 +350,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
 | `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](custom-key-bindings.md#mode-properties). |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.preview_theme_colors` | `true` | boolean | Paint `:preview` Markdown, data and source pages in the active theme's colours. `false` keeps the light page. Applies immediately to open previews. |
@@ -381,7 +382,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte` | `runyte`, `vim` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
+| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](key-binding-advanced.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |
@@ -449,7 +450,7 @@ check:
 
 An absolute `XDG_CACHE_HOME` overrides these on every platform. The file holds
 only hashes, and deleting it just means the check runs again on the next
-start. See [Remembered verification](custom-key-bindings.md#remembered-verification).
+start. See [Remembered verification](key-binding-reference.md#remembered-verification).
 
 #### Where workspace state lives
 
@@ -517,8 +518,9 @@ own](configuration.md#themes-and-key-bindings-in-their-own-files) beside it:
 | File | What it holds |
 | --- | --- |
 | `themes.d/<name>.yaml` | Each theme that is not exactly a built-in one. Built-in themes are not written. |
-| `keybinds.d/00-prefixes.yaml` | `leader`, `window`, `rebind`, and `defaults`, when any are set. |
-| `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.defaults: false`, only the explicit bindings. |
+| `presets.d/<name>.yaml` | The preset that `keys.preset` names, if it is one of your own. Copied as it was loaded, and left alone if it is there already. |
+| `keybinds.d/00-prefixes.yaml` | `preset`, `leader`, `window` and `rebind`, when any are set. |
+| `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.preset: null`, only the explicit bindings. |
 
 The built-in keys appear as comments, so they keep following Runyte's
 defaults. To change one, uncomment it. In a mode file with no keys of your own
@@ -542,7 +544,7 @@ the working directory, `~` is your home directory, and missing directories
 are created.
 
 Nothing is written if any of these files already exists - the message names
-it. `:write-config! [path]` replaces them. Other files in `themes.d/` and
+it. `:write-config! [path]` replaces them. Other files in `themes.d/`, `presets.d/` and
 `keybinds.d/` are left alone and still read. Runyte checks that the new files
 load, together with the ones it keeps, before writing anything. The files are
 written one by one, with the configuration file last, so a disk error halfway
@@ -637,4 +639,4 @@ toggle. Set `enabled: true` while you tune, to keep the effect visible.
   modified.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Plugins](plugins.md) · [Next: Themes](themes.md)
+[Contents](README.md) · [Previous: Plugins](plugins.md) · [Next: Custom key bindings](custom-key-bindings.md)

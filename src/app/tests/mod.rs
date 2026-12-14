@@ -197,6 +197,7 @@ mod external_dispatch;
 mod final_line_break;
 mod floating;
 mod git;
+mod git_browser_keys;
 mod git_commit_keys;
 mod git_comparison;
 mod git_discovery;
@@ -440,6 +441,7 @@ fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
 mod counted_insert;
 mod key_actions;
 mod keymap_compilation;
+mod own_presets;
 mod program_undo;
 mod temporary_command;
 mod vim_preset_mistakes;
