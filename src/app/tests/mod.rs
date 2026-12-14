@@ -220,6 +220,7 @@ mod markdown_positions;
 mod markdown_tables;
 mod merge_review_keys;
 mod mouse_autoscroll;
+mod native_cursor;
 mod navigation_and_files;
 mod owner_program;
 mod pane_moves;

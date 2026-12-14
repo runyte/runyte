@@ -108,6 +108,16 @@ them, regardless of which extensibility direction is chosen.
   it keeps its mode or pending-replacement colour; other carets use the theme's
   secondary caret colour. Changing which selection is primary moves that
   colour to the new primary caret without changing the ranges.
+- **Native cursor** — the cursor of the terminal a frontend runs in, as opposed
+  to a caret painted into a cell. A prompt, a filter or the focused directory
+  tree always uses it. With `editor.native_cursor`, off by default, it also
+  stands in for the active pane's primary caret in buffers and integrated
+  terminals, while no prompt, list, dialog or focused tree takes the keyboard.
+  Completion, signature, hover and key hints are passive and leave it there,
+  unless they cover its cell. The cell under it is then drawn as the text it
+  is, selected or not; secondary carets stay painted. Where it does not apply,
+  the caret is painted. Runyte sends no cursor shape. Desktop windows have no
+  native cursor and paint every caret.
 - **Global status line** — the first global row below the editor area. It owns
   mode, workspace directory, active-buffer state, cursor/progress, selection
   count, Git/LSP summaries, long-running action progress, and unread

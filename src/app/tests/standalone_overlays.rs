@@ -20,6 +20,7 @@ use std::sync::mpsc::Receiver;
 struct Drawn {
     screen: Screen,
     cursor: (u16, u16),
+    cursor_shown: bool,
     overlays: Vec<OverlaySnapshot>,
     areas: Vec<Rect>,
 }
@@ -66,6 +67,7 @@ fn draw(host: &mut WorkspaceHost, hints: &KeyHintState, size: (u16, u16), attach
     Drawn {
         screen: terminal.backend().buffer().clone(),
         cursor: (position.x, position.y),
+        cursor_shown: terminal.backend().cursor_visible(),
         overlays,
         areas,
     }
@@ -754,6 +756,49 @@ fn every_overlay_kind_is_drawn_in_a_standalone_frame() {
                 "{kind:?} has no drawing path in a standalone frame; {:?} is missing:\n{text}",
                 case.expected
             );
+        }
+    }
+}
+
+/// With `editor.native_cursor`, a surface that reads keys keeps the screen it
+/// has without the setting, down to the pane's painted caret. A popup that
+/// only informs leaves the cursor in the pane, unless it covers the cell.
+#[test]
+fn every_overlay_kind_decides_who_has_the_native_cursor() {
+    for &kind in OverlayKind::ALL {
+        let passive = matches!(
+            kind,
+            OverlayKind::Completion
+                | OverlayKind::Signature
+                | OverlayKind::Hover
+                | OverlayKind::KeyHints
+        );
+        for case in cases(kind) {
+            let mut host = WorkspaceHost::new(case.app);
+            for attached in [false, true] {
+                let mut drawn = |native| {
+                    host.app_mut().config.editor.native_cursor = native;
+                    draw(&mut host, &case.hints, (100, 30), attached)
+                };
+                let (painted, native) = (drawn(false), drawn(true));
+                let context = format!("{kind:?}, attached: {attached}\n{}", native.text());
+                if passive {
+                    assert!(!painted.cursor_shown, "{context}");
+                    assert!(native.cursor_shown, "{context}");
+                    let (x, y) = native.cursor;
+                    assert_eq!(
+                        painted.screen[(x, y)].symbol(),
+                        native.screen[(x, y)].symbol()
+                    );
+                    assert_ne!(painted.screen[(x, y)].bg, native.screen[(x, y)].bg);
+                } else {
+                    assert_eq!(painted.cursor_shown, native.cursor_shown, "{context}");
+                    if native.cursor_shown {
+                        assert_eq!(painted.cursor, native.cursor, "{context}");
+                    }
+                    assert_eq!(painted.screen, native.screen, "{context}");
+                }
+            }
         }
     }
 }

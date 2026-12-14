@@ -52,6 +52,40 @@ For example, `Space g l` opens the Git log as a buffer you can browse, while
 `Space g f` opens a commit picker that closes after one choice. Picking a
 commit in either one opens the same commit-detail buffer.
 
+### The cursor
+
+Runyte paints the cursor as a block, and its colour tells you the mode: one
+colour for Normal, another for Insert, and so on. With several selections, the
+other cursors have a colour of their own. You can change
+[all of these colours](themes.md#mode-carets) in a theme.
+
+You can also let the terminal you run Runyte in draw the main cursor:
+
+```yaml
+editor:
+  native_cursor: true
+```
+
+The cursor then has the shape, colour, and blinking you chose in that
+terminal, and any effects the terminal adds, such as a trail. This is the same
+cursor you already see in the command palette and other prompts. It works in
+files and in integrated terminals.
+
+A few things to know before you turn it on:
+
+- The cursor looks the same in every mode. Look at the start of the
+  [status line](#global-status-line) to see which mode you are in.
+- With several selections, Runyte still paints the other cursors.
+- While something else takes your keys, such as a prompt, a list, a question, or
+  the directory tree, Runyte paints the cursor in the pane as usual. A terminal
+  has only one cursor.
+- A program in an integrated terminal can't change the cursor's shape. That is
+  the same with the setting off.
+- The [desktop edition](files-and-buffers.md#desktop-edition) has no terminal around
+  it, so it ignores this setting.
+
+You can try it in `Space o o`. It applies at once.
+
 ### Global status line
 
 ```

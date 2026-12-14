@@ -264,6 +264,13 @@ of the rows is sent as a complete frame, as is anything replacing an undelivered
 one. An input acknowledgment can overtake an older update; the client ignores an
 update no newer than the frame it shows.
 
+Private protocol version 106 carries `editor.native_cursor`, a live host
+setting, in the editor snapshot. While it is on, the row holding the primary
+caret also names what the caret's cell shows without it, so a terminal client
+can leave the caret out and show its own cursor there. That value travels with
+the row in complete frames and in editor damage; a change of the setting takes a
+complete frame. A desktop window ignores both.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

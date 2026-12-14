@@ -19,6 +19,9 @@ fn crossterm_is_confined_to_frontend_acquisition_and_adapters() {
     let cli = source_root.join("cli.rs");
     let window = source_root.join("cli/window.rs");
     let adapter = source_root.join("tui/input.rs");
+    // Writes finished frames, so it speaks the same protocol on the way out.
+    let output_adapter = source_root.join("tui/frame_backend.rs");
+    let output_tests = source_root.join("tui/tests/frame_backend.rs");
     let windows_adapter = source_root.join("tui/windows_input.rs");
     let windows_tests = source_root.join("tui/windows_input");
     let windows_console_tests = source_root.join("tui/windows_console_acceptance.rs");
@@ -30,6 +33,8 @@ fn crossterm_is_confined_to_frontend_acquisition_and_adapters() {
         if source == cli
             || source == window
             || source == adapter
+            || source == output_adapter
+            || source == output_tests
             || source == windows_adapter
             || source == windows_console_tests
             || source == windows_frontend
