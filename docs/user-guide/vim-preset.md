@@ -275,7 +275,7 @@ These differences are deliberate. Each one is pinned by the acceptance suite
 - **`%` and the pair objects use a bounded text scan** without a syntax tree:
   quoted delimiters count as delimiters and escaped delimiters are skipped.
   The `it`/`at` tag scanner is bounded too; its limits are listed in the
-  [action reference](actions-reference.md#limits).
+  [action reference](actions-reference.md#action-limits).
 - **Most rows decide a file's line endings.** Vim reads a file as `dos` only
   when every row ends in CRLF. Runyte does so when
   [most rows](files-and-buffers.md#line-endings) do, so a single LF row does

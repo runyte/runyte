@@ -144,8 +144,8 @@ Four directories beside the configuration file add to it:
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
-| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](building-your-own-keymap.md#presets-of-your-own). |
-| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](custom-key-bindings.md#configured-macros). |
+| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](key-binding-advanced.md#presets-of-your-own). |
+| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](key-binding-basics.md#configured-macros). |
 
 ```yaml
 # keybinds.d/normal.yaml
@@ -382,7 +382,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](custom-key-bindings.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
+| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](key-binding-advanced.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |

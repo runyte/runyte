@@ -39,11 +39,12 @@ the [main README](../../README.md).
 **Make it yours**
 
 - [Configuration - The configuration file and every setting](configuration.md)
-- [Custom key bindings - Change, move and add keys, and choose a preset](custom-key-bindings.md)
-  - [How key bindings work - Modes, buffer types and presets, with diagrams](how-key-bindings-work.md)
-  - [Building your own keymap - Modes, submodes, programs and presets of your own](building-your-own-keymap.md)
+- [Custom key bindings - Change any key, from one shortcut to a whole keymap](custom-key-bindings.md)
+  - [Basics - Presets, your own keys, moving keys, the leader and macros](key-binding-basics.md)
+  - [Syntax - Every word you can write, and how modes work, with diagrams](key-binding-syntax.md)
+  - [Advanced - Programs, submodes, and modes and presets of your own](key-binding-advanced.md)
   - [Key binding reference - Every setting, mode and buffer type, and both presets in full](key-binding-reference.md)
-  - [Bindable action reference - Every action you can bind](actions-reference.md)
+  - [Action reference - Every action you can bind](actions-reference.md)
 - [Themes - Built-in and custom themes](themes.md)
 
 **Reference**

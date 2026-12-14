@@ -8,14 +8,15 @@ use crate::{config::Config, input::InputEvent, keymap::KeySequence};
 static CHAPTER: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     [
         include_str!("../../../docs/user-guide/custom-key-bindings.md"),
-        include_str!("../../../docs/user-guide/how-key-bindings-work.md"),
-        include_str!("../../../docs/user-guide/building-your-own-keymap.md"),
+        include_str!("../../../docs/user-guide/key-binding-basics.md"),
+        include_str!("../../../docs/user-guide/key-binding-syntax.md"),
+        include_str!("../../../docs/user-guide/key-binding-advanced.md"),
         include_str!("../../../docs/user-guide/key-binding-reference.md"),
     ]
     .concat()
 });
 
-/// The outline in "Key binding syntax", with words in capitals to replace.
+/// The outline in "The whole structure", with words in capitals to replace.
 fn is_outline(text: &str) -> bool {
     text.contains("MODE:")
 }
@@ -135,7 +136,7 @@ const LINES: &str = "one two three\nsecond line\nthird line\n";
 
 #[test]
 fn the_steps_example_moves_the_git_status_and_adds_a_key() {
-    let source = block_after("### From the preset to your keys", 0);
+    let source = block_after("#### From the preset to your keys", 0);
     let app = app_with(&source, LINES);
     assert!(bound(&app, "Ctrl-x G g"));
     assert!(bound(&app, "Ctrl-p"));
@@ -193,6 +194,120 @@ fn the_three_visual_modes_share_the_keys_of_visual() {
         );
         assert!(bound(&app, "F7"), "{mode}");
         assert_eq!(bound(&app, "F8"), mode == "visual-line", "{mode}");
+    }
+}
+
+/// The two diagrams of "How it works" and the text between them.
+#[test]
+fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
+    use crate::keymap::mode_graph::EditingRole::{self, Insert, Normal, Replace, Select};
+    use serde_yaml::Value;
+    let preset: Value = serde_yaml::from_str(crate::keymap::presets::VIM).unwrap();
+    let excerpt: Value = serde_yaml::from_str(&block_after("#### What a role is for", 0)).unwrap();
+    assert_eq!(
+        excerpt["buffer-types"]["text"],
+        preset["buffer-types"]["text"]
+    );
+
+    let source = block_after("#### What happens when you press a key", 0);
+    let app = app_with(&source, LINES);
+    assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+    assert!(bound(&app, "F9"));
+    assert!(!bound(&app_with("keys: {preset: vim}", LINES), "F9"));
+    let graph = app.keymap.mode_graph().unwrap();
+    let parents = |mode: &str| -> Vec<String> {
+        graph
+            .chain(graph.id(mode).unwrap())
+            .skip(1)
+            .map(|id| graph.get(id).unwrap().name().to_owned())
+            .collect()
+    };
+    for (mode, role, starts, inherits) in [
+        ("vim-normal", Normal, true, "vim-nav modal-keys common"),
+        ("visual", Select, true, "vim-nav modal-keys common"),
+        (
+            "visual-line",
+            Select,
+            false,
+            "visual vim-nav modal-keys common",
+        ),
+        (
+            "visual-block",
+            Select,
+            false,
+            "visual vim-nav modal-keys common",
+        ),
+        ("insert", Insert, true, "insert-keys common"),
+        ("replace", Replace, true, "insert-keys common"),
+    ] {
+        let id = graph.id(mode).unwrap();
+        assert_eq!(graph.editing_role("text", id), Some(role), "{mode}");
+        let started: Option<EditingRole> = EditingRole::ALL
+            .into_iter()
+            .find(|role| graph.role_mode("text", *role) == Some(id));
+        assert_eq!(started, starts.then_some(role), "{mode}");
+        // The diagram leaves out the two modes between visual and vim-nav.
+        let found: Vec<_> = parents(mode)
+            .into_iter()
+            .filter(|name| !name.starts_with("vim-visual-"))
+            .collect();
+        assert_eq!(found.join(" "), inherits, "{mode}");
+    }
+}
+
+/// The example in "What a role is for": the editor asks for Select, and
+/// the buffer type says which mode that is.
+#[test]
+fn selecting_with_the_mouse_enters_the_select_mode_of_the_buffer() {
+    use crate::input::{Modifiers, PointerButton, PointerEvent, PointerEventKind};
+    let project = crate::test_support::OwnedTempDir::new().unwrap();
+    fs::write(project.path().join("one-long-name.txt"), LINES).unwrap();
+    let file = project.path().join("one-long-name.txt");
+    for (preset, path, mode) in [
+        ("runyte", file.as_path(), "select"),
+        ("vim", file.as_path(), "visual"),
+        ("runyte", project.path(), "directory-select"),
+        ("vim", project.path(), "directory-select"),
+    ] {
+        let config: Config = serde_yaml::from_str(&format!("keys: {{preset: {preset}}}")).unwrap();
+        let mut app = App::new(config, Some(path.to_path_buf())).unwrap();
+        for (kind, cell) in [
+            (PointerEventKind::Down(PointerButton::Left), 1),
+            (PointerEventKind::Drag(PointerButton::Left), 5),
+            (PointerEventKind::Up(PointerButton::Left), 5),
+        ] {
+            let screen = Rect {
+                width: 60,
+                height: 10,
+                ..Rect::default()
+            };
+            let view = app.prepare_view(FrameGeometry {
+                screen,
+                editor: Rect {
+                    height: 8,
+                    ..screen
+                },
+                status: Rect::default(),
+                message: Rect::default(),
+            });
+            let body = view.pane(app.active_pane).unwrap().body;
+            app.handle_pointer(
+                PointerEvent {
+                    kind,
+                    column: body.x + cell,
+                    row: body.y,
+                    modifiers: Modifiers::NONE,
+                },
+                &view,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some(mode),
+            "{preset} {}",
+            path.display()
+        );
     }
 }
 
@@ -321,7 +436,7 @@ fn the_word_by_word_example_deletes_the_line() {
 
 #[test]
 fn the_configured_macros_press_their_keys() {
-    let source = block_after("### Macros in your configuration", 1);
+    let source = block_after("### Macros", 1);
     let mut app = app_with(&source, "");
     press(&mut app, "F6");
     assert_eq!(text(&app), "hello");
@@ -335,7 +450,7 @@ fn the_configured_macros_press_their_keys() {
     assert_eq!(text(&app), "one;\ntwo;\n");
 }
 
-/// The limits named in "The three special prefixes". When one of them goes away,
+/// The limits named in "Leaders". When one of them goes away,
 /// the page has to say so.
 #[test]
 fn the_special_prefixes_have_the_limits_the_text_names() {
@@ -964,7 +1079,7 @@ fn a_temporary_command_returns_to_insert() {
 
 #[test]
 fn ctrl_w_replaces_the_window_menu_in_insert_only() {
-    let source = block_after("### Replacing a menu in one mode", 0);
+    let source = block_after("#### Replacing a menu in one mode", 0);
     for window in ["", "  window: Ctrl-a\n"] {
         let source = source.replacen("keys:\n", &format!("keys:\n{window}"), 1);
         let mut app = app_with(&source, LINES);
@@ -1145,7 +1260,7 @@ fn the_inheritance_table_matches_both_presets() {
         let app = app_with(&format!("keys: {{preset: {preset}}}"), "");
         let graph = app.keymap.mode_graph().unwrap();
         let types = CHAPTER
-            .find("| Buffer type | What it is | `normal` |")
+            .find("| Buffer type | What it is | Mode in Normal |")
             .unwrap();
         let normal_modes: Vec<_> = CHAPTER[types..]
             .lines()

@@ -69,8 +69,8 @@ def check(root=ROOT):
             assert f"]({chapters[position - 1]})" in navigation, path
         if position + 1 < len(chapters):
             assert f"]({chapters[position + 1]})" in navigation, path
-        if chapter in {"key-bindings.md", "custom-key-bindings.md", "how-key-bindings-work.md",
-                       "building-your-own-keymap.md", "key-binding-reference.md"}:
+        if chapter in {"key-bindings.md", "custom-key-bindings.md", "key-binding-basics.md",
+                       "key-binding-syntax.md", "key-binding-advanced.md", "key-binding-reference.md"}:
             check_key_binding_terminology(source, path)
         documents.append(path)
     for path in documents:

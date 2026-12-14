@@ -1,5 +1,6 @@
-## Bindable action reference
+## Action reference
 
+<a id="bindable-action-reference"></a>
 This is the list of every action you can bind to a key: its name, the modes
 it can be bound in, and the options a step can give it. Use it together with
 [Custom key bindings](custom-key-bindings.md), which explains how to write
@@ -7,7 +8,7 @@ bindings. Inside the editor, `:help key-actions` shows the same tables, and
 `Space h a` lets you search them.
 
 The four option columns say what each [step
-option](building-your-own-keymap.md#options-for-one-step)
+option](key-binding-advanced.md#options-for-one-step)
 does for that action. Setting an option an action doesn't take is an error
 when the configuration loads:
 
@@ -1504,7 +1505,7 @@ The argument says where to start:
 
 The text is inserted only once if you move the caret, delete text that was
 there before, or press `Ctrl-o`. In a large file, pressing a key such as `Enter`
-or `Backspace` while you type can also stop the copies, see [Limits](#limits).
+or `Backspace` while you type can also stop the copies, see [Limits](#action-limits).
 One undo removes all the copies.
 
 `insert-register` asks for a register name and inserts its text while you stay
@@ -1659,6 +1660,8 @@ change](key-bindings.md#repeating-a-change):
 
 `macro-replay-or-last` asks for the macro's register, and `@` there means the
 one you replayed last. `macro-replay-last` replays that one without asking.
+
+<a id="action-limits"></a>
 
 #### Limits
 

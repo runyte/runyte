@@ -1,0 +1,534 @@
+## Basics
+
+Most people need only what is in this chapter: choose a preset, change or move a few
+keys, and write a macro.
+
+All of it goes under `keys` in your `config.yaml`. The [Configuration
+chapter](configuration.md#where-the-configuration-lives) says where that file is. After a
+change, run `:config-reload`.
+
+The examples are for the Runyte preset. With the [Vim preset](vim-preset.md), write
+`vim-normal` where they say `normal`, and `visual` where they say `select`.
+
+### Presets
+
+A **preset** is a complete set of keys to start from. Your own keys go on top of it,
+so you only write what you want to be different.
+
+```yaml
+keys:
+  preset: vim
+```
+
+| `keys.preset` | You start with |
+| --- | --- |
+| `runyte` | Runyte's own keys. You also get them when you leave `preset` out. |
+| `vim` | Keys close to Vim's. See [The Vim-style preset](vim-preset.md). |
+| `null` | No keys in text but your own. See [Without the built-in keys](key-binding-advanced.md#without-the-built-in-keys). |
+| A name of your own | The preset in `presets.d/<name>.yaml`. |
+
+You can also switch presets in the settings page, `:settings`.
+
+#### Use somebody else's preset
+
+1. Read the file. A key can run any program on your computer, so treat a preset
+   like a shell script.
+2. Put it in the `presets.d` directory beside your configuration file, for example
+   as `presets.d/colemak.yaml`.
+3. Write `preset: colemak` under `keys`, and run `:config-reload`.
+
+Your own `bind` still goes on top, so you can change a key without touching the
+file. To make a preset, see [Presets of your
+own](key-binding-advanced.md#presets-of-your-own).
+
+<a id="quick-examples"></a>
+### Bind
+
+`bind` gives a key something to do. You need it most of the time.
+
+#### Try it
+
+1. Open your `config.yaml`. If there is none yet, create it.
+2. Add this and save:
+
+   ```yaml
+   keys:
+     bind:
+       normal:
+         Ctrl-p: open-file-picker
+   ```
+
+3. Run `:config-reload`.
+4. Press `Ctrl-p`. The Finder opens.
+
+On the left is the key, on the right is what it does. `open-file-picker` is an
+**action** - one thing Runyte can do, with a name. `normal` is the mode the key
+works in.
+
+#### Finding the name of an action
+
+| You know | Do this |
+| --- | --- |
+| A key that already does it | Run `:describe-key` (`Space h k`) and press the key. |
+| Roughly what it's called | Run `:browse-actions` (`Space h a`) and type. |
+| Nothing yet | Look through the [Action reference](actions-reference.md#action-reference). |
+
+`:describe-key` only shows what the key does, it doesn't run it. After it, run
+`:copy-key-binding` to copy that key as YAML, ready to paste into your
+configuration.
+
+#### Several actions
+
+Write a list. The actions run in order. This copies the whole buffer to the system
+clipboard:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6: [select-all, clipboard-yank]
+```
+
+Add a description and Runyte shows it in help and key hints:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F6:
+        steps: [select-all, clipboard-yank]
+        description: Copy the whole buffer
+```
+
+#### An action with an argument
+
+Some actions need to know more, such as which file to open. This sorts the selected
+lines with the `sort` program:
+
+```yaml
+keys:
+  bind:
+    normal:
+      Alt-s: { action: pipe, arg: sort }
+```
+
+<a id="key-binding-recipes"></a>
+#### Recipes
+
+Each of these is a single key:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F10: { action: theme, arg: mocha }      # switch to a theme
+      F11: { action: open, arg: README.md }   # open a file
+      F2: { action: help, arg: key-actions }  # show the list of actions
+      F7: yank                                # copy and stay where you are
+      Alt-a: [select-line, insert-line-end]   # select a line, type at its end
+```
+
+`theme`, `open` and `help` are commands. You bind one by its name without the colon. The
+reference [lists them](actions-reference.md#colon-commands).
+
+The usual `y` also drops the selection and goes back to Normal mode. `yank` on its own
+does neither, so `F7` keeps the selection.
+
+#### Where a key works
+
+Under `bind`, the first name says where the key works. So far that was `normal`.
+These are the ones you need most often:
+
+| Where the key should work | With Runyte's keys | With Vim's keys |
+| --- | --- | --- |
+| Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
+| Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
+| While typing text | `insert` | `insert` |
+| While typing, in text and in terminals | `insert-keys` | `insert-keys` |
+| While typing in a terminal | `terminal-insert` | `terminal-insert` |
+| Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
+| All the Git lists: status, branches, log and so on | `git-browser-keys` | `git-browser-keys` |
+| One kind of buffer, such as a directory listing | `directory` | `directory` |
+| The buffer list and other lists | `list` | `list` |
+
+This opens the Navigator with `F9` from anywhere, terminals included:
+
+```yaml
+keys:
+  bind:
+    modal-keys:
+      F9: open-navigator
+    insert-keys:
+      F9: open-navigator
+```
+
+A key in `normal` works in Select mode too, unless `select` has the same key. With the
+Vim preset this is different: a key in `vim-normal` doesn't work in Visual, so bind it in
+`visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and the reference [lists every
+name](key-binding-reference.md#built-in-buffer-types-and-modes) you can use here.
+
+#### Keys for all the Git lists
+
+Git has nine lists, and each has keys of its own. `git-browser-keys` is one place for
+a key that should work in all of them. This adds `Alt-j` and `Alt-k` for moving, and
+gives `Alt-j` another use in the log:
+
+```yaml
+keys:
+  bind:
+    git-browser-keys:
+      Alt-j: move-down
+      Alt-k: move-up
+    git-log:
+      Alt-j: git-log-next-page # only in the log
+```
+
+The lists are the status, branches, worktrees, log, network, blame, stashes, the
+comparison of two revisions, and the list of files with conflicts. Diffs, commits,
+files with conflicts, commit messages and the merge review don't get these keys.
+
+A key that a list has itself wins. `Enter` checks out a branch in the branch list and
+opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
+they are. Yours works only where there is no other `Enter`, as in the stash list. To
+change it in the log, bind it in `git-log`.
+
+With the Vim preset, a key in `git-log` works in Normal only. For Visual, bind it in
+`git-log-select` too. A key in `git-browser-keys` also replaces Visual's own key of
+that name, such as `y` or `d`. [Vim modes](key-binding-syntax.md#vim-modes)
+explains why.
+
+#### Prefixes and menus
+
+Many keys in Runyte are two or three keys pressed one after another, such as `g d`
+or `Space g g`.
+
+| Word | What it means | Example |
+| --- | --- | --- |
+| **Prefix** | The key or keys you press first | `Space g` |
+| **Menu** | All the keys that start with the same prefix | The Git menu: `Space g g`, `Space g l`, `Space g b` and so on |
+| **Key hints** | The popup that shows the menu after you press its prefix | What you see after `Space g` |
+
+You make a menu by binding its keys. Here `F5` becomes a prefix, with two keys in
+its menu:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F5 a: select-all
+      F5 b: open-buffer-picker
+```
+
+Runyte's own menus have titles in the key hints, such as "Goto" for `g`. You can't
+give yours a title yet.
+
+#### Replacing a menu in one mode
+
+A key either runs an action or is a prefix. If you bind an action to a prefix, its whole
+menu is gone in that mode.
+
+That can be what you want. `Ctrl-w` is the prefix of the window menu, also while you
+type. In a shell, `Ctrl-w` deletes a word, and this makes it do the same in Insert mode:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-w: delete-word-backward
+```
+
+| Where | What `Ctrl-w` does now |
+| --- | --- |
+| Insert mode | Deletes the word before the caret |
+| Normal, Select, Replace and typing in a terminal | Opens the window menu, as before |
+
+You can't keep some of the menu's keys:
+
+```yaml
+keys:
+  bind:
+    insert:
+      Ctrl-w: delete-word-backward
+      Ctrl-w l: pane-focus-right   # error, Ctrl-w already runs an action
+```
+
+To keep one of them, give it a key of its own, for example `Alt-l: pane-focus-right`.
+
+If you also change the [window key](#leaders), with `window: Ctrl-a`, the menu moves to
+`Ctrl-a` in every mode. `Ctrl-w` still deletes a word in Insert mode. The Vim preset has
+this `Ctrl-w` already, as Vim does.
+
+#### When something is wrong
+
+A mistake in `keys` never stops Runyte from starting. It tells you what is wrong in
+a `Key bindings` notification and keeps the key it had before. If a key does
+something you didn't expect, `:describe-key` shows what it runs and which file and
+line that came from.
+
+### Rebind
+
+To remove or move one key, `bind` is enough. `rebind` moves a whole menu at once.
+
+#### Remove or move one key
+
+To remove a key, give it `null`. `J` joins lines, and now it does nothing:
+
+```yaml
+keys:
+  bind:
+    normal:
+      J: null
+```
+
+To move it, also bind its action to the new key:
+
+```yaml
+keys:
+  bind:
+    normal:
+      J: null
+      Alt-j: join-lines
+```
+
+<a id="moving-default-bindings"></a>
+#### Move a whole menu
+
+The Git menu is every key that starts with `Space g`, a dozen of them. To move it
+with `bind`, you would write every one of them twice: once to remove it and once to
+add it. `rebind` does it in one line:
+
+```yaml
+keys:
+  rebind:
+    Space g: Leader G
+```
+
+Now `Space G g` opens the Git status and `Space g` does nothing. You didn't need to
+know the name of a single action, and keys added to the menu in a later version of
+Runyte move too.
+
+| | `rebind` | `bind` |
+| --- | --- | --- |
+| Left side | The key in the preset | The key you want |
+| Right side | The key you want | What it should do |
+| Works on | Mostly keys that start with `Space` or `Ctrl-w` | Every key |
+| Good for | Moving a menu, or one key inside it | Everything else |
+
+You can move one key of a menu somewhere else:
+
+```yaml
+keys:
+  rebind:
+    Space g: Leader G
+    Space g l: Leader L
+```
+
+The order of the lines doesn't matter. Runyte looks up each of its own keys once and
+uses the longest line that matches, so `Space g l` goes to `Space L` and the rest of
+the menu to `Space G`. A key that has moved doesn't move again. Your `bind` keys are
+added afterwards, so write them with the new keys.
+
+`Leader` on the right side means your leader key, which is `Space` unless you change
+it. On the left side, always write the key as it is in the preset. The Git menu is
+`Space g` there, even if your leader is `Ctrl-x`.
+
+`rebind` also moves five short keys that repeat a key from a menu:
+
+| Key | The same as |
+| --- | --- |
+| `,` | `Space s c`, keep only the primary selection |
+| `&` | `Space s a`, align the selections |
+| `Alt-u`, `Alt-U` | `Space s u`, `Space s U`, undo and redo a selection |
+| `Ctrl-x` while typing | `Space l c`, complete |
+
+It doesn't work for any other key, such as those under `g`, `m` or `z`. Move those with
+`bind`. To move `Space` or `Ctrl-w` itself, [set `leader` or
+`window`](#leaders).
+
+<a id="changing-the-leader-and-window-keys"></a>
+### Leaders
+
+Most of Runyte's longer keys start with one of two: the **leader** (`Space`) or the
+**window** key (`Ctrl-w`). Change one, and every key that starts with it moves:
+
+```yaml
+keys:
+  leader: Ctrl-x
+  window: Ctrl-a
+```
+
+Now the Finder is `Ctrl-x f`, and `Ctrl-a v` splits a pane.
+
+In your own keys, write `Leader x` and `Window x`, and not `Space x` and `Ctrl-w x`. Then
+they follow when you change the leader or the window key.
+
+With the Vim preset, pick keys that Vim doesn't use. `Ctrl-a` and `Ctrl-x`, for
+example, change the number under the caret there.
+
+A prefix should do nothing more than open its menu. For now, these two and `Z` also do
+something that is built into the editor:
+
+| Prefix | What it does besides opening its menu |
+| --- | --- |
+| The leader, `Space` | Closes lists, menus and simple confirmations |
+| The window key, `Ctrl-w` | Is taken from the programs in your terminals |
+| `Z` | Stays active after a key, so `Z j j j` scrolls three times |
+
+#### The leader
+
+The leader closes the Finder and other lists while their filter is empty, action
+menus, and confirmations where you don't have to type a name. It does so even if no
+key of yours starts with it.
+
+- Binding your keys to another prefix doesn't change what closes a list. Only `leader`
+  does.
+- You can't bind the leader key itself in Normal or Select mode. If you want
+  `Space` to run an action, set `leader` to another key first.
+- It is one key. `leader: g l` is an error.
+
+#### The window key
+
+In a terminal, almost every key you type goes to the program. The window key never
+does, so that you can always get to another pane. If you set it to `Ctrl-a`, tmux and the
+shell no longer get that key. It is tmux's usual prefix and the shell's
+beginning-of-line.
+
+- Changing it gives `Ctrl-w` back to your shell, where it deletes a word. Removing
+  `Ctrl-w` with `null` doesn't, and neither does starting without a preset.
+- It also works while you type, so it can't be a plain character. You couldn't type that
+  character any more. (In the Vim preset's Insert mode, `Ctrl-w` deletes a word instead,
+  as in Vim.)
+- It is the only prefix with key hints while you type. You can bind a prefix of
+  your own in `insert-keys`, and it works, but the hints don't appear after you press
+  it.
+
+#### The Z prefix
+
+`Z` has almost the same menu as `z`, for scrolling the view, but it stays active until
+you press `Esc`.
+
+- Only Runyte's own keys do this. If you bind `Z x`, or bind `Z j` again yourself,
+  `Z` ends after that key.
+- You can't move it with [`rebind`](#move-a-whole-menu), which works for the `Space` and
+  `Ctrl-w` menus.
+
+You can make a menu that stays active on any key, with a mode of your own:
+
+```yaml
+modes:
+  scrolling:
+    display-name: SCROLL
+    leave-on-failure: true # a key that isn't bound here takes you back
+keys:
+  bind:
+    normal:
+      F5: { action: mode-enter, arg: scrolling }
+    scrolling:
+      j: view-scroll-down
+      k: view-scroll-up
+```
+
+Press `F5`, then `j` and `k` as often as you like, and `Esc` to go back. See
+[Submodes](key-binding-advanced.md#submodes-and-completion-programs).
+
+<a id="configured-macros"></a>
+### Macros
+
+A **macro** presses keys for you, as if you typed them. This page shows how to write
+one in the configuration and put it on a key. To record and replay one while you
+work, see [Macros](key-bindings.md#macros) in the Key bindings chapter.
+
+Use a list of actions when you can. A macro depends on what its keys do at the
+moment, so it changes when you change those keys.
+
+#### Write a macro
+
+`F7` here does the same as typing `x` and then `d`:
+
+```yaml
+keys:
+  bind:
+    normal:
+      F7: { macro-keys: "xd" }
+```
+
+You can also give a macro a name under `macros`, and then bind the name with
+`{ macro: name }`. A named macro can be on several keys, and it shows up in the list
+of macros, `Space m l`:
+
+```yaml
+keys:
+  macros:
+    greeting:
+      keys: "ihello<Esc>"
+      description: Insert a greeting
+    next-word: "w"
+  bind:
+    normal:
+      F6: { macro: greeting }
+      F8: { macro: next-word }
+```
+
+#### A file for each macro
+
+A macro can also have a file of its own, in the `macros.d` directory beside your
+configuration file. This is `macros.d/semicolon.yaml`:
+
+```yaml
+keys: "A;<Esc>j"
+description: Add a semicolon and go down
+```
+
+The name of the file is the name of the macro, so you bind it with
+`{ macro: semicolon }`. Run `:config-reload` after you add a file.
+
+#### Keep a macro you recorded
+
+A recorded macro is gone when you quit Runyte or end the persistent session. Two
+commands turn the last recording into configuration:
+
+- `:macro-save semicolon` writes it to `macros.d/semicolon.yaml`. It never overwrites
+  a file.
+- `:copy-macro` copies it to the clipboard as YAML, to paste into your configuration.
+
+To take the recording in register `a` instead, write `:macro-save semicolon @a` or
+`:copy-macro @a`.
+
+#### How to write the keys
+
+| You write | It presses |
+| --- | --- |
+| `x`, `A`, `;` | That character. Write `A`, not `<S-a>`. |
+| `<Esc>`, `<Enter>`, `<Space>`, `<Left>` | A key with a name |
+| `<C-w>` or `<Ctrl-w>` | A key with `Ctrl`. `A-`, `S-` and `D-` are `Alt-`, `Shift-` and `Super-`. |
+| `<lt>`, `<gt>` | `<` and `>` |
+
+This is only for macros. Everywhere else in the configuration you write `Ctrl-w l`,
+with spaces and without brackets.
+
+#### Macro details
+
+A macro starts in the mode and pane you are in. It works in every mode, and in a
+terminal its keys go to the program. Lists and merge reviews can't run macros.
+
+A count before the key repeats the macro. `Esc` or `Ctrl-c` stops a long one.
+
+A macro can't be one of several actions on a key. A list of actions can end with
+`macro-replay`, which replays a recorded register.
+
+Some recordings can't be saved: those with mouse events or pasted text, and empty or
+unfinished ones. The error says why.
+
+If the same name is in the configuration and in `macros.d` with different keys, the
+name and the keys bound to it are rejected. The error names both places.
+
+| Limit | Value |
+| --- | --- |
+| Named macros | 256 |
+| Keys in a macro | 10,000 |
+| Name | 1-128 letters, digits, dots, hyphens or underscores, not starting with a dot |
+| Description | 1,024 bytes |
+| Files in `macros.d` | 256, up to 1 MiB each |
+
+<!-- navigation -->
+[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Syntax](key-binding-syntax.md)

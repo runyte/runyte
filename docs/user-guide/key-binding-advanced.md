@@ -1,7 +1,7 @@
-## Building your own keymap
+## Advanced
 
-This chapter is for when changing keys isn't enough. It assumes you have read [How
-key bindings work](how-key-bindings-work.md).
+This chapter is for building a keymap of your own, when changing keys isn't enough. It
+assumes you have read [How it works](key-binding-syntax.md#how-it-works).
 
 | You want | Read |
 | --- | --- |
@@ -33,7 +33,7 @@ to `Enter` and `Backspace` in Insert.
 
 #### Runyte's keys with a few changes
 
-[Key binding syntax](custom-key-bindings.md#key-binding-syntax) explains the words
+The [Specification](key-binding-syntax.md#specification) explains the words
 used here.
 
 This is a whole configuration. It changes six things and leaves the rest of the
@@ -170,7 +170,7 @@ and copies it. `F8` changes the round brackets around the caret to square ones.
 Write a character as itself, so a space is `" "`. A pattern can't be empty.
 
 Other actions and colon commands take an argument too. The `arg` column of the [action
-reference](actions-reference.md#bindable-action-reference) says what each one takes. An
+reference](actions-reference.md#action-reference) says what each one takes. An
 argument never answers a question such as whether to delete a file.
 
 `insert-text` inserts at every caret and leaves selected text alone. To replace the
@@ -214,7 +214,7 @@ that a list can't wait for. They can only be its last step:
 - `pane-split-vertical` and `pane-split-horizontal`.
 
 If one of them is in the middle, Runyte reports the key when it loads your
-configuration. The [action reference](actions-reference.md#bindable-action-reference)
+configuration. The [action reference](actions-reference.md#action-reference)
 says `last` in the Position column for these actions.
 
 Going to another pane or opening help is done at once, so `[pane-focus-right, move-left]`
@@ -286,7 +286,7 @@ moves five characters.
 | `continue-on-failure: true` | The list goes on even if this step fails |
 
 Not every action takes every option. The [action
-reference](actions-reference.md#bindable-action-reference) has a column for each, and
+reference](actions-reference.md#action-reference) has a column for each, and
 Runyte reports an option that doesn't fit. The details are under [Step
 options](key-binding-reference.md#step-options).
 
@@ -549,8 +549,8 @@ A `null` in a borrowed mode counts as well. Borrowing goes one step: you don't g
 keys that the borrowed mode inherits or borrows itself.
 
 The Vim preset uses this for motions, and for the keys you bind in [all the Git
-lists](custom-key-bindings.md#keys-for-all-the-git-lists). [The Vim preset's
-modes](how-key-bindings-work.md#the-vim-presets-modes) shows how.
+lists](key-binding-basics.md#keys-for-all-the-git-lists). [Vim
+modes](key-binding-syntax.md#vim-modes) shows how.
 
 ### Submodes and completion programs
 
@@ -648,7 +648,7 @@ them. If you type a count there too, the two are multiplied, so `3 d 2 w` delete
 words.
 
 `i: null` removes the `i` that the submode inherits from Normal, in this submode only.
-[A key can't do both](how-key-bindings-work.md#a-key-cant-do-both): run an action, and
+[A key can't do both](key-binding-basics.md#replacing-a-menu-in-one-mode): run an action, and
 start a longer key such as `i w`.
 
 <a id="when-after-each-runs"></a>
@@ -670,7 +670,7 @@ waits for, such as `2 f x`.
 A submode has no time limit. Without an `after-each` that leaves it, you stay
 until you press `Esc`, press a key that enters another mode, or move to another
 pane or buffer. The [scrolling
-mode](how-key-bindings-work.md#the-z-prefix) in the previous chapter works that way.
+mode](key-binding-basics.md#the-z-prefix) in Basics works that way.
 
 Any mode can have an `after-each`, not only a submode. The rest of the rules are in the
 reference, for [submodes](key-binding-reference.md#submode-details) and for
@@ -846,7 +846,7 @@ mode more than once, the first of these wins:
 3. What that preset builds on: `runyte`.
 
 This only decides what is in each mode. Which mode a key comes from is decided when you
-press it, [as always](how-key-bindings-work.md#when-two-modes-have-the-same-key). So
+press it, [as always](key-binding-syntax.md#when-two-modes-have-the-same-key). So
 your `Enter` in `modal-keys` doesn't replace the preset's `Enter` in `directory`.
 
 The settings page lists the presets in `presets.d`. Only the one you chose is read.
@@ -909,4 +909,4 @@ same preset, the same operating system and the same `editor.fast_pane_keys`.
   lists, merge reviews and shared tables such as `common`, and leaves them out.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: How key bindings work](how-key-bindings-work.md) · [Next: Key binding reference](key-binding-reference.md)
+[Contents](README.md) · [Previous: Syntax](key-binding-syntax.md) · [Next: Key binding reference](key-binding-reference.md)

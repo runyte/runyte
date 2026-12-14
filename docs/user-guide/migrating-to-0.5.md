@@ -66,7 +66,7 @@ keys:
 
 A role mapping replaces the buffer type's whole map, so list every role you
 need. See [Named modes and buffer
-types](building-your-own-keymap.md#named-modes-and-buffer-types).
+types](key-binding-advanced.md#named-modes-and-buffer-types).
 
 #### `keys.bind.normal` now reaches less
 
@@ -90,7 +90,7 @@ In 0.5.0, `keys.defaults: false` still removes the built-in keys. Later versions
 have no `keys.defaults`: write `keys.preset: null` in place of
 `keys.defaults: false`, and delete `keys.defaults: true`. The check for a way
 out now follows the roles the text buffer type declares. See [Without the
-built-in keys](building-your-own-keymap.md#without-the-built-in-keys).
+built-in keys](key-binding-advanced.md#without-the-built-in-keys).
 
 ### Action names and programs
 
@@ -136,7 +136,7 @@ effect. If you relied on that, add a `mode-enter` step.
 
 Programs - lists of steps - can now branch on conditions and give each step
 its own `count`, `register` and `extend`. A whole binding is one undo step.
-See [Action sequences](building-your-own-keymap.md#action-sequences).
+See [Action sequences](key-binding-advanced.md#action-sequences).
 
 ### Lists and UI owners
 
@@ -176,7 +176,7 @@ keys:
 ```
 
 Named macros can also live in `macros.d/*.yaml` beside the configuration
-file. See [Configured macros](custom-key-bindings.md#configured-macros).
+file. See [Configured macros](key-binding-basics.md#configured-macros).
 
 New commands:
 
@@ -190,7 +190,7 @@ New commands:
 | `:keymap-export [path]` | Write your effective key bindings, modes, role maps and macros to a new YAML file. |
 
 See [Discovering actions and
-bindings](custom-key-bindings.md#finding-the-name-of-an-action). Existing
+bindings](key-binding-basics.md#finding-the-name-of-an-action). Existing
 macro recordings need no conversion.
 
 ### Repeating a change

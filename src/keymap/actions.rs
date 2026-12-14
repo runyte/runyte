@@ -1749,8 +1749,8 @@ mod tests {
         // Windows checkouts may carry CRLF chapters into the assembled guide.
         let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
-            .split_once("\n## Bindable action reference\n")
-            .expect("user guide has a bindable action reference")
+            .split_once("\n## Action reference\n")
+            .expect("user guide has an action reference")
             .1
             .split_once("\n## ")
             .expect("the action reference ends at the next chapter")

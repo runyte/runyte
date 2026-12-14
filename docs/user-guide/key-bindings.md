@@ -644,7 +644,7 @@ and a `… N lines` count of the hidden lines.
 
 A **macro** records the keys you press and plays them back. Recorded macros
 live under `Space m`. You can also write
-[macros in your configuration](custom-key-bindings.md#configured-macros) and
+[macros in your configuration](key-binding-basics.md#configured-macros) and
 bind them to keys.
 
 | Key | Action |

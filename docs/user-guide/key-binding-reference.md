@@ -1,20 +1,20 @@
 ## Key binding reference
 
 Everything you can write in `keys`, `modes` and `buffer-types`, with the defaults
-and the allowed values. [Key binding syntax](custom-key-bindings.md#key-binding-syntax)
-shows how the parts fit together. For the actions themselves, see the [Bindable action
-reference](actions-reference.md#bindable-action-reference).
+and the allowed values. The [Specification](key-binding-syntax.md#specification)
+shows how the parts fit together. For the actions themselves, see the [Action
+reference](actions-reference.md#action-reference).
 
 ### The keys section
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte`, `vim`, `null`, or the name of a file in `presets.d/` | `runyte` | The keys you [start from](custom-key-bindings.md#choose-a-preset). |
-| `keys.leader` | One key | `Space` | The [leader](custom-key-bindings.md#change-the-leader-and-window-keys). |
-| `keys.window` | One key that isn't a plain character | `Ctrl-w` | The [window key](custom-key-bindings.md#change-the-leader-and-window-keys). |
-| `keys.rebind` | Key in the preset: your key | empty | [Moves](custom-key-bindings.md#moving-a-whole-menu) keys under `Space` and `Ctrl-w`, and a few short keys that repeat them. |
-| `keys.bind` | Mode: key: action | empty | [Your keys](custom-key-bindings.md#change-your-first-key), one table per mode. |
-| `keys.macros` | Name: keys | empty | [Named macros](custom-key-bindings.md#macros-in-your-configuration). |
+| `keys.preset` | `runyte`, `vim`, `null`, or the name of a file in `presets.d/` | `runyte` | The keys you [start from](key-binding-basics.md#presets). |
+| `keys.leader` | One key | `Space` | The [leader](key-binding-basics.md#leaders). |
+| `keys.window` | One key that isn't a plain character | `Ctrl-w` | The [window key](key-binding-basics.md#leaders). |
+| `keys.rebind` | Key in the preset: your key | empty | [Moves](key-binding-basics.md#move-a-whole-menu) keys under `Space` and `Ctrl-w`, and a few short keys that repeat them. |
+| `keys.bind` | Mode: key: action | empty | [Your keys](key-binding-basics.md#bind), one table per mode. |
+| `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `keys.pointer` | Action: gestures | see [the list](#mouse-gestures) | [Mouse gestures](#mouse-gestures). |
 | `modes` | Mode: [properties](#mode-properties) | the preset's | Modes of your own, or changes to the preset's. |
@@ -27,9 +27,15 @@ guide](../plugins.md).
 
 ### Built-in buffer types and modes
 
-Use the first column under `buffer-types`, and the other names under `keys.bind`:
+Almost every buffer type has a mode for each of the four
+[roles](key-binding-syntax.md#what-a-role-is-for): Normal, Select, Insert and Replace. The
+last four columns show which one. In a directory listing, for example, Normal is the mode
+`directory` and Select is `directory-select`.
 
-| Buffer type | What it is | `normal` | `select` | `insert` | `replace` |
+To bind a key, use the name of the mode, as in `keys.bind.directory`. The name of the
+buffer type goes under `buffer-types`.
+
+| Buffer type | What it is | Mode in Normal | Mode in Select | Mode in Insert | Mode in Replace |
 | --- | --- | --- | --- | --- | --- |
 | `text` | Files and other text | `normal` | `select` | `insert` | `replace` |
 | `markdown` | Markdown files and their rendered page | `markdown` | `markdown-select` | `insert` | `replace` |
@@ -59,8 +65,8 @@ Use the first column under `buffer-types`, and the other names under `keys.bind`
 | `git-merge-detail` | Merge review, details | `git-merge-detail` | `git-merge-detail-select` | - | - |
 | `git-merge-input` | Merge review, typing an answer | `git-merge-input` | `git-merge-input-select` | - | - |
 
-The Vim preset changes one line of this table: `text` uses `vim-normal` and
-`visual`.
+These are the modes of the Runyte preset. The Vim preset changes one line: `text` uses
+`vim-normal` in Normal and `visual` in Select.
 
 The last three are not buffers. A merge review opens over the buffer you are in, and these
 are its states: choosing what to do, reading the details, and typing the answer that a
@@ -211,7 +217,7 @@ Vim also repeats what you type after a count, as in `3 i`. An action does that,
 ### Programs
 
 A **program** is what a key runs: one action, a list of actions, or a condition with
-`then` and `else`. [Building your own keymap](building-your-own-keymap.md#action-sequences)
+`then` and `else`. [Action sequences](key-binding-advanced.md#action-sequences)
 shows how to write them. These are the rules. How long a program can be is under [Limits and
 errors](#limits-and-errors).
 
@@ -295,7 +301,7 @@ what is selected.
 
 #### Prompts in a program
 
-A program can wait for [some prompts](building-your-own-keymap.md#steps-after-a-prompt).
+A program can wait for [some prompts](key-binding-advanced.md#steps-after-a-prompt).
 While it waits:
 
 - The count, the register and the step options are kept, and everything is still one undo
@@ -365,16 +371,18 @@ Three things are easy to miss:
 
 ### Submodes and after-each
 
-[Submodes and completion programs](building-your-own-keymap.md#submodes-and-completion-programs)
+[Submodes and completion programs](key-binding-advanced.md#submodes-and-completion-programs)
 shows how to build a key that waits for another one. These are the rules.
 
 <a id="what-makes-a-mode-a-submode"></a>
 
 #### Submode details
 
-A buffer type has one mode for each of the four
-[roles](how-key-bindings-work.md#roles-and-mode-names). Any other mode you enter with
-`mode-enter` is a submode.
+For each of the four [roles](key-binding-syntax.md#what-a-role-is-for), a buffer
+type has one mode that the role starts in. With `mode-enter` you can enter other modes
+too. Most of them are submodes, which you leave after a key or two. In others, such as
+`visual-line` in the Vim preset, you stay for as long as you like. These rules are for
+both:
 
 - It edits like the role mode it inherits from, or like Normal if it inherits from none.
   `delete-pending` inherits `normal`, so it edits as Normal. Properties such as `motions`
@@ -975,7 +983,7 @@ To find a key you use in text, look in these tables under `keys.bind`:
 As with the Vim preset, use it as a reference and write only your changes.
 
 The website shows the whole file below. In the editor or on GitHub, follow the
-link, or run [`:keymap-export`](building-your-own-keymap.md#exporting-your-keymap) to write every key of
+link, or run [`:keymap-export`](key-binding-advanced.md#exporting-your-keymap) to write every key of
 your own setup to a file.
 
 <!-- file: docs/keymaps/runyte.yaml -->
@@ -987,13 +995,13 @@ This is the file behind `keys.preset: vim`:
 the modes and shared tables of [the Runyte
 preset](#the-runyte-preset-in-full). Use it as a reference. To change a key, write
 only that key in your own configuration, as [in the
-examples](building-your-own-keymap.md#complete-examples).
+examples](key-binding-advanced.md#complete-examples).
 
 The website shows the whole file below. In the editor or on GitHub, follow the
-link, or run [`:keymap-export`](building-your-own-keymap.md#exporting-your-keymap) to write every key of
+link, or run [`:keymap-export`](key-binding-advanced.md#exporting-your-keymap) to write every key of
 your own setup to a file.
 
 <!-- file: src/keymap/presets/vim.yaml -->
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Building your own keymap](building-your-own-keymap.md) · [Next: Bindable action reference](actions-reference.md)
+[Contents](README.md) · [Previous: Advanced](key-binding-advanced.md) · [Next: Action reference](actions-reference.md)
