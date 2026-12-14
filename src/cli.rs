@@ -66,7 +66,7 @@ use crate::{
     startup::{StartupPhase, StartupTrace},
     syntax::{self, SyntaxEvents},
     terminal::{self, TerminalEvents},
-    tui::input::convert_event,
+    tui::{frame_backend::TerminalBackend, input::convert_event},
     ui, word_index,
     workspace::{HostCommand, HostEvent, HostInputOutcome, WorkspaceHost, workspace_id},
 };
@@ -94,7 +94,6 @@ use crossterm::{
 use futures_util::FutureExt;
 #[cfg(unix)]
 use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
 
 const STATUS_ANIMATION_INTERVAL: Duration = Duration::from_millis(80);
 /// How often work that arrives faster than anyone can read it is allowed to
@@ -2174,7 +2173,7 @@ async fn run(
     let mut termination = standalone_termination
         .take()
         .expect("standalone termination signals");
-    let backend = CrosstermBackend::new(stdout());
+    let backend = TerminalBackend::new(stdout());
     let mut terminal = Surface::new(backend, window)?;
     let mut received_signal = None;
     let mut key_hints = KeyHintState::default();
@@ -4506,7 +4505,7 @@ trait AttachedSurface {
     ) -> io::Result<()>;
 }
 #[cfg(unix)]
-impl AttachedSurface for Terminal<CrosstermBackend<std::io::Stdout>> {
+impl AttachedSurface for Terminal<TerminalBackend> {
     fn resize_surface(&mut self, area: ratatui::layout::Rect) -> io::Result<()> {
         self.resize(area)
     }
@@ -4573,7 +4572,7 @@ async fn run_workspace_switcher(
     } else {
         Some(TerminalGuard::enter(mouse_enabled)?)
     };
-    let mut terminal = Surface::new(CrosstermBackend::new(stdout()), window)?;
+    let mut terminal = Surface::new(TerminalBackend::new(stdout()), window)?;
     let mut geometry = if let Some(window) = window {
         let (width, height) = window.dimensions();
         ui::frame_geometry(ratatui::layout::Rect::new(0, 0, width, height))
@@ -5123,7 +5122,7 @@ async fn attach_for_wait(
 ) -> Result<()> {
     let color_depth = terminal_color_depth();
     let _terminal = TerminalGuard::enter(mouse_enabled)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+    let mut terminal = Terminal::new(TerminalBackend::new(stdout()))?;
     let mut geometry = current_frame_geometry()?;
     let mut terminal_events = AttachedTerminalEvents::isolated_wait_reader()?;
     let (mut attachment, reconcile_lifecycle) = tokio::select! {
@@ -5396,7 +5395,7 @@ impl AttachedTerminalEvents {
 /// `eprintln!`, whose own failure would panic and replace the lifecycle status
 /// with exit code 101. The wait client exits immediately afterward.
 #[cfg(unix)]
-fn release_wait_terminal(mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>) {
+fn release_wait_terminal(mut terminal: Terminal<TerminalBackend>) {
     if terminal.show_cursor().is_err() {
         std::mem::forget(terminal);
     }
