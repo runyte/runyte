@@ -1492,7 +1492,7 @@ step of a program, even when you give it `arg`.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL
@@ -1749,8 +1749,8 @@ mod tests {
         // Windows checkouts may carry CRLF chapters into the assembled guide.
         let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
-            .split_once("\n## Bindable action reference\n")
-            .expect("user guide has a bindable action reference")
+            .split_once("\n## Action reference\n")
+            .expect("user guide has an action reference")
             .1
             .split_once("\n## ")
             .expect("the action reference ends at the next chapter")
@@ -1759,7 +1759,11 @@ mod tests {
         let section = section
             .split_once("\n### ")
             .expect("the action reference has category tables")
-            .1;
+            .1
+            // The hand-written sections have tables of examples, not actions.
+            .split_once("\n### More about some actions\n")
+            .expect("the hand-written sections follow the generated tables")
+            .0;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();

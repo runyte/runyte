@@ -137,7 +137,7 @@ from `one two`, as in Helix, whether or not `editor.selecting_motions` is on.
 If you prefer motions that only move the caret, set
 `editor.selecting_motions: false` and select with `v` first: `v e d` deletes to
 the end of the word. An explicit `modes.normal.motions` setting takes priority,
-see [Mode properties](custom-key-bindings.md#mode-properties).
+see [Mode properties](key-binding-reference.md#mode-properties).
 
 #### Selecting whole lines
 
@@ -644,7 +644,7 @@ and a `… N lines` count of the hidden lines.
 
 A **macro** records the keys you press and plays them back. Recorded macros
 live under `Space m`. You can also write
-[macros in your configuration](custom-key-bindings.md#configured-macros) and
+[macros in your configuration](key-binding-basics.md#configured-macros) and
 bind them to keys.
 
 | Key | Action |

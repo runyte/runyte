@@ -144,8 +144,8 @@ Four directories beside the configuration file add to it:
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
 | `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
-| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](custom-key-bindings.md#presets-of-your-own). |
-| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](custom-key-bindings.md#configured-macros). |
+| `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](key-binding-advanced.md#presets-of-your-own). |
+| `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](key-binding-basics.md#configured-macros). |
 
 ```yaml
 # keybinds.d/normal.yaml
@@ -350,7 +350,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
 | `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](custom-key-bindings.md#mode-properties). |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.preview_theme_colors` | `true` | boolean | Paint `:preview` Markdown, data and source pages in the active theme's colours. `false` keeps the light page. Applies immediately to open previews. |
@@ -382,7 +382,7 @@ and memory behavior.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](custom-key-bindings.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
+| `keys.preset` | `runyte` | `runyte`, `vim`, `null`, or a name in `presets.d/` | The keys to start from: Runyte's, or the [Vim-style preset](vim-preset.md) layered under your own bindings. `null` starts [without a preset](key-binding-advanced.md#without-the-built-in-keys). The settings page offers it only while it is set. Saving from the settings page applies it immediately. The first start with a new key configuration verifies it once. See [Keymap verification cache](#keymap-verification-cache). |
 | `git.refresh_interval_seconds` | `60` | 0–3600 | Bounds automatic Git refresh. `0` turns it off. See [Automatic Git refresh](configuration.md#automatic-git-refresh). |
 | `notifications.history_limit` | `50` | 1–1000 | Newest notifications kept in memory for the workspace, at most 1 MiB each and 8 MiB in all. Longer Git output is cut with a visible marker, and the Git command still runs to the end. |
 | `focus.enabled` | `false` | boolean | Start with focus fading on. Saving from the settings page applies immediately. `:focus` toggles it for this session only. The opacity and distance keys are file-only. See [Focus mode](#focus-mode). |
@@ -450,7 +450,7 @@ check:
 
 An absolute `XDG_CACHE_HOME` overrides these on every platform. The file holds
 only hashes, and deleting it just means the check runs again on the next
-start. See [Remembered verification](custom-key-bindings.md#remembered-verification).
+start. See [Remembered verification](key-binding-reference.md#remembered-verification).
 
 #### Where workspace state lives
 
@@ -639,4 +639,4 @@ toggle. Set `enabled: true` while you tune, to keep the effect visible.
   modified.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Plugins](plugins.md) · [Next: Themes](themes.md)
+[Contents](README.md) · [Previous: Plugins](plugins.md) · [Next: Custom key bindings](custom-key-bindings.md)

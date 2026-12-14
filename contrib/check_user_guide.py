@@ -55,7 +55,7 @@ def check_key_binding_terminology(source, path):
 def check(root=ROOT):
     guide = root / "docs/user-guide"
     index = (guide / "README.md").read_text(encoding="utf-8")
-    chapters = re.findall(r"^- \[.*?\]\(([^)]+)\)$", index, re.MULTILINE)
+    chapters = re.findall(r"^(?:  )?- \[.*?\]\(([^)]+)\)$", index, re.MULTILINE)
     assert chapters and len(chapters) == len(set(chapters)), "empty or repeated chapter list"
     assert set(chapters) == {p.name for p in guide.glob("*.md")} - {"README.md"}, "unlisted chapter"
     documents = [guide / "README.md", root / "docs/user-guide.md"]
@@ -69,7 +69,8 @@ def check(root=ROOT):
             assert f"]({chapters[position - 1]})" in navigation, path
         if position + 1 < len(chapters):
             assert f"]({chapters[position + 1]})" in navigation, path
-        if chapter in {"key-bindings.md", "custom-key-bindings.md"}:
+        if chapter in {"key-bindings.md", "custom-key-bindings.md", "key-binding-basics.md",
+                       "key-binding-syntax.md", "key-binding-advanced.md", "key-binding-reference.md"}:
             check_key_binding_terminology(source, path)
         documents.append(path)
     for path in documents:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Every mode and key of the Runyte preset, written as you would write them in
 # your own configuration. Use it as a reference: your file needs only the keys
-# you change. Guide: docs/user-guide/custom-key-bindings.md, "Complete examples".
+# you change. Guide: docs/user-guide/key-binding-advanced.md, "Complete examples".
 #
 # A few keys are fixed, and a configuration cannot bind them. They are comments.
 # The keys of the Finder, prompts and menus are under keys.ui, not here.
