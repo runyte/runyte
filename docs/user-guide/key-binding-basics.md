@@ -61,9 +61,8 @@ own](key-binding-advanced.md#presets-of-your-own).
 3. Run `:config-reload`.
 4. Press `Ctrl-p`. The Finder opens.
 
-`normal` is the **mode** the key binding applies to, here Normal mode. `Ctrl-p` is
-the **key**, and it is bound to `open-file-picker`, which is an **action** - one
-thing Runyte can do, with a name.
+`normal` is the **mode** the key works in. `Ctrl-p` is the **key**, and
+`open-file-picker` is the **action** it runs - one thing Runyte can do, with a name.
 
 #### Finding the name of an action
 
@@ -174,6 +173,11 @@ The reference has [the complete
 table](key-binding-reference.md#where-a-key-works-in-full), with the names for
 terminals, the Git lists and the buffer list.
 
+`insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
+inherit `insert-keys`, so a key you bind there works in both. In a terminal, most other
+keys go to the program. In the presets, a name that ends in `-keys` is a shared table
+like this: no buffer uses it directly, and other modes inherit its keys.
+
 This opens the Navigator with `F9` from anywhere, terminals included:
 
 ```yaml
@@ -185,15 +189,10 @@ keys:
       F9: open-navigator
 ```
 
-`insert` is for typing text, and `terminal-insert` is for typing in a terminal, where
-a key that isn't bound goes to the program. `insert-keys` holds the keys they share,
-so `F9` there works in both. A name that ends in `-keys` is such a shared table: no
-buffer uses it directly, and other modes inherit its keys.
-
 A key in `normal` works in Select mode too, unless `select` has the same key. With the
 Vim preset this is different: a key in `vim-normal` doesn't work in Visual, so bind it in
 `visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and
-[Which keys they inherit](key-binding-syntax.md#which-keys-they-inherit) shows every
+[What the modes inherit](key-binding-reference.md#what-the-modes-inherit) shows every
 mode with the mode it inherits from.
 
 #### Keys for all the Git lists
@@ -219,9 +218,11 @@ comparison of two revisions, and the list of files with conflicts. Diffs, commit
 files with conflicts, commit messages and the merge review don't get these keys.
 
 The Git lists don't use the keys of `list`. That table is for the **overlay lists**,
-such as the buffer list, which open in an overlay above the pane. An overlay list has
-no modes, and the letters you type there filter it. A Git list is a buffer like a
-file, so it takes its keys from modes, and `git-browser-keys` is one of them.
+such as the buffer list and the lists of symbols and diagnostics, which open in an
+overlay above the pane. An overlay list has no Normal or Select mode, and the letters
+you type there filter it. A Git list is a buffer like a file, so it takes its keys from
+modes, and `git-browser-keys` is one of them. The Finder has keys of its own, under
+[`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls).
 
 A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
 and opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
@@ -351,9 +352,9 @@ to `Space m`, and the macro menu to `Space g`:
 ```yaml
 keys:
   rebind:
-    Space g: Space h
-    Space h: Space m
-    Space m: Space g
+    Space g: Leader h
+    Space h: Leader m
+    Space m: Leader g
 ```
 
 Your `bind` keys are added afterwards, so write them with the new keys.
@@ -404,7 +405,7 @@ something that is built into the editor:
 
 #### The leader
 
-The leader closes the Finder and other overlay lists while their filter is empty,
+The leader closes the Finder and the overlay lists while their filter is empty,
 action menus, and confirmations where you don't have to type a name. It does so even if no
 key of yours starts with it.
 

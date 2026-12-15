@@ -383,11 +383,11 @@ key in `normal` does not work in a directory listing, or in a commit message.
 | `common` | Every buffer, also while typing |
 
 No buffer uses `common`, `modal-keys`, `insert-keys` or `git-browser-keys` directly.
-They exist so that other modes can inherit their keys. The `-keys` in the name has no
-special meaning.
+They exist so that other modes can inherit their keys. The `-keys` in their names is only
+a convention, and `common` is shared without it.
 
 The pages of a Git merge review inherit `common` and not `modal-keys`. Overlay lists,
-such as the buffer list, are separate: they have no modes, and their keys are in
+such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in
 `list`. The Git lists are buffers and use the modes above.
 
 ### Vim modes

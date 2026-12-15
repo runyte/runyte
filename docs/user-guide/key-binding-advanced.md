@@ -501,7 +501,7 @@ want it.
 #### Keys while you type in a terminal
 
 Most keys go to the program in the terminal. The ones you bind in `terminal-insert`
-don't:
+or `insert-keys` don't:
 
 ```yaml
 keys:
