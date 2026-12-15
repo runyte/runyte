@@ -68,6 +68,7 @@ pub enum SettingId {
     EditorSelectingMotions,
     EditorCommandModeDim,
     EditorTerminalThemeColors,
+    EditorNativeCursor,
     EditorPreviewThemeColors,
     EditorAutoCloseTerminal,
     TerminalScrollbackLines,
@@ -506,6 +507,15 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
         persistence: PersistencePolicy::ConfigFile,
     },
     SettingDescriptor {
+        id: SettingId::EditorNativeCursor,
+        key: "editor.native_cursor",
+        title: "Native cursor",
+        description: "Use the cursor of the terminal Runyte runs in; the desktop window ignores this",
+        value_type: SettingType::Boolean,
+        preview: PreviewPolicy::Immediate,
+        persistence: PersistencePolicy::ConfigFile,
+    },
+    SettingDescriptor {
         id: SettingId::EditorPreviewThemeColors,
         key: "editor.preview_theme_colors",
         title: "Preview theme colors",
@@ -644,6 +654,7 @@ impl SettingId {
         Self::EditorSelectingMotions,
         Self::EditorCommandModeDim,
         Self::EditorTerminalThemeColors,
+        Self::EditorNativeCursor,
         Self::EditorPreviewThemeColors,
         Self::TerminalScrollbackLines,
         Self::EditorAutoCloseTerminal,
@@ -735,6 +746,7 @@ impl SettingId {
             Self::EditorTerminalThemeColors => {
                 SettingValue::Boolean(config.editor.terminal_theme_colors)
             }
+            Self::EditorNativeCursor => SettingValue::Boolean(config.editor.native_cursor),
             Self::EditorPreviewThemeColors => {
                 SettingValue::Boolean(config.editor.preview_theme_colors)
             }
@@ -948,6 +960,9 @@ impl SettingId {
             }
             (Self::EditorTerminalThemeColors, SettingValue::Boolean(value)) => {
                 config.editor.terminal_theme_colors = *value;
+            }
+            (Self::EditorNativeCursor, SettingValue::Boolean(value)) => {
+                config.editor.native_cursor = *value;
             }
             (Self::EditorPreviewThemeColors, SettingValue::Boolean(value)) => {
                 config.editor.preview_theme_colors = *value;

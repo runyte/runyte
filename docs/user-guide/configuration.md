@@ -353,6 +353,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
+| `editor.native_cursor` | `false` | boolean | Let the terminal you run Runyte in draw the main cursor, with its own shape, colour, and blinking. See [The cursor](the-screen.md#the-cursor). Applies immediately. The desktop edition ignores it. |
 | `editor.preview_theme_colors` | `true` | boolean | Paint `:preview` Markdown, data and source pages in the active theme's colours. `false` keeps the light page. Applies immediately to open previews. |
 | `editor.command_mode_dim` | `true` | boolean | Gray out pane text while a command prompt is open. |
 

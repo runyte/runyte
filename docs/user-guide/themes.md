@@ -304,6 +304,11 @@ mode.
 | `cursor_command` | Command | `info` |
 | `cursor_secondary` | Secondary carets in a multi-selection | `foreground` |
 
+With [`editor.native_cursor`](the-screen.md#the-cursor), your terminal draws the
+primary caret in its own colour. The mode colours then apply to the status line
+label, and to the caret while a prompt, a list, or the directory tree has the
+keyboard.
+
 The primary caret keeps its mode colour in a multi-selection. If your
 terminal would draw `cursor_secondary` the same as the primary caret, Runyte
 picks another colour.

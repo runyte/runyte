@@ -165,6 +165,12 @@ impl<'a> SelectionRoles<'a> {
         if head && self.pristine_search && self.runyte && self.ranges[self.head].is_empty() {
             return TextRole::Selected;
         }
+        self.covering_role(offset)
+    }
+
+    /// What the last offset given to [`Self::role_at`] shows apart from any
+    /// caret on it.
+    fn covering_role(&self, offset: Offset) -> TextRole {
         let Some(range) = self.ranges.get(self.covered) else {
             return TextRole::Plain;
         };
@@ -194,6 +200,9 @@ pub struct EditorSnapshot {
     pub theme: Theme,
     pub inactive_theme: Option<Theme>,
     pub terminal_theme_colors: bool,
+    /// Whether a terminal frontend shows the active pane's primary caret with
+    /// its own cursor rather than painting the cell.
+    pub native_cursor: bool,
     /// Whether `:preview` documents follow `theme` rather than a fixed light page.
     pub preview_theme_colors: bool,
     pub mode: Mode,
@@ -708,6 +717,10 @@ pub struct VisibleRow {
     pub compared: Option<Change>,
     /// Severity assigned to this notification heading row, if any.
     pub notification_severity: Option<NotificationSeverity>,
+    /// What the primary caret's cell in this row shows without the caret:
+    /// selected or ordinary text. Present only while
+    /// [`EditorSnapshot::native_cursor`] lets a frontend leave the caret out.
+    pub under_caret: Option<TextRole>,
     pub runs: Vec<TextRun>,
 }
 
@@ -756,6 +769,18 @@ pub enum TextRole {
     ReplaceCaret,
     Caret,
     SecondaryCaret,
+}
+
+impl TextRole {
+    /// Whether this role draws one of the carets.
+    pub(crate) const fn is_caret(self) -> bool {
+        self.is_primary_caret() || matches!(self, Self::SecondaryCaret)
+    }
+
+    /// Whether this role draws the caret of the primary selection.
+    pub(crate) const fn is_primary_caret(self) -> bool {
+        matches!(self, Self::Caret | Self::PrimaryCaret | Self::ReplaceCaret)
+    }
 }
 
 /// Owned status and prompt values for the bottom two rows.
@@ -1057,6 +1082,7 @@ impl App {
                 .map(|strip| strip.snapshot.clone()),
             theme: self.theme.clone(),
             terminal_theme_colors: self.config.editor.terminal_theme_colors,
+            native_cursor: self.config.editor.native_cursor,
             preview_theme_colors: self.config.editor.preview_theme_colors,
             mode: self.mode,
             resize: self.resize_snapshot(&panes),
@@ -1523,7 +1549,8 @@ impl App {
                 self.indentation_for(prepared.buffer_id).tab_width,
             )
         });
-        let mut runs = self.snapshot_text_runs(prepared, buffer, highlights, context);
+        let (mut runs, under_caret) =
+            self.snapshot_text_runs(prepared, buffer, highlights, context);
         if let Some(lines) = context.folded_lines {
             let used_cells = runs
                 .iter()
@@ -1610,6 +1637,7 @@ impl App {
             notification_severity: buffer
                 .notification_row_at(context.row)
                 .and_then(|row| row.severity),
+            under_caret,
             runs,
         })
     }
@@ -1659,7 +1687,7 @@ impl App {
         buffer: &Buffer,
         highlights: &[Span],
         context: RowContext,
-    ) -> Vec<TextRun> {
+    ) -> (Vec<TextRun>, Option<TextRole>) {
         let tab_width = self.indentation_for(prepared.buffer_id).tab_width;
         let pane = &self.panes[&prepared.pane_id];
         let active = prepared.pane_id == self.active_pane;
@@ -1732,40 +1760,54 @@ impl App {
                 (buffer.offset_to_row(range.from())..=buffer.offset_to_row(last))
                     .contains(&context.row)
             });
-        let mut role_at = |offset: Offset| {
-            let role = if !active {
-                TextRole::Plain
-            } else if let Some(preview) = preview {
-                preview.role_at(offset)
-            } else {
-                let raw = selection_roles.role_at(offset);
-                if linewise_row_selected
-                    && offset < buffer.row_end_offset(context.row, true)
-                    && !matches!(
-                        raw,
-                        TextRole::Caret
-                            | TextRole::PrimaryCaret
-                            | TextRole::SecondaryCaret
-                            | TextRole::ReplaceCaret
-                    )
+        // A linewise selection covers its rows whole, and a network page names
+        // the parts of a row that nothing else covers.
+        let text_role = |offset: Offset, role: TextRole| {
+            let role = if linewise_row_selected && offset < buffer.row_end_offset(context.row, true)
+            {
+                if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+                    && linewise_primary
+                        .is_some_and(|(first, last)| (first..=last).contains(&context.row))
                 {
-                    if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
-                        && linewise_primary
-                            .is_some_and(|(first, last)| (first..=last).contains(&context.row))
-                    {
-                        TextRole::PrimarySelected
-                    } else {
-                        TextRole::Selected
-                    }
+                    TextRole::PrimarySelected
                 } else {
-                    raw
+                    TextRole::Selected
                 }
+            } else {
+                role
             };
             if role == TextRole::Plain {
                 self.network_role_at(pane.buffer, offset).unwrap_or(role)
             } else {
                 role
             }
+        };
+        let under_caret = std::cell::Cell::new(None);
+        let mut role_at = |offset: Offset| {
+            if !active {
+                return self
+                    .network_role_at(pane.buffer, offset)
+                    .unwrap_or(TextRole::Plain);
+            }
+            if let Some(preview) = preview {
+                let role = preview.role_at(offset);
+                return if role == TextRole::Plain {
+                    self.network_role_at(pane.buffer, offset).unwrap_or(role)
+                } else {
+                    role
+                };
+            }
+            let role = selection_roles.role_at(offset);
+            if !role.is_caret() {
+                return text_role(offset, role);
+            }
+            if self.config.editor.native_cursor && role.is_primary_caret() {
+                under_caret.set(Some(text_role(
+                    offset,
+                    selection_roles.covering_role(offset),
+                )));
+            }
+            role
         };
         let label_at = |offset: Offset| {
             active
@@ -1869,7 +1911,7 @@ impl App {
                 }
                 next_cell = atom.x + atom.width;
             }
-            return runs;
+            return (runs, under_caret.get());
         }
 
         let mut runs = Vec::new();
@@ -2113,7 +2155,7 @@ impl App {
                 });
             }
         }
-        runs
+        (runs, under_caret.get())
     }
 
     fn snapshot_inline_diagnostic(

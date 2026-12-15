@@ -115,13 +115,15 @@ fn focus_preserves_active_terminals_and_fades_inactive_terminal_colors() {
             view.review = review;
             view.cursor = cursor;
             let original = terminal
-                .draw(|f| draw_pane(f, &theme, Mode::Normal, &pane))
+                .draw(|f| {
+                    draw_pane(f, &theme, Mode::Normal, &pane, false);
+                })
                 .unwrap()
                 .buffer
                 .clone();
             let focused = terminal
                 .draw(|f| {
-                    draw_pane(f, &theme, Mode::Normal, &pane);
+                    draw_pane(f, &theme, Mode::Normal, &pane, false);
                     apply_focus(f, &theme, &pane, Some(&config));
                 })
                 .unwrap()
@@ -133,7 +135,7 @@ fn focus_preserves_active_terminals_and_fades_inactive_terminal_colors() {
     pane.active = false;
     let faded = terminal
         .draw(|f| {
-            draw_pane(f, &theme, Mode::Normal, &pane);
+            draw_pane(f, &theme, Mode::Normal, &pane, false);
             apply_focus(f, &theme, &pane, Some(&config));
         })
         .unwrap()
@@ -305,13 +307,15 @@ fn inactive_theme_colors_whole_panes_and_fades_toward_its_own_ground() {
         pane.active = active;
         let expected = if active { &main } else { &alternate };
         let actual = terminal
-            .draw(|frame| draw_focused_pane(frame, &main, &editor, &pane))
+            .draw(|frame| {
+                draw_focused_pane(frame, &main, &editor, &pane, false);
+            })
             .unwrap()
             .buffer
             .clone();
         let baseline = terminal
             .draw(|frame| {
-                draw_pane(frame, expected, editor.mode, &pane);
+                draw_pane(frame, expected, editor.mode, &pane, false);
                 apply_focus(frame, expected, &pane, editor.focus.as_ref());
             })
             .unwrap()
@@ -326,7 +330,9 @@ fn inactive_theme_colors_whole_panes_and_fades_toward_its_own_ground() {
     pane.active = false;
     editor.focus.as_mut().unwrap().inactive_opacity = 0;
     let faded = terminal
-        .draw(|frame| draw_focused_pane(frame, &main, &editor, &pane))
+        .draw(|frame| {
+            draw_focused_pane(frame, &main, &editor, &pane, false);
+        })
         .unwrap()
         .buffer
         .clone();
@@ -338,12 +344,16 @@ fn inactive_theme_colors_whole_panes_and_fades_toward_its_own_ground() {
     }
     editor.focus = None;
     let disabled = terminal
-        .draw(|frame| draw_focused_pane(frame, &main, &editor, &pane))
+        .draw(|frame| {
+            draw_focused_pane(frame, &main, &editor, &pane, false);
+        })
         .unwrap()
         .buffer
         .clone();
     let baseline = terminal
-        .draw(|frame| draw_pane(frame, &main, editor.mode, &pane))
+        .draw(|frame| {
+            draw_pane(frame, &main, editor.mode, &pane, false);
+        })
         .unwrap()
         .buffer
         .clone();

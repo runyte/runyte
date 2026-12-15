@@ -600,11 +600,16 @@ impl Surface {
         snapshot: &runyte::workspace::HostFrame,
         depth: runyte::ui::TerminalColorDepth,
     ) -> io::Result<()> {
-        if matches!(self, Self::Native(_)) {
+        let window = matches!(self, Self::Native(_));
+        if window {
             capture_attached(snapshot);
         }
         self.draw_sized(Some(snapshot.editor.geometry.screen), |frame| {
-            runyte::ui::render_host_frame(frame, snapshot, depth);
+            if window {
+                runyte::ui::render_window_host_frame(frame, snapshot, depth);
+            } else {
+                runyte::ui::render_host_frame(frame, snapshot, depth);
+            }
         })
     }
     fn draw_sized(

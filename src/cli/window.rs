@@ -12,7 +12,7 @@ use crossterm::event::Event;
 use crossterm::event::EventStream;
 #[cfg(not(windows))]
 use futures_util::StreamExt;
-use ratatui::{Frame, Terminal, backend::CrosstermBackend};
+use ratatui::{Frame, Terminal};
 
 use crate::{
     app::App,
@@ -21,6 +21,7 @@ use crate::{
     key_hints::KeyHintState,
     media::ViewRequest,
     protocol::ClientRequest,
+    tui::frame_backend::TerminalBackend,
     ui::TerminalColorDepth,
     workspace::{FrameId, HostFrame, WorkspaceHost},
 };
@@ -79,13 +80,13 @@ pub trait WindowEvents {
 }
 
 pub(super) enum Surface {
-    Terminal(Terminal<CrosstermBackend<io::Stdout>>),
+    Terminal(Terminal<TerminalBackend>),
     Window(Box<dyn WindowSurface>),
 }
 
 impl Surface {
     pub(super) fn new(
-        backend: CrosstermBackend<io::Stdout>,
+        backend: TerminalBackend,
         window: Option<&'static dyn WindowFrontend>,
     ) -> io::Result<Self> {
         match window {
