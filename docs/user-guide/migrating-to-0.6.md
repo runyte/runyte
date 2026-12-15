@@ -78,10 +78,10 @@ as `presets.d/mine.yaml:`. `:write-config` writes `modes` and `keys.bind`
 back as they are; it doesn't move them for you.
 
 Messages and `:describe-key` name a place as `tables` writes it, so a key is
-`tables.normal.bind.F6` and a property is `tables.normal.display-name`:
+`tables.text-normal.bind.F6` and a property is `tables.text-normal.display-name`:
 
 ```text
-tables.normal.bind.F6: unknown command: no-such-action
+tables.text-normal.bind.F6: unknown command: no-such-action
 ```
 
 `:keymap-export` and `:copy-key-binding` write `tables` too.
@@ -112,7 +112,7 @@ bind:
 ```yaml
 # 0.6: config.yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F5: save
 ```
@@ -158,6 +158,93 @@ tables:
     bind:
       F9: open-navigator
 ```
+
+### Modes are named after their buffer type and role
+
+Every mode now has the name of its buffer type and its role. The four modes of text
+were `normal`, `select`, `insert` and `replace`, and are now `text-normal`,
+`text-select`, `text-insert` and `text-replace`. The Normal mode of every other buffer
+type ends in `-normal`: `directory` is now `directory-normal`, and `git-log` is
+`git-log-normal`. Select modes such as `directory-select` keep their names, and so do
+`terminal-insert`, `terminal-replace`, the shared tables and the Vim preset's own
+tables, such as `vim-normal` and `visual`.
+
+| 0.5 | 0.6 |
+| --- | --- |
+| `normal` | `text-normal` |
+| `select` | `text-select` |
+| `insert` | `text-insert` |
+| `replace` | `text-replace` |
+| `directory` | `directory-normal` |
+| `directory-tree` | `directory-tree-normal` |
+| `terminal` | `terminal-normal` |
+| `markdown` | `markdown-normal` |
+| `git-conflict-markdown` | `git-conflict-markdown-normal` |
+| `commit-message` | `commit-message-normal` |
+| `diff` | `diff-normal` |
+| `media` | `media-normal` |
+| `pdf-pages` | `pdf-pages-normal` |
+| `settings` | `settings-normal` |
+| `help` | `help-normal` |
+| `workspace-search` | `workspace-search-normal` |
+| `git-conflict-file` | `git-conflict-file-normal` |
+| `git-revision-diff` | `git-revision-diff-normal` |
+| `git-status` | `git-status-normal` |
+| `git-branches` | `git-branches-normal` |
+| `git-worktrees` | `git-worktrees-normal` |
+| `git-log` | `git-log-normal` |
+| `git-network` | `git-network-normal` |
+| `git-blame` | `git-blame-normal` |
+| `git-stash` | `git-stash-normal` |
+| `git-comparison` | `git-comparison-normal` |
+| `git-conflicts` | `git-conflicts-normal` |
+| `git-merge-review` | `git-merge-review-normal` |
+| `git-merge-detail` | `git-merge-detail-normal` |
+| `git-merge-input` | `git-merge-input-normal` |
+
+Change the name wherever you wrote it as a table: as the name of a table under
+`tables`, in `inherits` and `use-bindings`, as a mode under `buffer-types`, in
+`mode-enter` and in an `if: {mode: ...}` condition. Runyte leaves out a table under an
+old name, and an `inherits` or `use-bindings` that names one, and tells you the new
+name. A table under an old name is not read as a new table of your own:
+
+```text
+normal was renamed to text-normal in 0.6; left out: tables.normal (see "Migrating to 0.6" in the user guide)
+```
+
+In the other places the old name is a mistake like any unknown table, and the message
+adds the new name.
+
+`normal`, `select`, `insert` and `replace` are still the names of the four roles. On the
+left under `buffer-types`, as in `text: {normal: text-normal}`, and in `mode-enter` and
+`if: {mode: ...}`, they mean the role, as before, so `{action: mode-enter, arg: normal}`
+needs no change. The other old names are still the names of buffer types, so
+`buffer-types.directory` and `if: {buffer-type: directory}` stay as they are.
+
+```yaml
+# Before: the old names
+tables:
+  plain:
+    inherits: commit-message
+  normal:
+    bind:
+      F6: { action: mode-enter, arg: directory }
+```
+
+```yaml
+# After: the new names
+tables:
+  plain:
+    inherits: commit-message-normal
+  text-normal:
+    bind:
+      F6: { action: mode-enter, arg: directory-normal }
+```
+
+With the Vim preset, text now starts in `text-normal` and `text-select`. They have no keys
+of their own and inherit `vim-normal` and `visual`, so the keys you bound there still work.
+`visual-line` and `visual-block` inherit `text-select`. A key you bind in `text-normal`
+works in text with either preset.
 
 ### Keys in menus, prompts and confirmations
 

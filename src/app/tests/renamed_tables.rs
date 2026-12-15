@@ -230,3 +230,259 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
         "{errors:?}"
     );
 }
+
+/// No production code, preset, guide chapter or example names an old table
+/// where a table is named. The old names are still role keywords and buffer
+/// type names, so only table positions are checked. The deliberate exceptions
+/// are `renamed.rs`, which lists them, these tests, and the parts of the
+/// migration pages that show a configuration before 0.6.
+#[test]
+fn nothing_names_an_old_table_where_a_table_is_named() {
+    use serde_yaml::Value;
+    let old = |name: &str| {
+        crate::keymap::renamed::RENAMED
+            .iter()
+            .any(|(old, _)| *old == name)
+    };
+    // An old name that is not also a role keyword.
+    let only_a_table =
+        |name: &str| old(name) && crate::keymap::mode_graph::EditingRole::named(name).is_none();
+    fn program(value: &Value, found: &mut Vec<String>, only_a_table: &dyn Fn(&str) -> bool) {
+        match value {
+            Value::Mapping(mapping) => {
+                if mapping.get("action").and_then(Value::as_str) == Some("mode-enter")
+                    && let Some(arg) = mapping.get("arg").and_then(Value::as_str)
+                    && only_a_table(arg)
+                {
+                    found.push(format!("mode-enter {arg}"));
+                }
+                if mapping.len() == 1
+                    && let Some(mode) = mapping.get("mode").and_then(Value::as_str)
+                    && only_a_table(mode)
+                {
+                    found.push(format!("if mode {mode}"));
+                }
+                for value in mapping.values() {
+                    program(value, found, only_a_table);
+                }
+            }
+            Value::Sequence(values) => {
+                for value in values {
+                    program(value, found, only_a_table);
+                }
+            }
+            _ => {}
+        }
+    }
+    let names = |document: &Value| -> Vec<String> {
+        let mut found = Vec::new();
+        let tables = [
+            document.get("tables"),
+            document
+                .get("fast-pane")
+                .and_then(|fast| fast.get("tables")),
+        ];
+        for (name, table) in tables
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_mapping)
+            .flatten()
+        {
+            let name = name.as_str().unwrap_or_default();
+            if old(name) {
+                found.push(format!("tables.{name}"));
+            }
+            if let Some(parent) = table.get("inherits").and_then(Value::as_str)
+                && old(parent)
+            {
+                found.push(format!("tables.{name}.inherits: {parent}"));
+            }
+            for import in table
+                .get("use-bindings")
+                .and_then(Value::as_sequence)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                if old(import) {
+                    found.push(format!("tables.{name}.use-bindings: {import}"));
+                }
+            }
+            for member in ["bind", "after-each"] {
+                if let Some(value) = table.get(member) {
+                    program(value, &mut found, &only_a_table);
+                }
+            }
+        }
+        for (kind, modes) in document
+            .get("buffer-types")
+            .and_then(Value::as_mapping)
+            .into_iter()
+            .flatten()
+        {
+            let modes = match modes {
+                Value::Mapping(roles) => roles.values().collect(),
+                mode => vec![mode],
+            };
+            for mode in modes.into_iter().filter_map(Value::as_str) {
+                if old(mode) {
+                    found.push(format!(
+                        "buffer-types.{}: {mode}",
+                        kind.as_str().unwrap_or_default()
+                    ));
+                }
+            }
+        }
+        found
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read =
+        |path: &std::path::Path| std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+
+    // The presets, the readable keymap and the example configuration, whose
+    // tables are a commented-out block.
+    let example = read(&root.join("config.example.yaml"))
+        .lines()
+        .skip_while(|line| *line != "# tables:")
+        .take_while(|line| *line == "# tables:" || line.starts_with("#   "))
+        .map(|line| &line[2..])
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(example.lines().count() > 5, "{example}");
+    for (name, source) in [
+        (
+            "the Runyte preset",
+            crate::keymap::presets::RUNYTE.to_owned(),
+        ),
+        (
+            "the Vim-style preset",
+            crate::keymap::presets::VIM.to_owned(),
+        ),
+        (
+            "docs/keymaps/runyte.yaml",
+            read(&root.join("docs/keymaps/runyte.yaml")),
+        ),
+        ("config.example.yaml", example),
+    ] {
+        let document: Value = serde_yaml::from_str(&source).unwrap();
+        assert_eq!(names(&document), [""; 0], "{name}");
+    }
+
+    // The guide: its YAML, and where its prose names a table.
+    static PROSE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        let names = crate::keymap::renamed::RENAMED
+            .iter()
+            .map(|(old, _)| regex::escape(old))
+            .collect::<Vec<_>>()
+            .join("|");
+        regex::Regex::new(&format!(
+            r"(?:tables\.|inherits: |use-bindings: \[)({names})(?:[^\w-]|$)"
+        ))
+        .unwrap()
+    });
+    let pages = std::fs::read_dir(root.join("docs/user-guide"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        .filter(|path| !path.ends_with("migrating-to-0.5.md"))
+        .map(|path| {
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                read(&path),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(pages.len() > 25);
+    let mut checked = 0;
+    for (name, text) in &pages {
+        // The sections of "Migrating to 0.6" that list the old names.
+        let mut renaming = false;
+        let mut block: Option<String> = None;
+        for line in text.lines() {
+            if line.starts_with("### ") {
+                renaming = name == "migrating-to-0.6.md"
+                    && [
+                        "### Shared tables have new names",
+                        "### Modes are named after their buffer type and role",
+                    ]
+                    .contains(&line);
+            }
+            match &mut block {
+                None if line.trim_start().starts_with("```yaml") => block = Some(String::new()),
+                None => assert!(renaming || !PROSE.is_match(line), "{name}: {line}"),
+                Some(source) if line.trim_start().starts_with("```") => {
+                    let indent = line.len() - line.trim_start().len();
+                    let source = source
+                        .lines()
+                        .map(|line| line.get(indent..).unwrap_or(line.trim_start()))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    block = None;
+                    if source.starts_with("# 0.5") || (renaming && source.starts_with("# Before")) {
+                        continue;
+                    }
+                    let Ok(document) = serde_yaml::from_str::<Value>(&source) else {
+                        continue;
+                    };
+                    checked += 1;
+                    assert_eq!(names(&document), [""; 0], "{name}: {source}");
+                }
+                Some(source) => {
+                    source.push_str(line);
+                    source.push('\n');
+                }
+            }
+        }
+    }
+    assert!(checked > 60, "only {checked} YAML blocks");
+
+    // Production code, without its tests.
+    static CODE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        let names = |only_tables: bool| {
+            crate::keymap::renamed::RENAMED
+                .iter()
+                .filter(|(old, _)| {
+                    !only_tables || crate::keymap::mode_graph::EditingRole::named(old).is_none()
+                })
+                .map(|(old, _)| regex::escape(old))
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let (all, tables) = (names(false), names(true));
+        regex::Regex::new(&format!(
+            r#"(?:tables\.|inherits: |graph\.id\("|binding_mode(?:_name\(\))?\.as_deref\(\) == Some\(")({all})(?:[^\w-]|$)|(?:arg: |\{{ ?mode: )({tables})(?:[^\w-]|$)"#
+        ))
+        .unwrap()
+    });
+    fn sources(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "tests") {
+                    sources(&path, found);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources(&root.join("src"), &mut files);
+    for crate_root in std::fs::read_dir(root.join("crates")).unwrap() {
+        sources(&crate_root.unwrap().path().join("src"), &mut files);
+    }
+    assert!(files.len() > 200, "{}", files.len());
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy();
+        if ["renamed.rs", "tests.rs", "reference_dump.rs"].contains(&name.as_ref()) {
+            continue;
+        }
+        let text = read(&path);
+        let production = text
+            .find("#[cfg(test)]\nmod ")
+            .map_or(text.as_str(), |end| &text[..end]);
+        for line in production.lines() {
+            assert!(!CODE.is_match(line), "{}: {line}", path.display());
+        }
+    }
+}

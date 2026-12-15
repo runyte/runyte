@@ -31,7 +31,7 @@ pub mod pointer;
 pub mod pointer_actions;
 pub mod presets;
 pub mod program;
-mod renamed;
+pub(crate) mod renamed;
 mod scopes;
 mod step;
 pub(crate) mod table_section;

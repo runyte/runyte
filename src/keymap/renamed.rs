@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Each old name, with the name it has now.
-pub(super) const RENAMED: [(&str, &str); 34] = [
+pub(crate) const RENAMED: [(&str, &str); 34] = [
     ("modal-keys", "modal"),
     ("insert-keys", "typing"),
     ("git-browser-keys", "git-lists"),
