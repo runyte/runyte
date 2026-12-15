@@ -10,16 +10,16 @@ modes](#vim-modes).
 
 A key binding configuration mixes two kinds of words:
 
-- Fixed words, such as `keys`, `bind`, `steps` and `inherits`. Runyte gives them
+- **Keywords**, such as `keys`, `bind`, `steps` and `inherits`. Runyte gives them
   their meaning, and you can't rename them or add new ones.
 - Names and keys, such as `normal`, `delete-pending` and `Ctrl-p`. You choose
   these. Some names come with Runyte, and others you make up.
 
-On runyte.com, the examples show fixed words in pink, and names and keys in green.
+On runyte.com, the examples show keywords in pink, and names and keys in green.
 
 #### The whole structure
 
-Replace the words in capitals. The rest are fixed words:
+Replace the words in capitals. The rest are keywords:
 
 ```yaml
 keys:
@@ -64,7 +64,7 @@ own](key-binding-advanced.md#named-modes-and-buffer-types) and want a buffer to
 start in it.
 
 Four words are used in both ways. Under `buffer-types`, `normal`, `select`, `insert`
-and `replace` on the left are fixed words for the four roles. Under `keys.bind` they
+and `replace` on the left are keywords for the four roles. Under `keys.bind` they
 are names of modes.
 
 | In capitals | What to write |
@@ -118,7 +118,8 @@ keys:
         arg: sort
 ```
 
-#### Fixed words beside an action
+<a id="fixed-words-beside-an-action"></a>
+#### Keywords beside an action
 
 | Word | What it does |
 | --- | --- |
@@ -154,7 +155,7 @@ modes:
 
 | Word | What it is |
 | --- | --- |
-| `keys`, `bind`, `action`, `arg`, `modes`, `inherits`, `motions`, `after-each` | Fixed words |
+| `keys`, `bind`, `action`, `arg`, `modes`, `inherits`, `motions`, `after-each` | Keywords |
 | `delete-pending` | A mode we made up. It is declared under `modes`, and the other two places use the same name. |
 | `normal` | A mode that comes with the Runyte preset |
 | `F8`, `d` | Keys |
@@ -382,11 +383,12 @@ key in `normal` does not work in a directory listing, or in a commit message.
 | `common` | Every buffer, also while typing |
 
 No buffer uses `common`, `modal-keys`, `insert-keys` or `git-browser-keys` directly.
-They exist so that other modes can inherit their keys. The `-keys` in the name has no
-special meaning.
+They exist so that other modes can inherit their keys. The `-keys` in their names is only
+a convention, and `common` is shared without it.
 
-The pages of a Git merge review inherit `common` and not `modal-keys`. Lists, such
-as the buffer list, are separate: their keys are in `list`.
+The pages of a Git merge review inherit `common` and not `modal-keys`. Overlay lists,
+such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in
+`list`. The Git lists are buffers and use the modes above.
 
 ### Vim modes
 

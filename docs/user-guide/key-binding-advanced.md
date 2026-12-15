@@ -501,7 +501,7 @@ want it.
 #### Keys while you type in a terminal
 
 Most keys go to the program in the terminal. The ones you bind in `terminal-insert`
-don't:
+or `insert-keys` don't:
 
 ```yaml
 keys:
@@ -783,7 +783,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Normal and Select, in text and Markdown | None of the preset's keys, not even the `Space` and `Ctrl-w` menus. Markdown keeps its own `?`. |
 | Insert and Replace | Characters are typed. `Enter`, `Backspace`, `Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing. |
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
-| Lists, such as the buffer list | All their keys |
+| Overlay lists, such as the buffer list | All their keys |
 | Typing in a terminal | Your keys go to the program, as before |
 | Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`keys.pointer`](key-binding-reference.md#mouse-gestures). |
 
@@ -906,7 +906,7 @@ same preset, the same operating system and the same `editor.fast_pane_keys`.
 - The keys of plugins are left out. They stay under `plugins[].bindings`.
 - So are the fixed keys of prompts and menus.
 - Runyte 0.5.0 can't read all of an export from a later version. It reports the keys of
-  lists, merge reviews and shared tables such as `common`, and leaves them out.
+  overlay lists, merge reviews and shared tables such as `common`, and leaves them out.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Syntax](key-binding-syntax.md) · [Next: Key binding reference](key-binding-reference.md)

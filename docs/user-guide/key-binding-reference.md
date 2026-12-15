@@ -73,6 +73,27 @@ are its states: choosing what to do, reading the details, and typing the answer 
 risky merge asks for. In the last one, you can't bind a key that types a character or edits
 the answer, such as `x` or `Backspace`.
 
+#### Where a key works, in full
+
+Under `keys.bind`, the first name says where a key works. The
+[Basics](key-binding-basics.md#where-a-key-works) show the names you need most often.
+This is the whole table:
+
+| Where the key should work | With Runyte's keys | With Vim's keys |
+| --- | --- | --- |
+| Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
+| Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
+| While typing text | `insert` | `insert` |
+| While typing, in text and in terminals | `insert-keys` | `insert-keys` |
+| While typing in a terminal | `terminal-insert` | `terminal-insert` |
+| Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
+| All the Git lists: status, branches, log and so on | `git-browser-keys` | `git-browser-keys` |
+| One kind of buffer, such as a directory listing | `directory` | `directory` |
+| The overlay lists: the buffer list and other result lists | `list` | `list` |
+
+The tree in [Which keys they inherit](key-binding-syntax.md#which-keys-they-inherit)
+shows how these fit together, and the next table gives the parent of every mode.
+
 #### What the modes inherit
 
 | Mode | Runyte preset | Vim preset |
@@ -97,9 +118,9 @@ the answer, such as `x` or `Backspace`.
 | `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name without `-select` | `git-browser-visual` |
 | Every other `-select` mode | the same name without `-select` | `visual` |
 
-`list` and `session-manager` are tables for lists. `session-manager` inherits
-`list`. They can't be used under `buffer-types`, and an editing mode can't inherit
-them.
+`list` and `session-manager` are tables for the overlay lists, such as the buffer list.
+`session-manager` inherits `list`. They can't be used under `buffer-types`, and an
+editing mode can't inherit them.
 
 #### Modes only the Vim preset has
 
@@ -418,11 +439,12 @@ both:
 - To open a prompt without it, leave the mode first:
   `[{action: mode-enter, arg: normal}, selections-keep-matching]`.
 
-### Lists and merge reviews
+<a id="lists-and-merge-reviews"></a>
+### Overlay lists and merge reviews
 
-The keys of lists, such as the buffer list, are in `keys.bind.list`. The session manager
-has `keys.bind.session-manager`, which inherits `list`. These are not modes you can be in, and
-a list has actions of its own:
+The keys of the overlay lists, such as the buffer list, are in `keys.bind.list`. The
+session manager has `keys.bind.session-manager`, which inherits `list`. These are not
+modes you can be in, and a list has actions of its own:
 
 | Actions | What they do |
 | --- | --- |
@@ -978,7 +1000,7 @@ To find a key you use in text, look in these tables under `keys.bind`:
 | `modal-keys` | Normal and Select, in text and almost everywhere else |
 | `insert-keys` | Insert and Replace, and typing in a terminal |
 | `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal-keys` |
-| `list` | The buffer list and the other result lists |
+| `list` | The overlay lists: the buffer list and the other result lists |
 
 As with the Vim preset, use it as a reference and write only your changes.
 

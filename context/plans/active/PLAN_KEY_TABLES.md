@@ -1,0 +1,580 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# Key tables: one input-to-action format for keys, controls and the pointer
+
+Source: user guide feedback in
+[#304](https://github.com/runyte/runyte/issues/304), second round
+(comments of 2026-12-15).
+Tracking issue: [#329](https://github.com/runyte/runyte/issues/329).
+Co-author of the design: Andrew Browne (@DerSaidin), whose feedback proposed
+key variables, `bind` under each mode, menu titles, input-to-action control
+bindings and a separate word for binding tables.
+Status: approved 2026-12-15, revised the same day after the stage 0
+inventories. Stage 1 is delivered. All decisions are made.
+
+## Summary
+
+The key binding configuration has grown in three steps: key remapping
+(`leader`, `window`, `rebind`), configurable UI actions (`keys.ui`,
+`keys.pointer`), and composable bindings (`keys.bind`, `modes`, presets). Each
+step kept the earlier syntax. The result has three directions of mapping, two
+meanings of the word *mode*, and one feature, `rebind`, whose limits come from
+a design that predates `bind`.
+
+This plan replaces them with one model:
+
+- A **table** maps an input to what it does. Every binding in the
+  configuration is written input first, action second.
+- A **mode** is a table the editor can be in. Shared tables, list tables and
+  the tables of prompts and menus are tables that are not modes.
+- A **key variable** names a key sequence. A preset declares variables with
+  defaults; a configuration overrides them. `leader`, `window` and `rebind` are
+  removed in their favour, and no variable has a built-in role.
+- A prefix can carry a **menu title**.
+- Prompts, menus and confirmations are tables too, with sequences, several
+  actions per key and rebindable option keys.
+- `keybinds.d/` is removed.
+
+The change breaks the 0.5 configuration format once. It targets 0.6.
+
+## What was verified in the source
+
+Read at `dev` 15307db1 and, for the inventories, 03464cc3. The six stage 0
+inventories are kept beside this plan and hold the detail:
+
+- [Control defaults](key-tables/inventory-0a1-control-defaults.md)
+- [Control executors and approval gates](key-tables/inventory-0a2-control-executors.md)
+- [Pointer](key-tables/inventory-0b-pointer.md)
+- [Variables, menus and aliases](key-tables/inventory-0c-variables-menus.md)
+- [Fixtures and stage 2](key-tables/inventory-0d-fixtures-converter.md)
+- [Plugin bindings](key-tables/inventory-0e-plugin-bindings.md)
+
+Where an inventory proposes a converter, `:config-migrate` or a limit that the
+decisions below removed, the decisions take precedence.
+
+- `keys` accepts `preset`, `leader`, `window`, `rebind`, `bind`, `macros`,
+  `pointer`, `ui`; `defaults` and `scopes` are already removed and reported.
+- `rebind` admits left sides headed by `Space` or `Ctrl-w`, plus any built-in
+  alias. Each preset key is rewritten once by its longest matching rule.
+- The embedded presets hold menu titles in a `namespaces:` section. A
+  configuration or a preset in `presets.d` may contain only `keys`, `modes`
+  and `buffer-types`, which is why a person's prefix has no title.
+- The presets write their keys literally (`Space s u`). `Leader` and `Window`
+  are tokens in a person's `bind`, at any position.
+- The leader has built-in roles: an extra cancel key in 19 UI owners under
+  three conditions, `Esc` in lists and merge reviews, and it cannot be bound
+  alone in Normal or Select. The window key is withheld from the program in a
+  terminal and is the only prefix with key hints while typing. Both must be
+  one key.
+- `Z` stays open after a key; that is tied to the literal key in
+  `src/input_grammar.rs`.
+- `keys.ui` has 45 owners and 455 default rows, computed by functions over
+  every modifier combination. 63 rows are irregular, under four rules.
+- Controls are executed in about 30 functions, with their order restated in
+  13. Every approval gate classifies one key as one action. Fifteen call sites
+  behave differently when an action was explicitly configured.
+- Completion, hover, the context review, the native preview, the merge
+  prefix, the context launcher and the plugin manager menu pass keys on or
+  read editing tables by design.
+- `keys.pointer` stores a modifier mask per action and trigger; sixteen
+  internal groups decide which actions compete. Its defaults survive
+  `keys.preset: null`.
+- `plugins[].bindings` maps a command to one key. Plugin keys are parsed when
+  the plugin registers.
+- About 1000 Rust string literals in 114 files hold key configuration. The
+  guide's YAML is executed by tests, and a test keeps
+  `docs/keymaps/runyte.yaml` equal to the embedded preset.
+- The guide's diagrams are SVG files in the website repository,
+  `runyte.github.io`, under `static/images/guide/`.
+
+## Goals
+
+1. One direction everywhere: input, then action.
+2. One word for the thing keys are bound in, with *mode* kept for editor
+   state.
+3. Moving a menu works for every prefix a preset names.
+4. No key has a role the configuration cannot see or change.
+5. A person's prefix can have a title.
+6. One place for a person's keys beside presets.
+7. A guide whose basics need no shared-table vocabulary.
+
+## Non-goals
+
+- No change to the mode graph, flow verification, programs or macros beyond
+  what the new syntax needs.
+- No change to the plugin wire contract, `themes.d/` or `macros.d/`. Internal
+  names such as `BindingScope` stay.
+- No converter and no compatibility reading of the 0.5 format. Migration is
+  documented in the guide.
+- No release. Version and publication follow
+  `context/reference/releasing.md` when asked for.
+
+The private protocol between the host and the bundled clients may change
+where this plan needs it. It is private and versioned.
+
+## Target format
+
+```yaml
+keys:
+  preset: runyte
+  variables:
+    Leader: Ctrl-x          # override a variable of the preset
+    Git: Leader G           # move the Git menu
+    Tools: F5               # a variable of your own
+  macros:
+    MACRO: "the keys to press"
+
+tables:
+  normal:                   # a table that is a mode
+    bind:
+      Ctrl-p: open-file-picker
+      J: null
+      Tools: { menu: "My tools" }
+      Tools a: select-all
+      F12: plugin.case.uppercase
+  scrolling:                # a mode of your own
+    display-name: SCROLL
+    inherits: common
+    bind:
+      j: view-scroll-down
+  menu:                     # a shared table of controls
+    bind:
+      Ctrl-j: next
+      Ctrl-k: previous
+  completion:               # the table of one control
+    bind:
+      Ctrl-y: accept
+      Tab: null
+
+pointer:
+  media:
+    MiddleDrag: media-pan
+    Shift-LeftDrag: media-region
+
+buffer-types:
+  directory:
+    normal: directory
+```
+
+A preset file has the same sections. `keys.preset` inside it still says what it
+builds on.
+
+### Tables
+
+- `tables.NAME` replaces both `modes.NAME` and `keys.bind.NAME`. Its members
+  are today's mode properties plus `bind`.
+- A table is a **mode** when a buffer type names it for a role or a binding
+  enters it with `mode-enter`. Nothing is declared for this.
+- Tables have a kind, fixed for built-in names: *editing*, *list* (`list`,
+  `session-manager`) and *control*.
+- A table of a person's own is an editing table. It may not take the name of a
+  built-in list or control table.
+- `buffer-types` and the `mode-enter` action keep their names and meaning.
+- The shared tables are renamed: `modal-keys` to `modal`, `insert-keys` to
+  `typing`, `git-browser-keys` to `git-lists`, and the Vim preset's
+  `git-browser-visual` to `git-lists-visual`. `common` stays.
+
+### Key variables
+
+- `keys.variables` maps a name to a key sequence of one or more keys. A value
+  may use another variable; cycles are an error.
+- A name starts with an upper-case letter, has letters and digits only, and may
+  not equal a key name.
+- A variable may appear at any position in a bound sequence.
+- A preset declares its variables with defaults. A configuration, or a preset
+  built on it, overrides a variable by naming it again. A name the preset does
+  not declare defines a new variable; one that nothing uses is reported, so a
+  misspelled override does not pass silently.
+- The Runyte preset declares 25 variables, one per titled prefix, listed in the
+  variables inventory: `Leader`, `Window`, one for each menu under the leader,
+  nested ones such as `LspGoto`, and `Goto`, `Match`, `MatchInside`,
+  `MatchAround` and `View`. Every table that uses a prefix writes it with the
+  variable, because variables move only what is spelled with them. The Vim
+  preset keeps its own `g`, `z`, `i` and `a` literal.
+- `Z` has no variable. Its stay-open behaviour is tied to the literal key; a
+  menu property for it is a possible follow-up.
+- An override that makes a binding unreachable or creates a conflict is
+  reported and that one override is dropped.
+- `keys.leader`, `keys.window` and `keys.rebind` are removed, with the
+  provenance and rollback code that exists for `rebind`.
+
+#### Leader and Window are ordinary variables
+
+After this plan nothing in the editor asks which key is the leader or the
+window key. Each built-in role becomes a binding that the preset writes and a
+configuration can change or remove:
+
+| Role today | After |
+| --- | --- |
+| The leader cancels 19 controls | A `Leader: cancel` entry in those control tables, with a condition where the role has one |
+| The leader is read as `Esc` in lists and merge reviews | Entries in `list` and the merge tables |
+| The leader cannot be bound alone in Normal or Select | An ordinary conflict between a key and a prefix |
+| The window key is withheld from the program in a terminal | A general rule for which bound keys a terminal's typing table takes from the program, designed in stage 4 |
+| Only the window key has key hints while typing | Hints for any prefix in a typing table |
+| Both must be one key | A sequence, like any variable |
+| Both exist under `keys.preset: null` | No. The way-out checks decide what a preset-less keymap needs |
+
+### Menu titles
+
+- A binding value `{ menu: "Title" }` declares its key as a prefix with that
+  title, shown where built-in menu titles are shown.
+- It is optional. A prefix without it works as today.
+- A `menu` entry on a key that also runs an action is an error.
+- The presets' `namespaces:` section is rewritten as `menu` entries in the
+  tables. Titles become owned text. `capability`, which six built-in menus
+  carry, is derived from the menu's keys or kept as a preset-only member;
+  stage 3 chooses.
+
+### Control tables
+
+- The `keys.ui` owners become control tables:
+  `keys.ui.completion.accept: [Ctrl-y]` becomes
+  `tables.completion.bind.Ctrl-y: accept`.
+- The 45 owners become 38 tables with shared parents, as proposed in the
+  control-defaults inventory: a `navigation` mixin, and `menu`, `prompt`,
+  `picker`, `confirmation` and `pane-preview` parents. A control table may
+  inherit another control table, and never an editing table. A table's own
+  entries come before inherited ones. An inherited entry whose action a
+  control does not have is skipped there, and the search continues; `null`
+  stops it.
+- Built-in control entries belong to the editor, not to a preset, so they
+  survive `keys.preset: null` as they do today.
+- Entries are additive and removed with `null`. Every entry keeps its origin:
+  built in, or a person's (the configuration and presets in `presets.d`). An
+  exported built-in entry read back still counts as built in.
+- Every default has a spelling. A default that ignores extra modifiers is
+  spelled `Any-KEY`. An exact entry wins over an `Any-` entry for the same
+  key. `KEY: null` where only `Any-KEY` exists is reported with the spelling
+  to use. The 63 irregular defaults are normalised as the inventory
+  recommends: most become `Any-`; `j`/`k`, `Alt-b`/`Alt-f` and the tree-delete
+  option keys become exact. `Shift-Tab` and `BackTab` are one spelling.
+- A control binding may be a sequence of keys and may run several actions.
+  Steps are actions of that control and run while the same control still reads
+  keys; the rest are dropped once it closes or is covered. An unmatched key or
+  `Esc` drops a pending prefix only. Pending prefixes are shown in the key
+  hints. The merge review's own prefix handling changes to match.
+- A control binding may carry a condition from a small fixed set, such as
+  `input-empty`. That is how the leader's cancel role is written in a picker.
+- Option keys are entries and can be rebound: `y Y n N` in the tree delete,
+  `P` in the filesystem confirmation, `x r n 1 2` in the context review, and
+  `r s` in the path actions. Those that approve get approving actions of their
+  own. The letters of the context-action menus stay data of the preset's
+  `context-actions:` section, and plugin choices stay the plugin's.
+- The context review declares its scrolling motions as entries and stops
+  reading the Normal table.
+- Lists gain sequences too, so that lists and the controls inside them agree.
+- Nine controls are single-key by nature and stay so: the grammar prefix,
+  character input and key hints (they act on the editor's own pending
+  sequence), the context launcher, macro replay, completion and hover (they
+  pass unbound keys on), and the two merge adjuncts. They get the table
+  syntax, `Any-` and export.
+- The native window and native preview resolve keys in the frontend. They get
+  sequences and several actions through a change to the private protocol.
+- `text-confirmation` is two controls today, one where a name is typed and one
+  that is a yes or no; it becomes two tables.
+
+### Pointer tables
+
+- `pointer.REGION.GESTURE: ACTION` replaces `keys.pointer.ACTION: [GESTURE]`.
+- There are eight regions: `pane`, `border`, `text`, `tree`, `sessions`,
+  `media`, `preview` and `window`.
+- Built-in pointer entries belong to the editor, not to a preset.
+- `Any-` works as in control tables. Precedence is: exact, then the entry with
+  more required modifiers. Two entries for different actions that still tie
+  are an error; table order decides nothing. The defaults are written with the
+  extra entries that make them unambiguous.
+- The value `ignore` matches a gesture and does nothing. The default
+  double-click zoom needs it for `Alt` and `Shift`.
+- `open-link` and `copy` can no longer share a gesture. No default did.
+- A click entry and a drag entry for one button describe the same press, and
+  the code still chooses between them; the guide says so. The same holds for
+  hit-region precedence that tables do not express.
+- The internal masks stay. The new syntax compiles to them.
+
+### Plugin commands
+
+- A plugin command is bound from a table by its full name without the colon,
+  as in `F12: plugin.case.uppercase`, with an optional `arg`. Aliases are
+  refused with a hint.
+- The entry is looked up when the key is pressed. While the plugin is not
+  running, the key says so, does nothing else, never falls through, and is
+  marked in the hints.
+- A table entry turns off the command's negotiated default key and its
+  primary `Enter`.
+- `plugins[].bindings` is still read. Stable per-plugin view tables are a
+  follow-up; view commands keep using `plugins[].bindings`.
+- The wire contract and the process boundaries do not change.
+
+### What is removed
+
+| Removed | Replacement |
+| --- | --- |
+| `keys.bind` | `tables.NAME.bind` |
+| `modes` | `tables` |
+| `keys.leader`, `keys.window`, `keys.rebind` | `keys.variables` |
+| `keys.ui` | control tables |
+| `keys.pointer` | `pointer` |
+| `keybinds.d/` | `config.yaml`, or a preset in `presets.d/` |
+
+Each removed member is reported once, naming its replacement and the migration
+page, and the rest of the configuration loads. `:write-config` writes keys
+into the configuration file and no longer writes built-in keys as comments.
+
+## Invariants
+
+These hold on their own merits and are kept whatever the syntax.
+
+- **A control that blocks keys keeps blocking them.** A modal control resolves
+  keys against its own table and the control tables it inherits; a key it does
+  not bind never reaches an editing table. Completion and hover pass unbound
+  keys on by design, and say so in their tables.
+- **Typed text stays text.** Where a control takes text, a key that types a
+  character types it. No key at any position of a sequence may be a text key
+  there, except under a condition that holds only while nothing can be typed
+  into, such as `input-empty`.
+- **Approval.** Only the first step of a binding may approve, an approving
+  step ends the binding, every gate classifies a key by its first step, and
+  the physical-input flag is cleared after that step. A key reached through a
+  sequence approves only if the whole sequence was typed at the surface that
+  is presented. A rebound approving key leaves the old key with no authority.
+- **A drag keeps what it started with:** the action and owner captured at
+  button-down.
+- **One effective keymap.** Dispatch, help, hints, the manual and every
+  actionable message read it.
+- **A mistake never stops startup.** It is reported, and the affected part
+  keeps what it had.
+- **No lock-out.** The way-out checks for `keys.preset: null` stay, and cover
+  what the leader and window key guaranteed implicitly.
+- **Bounded input.** Every part of the format has a limit, chosen for the new
+  format in the stage that parses it.
+
+Earlier plans record limits that are properties of the 0.5 code and not of the
+design: one action per key in a control, fixed option keys, no inheritance for
+controls, a variable only as the first key, built-in roles for two keys. This
+plan does not keep them.
+
+## Migration
+
+0.6 does not read the 0.5 format, and there is no converter. Few
+configurations exist, and the change is mechanical enough to do by hand or
+with an assistant.
+
+- The guide gets one migration chapter with two parts: from versions before
+  0.5, and from 0.5 to 0.6. The second lists every removed member with a
+  before and an after, including each kind of `rebind` rule.
+- The removed members are reported at load with a pointer to that chapter.
+
+## Stages
+
+Every commit of stages 2 to 8 carries the trailer
+`Co-authored-by: Andrew Browne <dersaidin@dersaidin.net>`, the identity of his
+existing commits in this repository.
+
+Each stage is one or more branches in a worktree slot and ends with targeted
+tests, its own reference documentation and an independent review. Stages that
+share files run in sequence. Full checks run once per branch, desktop checks
+once on the integrated `dev`.
+
+### Stage 0: inventories — done
+
+### Stage 1: guide fixes on the 0.5 format — done
+
+Delivered in pull request
+[#330](https://github.com/runyte/runyte/pull/330).
+
+### Stage 2: `tables`
+
+The largest stage: about 1000 fixture literals, 1500 to 2500 lines of
+production code, both presets, the documented keymap and the guide's YAML,
+which tests execute. Sub-steps, each leaving the tree green:
+
+- **2a. Reference dumps.** Record the effective keymap of both presets, for
+  both `editor.fast_pane_keys` settings, as test fixtures. Later stages prove
+  against them that rewriting the presets changed no key.
+- **2b. `keybinds.d/` removed;** `:write-config` writes keys inline.
+- **2c. The renames,** still in the old format.
+- **2d. `tables` parsed** beside the old format, with source locations,
+  messages, export and `:describe-key`. Reading both is temporary and never
+  leaves `dev`.
+- **2e. Fixtures converted,** in parallel across files, with throwaway scripts
+  that are not committed. A YAML 1.1 tool must not be used: it reads `y` and
+  `n` as booleans.
+- **2f. Presets, `docs/keymaps/runyte.yaml` and the guide's YAML** converted.
+- **2g. The old format dropped;** removed members reported. The mode schema
+  gains a `bind` row.
+
+### Stage 3: menu titles
+
+- `{ menu: ... }` entries; presets' `namespaces:` rewritten as entries.
+- Titles in hints, help and export.
+
+### Stage 4: key variables
+
+- **4a.** `keys.variables`; expansion while keys are parsed, with the authored
+  tokens kept for `:describe-key`, hints and export; both presets written
+  with variables in every table; the reference dumps unchanged.
+- **4b.** `leader`, `window`, `rebind` and the `rebind` machinery removed.
+- **4c.** The leader's roles in lists and merge reviews, and the restriction
+  on binding it alone, replaced by ordinary bindings and conflicts.
+- **4d.** The window key: the general rule for keys a terminal's typing table
+  takes from the program, and key hints for any prefix while typing.
+- The tutorial and help stop naming literal keys that can now move.
+
+The leader's cancel role in controls moves in stage 5, where control tables
+exist.
+
+### Stage 5: control tables
+
+- **5a. Foundation,** first and alone: the control table with sequences,
+  steps, conditions, origin, `Any-`, inheritance and validation; one input
+  router in place of the order restated in 13 functions; pending state; the
+  classifiers and approval gates taught about prefixes and first steps;
+  `Shift-Tab`; and a pure-move commit that splits the control handlers out of
+  `input.rs` and `language_workflows.rs` so the families can proceed in
+  parallel.
+- **5b. Pane geometry,** the pilot.
+- **5c. Action menus.**
+- **5d. Confirmations,** with the option keys `y Y n N P` and their approving
+  actions.
+- **5e. Prompts, pickers and session navigation,** with the text rule and the
+  conditional leader entry.
+- **5f. Provider, plugin and context-review surfaces.** The riskiest part;
+  reviewed last and separately.
+- **5g. The nine single-key controls,** and the native window and preview
+  with their protocol change.
+- **5h. Lists gain sequences.**
+- **5i. Parser and exporter** for control tables in the configuration; the
+  leader's cancel entries; `keys.ui` removed.
+
+### Stage 6: pointer tables
+
+- Region tables, `Any-`, `ignore`, the tie error; parser and exporter over the
+  existing masks; `keys.pointer` removed.
+
+### Stage 6b: plugin commands in tables
+
+Follows stage 4.
+
+- The table entry, its lookup at key press, the not-running state and hints.
+- Editor programs drop the physical-input approval after their first step, as
+  list programs already do.
+- `docs/plugins.md`, a note in `context/reference/plugin-compatibility.md`.
+
+### Stage 7: the guide
+
+- The key binding chapters rewritten for the new model, with SVG diagrams of
+  how tables overlap and of how a key is resolved, and the two existing
+  figures redrawn for the new names. The diagrams go to the website repository
+  under `static/images/guide/`, each with alternative text in the guide. That
+  repository is changed and published separately.
+- The migration chapter.
+- `configuration.md`; the Vim preset chapter.
+- `context/reference/helix-keymap-v1.md` and `ui-vocabulary.md`; `AGENTS.md`
+  terminology.
+- Embedded help and tutorial text.
+
+### Stage 8: integration
+
+- Full checks and desktop checks on `dev`.
+- Coverage at or above the floor in `context/reference/test-coverage.md` on
+  each first-class target.
+- Startup measured with `benchmarks/` and recorded in
+  `context/reference/startup-performance.md`.
+- A final review of the whole change against this plan.
+
+## Tests
+
+- Presets: after every stage that rewrites them, the effective keymap equals
+  the stage 2a reference dumps, for what each key does.
+- Variables: override, chain, cycle, bad name, unused name, conflict rollback,
+  a preset's defaults under a configuration's override, `keys.preset: null`,
+  and a variable moved in every table that spells it.
+- Leader and window: each former role exercised as an ordinary binding, then
+  removed or moved by configuration.
+- Menu titles: built-in and personal, in hints and export, and the error cases.
+- Control tables: for each owner, the default table equals today's
+  `legacy_action` over the full modifier and key-code grid, apart from the
+  approved normalisations; additive entries; `null`; exact over `Any-`;
+  inheritance and its refusal of an editing parent; skipped entries; origin
+  after an export round trip.
+- Approval, per approving control: `accept` at the end of a sequence (fresh,
+  repeated, unpainted frame); `accept` as a later step refused at load and at
+  run time; a prefix typed before the surface was replaced; an option key
+  moved with the old key inert. The existing authorization tests stay
+  unchanged in what they assert.
+- Text: untypable-character rejection for each text-taking control, and the
+  conditional exception.
+- Pointer tables: the default tables equal today's masks bit for bit; the tie
+  error; `ignore`.
+- Plugin commands: bound from a table while the plugin runs, stops, restarts
+  and is refused.
+- Removed members: each reported once, with the rest of the file loading.
+- Export and reload round trips; `:write-config` output loads.
+- No test writes outside temporary directories, per `AGENTS.md`.
+
+## Risks
+
+- **Size.** Stage 2 and stage 5 are each larger than most earlier plans.
+- **Authorization.** Stage 5 changes how every approval gate classifies a
+  key. 5f combines presented-frame checks, host-replaced surfaces, physical
+  handoff, macro refusal and option keys that approve.
+- **The window key.** Today's rule for what a terminal takes from the program
+  is specific to one key. A general rule can change which of a person's keys
+  reach their shell.
+- **Lock-out.** With no built-in leader or window key, the way-out checks
+  carry more.
+- **Fixture volume.** About 1000 literals change shape without a converter;
+  the reference dumps and the existing tests are the safety net.
+- **Verified keymap markers.** Every stored marker is invalidated by the new
+  presets. This is expected.
+- **Readability of the preset.** `Git g` is less literal than `Space g g`.
+  Help and hints show effective keys.
+
+## Decisions
+
+Made on 2026-12-15.
+
+- **D1.** The word is *table*; the section is `tables`.
+- **D2.** Hard break in 0.6. No converter, no `:config-migrate`; a migration
+  chapter covers versions before 0.5 and 0.5 to 0.6.
+- **D3.** `modal-keys`, `insert-keys`, `git-browser-keys` and
+  `git-browser-visual` become `modal`, `typing`, `git-lists` and
+  `git-lists-visual`.
+- **D4.** Every titled prefix gets a variable: the 25 in the inventory. `Z`
+  gets none.
+- **D5.** The irregular control defaults are normalised as the inventory
+  recommends.
+- **D6.** `keybinds.d/` is removed without a deprecation period.
+- **D7.** A menu title is one field: `{ menu: "Title" }`.
+- **D8.** Pointer regions; `open-link` and `copy` can no longer share a
+  gesture.
+- **D9.** Diagrams are SVG, in the website repository.
+- **D10.** Tracking issue [#329](https://github.com/runyte/runyte/issues/329).
+- **D11.** Control entries are additive; removal is explicit.
+- **D12.** Controls are built in full in this plan: the 38 tables with shared
+  parents, sequences, several actions, conditions and rebindable option keys.
+- **D13.** Plugin commands are bound from tables by full name; a table entry
+  turns off the default key; a stopped plugin's key says so. Per-plugin view
+  tables are deferred.
+- **D14.** `Leader` and `Window` are ordinary variables with no built-in
+  role. This supersedes the earlier decision to leave the window key as it
+  was.
+- **D15.** Stage 1 was delivered to `main` ahead of the redesign.
+- **D16.** Pointer ties are an error; `ignore` is added; built-in control and
+  pointer entries belong to the editor and survive `keys.preset: null`.
+- **D17.** A variable that a person defines and nothing uses is reported.
+- **D18.** `:write-config` no longer writes built-in keys as comments.
+- **D19.** Both formats are read on `dev` only while stage 2 converts
+  fixtures.
+
+Chosen by the orchestrator from the inventories' recommendations, open to
+correction:
+
+- Steps of a control binding are that control's actions; editor actions after
+  a control closes are a possible follow-up.
+- The context review declares its scrolling keys and stops borrowing the
+  Normal table, which changes behaviour for anyone who rebound those motions.
+- Lists gain sequences.
+- The private protocol changes for the native window, the native preview and
+  the display of a pending prefix.
+- An inherited entry that is a text key in a child control is skipped and
+  reported.
