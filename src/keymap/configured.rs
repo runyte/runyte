@@ -1939,8 +1939,8 @@ mod tests {
         let section = &guide[guide.find("### Without the built-in keys").unwrap()..];
         let start = section.find("```yaml\n").unwrap() + "```yaml\n".len();
         let example = &section[start..start + section[start..].find("```").unwrap()];
-        let config: Value = serde_yaml::from_str(example).unwrap();
-        let compiled = compile(&config["keys"], default_keymap());
+        let config: crate::config::Config = serde_yaml::from_str(example).unwrap();
+        let compiled = compile_configuration(&config, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         for (keys, command) in [
             ("Enter", crate::command::EditorCommand::InsertNewline),

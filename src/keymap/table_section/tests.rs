@@ -219,71 +219,6 @@ fn yaml_blocks(text: &str) -> Vec<String> {
     found
 }
 
-/// Whether `source` is a configuration that the rewrite changes. Blocks that
-/// are no configuration, or need no rewrite, are left out; blocks with
-/// mistakes are kept, and both formats must find the same ones.
-fn rewritable(source: &str) -> bool {
-    let Ok(document) = serde_yaml::from_str::<Value>(source) else {
-        return false;
-    };
-    serde_yaml::from_str::<Config>(source).is_ok()
-        && (document.get("modes").is_some()
-            || document
-                .get("keys")
-                .and_then(|keys| keys.get("bind"))
-                .is_some())
-        && rewrite::document(&document).is_ok()
-}
-
-/// Every configuration in `text`, of those numbered `part` modulo `parts`,
-/// gives the same keymap and errors in both formats, with one fast-pane
-/// setting: the presets are proved with both. Returns how many there were.
-#[track_caller]
-fn check_chapter(chapter: &str, text: &str, part: usize, parts: usize) -> usize {
-    let configurations = yaml_blocks(text)
-        .into_iter()
-        .filter(|source| rewritable(source))
-        .enumerate()
-        .filter(|(index, _)| index % parts == part)
-        .map(|(_, source)| source)
-        .collect::<Vec<_>>();
-    for source in &configurations {
-        let (old, new) = same_keymap_in(source, &[false]);
-        assert_eq!(old.len(), new.len(), "{chapter}: {source}");
-    }
-    configurations.len()
-}
-
-/// One test per chapter, or per part of a long one, so that the test
-/// threads share them.
-macro_rules! chapter_tests {
-    ($($test:ident: $chapter:literal, part $part:literal of $parts:literal, at least $least:literal;)*) => {$(
-        #[test]
-        fn $test() {
-            let found = check_chapter(
-                $chapter,
-                include_str!(concat!("../../../docs/user-guide/", $chapter)),
-                $part,
-                $parts,
-            );
-            assert!(found >= $least, "{}: {found}", $chapter);
-        }
-    )*};
-}
-
-chapter_tests! {
-    the_custom_key_bindings_chapter_reads_alike_in_tables: "custom-key-bindings.md", part 0 of 1, at least 1;
-    the_key_binding_basics_read_alike_in_tables_1: "key-binding-basics.md", part 0 of 2, at least 7;
-    the_key_binding_basics_read_alike_in_tables_2: "key-binding-basics.md", part 1 of 2, at least 7;
-    the_key_binding_syntax_reads_alike_in_tables: "key-binding-syntax.md", part 0 of 1, at least 6;
-    the_advanced_key_bindings_read_alike_in_tables_1: "key-binding-advanced.md", part 0 of 4, at least 5;
-    the_advanced_key_bindings_read_alike_in_tables_2: "key-binding-advanced.md", part 1 of 4, at least 5;
-    the_advanced_key_bindings_read_alike_in_tables_3: "key-binding-advanced.md", part 2 of 4, at least 5;
-    the_advanced_key_bindings_read_alike_in_tables_4: "key-binding-advanced.md", part 3 of 4, at least 5;
-    the_key_binding_reference_reads_alike_in_tables: "key-binding-reference.md", part 0 of 1, at least 3;
-    the_terminals_chapter_reads_alike_in_tables: "terminals.md", part 0 of 1, at least 1;
-}
-
 /// Whether `document` writes its tables in `tables` alone.
 fn in_tables_alone(document: &Value) -> bool {
     document.get("tables").is_some()
@@ -294,10 +229,11 @@ fn in_tables_alone(document: &Value) -> bool {
             .is_none()
 }
 
-/// The presets the editor embeds and the keymap the guide shows are written
-/// in `tables`.
+/// The presets the editor embeds, the keymap the guide shows and the
+/// configurations in the guide are written in `tables`. Sub-step 2f proved
+/// each equal to its 0.5 form as the rewriter writes it.
 #[test]
-fn the_presets_and_the_readable_keymap_are_written_in_tables() {
+fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     for (name, source) in [
         ("the Runyte preset", crate::keymap::presets::RUNYTE),
         ("the Vim-style preset", crate::keymap::presets::VIM),
@@ -309,6 +245,52 @@ fn the_presets_and_the_readable_keymap_are_written_in_tables() {
         let document: Value = serde_yaml::from_str(source).unwrap();
         assert!(in_tables_alone(&document), "{name}");
     }
+    let mut checked = 0;
+    for (chapter, text) in [
+        (
+            "custom-key-bindings.md",
+            include_str!("../../../docs/user-guide/custom-key-bindings.md"),
+        ),
+        (
+            "key-binding-basics.md",
+            include_str!("../../../docs/user-guide/key-binding-basics.md"),
+        ),
+        (
+            "key-binding-syntax.md",
+            include_str!("../../../docs/user-guide/key-binding-syntax.md"),
+        ),
+        (
+            "key-binding-advanced.md",
+            include_str!("../../../docs/user-guide/key-binding-advanced.md"),
+        ),
+        (
+            "key-binding-reference.md",
+            include_str!("../../../docs/user-guide/key-binding-reference.md"),
+        ),
+        (
+            "terminals.md",
+            include_str!("../../../docs/user-guide/terminals.md"),
+        ),
+    ] {
+        for source in yaml_blocks(text) {
+            let Ok(Value::Mapping(document)) = serde_yaml::from_str::<Value>(&source) else {
+                continue;
+            };
+            let document = Value::Mapping(document);
+            if document.get("tables").is_some() {
+                checked += 1;
+            }
+            assert!(
+                document.get("modes").is_none()
+                    && document
+                        .get("keys")
+                        .and_then(|keys| keys.get("bind"))
+                        .is_none(),
+                "{chapter}: {source}"
+            );
+        }
+    }
+    assert!(checked > 40, "only {checked} configurations in tables");
 }
 
 /// A mistake in `tables` is named by its path there; the same mistake in the

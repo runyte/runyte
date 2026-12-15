@@ -51,7 +51,9 @@ theme: mocha
 | `git` | Automatic Git refresh | [Other settings](configuration.md#other-settings) |
 | `notifications` | Notification history | [Other settings](configuration.md#other-settings) |
 | `lsp` | Language servers | [Language servers](language-support.md#language-servers) |
-| `keys` | Prefixes, remapped keys, and action bindings | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `keys` | The key preset, prefixes, remapped keys and macros | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `tables` | Your keys, and modes of your own | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `buffer-types` | Which mode each kind of buffer starts in | [Named modes and buffer types](key-binding-advanced.md#named-modes-and-buffer-types) |
 | `focus` | Cursor focus fading | [Focus mode](#focus-mode) |
 | `theme` | The active theme | [Themes](themes.md#themes) |
 | `themes` | Custom theme definitions | [Writing a custom theme](themes.md#writing-a-custom-theme) |
@@ -90,7 +92,7 @@ says so when you save them:
 | `mode` | The run mode is chosen before the editor starts. The saved value applies to future launches. |
 
 Restart settings are not previewed, and the key preset applies when you save
-it. The page never writes the `keys` section.
+it. The page never writes the `keys` or `tables` sections.
 
 ### Editing the file and reloading
 
@@ -105,7 +107,7 @@ your editor writes the file in place, a reload can catch it half-written and
 fail as invalid YAML - just reload again.
 
 Almost everything applies immediately, including the theme,
-`notifications.history_limit` and the `keys` section. These keep their
+`notifications.history_limit` and your keys. These keep their
 startup value until you restart: `editor.mouse`, `editor.font_size`,
 `lsp.enable`, `mcp.default_grants`, `mode`, `workspace.state` and
 `workspace.state_anchor`. The status line names them, and the `[config]` page
@@ -114,7 +116,7 @@ shows the value in the file while the editor keeps using the old one.
 #### What a reload does
 
 Key bindings, help and key hints all update, and plugin keys stay. If your
-`keys` section clashes with a running plugin's key, only `keys` is refused and
+keys clash with a running plugin's key, only your keys are refused and
 the rest of the file still applies. A theme that can't be built is reported,
 and the current theme stays on screen.
 
@@ -151,7 +153,7 @@ A theme file replaces a theme of the same name, built-in or inline. A preset
 goes under your own keys instead. Inline `themes:` keep working alongside
 these files.
 
-Your own keys go in the `keys` section of the configuration file, or in a
+Your own keys go in the `tables` section of the configuration file, or in a
 preset of your own in `presets.d/`. Runyte 0.5 also read a `keybinds.d/`
 directory. Runyte no longer reads it, and reports it if it is still there. See
 [Migrating to 0.6](migrating-to-0.6.md#keybindsd-is-no-longer-read).
@@ -507,8 +509,8 @@ Unix accepts the setting, so one file can be shared, but ignores it.
 `:write-config [path]` writes your whole effective configuration: every
 setting at its current value, the theme in use, configured plugins, and every
 language server, including the built-in ones. It's a good way to see
-everything you could set. Your keys are written in the `keys` section of the
-file, as you configured them. Themes and your preset go into [files of their
+everything you could set. Your keys are written in the `keys` and `tables` sections
+of the file, as you configured them. Themes and your preset go into [files of their
 own](configuration.md#themes-presets-and-macros-in-their-own-files) beside it:
 
 | File | What it holds |

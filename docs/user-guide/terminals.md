@@ -98,9 +98,9 @@ floating cycle. Otherwise it behaves like any
 would rather have `Ctrl-w t` do that too, bind it:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       Ctrl-w t: terminal-open
 ```
 

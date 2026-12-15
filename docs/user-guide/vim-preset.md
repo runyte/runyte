@@ -25,20 +25,19 @@ still Runyte's. The differences we accept are listed
 ### What the preset is
 
 The preset is ordinary configuration, built into the editor: a `buffer-types`
-section, a `modes` section, and a `keys.bind` section. Your own configuration
-goes on top of it.
+section and a `tables` section. Your own configuration goes on top of it.
 
-A mode you define in `modes` merges its properties over the preset's mode of
-the same name, and an empty value (`~`) keeps the preset's value.
+A table you write under `tables` merges its properties over the preset's table
+of the same name, and an empty value (`~`) keeps the preset's value.
 
 A key you bind in a mode replaces the preset's binding for that key, however
 you spell it. It also removes the preset's keys that it is a prefix of, or
 that are a prefix of it. For example, binding `Z` alone in `vim-normal` removes
 the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
 
-A mistake in your key bindings, `modes` or `buffer-types` doesn't turn off the
+A mistake in your `tables` or `buffer-types` doesn't turn off the
 Vim preset. Runyte leaves out the part with the mistake, which can be one key,
-a mode, or a whole section. If you bind one of the preset's keys and your
+a table, or a whole section. If you bind one of the preset's keys and your
 binding has a mistake, the key keeps the preset's binding. The `Key bindings`
 notification says what was left out.
 

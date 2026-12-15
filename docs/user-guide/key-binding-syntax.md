@@ -10,7 +10,7 @@ modes](#vim-modes).
 
 A key binding configuration mixes two kinds of words:
 
-- **Keywords**, such as `keys`, `bind`, `steps` and `inherits`. Runyte gives them
+- **Keywords**, such as `keys`, `tables`, `bind`, `steps` and `inherits`. Runyte gives them
   their meaning, and you can't rename them or add new ones.
 - Names and keys, such as `normal`, `delete-pending` and `Ctrl-p`. You choose
   these. Some names come with Runyte, and others you make up.
@@ -28,9 +28,6 @@ keys:
   window: KEY
   rebind:
     KEYS: KEYS               # the keys in the preset, then yours
-  bind:
-    MODE:
-      KEYS: BINDING
   macros:
     MACRO: "the keys to press"
   ui:
@@ -39,12 +36,14 @@ keys:
   pointer:
     MOUSE-ACTION: [GESTURE]
 
-modes:
-  MODE:
-    inherits: MODE
-    use-bindings: [MODE]
+tables:
+  TABLE:
+    inherits: TABLE
+    use-bindings: [TABLE]
     display-name: TEXT
     after-each: [ACTION]
+    bind:
+      KEYS: BINDING
 
 buffer-types:
   BUFFER-TYPE:
@@ -54,8 +53,9 @@ buffer-types:
     replace: MODE
 ```
 
-You write only the parts you need, in any order. `modes` takes [more
-properties](key-binding-reference.md#mode-properties) than the four shown here.
+You write only the parts you need, in any order. A table takes [more
+properties](key-binding-reference.md#mode-properties) than the four shown here, and
+`bind` holds its keys.
 
 `buffer-types` says which mode each [role](#what-a-role-is-for)
 starts in, for one kind of buffer. The presets fill it in for all of them, so you need
@@ -64,15 +64,16 @@ own](key-binding-advanced.md#named-modes-and-buffer-types) and want a buffer to
 start in it.
 
 Four words are used in both ways. Under `buffer-types`, `normal`, `select`, `insert`
-and `replace` on the left are keywords for the four roles. Under `keys.bind` they
-are names of modes.
+and `replace` on the left are keywords for the four roles. Under `tables` they
+are names of tables.
 
 | In capitals | What to write |
 | --- | --- |
 | `PRESET` | `runyte`, `vim`, or [another preset](key-binding-basics.md#presets) |
 | `KEY` | One key, such as `F5`, `x` or `Ctrl-p` |
 | `KEYS` | One key, or several with spaces between them, such as `g d`. `Leader` and `Window` stand for the [leader and window keys](key-binding-basics.md#leaders). |
-| `MODE` | A mode that [comes with the preset](key-binding-reference.md#built-in-buffer-types-and-modes), or a name you make up and declare under `modes` |
+| `TABLE` | A table that [comes with the preset](key-binding-reference.md#built-in-buffer-types-and-modes), or a name you make up for a new one |
+| `MODE` | A table that a buffer type starts in. That makes it a mode. |
 | `BINDING` | What the key does. See [What a key can do](#what-a-key-can-do). |
 | `MACRO` | A name you make up for a [macro](key-binding-basics.md#configured-macros) |
 | `BUFFER-TYPE` | One of [Runyte's buffer types](key-binding-reference.md#built-in-buffer-types-and-modes). You can't add your own. |
@@ -80,7 +81,7 @@ are names of modes.
 | `MOUSE-ACTION`, `GESTURE` | One of the [mouse actions](key-binding-reference.md#mouse-gestures) and a gesture, such as `Alt-LeftDrag` |
 | `TEXT` | Any text |
 
-Check the spelling of a mode. A name that Runyte doesn't know makes a new mode, so
+Check the spelling of a table. A name that Runyte doesn't know makes a new table, so
 `nromal` gives no error, but its keys never work.
 
 #### What a key can do
@@ -109,9 +110,9 @@ macro can't be in a list.
 Curly brackets and indented lines mean the same in YAML, so these two keys are alike:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6: { action: pipe, arg: sort }
       F7:
         action: pipe
@@ -140,23 +141,22 @@ argument that the action doesn't take.
 Here `F8` waits for another key, and `F8 d` deletes the line:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F8: { action: mode-enter, arg: delete-pending }
-    delete-pending:
-      d: select-line
-modes:
   delete-pending:
     inherits: normal
     motions: extend
     after-each: [cut-selection, { action: mode-enter, arg: normal }]
+    bind:
+      d: select-line
 ```
 
 | Word | What it is |
 | --- | --- |
-| `keys`, `bind`, `action`, `arg`, `modes`, `inherits`, `motions`, `after-each` | Keywords |
-| `delete-pending` | A mode we made up. It is declared under `modes`, and the other two places use the same name. |
+| `tables`, `bind`, `action`, `arg`, `inherits`, `motions`, `after-each` | Keywords |
+| `delete-pending` | A table we made up. `F8` enters it, so it is a mode. |
 | `normal` | A mode that comes with the Runyte preset |
 | `F8`, `d` | Keys |
 | `mode-enter`, `select-line`, `cut-selection` | Runyte's actions |
@@ -169,7 +169,7 @@ You don't need this page to change a few keys. Read it when a key works in one p
 not in another, or before you make modes of your own.
 
 Runyte itself knows four **roles**: Normal, Select, Insert and Replace. Your keys are in
-**modes**, and the preset declares those. This is how the two fit together in a text file,
+**tables**, and the preset has those. A table is a **mode** when the editor can be in it. This is how the two fit together in a text file,
 with the Vim preset:
 
 ![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode vim-normal, Select in visual, Insert in insert and Replace in replace. The modes visual-line and visual-block have the role Select too, because they inherit visual. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. insert and replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
@@ -194,19 +194,20 @@ the same names as the roles: `normal`, `select`, `insert` and `replace`.
 
 #### What a mode is
 
-A **mode** is a table of keys with a name. There are more modes than roles, for two
+A **mode** is a table that the editor can be in. There are more tables than roles, for two
 reasons:
 
 - Several modes can have the same role. In Vim, `V` and `Ctrl-v` select in other ways
   than `v`, so the preset has `visual-line` and `visual-block` beside `visual`. They
   **inherit** `visual`, which gives them its keys and its role.
-- Some modes only hold keys for others to inherit, such as `modal` and `common`. A
-  key in `common` works in every mode in the diagram that has no such key of its own,
-  because they all inherit it in the end.
+- Some tables only hold keys for others to inherit, such as `modal` and `common`. The
+  editor is never in them, so they are not modes. A key in `common` works in every mode
+  in the diagram that has no such key of its own, because they all inherit it in the
+  end.
 
 #### Which name do you need?
 
-- Under `keys.bind`, the name of the **mode**, because that is where the keys are.
+- Under `tables`, the name of the **table**, because that is where the keys are.
 - Under `buffer-types`, both: the **role** on the left, and the **mode** it starts in
   on the right.
 - To change mode, either one. `{ action: mode-enter, arg: select }` enters the **role**,
@@ -221,8 +222,9 @@ Normal mode:
 ```yaml
 keys:
   preset: vim
-  bind:
-    modal:
+tables:
+  modal:
+    bind:
       F9: open-navigator
 ```
 
@@ -230,30 +232,32 @@ keys:
 
 1. Runyte checks what is in the pane (its buffer type, here `text`) and which role you are
    in. Together they give the mode, here `vim-normal`.
-2. It looks for the key in that mode, then in the mode it inherits from, and so on.
-   (`vim-nav` also borrows keys from another mode. [Vim modes](#inheriting-and-borrowing)
+2. It looks for the key in that mode, then in the table it inherits from, and so on.
+   (`vim-nav` also borrows keys from another table. [Vim modes](#inheriting-and-borrowing)
    shows the full order.)
 3. It stops at the first one that has the key, and runs what is bound there. If
    that is `null`, the key does nothing.
-4. If no mode has the key, Normal and Select tell you it isn't bound. Insert and
+4. If no table has the key, Normal and Select tell you it isn't bound. Insert and
    Replace type it.
 
 While you type, the list is shorter: `insert`, then `typing`, then `common`.
 
 `:describe-mode` (`Space h m`) shows this chain for the place you are in now.
 
-#### When two modes have the same key
+<a id="when-two-modes-have-the-same-key"></a>
+#### When two tables have the same key
 
-The mode you are in wins over the modes it inherits. In the Runyte preset, `select`
+The mode you are in wins over the tables it inherits. In the Runyte preset, `select`
 inherits `normal`. Here `F6` copies the whole buffer in Normal mode, and only the
 selection in Select mode:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6: [select-all, clipboard-yank]
-    select:
+  select:
+    bind:
       F6: clipboard-yank
 ```
 
@@ -305,8 +309,9 @@ keys:
   leader: Ctrl-x            # step 2
   rebind:                   # step 3
     Space g: Leader G
-  bind:                     # step 4
-    normal:
+tables:                     # step 4
+  normal:
+    bind:
       Ctrl-p: open-file-picker
 ```
 
@@ -317,11 +322,11 @@ In the Runyte preset, `Space g g` opens the Git status. This is what happens to 
 1. Runyte starts with the keys of the preset.
 2. `leader` and `window` change the two keys most menus start with.
 3. `rebind` moves keys inside those menus.
-4. `bind` adds your own keys from `config.yaml`.
+4. `tables` adds your own keys from `config.yaml`.
 
-So write a key in `bind` the way it is after the moves. A new key in the Git menu is
+So write a key in `tables` the way it is after the moves. A new key in the Git menu is
 `Leader G x` here, and not `Space g x`. (`Leader` and `Window` stand for the two
-keys from step 2, also in `bind`.)
+keys from step 2, also in `tables`.)
 
 ### Runyte modes
 
@@ -340,8 +345,8 @@ you type in text and in directory listings, but not in a terminal.
 <a id="the-presets-modes"></a>
 #### Which keys they inherit
 
-A mode can **inherit** from one other mode, and then it has that mode's keys too.
-These are the modes of the Runyte preset:
+A table can **inherit** from one other table, and then it has that table's keys too.
+These are the tables of the Runyte preset:
 
 ```text
 common
@@ -382,7 +387,7 @@ key in `normal` does not work in a directory listing, or in a commit message.
 | `common` | Every buffer, also while typing |
 
 No buffer uses `common`, `modal`, `typing` or `git-lists` directly. They are
-shared tables: they exist so that other modes can inherit their keys.
+shared tables, not modes: they exist so that modes can inherit their keys.
 
 The pages of a Git merge review inherit `common` and not `modal`. Overlay lists,
 such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in
@@ -407,8 +412,8 @@ mode names as [in the Runyte preset](#runyte-modes).
 
 #### Inheriting and borrowing
 
-The Vim preset adds modes of its own below `modal`. Vim's keys win over
-Runyte's, and the `Space` and `Ctrl-w` menus still work. A `+` means that the mode
+The Vim preset adds tables of its own below `modal`. Vim's keys win over
+Runyte's, and the `Space` and `Ctrl-w` menus still work. A `+` means that the table
 also **borrows** the keys of another one:
 
 ```text
@@ -452,8 +457,8 @@ Two things are different from the Runyte preset:
   once, and Normal, Visual and every operator borrow them. So a motion you add to
   `op-motions` works in all three.
 
-A mode has one parent, set with `inherits`. It can borrow from several modes, with
-`use-bindings`. Runyte looks in the mode itself, then in what it borrows, then in
+A table has one parent, set with `inherits`. It can borrow from several tables, with
+`use-bindings`. Runyte looks in the table itself, then in what it borrows, then in
 the parent. In a text file that makes:
 
 | | In Normal | In Visual |
@@ -467,7 +472,7 @@ the parent. In a text file that makes:
 | 7 | | `modal` |
 | 8 | | `common` |
 
-Borrowing takes only the keys written in that mode itself, and not what it inherits.
+Borrowing takes only the keys written in that table itself, and not what it inherits.
 
 The Git lists show why that matters. Unlike Runyte's Select, Visual doesn't inherit
 Normal, so a key in `git-lists` would not reach it. `git-lists-visual` sits

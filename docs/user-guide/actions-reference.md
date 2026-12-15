@@ -49,7 +49,7 @@ end of this chapter, explains them.
 <a id="clipboard-register-and-macro-actions"></a>
 <!-- action-reference:start -->
 
-Use these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound
+Use these names under `bind` in a table. The Modes column lists the modes an action can be bound in. A key bound
 in a mode also works in the modes that inherit it, such as Select from Normal in
 the Runyte preset. Position is `any` when another
 action may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,
@@ -581,7 +581,7 @@ step of a program, even when you give it `arg`.
 
 ### Scoped actions
 
-Use an action name or null in `keys.bind.<mode>`. Named modes also support
+Use an action name or null in `tables.<mode>.bind`. Named modes also support
 the applicable shared actions above. These additional actions belong to the
 indicated buffer owner; raw UI input remains under `keys.ui`.
 

@@ -1,6 +1,6 @@
 ## Key binding reference
 
-Everything you can write in `keys`, `modes` and `buffer-types`, with the defaults
+Everything you can write in `keys`, `tables` and `buffer-types`, with the defaults
 and the allowed values. The [Specification](key-binding-syntax.md#specification)
 shows how the parts fit together. For the actions themselves, see the [Action
 reference](actions-reference.md#action-reference).
@@ -13,14 +13,13 @@ reference](actions-reference.md#action-reference).
 | `keys.leader` | One key | `Space` | The [leader](key-binding-basics.md#leaders). |
 | `keys.window` | One key that isn't a plain character | `Ctrl-w` | The [window key](key-binding-basics.md#leaders). |
 | `keys.rebind` | Key in the preset: your key | empty | [Moves](key-binding-basics.md#move-a-whole-menu) keys under `Space` and `Ctrl-w`, and a few short keys that repeat them. |
-| `keys.bind` | Mode: key: action | empty | [Your keys](key-binding-basics.md#bind), one table per mode. |
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `keys.pointer` | Action: gestures | see [the list](#mouse-gestures) | [Mouse gestures](#mouse-gestures). |
-| `modes` | Mode: [properties](#mode-properties) | the preset's | Modes of your own, or changes to the preset's. |
+| `tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
 | `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. |
 
-`modes` and `buffer-types` are beside `keys`, at the top of the file.
+`tables` and `buffer-types` are beside `keys`, at the top of the file.
 
 Plugin commands are bound separately, with `plugins[].bindings` in the [plugin
 guide](../plugins.md).
@@ -32,8 +31,8 @@ Almost every buffer type has a mode for each of the four
 last four columns show which one. In a directory listing, for example, Normal is the mode
 `directory` and Select is `directory-select`.
 
-To bind a key, use the name of the mode, as in `keys.bind.directory`. The name of the
-buffer type goes under `buffer-types`.
+To bind a key, use the name of the mode as the name of the table, as in
+`tables.directory.bind`. The name of the buffer type goes under `buffer-types`.
 
 | Buffer type | What it is | Mode in Normal | Mode in Select | Mode in Insert | Mode in Replace |
 | --- | --- | --- | --- | --- | --- |
@@ -75,7 +74,7 @@ the answer, such as `x` or `Backspace`.
 
 #### Where a key works, in full
 
-Under `keys.bind`, the first name says where a key works. The
+Under `tables`, the name of the table says where a key works. The
 [Basics](key-binding-basics.md#where-a-key-works) show the names you need most often.
 This is the whole table:
 
@@ -92,11 +91,11 @@ This is the whole table:
 | The overlay lists: the buffer list and other result lists | `list` | `list` |
 
 The tree in [Which keys they inherit](key-binding-syntax.md#which-keys-they-inherit)
-shows how these fit together, and the next table gives the parent of every mode.
+shows how these fit together, and the next table gives the parent of every table.
 
 #### What the modes inherit
 
-| Mode | Runyte preset | Vim preset |
+| Table | Runyte preset | Vim preset |
 | --- | --- | --- |
 | `common` | - | - |
 | `modal`, `typing` | `common` | `common` |
@@ -124,16 +123,16 @@ editing mode can't inherit them.
 
 #### Modes only the Vim preset has
 
-| Mode | When you are in it |
+| Table | When you are in it |
 | --- | --- |
 | `visual-line`, `visual-block` | After `V` and `Ctrl-v` |
 | `delete-pending`, `change-pending`, `yank-pending` | After `d`, `c` and `y` |
 | `indent-pending`, `unindent-pending`, `reindent-pending` | After `>`, `<` and `=` |
 | `case-pending`, `lowercase-pending`, `uppercase-pending` | After `g ~`, `g u` and `g U` |
-| `operator-pending` | Never. The modes after an operator inherit it. |
+| `operator-pending` | Never, so it is not a mode. The modes after an operator inherit it. |
 | `vim-nav`, `vim-visual-base`, `vim-visual-objects` | Never. They sit between `modal` and the modes above. |
 | `git-lists-visual` | Never. It brings the keys of `git-lists` to Visual mode in the Git lists. |
-| `op-motions`, `op-objects` | Never. They hold the motions and the text objects that other modes borrow. |
+| `op-motions`, `op-objects` | Never. They hold the motions and the text objects that other tables borrow. |
 
 ### Reserved keys
 
@@ -150,9 +149,9 @@ the key it had before stays.
 
 ### Mode properties
 
-Each mode has properties that decide how it behaves. The Runyte preset
-declares Normal, Select, Insert and Replace with the same properties you can
-use. `:help modes` shows this table in the editor. `Space h m`
+Each mode has properties that decide how it behaves. You write them in its
+table, beside `bind`. The Runyte preset gives Normal, Select, Insert and
+Replace the same properties you can use. `:help modes` shows this table in the editor. `Space h m`
 (`:describe-mode`) shows the current mode's values and where each comes from,
 and `Space h k` shows which mode supplied a key.
 
@@ -177,7 +176,7 @@ and `Space h k` shows which mode supplied a key.
 A short example:
 
 ```yaml
-modes:
+tables:
   normal:
     motions: move
     display-name: NAV
@@ -197,7 +196,7 @@ the caret. With `extend`, every motion keeps the anchor. A program step's
 `editor.selecting_motions` is a shorthand for this property. It applies to the
 preset's modes that use `select`, including Normal and the Normal of Help and
 Git pages. `true` means `select` and `false` means `move`. It doesn't touch
-terminals, modes you declare, or a mode where you set `motions` yourself.
+terminals, modes you make yourself, or a mode where you set `motions` yourself.
 Children inherit the result unless they set their own. If you set both and
 they disagree, the mode property wins and Runyte tells you once. The default
 shorthand never counts as a disagreement, so an exported keymap reloads
@@ -272,7 +271,7 @@ The Vim preset uses it for `=`. If the lines can't be indented, you still get ba
 Normal, with a caret and no selected rows:
 
 ```yaml
-modes:
+tables:
   reindent-pending:
     after-each:
       - {action: reindent, continue-on-failure: true}
@@ -379,7 +378,7 @@ names the buffer type, the mode, the key and the step.
 | What is wrong | What Runyte leaves out |
 | --- | --- |
 | A key | That key |
-| Something under `modes` or `buffer-types` | That mode or buffer type, or both sections if it has to. Your keys that are still valid stay. |
+| A property in `tables`, or something under `buffer-types` | The properties of that table, or that buffer type, or all your properties and buffer types if it has to. Your keys that are still valid stay. |
 
 Three things are easy to miss:
 
@@ -442,8 +441,8 @@ both:
 <a id="lists-and-merge-reviews"></a>
 ### Overlay lists and merge reviews
 
-The keys of the overlay lists, such as the buffer list, are in `keys.bind.list`. The
-session manager has `keys.bind.session-manager`, which inherits `list`. These are not
+The keys of the overlay lists, such as the buffer list, are in the table `list`. The
+session manager has the table `session-manager`, which inherits `list`. These are not
 modes you can be in, and a list has actions of its own:
 
 | Actions | What they do |
@@ -464,9 +463,9 @@ before something is closed is under [`keys.ui.list-close`](#the-owners).
 A key in a list can run a program too:
 
 ```yaml
-keys:
-  bind:
-    list:
+tables:
+  list:
+    bind:
       F6: { action: list-next, count: 5 }
       F7: { steps: [list-accept, view-align-center], description: Open and center }
       Esc: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
@@ -644,8 +643,8 @@ accept key both arms and confirms it, and moving disarms it.
 
 The plugin action list has one action, `cancel`, which returns to the plugin
 manager with its filter and selection. It defaults to `Esc`, `Ctrl-c` and the
-leader while the filter is empty. Other keys go to `keys.bind.list`. If you
-remove this `cancel`, `Esc` runs `list-close` from `keys.bind.list` instead.
+leader while the filter is empty. Other keys go to the table `list`. If you
+remove this `cancel`, `Esc` runs `list-close` from `list` instead.
 
 A menu's letter choices can't be remapped. A leader that matches a menu choice
 or navigation key still cancels.
@@ -749,7 +748,7 @@ keys:
 #### Session navigation
 
 `session-directory` and `session-inventory` work separately from
-`keys.bind.list`. In the directory list, `enter-directory` (`Tab`) browses
+the table `list`. In the directory list, `enter-directory` (`Tab`) browses
 into a directory, while `Enter` opens it as a workspace. In the inventory, `Tab`
 moves to the next session. Cancel in the inventory returns to the session list with its
 selection kept. Cancel in the directory list returns to the editor.
@@ -777,7 +776,7 @@ repeated key can't submit a form.
 | `character-input.cancel` | `Esc` cancels the wait for a character, such as after `f` or `m r`. Character keys can't be assigned to it. |
 | `grammar-prefix` `cancel` and `back` | While a key sequence is pending in Normal or Select, `Esc` cancels it and drops the count, and `Backspace` steps back and keeps the count. |
 | `key-hints` `next` and `previous` | Scroll the key hints. Defaults to `Ctrl-n`/`Ctrl-p` and `Down`/`Up`. A key can't both scroll hints and control a key sequence. If they clash, both owners go back to their defaults. |
-| `context-launcher.open-actions` | `Tab` opens the action menu in Normal and Select. Remapping it frees `Tab` for `keys.bind`. If there are no actions and a language server is ready, the key goes on to your keymap, so bind what you want there to the same key. |
+| `context-launcher.open-actions` | `Tab` opens the action menu in Normal and Select. Remapping it frees `Tab` for your tables. If there are no actions and a language server is ready, the key goes on to your keymap, so bind what you want there to the same key. |
 | `merge-acknowledgment` | Edits the acknowledgment text in a merge review. |
 | `merge-prefix.reset-and-continue` | `Esc` clears an unfinished review key sequence, then runs `Esc` as usual. Remove it to use `Esc` inside review key sequences. |
 
@@ -796,8 +795,8 @@ keys:
       paste-text: [Alt-v]
 ```
 
-Document previews in the desktop window use some of your `keys.bind.media`
-keys: moving and scrolling, pages and half pages, start and end, zoom, reset
+Document previews in the desktop window use some of your keys in the table
+`media`: moving and scrolling, pages and half pages, start and end, zoom, reset
 zoom, copy, and back to the source. Only a single action runs in the preview,
 or the program `Esc` runs by default in `media` or `pdf-pages`. Other keys go
 to the source buffer.
@@ -812,7 +811,7 @@ to the source buffer.
 | `forward-pane` | `Ctrl` with an arrow, and the fast pane keys |
 
 Replacing `back` or `copy` also drops the keys they take over from `media`,
-except ones you bound in `keys.bind.media` yourself. If a source command
+except ones you bound in `media` yourself. If a source command
 starts with a key the preview uses, that key returns to the source, so the
 whole command reaches the editor.
 
@@ -957,7 +956,7 @@ gestures in effect, and removed ones as `unbound`.
 
 | Limit | Value |
 | --- | --- |
-| Assignments in `keys.bind`, across all files | 65,536 |
+| Keys in `tables`, across all files | 65,536 |
 | Keys per sequence | 8 |
 | Steps in a program | 16, and at least one action |
 | Argument length | 4,096 bytes. `insert-text` allows LF, CR and tab, and other arguments allow no control characters. |
@@ -965,16 +964,16 @@ gestures in effect, and removed ones as `unbound`.
 | A typed or written count | 999,999 |
 | A counted binding with several actions, replayed by a macro | 128 times. A larger count stops the replay before it does anything. |
 | A paste with a count | 64 MiB for all selections together, 1 MiB into a terminal |
-| Modes | 256. Each can borrow from 64 others. |
+| Tables | 256. Each can borrow from 64 others. |
 | Inheritance | 64 levels |
-| Mode name | 1-64 letters, digits, hyphens or underscores |
+| Table name | 1-64 letters, digits, hyphens or underscores |
 
-Problems in `keys` never stop Runyte from starting. Malformed sections,
+Problems in `keys` and `tables` never stop Runyte from starting. Malformed sections,
 unknown fields, bad key spellings, defaults that don't exist, overlong
 sequences and conflicts are reported in a `Key bindings` notification. The
 problem section or rule is dropped and the built-in behavior stays. One bad
 rule doesn't cancel the good ones, and conflicting rules are rejected whatever
-their order. YAML syntax errors, and invalid settings outside `keys`, still
+their order. YAML syntax errors, and invalid settings outside `keys` and `tables`, still
 stop startup.
 
 An empty list is rejected. Use `null` to remove a binding. Mode changes are
@@ -1010,7 +1009,7 @@ would write them yourself:
 names every buffer type and every list. The Finder, prompts and menus have their
 keys under [`keys.ui`](#prompts-menus-and-other-controls) instead.
 
-To find a key you use in text, look in these tables under `keys.bind`:
+To find a key you use in text, look in these tables:
 
 | Table | Keys for |
 | --- | --- |
@@ -1031,7 +1030,7 @@ your own setup to a file.
 
 This is the file behind `keys.preset: vim`:
 [`src/keymap/presets/vim.yaml`](../../src/keymap/presets/vim.yaml). It builds on
-the modes and shared tables of [the Runyte
+the tables of [the Runyte
 preset](#the-runyte-preset-in-full). Use it as a reference. To change a key, write
 only that key in your own configuration, as [in the
 examples](key-binding-advanced.md#complete-examples).

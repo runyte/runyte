@@ -85,16 +85,21 @@ notifications:
 #     Ctrl-w x: Window e
 #     Space e: Space
 #     ",": F12
-#   bind:
-#     normal:
+#
+# Your keys, one table for each mode they work in.
+# tables:
+#   normal:
+#     bind:
 #       X: extend-line-above
 #       Alt-x: select-line-up
 #       F6: [select-all, yank]       # keeps the selection and mode
 #       F7: { action: pipe, arg: sort }
 #       F8: null
-#     select:
+#   select:
+#     bind:
 #       X: extend-line-above
-#     insert:
+#   insert:
+#     bind:
 #       Ctrl-s: save
 # Action names, modes and sequence restrictions: :help key-actions
 

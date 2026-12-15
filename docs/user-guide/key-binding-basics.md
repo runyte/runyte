@@ -3,7 +3,8 @@
 Most people need only what is in this chapter: choose a preset, change or move a few
 keys, and write a macro.
 
-All of it goes under `keys` in your `config.yaml`. The [Configuration
+All of it goes in your `config.yaml`: your keys under `tables`, and the preset
+and the other settings for all keys under `keys`. The [Configuration
 chapter](configuration.md#where-the-configuration-lives) says where that file is. After a
 change, run `:config-reload`.
 
@@ -37,7 +38,7 @@ You can also switch presets in the settings page, `:settings`.
    as `presets.d/colemak.yaml`.
 3. Write `preset: colemak` under `keys`, and run `:config-reload`.
 
-Your own `bind` still goes on top, so you can change a key without touching the
+Your own keys still go on top, so you can change a key without touching the
 file. To make a preset, see [Presets of your
 own](key-binding-advanced.md#presets-of-your-own).
 
@@ -52,17 +53,19 @@ own](key-binding-advanced.md#presets-of-your-own).
 2. Add this and save:
 
    ```yaml
-   keys:
-     bind:
-       normal:
+   tables:
+     normal:
+       bind:
          Ctrl-p: open-file-picker
    ```
 
 3. Run `:config-reload`.
 4. Press `Ctrl-p`. The Finder opens.
 
-`normal` is the **mode** the key works in. `Ctrl-p` is the **key**, and
-`open-file-picker` is the **action** it runs - one thing Runyte can do, with a name.
+`normal` is the **table** the key is in. A table holds keys, and it is a **mode** when
+the editor can be in it, as it is in Normal mode here. `bind` holds the table's keys.
+`Ctrl-p` is the **key**, and `open-file-picker` is the **action** it runs - one thing
+Runyte can do, with a name.
 
 #### Finding the name of an action
 
@@ -82,18 +85,18 @@ Write a list. The actions run in order. This copies the whole buffer to the syst
 clipboard:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6: [select-all, clipboard-yank]
 ```
 
 Add a description and Runyte shows it in help and key hints:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6:
         steps: [select-all, clipboard-yank]
         description: Copy the whole buffer
@@ -105,9 +108,9 @@ Some actions need to know more, such as which file to open. This sorts the selec
 lines with the `sort` program:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       Alt-s: { action: pipe, arg: sort }
 ```
 
@@ -117,9 +120,9 @@ keys:
 Each of these is a single key:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F10: { action: theme, arg: mocha }      # switch to a theme
       F11: { action: open, arg: README.md }   # open a file
       F2: { action: help, arg: key-actions }  # show the list of actions
@@ -138,18 +141,18 @@ does neither, so `F7` keeps the selection.
 To remove a key, give it `null`. `J` joins lines, and now it does nothing:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       J: null
 ```
 
 To move it, also bind its action to the new key:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       J: null
       Alt-j: join-lines
 ```
@@ -158,8 +161,8 @@ To move a whole menu at once, see [Rebind](#rebind).
 
 #### Where a key works
 
-Under `bind`, the first name says where the key works. So far that was `normal`.
-These are the ones you need most often:
+Under `tables`, the name of the table says where the key works. So far that was
+`normal`. These are the ones you need most often:
 
 | Where the key should work | With Runyte's keys | With Vim's keys |
 | --- | --- | --- |
@@ -176,16 +179,17 @@ terminals, the Git lists and the buffer list.
 `insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
 inherit `typing`, so a key you bind there works in both. In a terminal, most other
 keys go to the program. `typing` is a **shared table**: no buffer uses it directly,
-and other modes inherit its keys. `modal` and `git-lists` are shared tables too.
+so it is not a mode, and modes inherit its keys. `modal` and `git-lists` are shared tables too.
 
 This opens the Navigator with `F9` from anywhere, terminals included:
 
 ```yaml
-keys:
-  bind:
-    modal:
+tables:
+  modal:
+    bind:
       F9: open-navigator
-    typing:
+  typing:
+    bind:
       F9: open-navigator
 ```
 
@@ -204,12 +208,13 @@ work in all of them. This adds `Alt-j` and `Alt-k` for moving, and gives `Alt-j`
 another use in the log:
 
 ```yaml
-keys:
-  bind:
-    git-lists:
+tables:
+  git-lists:
+    bind:
       Alt-j: move-down
       Alt-k: move-up
-    git-log:
+  git-log:
+    bind:
       Alt-j: git-log-next-page # only in the log
 ```
 
@@ -221,7 +226,7 @@ The Git lists don't use the keys of `list`. That table is for the **overlay list
 such as the buffer list and the lists of symbols and diagnostics, which open in an
 overlay above the pane. An overlay list has no Normal or Select mode, and the letters
 you type there filter it. A Git list is a buffer like a file, so it takes its keys from
-modes, and `git-lists` is one of them. The Finder has keys of its own, under
+tables, and `git-lists` is one of them. The Finder has keys of its own, under
 [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls).
 
 A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
@@ -249,9 +254,9 @@ You make a menu by binding its keys. Here `F5` becomes a prefix, with two keys i
 its menu:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F5 a: select-all
       F5 b: open-buffer-picker
 ```
@@ -268,9 +273,9 @@ That can be what you want. `Ctrl-w` is the prefix of the window menu, also while
 type. In a shell, `Ctrl-w` deletes a word, and this makes it do the same in Insert mode:
 
 ```yaml
-keys:
-  bind:
-    insert:
+tables:
+  insert:
+    bind:
       Ctrl-w: delete-word-backward
 ```
 
@@ -282,9 +287,9 @@ keys:
 You can't keep some of the menu's keys:
 
 ```yaml
-keys:
-  bind:
-    insert:
+tables:
+  insert:
+    bind:
       Ctrl-w: delete-word-backward
       Ctrl-w l: pane-focus-right   # error, Ctrl-w already runs an action
 ```
@@ -297,7 +302,7 @@ this `Ctrl-w` already, as Vim does.
 
 #### When something is wrong
 
-A mistake in `keys` never stops Runyte from starting. It tells you what is wrong in
+A mistake in `keys` or `tables` never stops Runyte from starting. It tells you what is wrong in
 a `Key bindings` notification and keeps the key it had before. If a key does
 something you didn't expect, `:describe-key` shows what it runs and which file and
 line that came from.
@@ -357,7 +362,7 @@ keys:
     Space m: Leader g
 ```
 
-Your `bind` keys are added afterwards, so write them with the new keys.
+Your keys in `tables` are added afterwards, so write them with the new keys.
 
 `Leader` on the right side means your leader key, which is `Space` unless you change
 it. On the left side, always write the key as it is in the preset. The Git menu is
@@ -441,18 +446,18 @@ you press `Esc`.
 - You can't move it with [`rebind`](#move-a-whole-menu), which works for the `Space` and
   `Ctrl-w` menus.
 
-You can make a menu that stays active on any key, with a mode of your own:
+You can make a menu that stays active on any key, with a mode of your own.
+`scrolling` is a new table, and `F5` enters it, so it is a mode:
 
 ```yaml
-modes:
+tables:
+  normal:
+    bind:
+      F5: { action: mode-enter, arg: scrolling }
   scrolling:
     display-name: SCROLL
     leave-on-failure: true # a key that isn't bound here takes you back
-keys:
-  bind:
-    normal:
-      F5: { action: mode-enter, arg: scrolling }
-    scrolling:
+    bind:
       j: view-scroll-down
       k: view-scroll-up
 ```
@@ -475,13 +480,13 @@ moment, so it changes when you change those keys.
 `F7` here does the same as typing `x` and then `d`:
 
 ```yaml
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F7: { macro-keys: "xd" }
 ```
 
-You can also give a macro a name under `macros`, and then bind the name with
+You can also give a macro a name under `keys.macros`, and then bind the name with
 `{ macro: name }`. A named macro can be on several keys, and it shows up in the list
 of macros, `Space m l`:
 
@@ -492,8 +497,9 @@ keys:
       keys: "ihello<Esc>"
       description: Insert a greeting
     next-word: "w"
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6: { macro: greeting }
       F8: { macro: next-word }
 ```

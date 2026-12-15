@@ -1,8 +1,9 @@
 ## Custom key bindings
 
 You can change almost any key in Runyte: move it, remove it, or make it do something
-else. Your keys live in the `keys` section of the [configuration
-file](configuration.md#where-the-configuration-lives). You write it by hand. The
+else. Your keys live in the `tables` section of the [configuration
+file](configuration.md#where-the-configuration-lives), and what applies to all of
+them, such as the preset, in the `keys` section. You write both by hand. The
 settings page can only choose the preset.
 
 #### bind, rebind or a macro?
@@ -19,15 +20,17 @@ Here is one of each:
 
 ```yaml
 keys:
-  bind:
-    normal:
-      Alt-j: join-lines            # bind: this key runs this action
-      F7: { macro-keys: "xd" }     # a macro: the same as typing x and then d
   rebind:
     Space g: Leader G              # rebind: the Git menu moves to Space G
+tables:
+  normal:
+    bind:
+      Alt-j: join-lines            # bind: this key runs this action
+      F7: { macro-keys: "xd" }     # a macro: the same as typing x and then d
 ```
 
-A macro also goes under `bind`, because you still say which key starts it.
+`bind` is in a **table**, here `normal`, which says where the key works. A macro
+also goes under `bind`, because you still say which key starts it.
 
 If both would work, choose an action instead of a macro. An action does the same
 thing whatever your keys are, and a macro changes when you change the keys it
@@ -42,6 +45,8 @@ presses.
 | [Action reference](actions-reference.md) | Every action you can bind |
 
 Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
+Does yours still have `modes` or `keys.bind`? See [Migrating to
+0.6](migrating-to-0.6.md#modes-and-keysbind-are-now-tables).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Basics](key-binding-basics.md)

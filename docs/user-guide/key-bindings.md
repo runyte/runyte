@@ -10,7 +10,7 @@ at once. A search selects every match, and the next edit changes all of them.
 Most of editing is choosing the right selection. The edit itself is usually
 one key.
 
-The keys shown here are Runyte's defaults. You can change them in the `keys`
+The keys shown here are Runyte's defaults. You can change them in the `tables`
 section of the configuration, see
 [Custom key bindings](custom-key-bindings.md#custom-key-bindings). Help, key
 hints, and messages always show the keys you actually have. Upgrading an older
