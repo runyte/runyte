@@ -2003,10 +2003,10 @@ fn directory_tree_configuration_uses_tree_search_identities() {
         ("directory-tree-search-next", true),
         ("directory-tree-search-previous", true),
     ] {
-        let mut config = Config::default();
-        config
-            .merge_keys_source(&format!("bind:\n  directory-tree:\n    F6: {name}\n"))
-            .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "tables:\n  directory-tree:\n    bind:\n      F6: {name}\n"
+        ))
+        .unwrap();
         let result = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),
@@ -2083,7 +2083,7 @@ fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
     let (mut app, root) = isolated("supplied-tree-search");
     fs::write(root.join("alpha.txt"), "unchanged").unwrap();
     fs::write(root.join("beta.txt"), "unchanged").unwrap();
-    app.config.merge_keys_source("bind: {directory-tree: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap();
+    app.config.tables = Some(serde_yaml::from_str("directory-tree: {bind: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),
@@ -2116,7 +2116,7 @@ fn a_typed_tree_search_runs_the_steps_after_it() {
     for name in ["alpha.txt", "beta.txt"] {
         fs::write(root.join(name), "unchanged").unwrap();
     }
-    app.config.merge_keys_source("bind: {directory-tree: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap();
+    app.config.tables = Some(serde_yaml::from_str("directory-tree: {bind: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),

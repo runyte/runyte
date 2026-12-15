@@ -54,8 +54,8 @@ fn invalid_step_options_roll_back_only_the_bad_binding() {
 
 #[test]
 fn discovery_and_copy_preserve_all_step_options() {
-    let section = serde_yaml::from_str("bind: {normal: {F6: [{action: move-right, count: 3, extend: true}, {action: yank, register: λ}, {action: paste-after, count: none, register: none}, {action: move-left, count: inherit, extend: false}, {action: yank, register: inherit}]}}").unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let section: Config = serde_yaml::from_str("tables: {normal: {bind: {F6: [{action: move-right, count: 3, extend: true}, {action: yank, register: λ}, {action: paste-after, count: none, register: none}, {action: move-left, count: inherit, extend: false}, {action: yank, register: inherit}]}}}").unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let key = KeySequence::parse("F6").unwrap();
     let Lookup::Exact(binding) = compiled.keymap.lookup(Mode::Normal, &key) else {
@@ -143,8 +143,8 @@ fn tree_motion_options_are_rejected_in_the_reachable_view() {
 
 #[test]
 fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
-    let section = serde_yaml::from_str("bind: {normal: {F6: [{if: {buffer-type: text}, then: [{if: selection-has-text, then: [yank], else: []}], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: selection-linewise, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]}}").unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let section: Config = serde_yaml::from_str("tables: {normal: {bind: {F6: [{if: {buffer-type: text}, then: [{if: selection-has-text, then: [yank], else: []}], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: selection-linewise, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]}}}").unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let key = KeySequence::parse("F6").unwrap();
     let Lookup::Exact(binding) = compiled.keymap.lookup(Mode::Normal, &key) else {

@@ -533,7 +533,7 @@ impl App {
                     }
                     text.push('\n');
                     text.push_str(&discovery::binding_steps(binding, capture.scope));
-                    match discovery::binding_yaml(
+                    match discovery::binding_yaml_from(
                         binding,
                         capture.mode,
                         keys.as_ref(),

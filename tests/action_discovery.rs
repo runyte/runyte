@@ -52,28 +52,28 @@ fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
 fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
     for (source, scope, key) in [
         (
-            "bind: {normal: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}",
+            "tables: {normal: {bind: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind: {normal: {F6: [select-all, yank]}}",
+            "tables: {normal: {bind: {F6: [select-all, yank]}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind: {normal: {F6: {action: help, arg: key-actions}}}",
+            "tables: {normal: {bind: {F6: {action: help, arg: key-actions}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind:\n  directory:\n    F6: directory-open-parent\n",
+            "tables:\n  directory:\n    bind:\n      F6: directory-open-parent\n",
             BindingScope::Directory,
             "F6",
         ),
     ] {
-        let section = serde_yaml::from_str(source).unwrap();
-        let compiled = configured::compile(&section, default_keymap());
+        let section: Config = serde_yaml::from_str(source).unwrap();
+        let compiled = configured::compile_configuration(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let sequence = KeySequence::parse(key).unwrap();
         let Lookup::Exact(binding) = compiled.keymap.lookup_in(Mode::Normal, scope, &sequence)
@@ -321,10 +321,11 @@ fn discovery_explains_effect_and_argument_continuation() {
 
 #[test]
 fn literal_controls_stay_visible_in_discovery_and_round_trip_in_copy() {
-    let section =
-        serde_yaml::from_str(r#"bind: {normal: {F6: {action: insert-text, arg: "λ\n\t"}}}"#)
-            .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let section: Config = serde_yaml::from_str(
+        r#"tables: {normal: {bind: {F6: {action: insert-text, arg: "λ\n\t"}}}}"#,
+    )
+    .unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let Lookup::Exact(binding) = compiled
         .keymap

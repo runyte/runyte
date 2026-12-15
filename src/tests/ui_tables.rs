@@ -1350,9 +1350,12 @@ fn shifted_preview_fallbacks_follow_the_entries_that_ignore_modifiers() {
 
 #[test]
 fn control_tables_survive_a_preset_less_keymap() {
-    let source =
-        serde_yaml::from_str("preset: null\nbind: {normal: {':': open-command-palette}}").unwrap();
-    let result = crate::keymap::configured::compile(&source, crate::keymap::default_keymap());
+    let source = serde_yaml::from_str(
+        "keys: {preset: null}\ntables: {normal: {bind: {':': open-command-palette}}}",
+    )
+    .unwrap();
+    let result =
+        crate::keymap::configured::compile_configuration(&source, crate::keymap::default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let ui = result.keymap.ui();
     let defaults = Bindings::with_leader(result.keymap.leader());

@@ -334,9 +334,25 @@ fn argument_text(value: &super::InvocationParameters) -> String {
 /// Copy only forms the current compiler can represent. The original accepted
 /// value preserves configured argument strings, step order and authored prose.
 /// The copy is a configuration with the key in its table under `tables`.
-/// `config` is the keys section the binding came from, with the keys of each
-/// table under `bind`, as the compiler reads them.
+/// `config` is the configuration the binding came from.
 pub fn binding_yaml(
+    binding: &Binding,
+    mode: Mode,
+    config: Option<&crate::config::Config>,
+    map: &Keymap,
+) -> Result<String, String> {
+    let config = config.map(|config| crate::keymap::table_section::normalised(config).0);
+    binding_yaml_from(
+        binding,
+        mode,
+        config.as_ref().and_then(|config| config.keys.as_ref()),
+        map,
+    )
+}
+
+/// [`binding_yaml`] with the keys section the binding came from, in the
+/// compiler's shape: the keys of each table under `bind`.
+pub(crate) fn binding_yaml_from(
     binding: &Binding,
     mode: Mode,
     config: Option<&Value>,

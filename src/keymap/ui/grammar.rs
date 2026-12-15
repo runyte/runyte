@@ -56,6 +56,17 @@ mod tests {
         compiled.keymap
     }
 
+    /// [`compile`] for a whole configuration document.
+    fn compile_document(source: &str) -> std::sync::Arc<Keymap> {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(source).unwrap(),
+            crate::keymap::default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        crate::keymap::validate::assert_valid(&compiled.keymap);
+        compiled.keymap
+    }
+
     #[test]
     fn prefix_and_hint_defaults_preserve_modifier_masks() {
         let bindings = Bindings::default();
@@ -138,8 +149,8 @@ mod tests {
 
     #[test]
     fn released_controls_can_be_continuations_and_plugin_bindings() {
-        let keymap = compile(
-            "ui: {grammar-prefix: {cancel: [F8], back: []}, key-hints: {next: [], previous: []}}\nbind: {normal: {'F9 Esc': move-left, 'F9 Backspace': move-right, 'F9 Ctrl-n': move-up, 'F9 Ctrl-p': move-down, 'F9 Down': move-down}}",
+        let keymap = compile_document(
+            "keys: {ui: {grammar-prefix: {cancel: [F8], back: []}, key-hints: {next: [], previous: []}}}\ntables: {normal: {bind: {'F9 Esc': move-left, 'F9 Backspace': move-right, 'F9 Ctrl-n': move-up, 'F9 Ctrl-p': move-down, 'F9 Down': move-down}}}",
         );
         for suffix in ["Esc", "Backspace", "Ctrl-n", "Ctrl-p", "Down"] {
             let sequence = KeySequence::parse(&format!("F9 {suffix}")).unwrap();
@@ -186,9 +197,11 @@ mod tests {
             EditorCommand::MoveLeft,
         )])
         .unwrap();
-        let source = "ui: {grammar-prefix: {cancel: [x]}, hover: {accept: [F8]}}\nbind: {normal: {'F10 Esc': move-right}}";
-        let compiled =
-            crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &base);
+        let source = "keys: {ui: {grammar-prefix: {cancel: [x]}, hover: {accept: [F8]}}}\ntables: {normal: {bind: {'F10 Esc': move-right}}}";
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(source).unwrap(),
+            &base,
+        );
         assert_eq!(compiled.errors.len(), 2, "{:?}", compiled.errors);
         assert_eq!(
             compiled
@@ -209,9 +222,11 @@ mod tests {
         ));
         crate::keymap::validate::assert_valid(&compiled.keymap);
 
-        let source = "ui: {grammar-prefix: {cancel: [x]}}\nbind: {normal: {'F9 x': null, 'F10 Esc': move-right}}";
-        let compiled =
-            crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &base);
+        let source = "keys: {ui: {grammar-prefix: {cancel: [x]}}}\ntables: {normal: {bind: {'F9 x': null, 'F10 Esc': move-right}}}";
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(source).unwrap(),
+            &base,
+        );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         crate::keymap::validate::assert_valid(&compiled.keymap);
         assert_eq!(
@@ -280,8 +295,8 @@ mod tests {
             &base,
         );
         assert_eq!(compiled.errors.len(), 1);
-        compile(
-            "ui:\n  key-hints:\n    next:\n    - F8\nbind:\n  git-merge-review:\n    F9 F8: git-review-next\n",
+        compile_document(
+            "keys:\n  ui:\n    key-hints:\n      next:\n      - F8\ntables:\n  git-merge-review:\n    bind:\n      F9 F8: git-review-next\n",
         );
     }
     #[test]
@@ -292,9 +307,11 @@ mod tests {
             KeySequence::parse("F9 x").unwrap(),
             EditorCommand::MoveLeft,
         )]);
-        let source = "ui:\n  grammar-prefix:\n    cancel:\n    - x\nbind:\n  media:\n    F9 x: null\n    F10 Esc: move-right\n";
-        let compiled =
-            crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &base);
+        let source = "keys:\n  ui:\n    grammar-prefix:\n      cancel:\n      - x\ntables:\n  media:\n    bind:\n      F9 x: null\n      F10 Esc: move-right\n";
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(source).unwrap(),
+            &base,
+        );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         crate::keymap::validate::assert_valid(&compiled.keymap);
         assert_eq!(
@@ -317,8 +334,8 @@ mod tests {
 
     #[test]
     fn factory_hint_arrows_yield_but_authored_aliases_require_reachable_bindings() {
-        let source = "bind: {normal: {'F9 Down': move-down}}";
-        let keymap = compile(source);
+        let source = "tables: {normal: {bind: {'F9 Down': move-down}}}";
+        let keymap = compile_document(source);
         let mut hints = KeyHintState::default();
         hints.observe_in(
             KeyStroke::plain(KeyCode::Function(9)),
@@ -335,8 +352,8 @@ mod tests {
             ),
             HintEventResult::Forward
         );
-        let source = "ui: {key-hints: {next: [Down]}}\nbind: {normal: {'F9 Down': move-down}}";
-        let compiled = crate::keymap::configured::compile(
+        let source = "keys: {ui: {key-hints: {next: [Down]}}}\ntables: {normal: {bind: {'F9 Down': move-down}}}";
+        let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(source).unwrap(),
             crate::keymap::default_keymap(),
         );

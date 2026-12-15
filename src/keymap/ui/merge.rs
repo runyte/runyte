@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn scope_validation_uses_effective_ui_ownership_and_owner_rollback() {
         let base = crate::keymap::default_keymap();
-        let invalid = crate::keymap::configured::compile(&serde_yaml::from_str("ui:\n  merge-acknowledgment:\n    move-left:\n    - a\nbind:\n  git-merge-input:\n    Left: git-review-next\n").unwrap(), base);
+        let invalid = crate::keymap::configured::compile_configuration(&serde_yaml::from_str("keys:\n  ui:\n    merge-acknowledgment:\n      move-left:\n      - a\ntables:\n  git-merge-input:\n    bind:\n      Left: git-review-next\n").unwrap(), base);
         assert_eq!(invalid.errors.len(), 2, "{:?}", invalid.errors);
         assert_eq!(
             invalid
@@ -136,7 +136,7 @@ mod tests {
                 .lookup_unconditional(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
             Some(Action::MoveLeft)
         );
-        let valid = crate::keymap::configured::compile(&serde_yaml::from_str("ui:\n  merge-acknowledgment:\n    move-left: []\n  merge-prefix:\n    reset-and-continue: []\nbind:\n  git-merge-input:\n    Left: git-review-next\n    F6 Esc: git-review-cancel\n").unwrap(), base);
+        let valid = crate::keymap::configured::compile_configuration(&serde_yaml::from_str("keys:\n  ui:\n    merge-acknowledgment:\n      move-left: []\n    merge-prefix:\n      reset-and-continue: []\ntables:\n  git-merge-input:\n    bind:\n      Left: git-review-next\n      F6 Esc: git-review-cancel\n").unwrap(), base);
         assert!(valid.errors.is_empty(), "{:?}", valid.errors);
         assert_eq!(
             valid
@@ -145,7 +145,7 @@ mod tests {
                 .lookup_unconditional(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
             None
         );
-        let invalid_suffix = crate::keymap::configured::compile(&serde_yaml::from_str("ui:\n  merge-prefix:\n    reset-and-continue:\n    - F8\nbind:\n  git-merge-review:\n    F6 F8: git-review-cancel\n").unwrap(), base);
+        let invalid_suffix = crate::keymap::configured::compile_configuration(&serde_yaml::from_str("keys:\n  ui:\n    merge-prefix:\n      reset-and-continue:\n      - F8\ntables:\n  git-merge-review:\n    bind:\n      F6 F8: git-review-cancel\n").unwrap(), base);
         assert_eq!(invalid_suffix.errors.len(), 1);
     }
     #[test]
