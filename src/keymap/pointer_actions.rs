@@ -190,7 +190,7 @@ pub enum Trigger {
     Wheel,
 }
 impl Trigger {
-    const ALL: [Self; 14] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::LeftClick,
         Self::MiddleClick,
         Self::RightClick,
@@ -206,7 +206,7 @@ impl Trigger {
         Self::WheelRight,
         Self::Wheel,
     ];
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         [
             "LeftClick",
             "MiddleClick",

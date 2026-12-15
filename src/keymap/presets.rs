@@ -1449,3 +1449,6 @@ pub fn initialization_timings_ns() -> [u64; 3] {
 #[cfg(test)]
 #[path = "../../tests/preset_support/mod.rs"]
 mod parity;
+
+#[cfg(test)]
+mod reference_dump;

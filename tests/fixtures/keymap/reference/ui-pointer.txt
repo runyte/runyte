@@ -1,0 +1,495 @@
+[ui]
+pane-resize | BackTab | none, Shift | previous
+pane-resize | Down | Shift | extend-down
+pane-resize | Down | none | move-down
+pane-resize | Enter | none | accept
+pane-resize | Esc | none | cancel
+pane-resize | H | none | extend-left
+pane-resize | J | none | extend-down
+pane-resize | K | none | extend-up
+pane-resize | L | none | extend-right
+pane-resize | Left | Shift | extend-left
+pane-resize | Left | none | move-left
+pane-resize | Right | Shift | extend-right
+pane-resize | Right | none | move-right
+pane-resize | Tab | Shift | previous
+pane-resize | Tab | none | next
+pane-resize | Up | Shift | extend-up
+pane-resize | Up | none | move-up
+pane-resize | h | none | move-left
+pane-resize | j | none | move-down
+pane-resize | k | none | move-up
+pane-resize | l | none | move-right
+pane-resize | u | none | back
+pane-move | BackTab | none, Shift | previous
+pane-move | Down | Shift | extend-down
+pane-move | Down | none | move-down
+pane-move | Enter | none | accept
+pane-move | Esc | none | cancel
+pane-move | H | none | extend-left
+pane-move | J | none | extend-down
+pane-move | K | none | extend-up
+pane-move | L | none | extend-right
+pane-move | Left | Shift | extend-left
+pane-move | Left | none | move-left
+pane-move | Right | Shift | extend-right
+pane-move | Right | none | move-right
+pane-move | Tab | Shift | previous
+pane-move | Tab | none | next
+pane-move | Up | Shift | extend-up
+pane-move | Up | none | move-up
+pane-move | h | none | move-left
+pane-move | j | none | move-down
+pane-move | k | none | move-up
+pane-move | l | none | move-right
+pane-move | u | none | back
+pane-merge | Backspace | none | back
+pane-merge | Down | none, Shift | extend-down
+pane-merge | Enter | none | accept
+pane-merge | Esc | none | cancel
+pane-merge | H | none | extend-left
+pane-merge | J | none | extend-down
+pane-merge | K | none | extend-up
+pane-merge | L | none | extend-right
+pane-merge | Left | none, Shift | extend-left
+pane-merge | Right | none, Shift | extend-right
+pane-merge | Up | none, Shift | extend-up
+pane-merge | h | none | extend-left
+pane-merge | j | none | extend-down
+pane-merge | k | none | extend-up
+pane-merge | l | none | extend-right
+pane-merge | u | none | back
+completion | Down | any modifiers | next
+completion | Enter | any modifiers | dismiss-and-continue
+completion | Esc | any modifiers | cancel-or-continue
+completion | Tab | any modifiers | accept
+completion | Up | any modifiers | previous
+completion | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+completion | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+completion | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+context-actions | BackTab | any modifiers | previous
+context-actions | Down | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | next
+context-actions | Enter | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | accept
+context-actions | Esc | any modifiers | cancel
+context-actions | Space | none | cancel (leader active only)
+context-actions | Tab | any modifiers | cancel
+context-actions | Up | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | previous
+context-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+context-actions | j | none, Alt, Super, Alt-Super, Hyper, Alt-Hyper, Super-Hyper, Alt-Super-Hyper, Meta, Alt-Meta, Super-Meta, Alt-Super-Meta, Hyper-Meta, Alt-Hyper-Meta, Super-Hyper-Meta, Alt-Super-Hyper-Meta | next
+context-actions | k | none, Alt, Super, Alt-Super, Hyper, Alt-Hyper, Super-Hyper, Alt-Super-Hyper, Meta, Alt-Meta, Super-Meta, Alt-Super-Meta, Hyper-Meta, Alt-Hyper-Meta, Super-Hyper-Meta, Alt-Super-Hyper-Meta | previous
+path | Esc | any modifiers | cancel
+path | Space | none | cancel (leader active only)
+path | Tab | any modifiers | open-actions
+path | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+path-actions | BackTab | any modifiers | previous
+path-actions | Down | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | next
+path-actions | Enter | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | accept
+path-actions | Esc | any modifiers | cancel
+path-actions | Space | none | cancel (leader active only)
+path-actions | Tab | any modifiers | cancel
+path-actions | Up | none, Shift, Alt, Alt-Shift, Super, Super-Shift, Alt-Super, Alt-Super-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Super-Meta, Super-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta | previous
+path-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+path-actions | j | none, Alt, Super, Alt-Super, Hyper, Alt-Hyper, Super-Hyper, Alt-Super-Hyper, Meta, Alt-Meta, Super-Meta, Alt-Super-Meta, Hyper-Meta, Alt-Hyper-Meta, Super-Hyper-Meta, Alt-Super-Hyper-Meta | next
+path-actions | k | none, Alt, Super, Alt-Super, Hyper, Alt-Hyper, Super-Hyper, Alt-Super-Hyper, Meta, Alt-Meta, Super-Meta, Alt-Super-Meta, Hyper-Meta, Alt-Hyper-Meta, Super-Hyper-Meta, Alt-Super-Hyper-Meta | previous
+program-actions | BackTab | any modifiers | previous
+program-actions | Down | any modifiers | next
+program-actions | Enter | any modifiers | accept
+program-actions | Esc | any modifiers | cancel
+program-actions | Space | none | cancel (leader active only)
+program-actions | Tab | any modifiers | cancel
+program-actions | Up | any modifiers | previous
+program-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+program-actions | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+program-actions | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+plugin-manager-actions | Esc | any modifiers | cancel
+plugin-manager-actions | Space | none | cancel (leader active only)
+plugin-manager-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+buffer-actions | BackTab | any modifiers | previous
+buffer-actions | Down | any modifiers | next
+buffer-actions | Enter | any modifiers | accept
+buffer-actions | Esc | any modifiers | cancel
+buffer-actions | Space | none | cancel (leader active only)
+buffer-actions | Tab | any modifiers | back
+buffer-actions | Up | any modifiers | previous
+buffer-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+buffer-actions | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+buffer-actions | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+terminal-actions | BackTab | any modifiers | previous
+terminal-actions | Down | any modifiers | next
+terminal-actions | Enter | any modifiers | accept
+terminal-actions | Esc | any modifiers | cancel
+terminal-actions | Space | none | cancel (leader active only)
+terminal-actions | Tab | any modifiers | back
+terminal-actions | Up | any modifiers | previous
+terminal-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+terminal-actions | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+terminal-actions | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+session-actions | BackTab | any modifiers | previous
+session-actions | Down | any modifiers | next
+session-actions | Enter | any modifiers | accept
+session-actions | Esc | any modifiers | cancel
+session-actions | Space | none | cancel (leader active only)
+session-actions | Tab | any modifiers | back
+session-actions | Up | any modifiers | previous
+session-actions | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+session-actions | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+session-actions | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+command-prompt | BackTab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+command-prompt | Backspace | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | backspace
+command-prompt | Down | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | next
+command-prompt | End | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | last
+command-prompt | Enter | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | accept
+command-prompt | Esc | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | cancel
+command-prompt | Home | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | first
+command-prompt | Left | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-left
+command-prompt | Right | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-right
+command-prompt | Tab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | complete
+command-prompt | Up | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+command-prompt | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+command-prompt | b | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-left
+command-prompt | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+command-prompt | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+command-prompt | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-forward
+command-prompt | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+command-prompt | f | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-right
+command-prompt | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+command-prompt | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+command-prompt | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+command-prompt | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | save
+command-prompt | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-start
+command-prompt | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+text-prompt | Backspace | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | backspace
+text-prompt | Delete | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | delete
+text-prompt | End | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-end
+text-prompt | Enter | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | accept
+text-prompt | Esc | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | cancel
+text-prompt | Home | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-start
+text-prompt | Left | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-left
+text-prompt | Right | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-right
+text-prompt | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+text-prompt | b | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-left
+text-prompt | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+text-prompt | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+text-prompt | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-forward
+text-prompt | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+text-prompt | f | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-right
+text-prompt | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+text-prompt | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+text-prompt | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+text-prompt | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | save
+text-prompt | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-start
+text-prompt | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+path-prompt | BackTab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+path-prompt | Backspace | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | backspace
+path-prompt | Delete | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | delete
+path-prompt | Down | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | next
+path-prompt | End | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-end
+path-prompt | Enter | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | accept
+path-prompt | Esc | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | cancel
+path-prompt | Home | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-start
+path-prompt | Left | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-left
+path-prompt | Right | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-right
+path-prompt | Tab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | complete
+path-prompt | Up | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+path-prompt | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+path-prompt | b | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-left
+path-prompt | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+path-prompt | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+path-prompt | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-forward
+path-prompt | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+path-prompt | f | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-right
+path-prompt | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+path-prompt | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+path-prompt | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+path-prompt | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | save
+path-prompt | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-start
+path-prompt | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+program-prompt | BackTab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+program-prompt | Backspace | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | backspace
+program-prompt | Delete | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | delete
+program-prompt | Down | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | next
+program-prompt | End | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-end
+program-prompt | Enter | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | accept
+program-prompt | Esc | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | cancel
+program-prompt | Home | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-start
+program-prompt | Left | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-left
+program-prompt | Right | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | move-right
+program-prompt | Tab | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | open-actions
+program-prompt | Up | none, Shift, Super, Super-Shift, Hyper, Shift-Hyper, Super-Hyper, Super-Shift-Hyper, Meta, Shift-Meta, Super-Meta, Super-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Super-Hyper-Meta, Super-Shift-Hyper-Meta | previous
+program-prompt | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+program-prompt | b | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-left
+program-prompt | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+program-prompt | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+program-prompt | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-forward
+program-prompt | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+program-prompt | f | Alt, Alt-Super, Alt-Hyper, Alt-Super-Hyper, Alt-Meta, Alt-Super-Meta, Alt-Hyper-Meta, Alt-Super-Hyper-Meta | word-right
+program-prompt | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+program-prompt | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+program-prompt | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+program-prompt | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | save
+program-prompt | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-start
+program-prompt | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+file-picker | BackTab | any modifiers | previous
+file-picker | Backspace | any modifiers | backspace
+file-picker | Delete | any modifiers | delete
+file-picker | Down | any modifiers | next
+file-picker | End | any modifiers | last
+file-picker | Enter | any modifiers | accept
+file-picker | Esc | any modifiers | cancel
+file-picker | Home | any modifiers | first
+file-picker | Left | any modifiers | move-left
+file-picker | PageDown | any modifiers | page-down
+file-picker | PageUp | any modifiers | page-up
+file-picker | Right | any modifiers | move-right
+file-picker | Space | none | cancel (leader active only)
+file-picker | Tab | any modifiers | next
+file-picker | Up | any modifiers | previous
+file-picker | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+file-picker | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+file-picker | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+file-picker | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-down
+file-picker | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+file-picker | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+file-picker | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+file-picker | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+file-picker | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+file-picker | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+file-picker | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | split-horizontal
+file-picker | t | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | toggle-preview
+file-picker | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-up
+file-picker | v | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | split-vertical
+file-picker | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+finder | BackTab | any modifiers | previous
+finder | Backspace | any modifiers | backspace
+finder | Delete | any modifiers | delete
+finder | Down | any modifiers | next
+finder | End | any modifiers | last
+finder | Enter | any modifiers | accept
+finder | Esc | any modifiers | cancel
+finder | Home | any modifiers | first
+finder | Left | any modifiers | move-left
+finder | PageDown | any modifiers | page-down
+finder | PageUp | any modifiers | page-up
+finder | Right | any modifiers | move-right
+finder | Space | none | cancel (leader active only)
+finder | Tab | none | toggle-mode
+finder | Up | any modifiers | previous
+finder | a | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-start
+finder | b | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-left
+finder | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+finder | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-down
+finder | e | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-end
+finder | f | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | move-right
+finder | h | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-backward
+finder | k | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-to-end
+finder | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+finder | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+finder | s | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | split-horizontal
+finder | t | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | toggle-preview
+finder | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-up
+finder | v | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | split-vertical
+finder | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | delete-word-backward
+session-directory | BackTab | any modifiers | previous
+session-directory | Backspace | any modifiers | backspace
+session-directory | Down | any modifiers | next
+session-directory | End | any modifiers | last
+session-directory | Enter | any modifiers | accept
+session-directory | Esc | any modifiers | cancel
+session-directory | Home | any modifiers | first
+session-directory | PageDown | any modifiers | page-down
+session-directory | PageUp | any modifiers | page-up
+session-directory | Tab | any modifiers | enter-directory
+session-directory | Up | any modifiers | previous
+session-directory | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+session-directory | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-down
+session-directory | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+session-directory | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+session-directory | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-up
+session-inventory | BackTab | any modifiers | previous
+session-inventory | Backspace | any modifiers | backspace
+session-inventory | Down | any modifiers | next
+session-inventory | End | any modifiers | last
+session-inventory | Enter | any modifiers | accept
+session-inventory | Esc | any modifiers | cancel
+session-inventory | Home | any modifiers | first
+session-inventory | PageDown | any modifiers | page-down
+session-inventory | PageUp | any modifiers | page-up
+session-inventory | Up | any modifiers | previous
+session-inventory | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+session-inventory | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-down
+session-inventory | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+session-inventory | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+session-inventory | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-up
+confirmation | Enter | any modifiers | accept
+confirmation | Esc | any modifiers | cancel
+confirmation | Space | none | cancel (leader active only)
+confirmation | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+stash-confirmation | Enter | any modifiers | accept
+stash-confirmation | Esc | any modifiers | cancel
+stash-confirmation | Space | none | cancel (leader active only)
+text-confirmation | Backspace | any modifiers | backspace
+text-confirmation | Delete | any modifiers | delete
+text-confirmation | End | any modifiers | move-end
+text-confirmation | Enter | any modifiers | accept
+text-confirmation | Esc | any modifiers | cancel
+text-confirmation | Home | any modifiers | move-start
+text-confirmation | Left | any modifiers | move-left
+text-confirmation | Right | any modifiers | move-right
+text-confirmation | Space | none | cancel (leader active only)
+text-confirmation | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+filesystem-confirmation | Down | any modifiers | next
+filesystem-confirmation | End | any modifiers | last
+filesystem-confirmation | Enter | any modifiers | accept
+filesystem-confirmation | Esc | any modifiers | cancel
+filesystem-confirmation | Home | any modifiers | first
+filesystem-confirmation | PageDown | any modifiers | page-down
+filesystem-confirmation | PageUp | any modifiers | page-up
+filesystem-confirmation | Space | none | cancel (leader active only)
+filesystem-confirmation | Up | any modifiers | previous
+filesystem-confirmation | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
+filesystem-confirmation | d | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-down
+filesystem-confirmation | n | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | next
+filesystem-confirmation | p | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | previous
+filesystem-confirmation | u | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | page-up
+tree-destination | Backspace | any modifiers | backspace
+tree-destination | Enter | any modifiers | accept
+tree-destination | Esc | any modifiers | cancel
+tree-destination | Space | none | cancel (leader active only)
+tree-delete | Enter | none, Shift, Hyper, Shift-Hyper, Meta, Shift-Meta, Hyper-Meta, Shift-Hyper-Meta | cancel
+tree-delete | Esc | none, Shift, Hyper, Shift-Hyper, Meta, Shift-Meta, Hyper-Meta, Shift-Hyper-Meta | cancel
+tree-delete | Space | none | cancel (leader active only)
+context-review | BackTab | any modifiers | toggle-selection
+context-review | Down | none | next
+context-review | End | none | last
+context-review | Enter | none | accept
+context-review | Esc | none | cancel
+context-review | Home | none | first
+context-review | Tab | none, Shift | toggle-selection
+context-review | Up | none | previous
+list-close | BackTab | any modifiers | previous
+list-close | Down | none | next
+list-close | Enter | none | accept
+list-close | Esc | any modifiers | cancel
+list-close | Space | none | cancel (leader active only)
+list-close | Tab | none | next
+list-close | Up | none | previous
+list-close | c | Ctrl | cancel
+list-close | n | Ctrl | next
+list-close | p | Ctrl | previous
+provider-reload | BackTab | any modifiers | previous
+provider-reload | Down | none | next
+provider-reload | Enter | none | accept
+provider-reload | Esc | any modifiers | cancel
+provider-reload | Space | none | cancel (leader active only)
+provider-reload | Tab | none | next
+provider-reload | Up | none | previous
+provider-reload | c | Ctrl | cancel
+provider-reload | n | Ctrl | next
+provider-reload | p | Ctrl | previous
+provider-overwrite | Enter | none | accept
+provider-overwrite | Esc | any modifiers | cancel
+provider-overwrite | Space | none | cancel (leader active only)
+provider-overwrite | c | Ctrl | cancel
+plugin-confirmation | Enter | none | accept
+plugin-confirmation | Esc | any modifiers | cancel
+plugin-confirmation | c | Ctrl | cancel
+plugin-picker | BackTab | any modifiers | previous
+plugin-picker | Backspace | any modifiers | backspace
+plugin-picker | Down | any modifiers | next
+plugin-picker | Enter | none | accept
+plugin-picker | Esc | any modifiers | cancel
+plugin-picker | Up | any modifiers | previous
+plugin-picker | c | Ctrl | cancel
+plugin-picker | n | Ctrl | next
+plugin-picker | p | Ctrl | previous
+plugin-form | BackTab | any modifiers | previous
+plugin-form | Backspace | any modifiers | backspace
+plugin-form | Delete | any modifiers | delete
+plugin-form | Down | any modifiers | next
+plugin-form | End | any modifiers | move-end
+plugin-form | Enter | none | accept
+plugin-form | Esc | any modifiers | cancel
+plugin-form | Home | any modifiers | move-start
+plugin-form | Left | any modifiers | move-left
+plugin-form | Right | any modifiers | move-right
+plugin-form | Tab | any modifiers | next
+plugin-form | Up | any modifiers | previous
+plugin-form | c | Ctrl | cancel
+plugin-choice | BackTab | any modifiers | previous
+plugin-choice | Down | any modifiers | next
+plugin-choice | Enter | none | accept
+plugin-choice | Esc | any modifiers | cancel
+plugin-choice | Left | none | move-left
+plugin-choice | Right | none | move-right
+plugin-choice | Space | none | toggle-selection
+plugin-choice | Tab | any modifiers | next
+plugin-choice | Up | any modifiers | previous
+plugin-choice | c | Ctrl | cancel
+plugin-path-completion | Down | none | next
+plugin-path-completion | Enter | none | accept-or-continue
+plugin-path-completion | Tab | none | accept
+plugin-path-completion | Up | none | previous
+merge-acknowledgment | Backspace | any modifiers | backspace
+merge-acknowledgment | Delete | any modifiers | delete
+merge-acknowledgment | Left | any modifiers | move-left
+merge-acknowledgment | Right | any modifiers | move-right
+merge-prefix | Esc | any modifiers | reset-and-continue
+macro-replay | Esc | any modifiers | cancel
+macro-replay | c | Ctrl | cancel
+hover | Enter | none | accept
+character-input | Esc | any modifiers | cancel
+context-launcher | Tab | none | open-actions
+native-window | + | Ctrl | font-increase
+native-window | - | Ctrl | font-decrease
+native-window | = | Ctrl | font-increase
+native-window | V | Ctrl | paste-text
+native-preview | : | none, Ctrl, Alt, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Hyper, Ctrl-Hyper, Alt-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Meta, Ctrl-Meta, Alt-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Alt-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | keep-open-and-continue
+native-preview | C | Ctrl, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | copy
+native-preview | Down | Ctrl | forward-pane
+native-preview | Esc | any modifiers | back
+native-preview | Left | Ctrl | forward-pane
+native-preview | Right | Ctrl | forward-pane
+native-preview | Space | none, Ctrl, Alt, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Hyper, Ctrl-Hyper, Alt-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Meta, Ctrl-Meta, Alt-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Alt-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | keep-open-and-continue
+native-preview | Up | Ctrl | forward-pane
+native-preview | c | Ctrl, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | copy
+native-preview | h | Ctrl | forward-pane
+native-preview | j | Ctrl | forward-pane
+native-preview | k | Ctrl | forward-pane
+native-preview | l | Ctrl | forward-pane
+native-preview | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | keep-open-and-continue
+grammar-prefix | Backspace | any modifiers | back
+grammar-prefix | Esc | any modifiers | cancel
+key-hints | Down | none | next
+key-hints | Up | none | previous
+key-hints | n | Ctrl | next
+key-hints | p | Ctrl | previous
+[pointer]
+pane-move | LeftDrag | Alt
+pane-extend | LeftDrag | Alt-Shift
+pane-resize | LeftDrag | any modifiers
+tree-resize | LeftDrag | any modifiers
+select | LeftDrag | none, Ctrl, Alt, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Hyper, Ctrl-Hyper, Alt-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Meta, Ctrl-Meta, Alt-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Alt-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta
+extend | LeftDrag | Shift, Ctrl-Shift, Alt-Shift, Ctrl-Alt-Shift, Super-Shift, Ctrl-Super-Shift, Alt-Super-Shift, Ctrl-Alt-Super-Shift, Shift-Hyper, Ctrl-Shift-Hyper, Alt-Shift-Hyper, Ctrl-Alt-Shift-Hyper, Super-Shift-Hyper, Ctrl-Super-Shift-Hyper, Alt-Super-Shift-Hyper, Ctrl-Alt-Super-Shift-Hyper, Shift-Meta, Ctrl-Shift-Meta, Alt-Shift-Meta, Ctrl-Alt-Shift-Meta, Super-Shift-Meta, Ctrl-Super-Shift-Meta, Alt-Super-Shift-Meta, Ctrl-Alt-Super-Shift-Meta, Shift-Hyper-Meta, Ctrl-Shift-Hyper-Meta, Alt-Shift-Hyper-Meta, Ctrl-Alt-Shift-Hyper-Meta, Super-Shift-Hyper-Meta, Ctrl-Super-Shift-Hyper-Meta, Alt-Super-Shift-Hyper-Meta, Ctrl-Alt-Super-Shift-Hyper-Meta
+open-link | LeftClick | Ctrl
+copy | RightClick | any modifiers
+scroll-up | WheelUp | any modifiers
+scroll-down | WheelDown | any modifiers
+scroll-left | WheelLeft | any modifiers
+scroll-right | WheelRight | any modifiers
+tree-select | LeftClick | any modifiers
+tree-open | LeftDoubleClick | any modifiers
+session-activate | LeftClick | any modifiers
+media-pan | LeftDrag | Alt, Alt-Shift, Ctrl-Alt, Ctrl-Alt-Shift, Alt-Super, Alt-Super-Shift, Ctrl-Alt-Super, Ctrl-Alt-Super-Shift, Alt-Hyper, Alt-Shift-Hyper, Ctrl-Alt-Hyper, Ctrl-Alt-Shift-Hyper, Alt-Super-Hyper, Alt-Super-Shift-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Alt-Super-Shift-Hyper, Alt-Meta, Alt-Shift-Meta, Ctrl-Alt-Meta, Ctrl-Alt-Shift-Meta, Alt-Super-Meta, Alt-Super-Shift-Meta, Ctrl-Alt-Super-Meta, Ctrl-Alt-Super-Shift-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Alt-Shift-Hyper-Meta, Alt-Super-Hyper-Meta, Alt-Super-Shift-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Shift-Hyper-Meta
+media-pan | MiddleDrag | any modifiers
+media-pan | RightDrag | any modifiers
+media-region | LeftDrag | Shift, Ctrl-Shift, Super-Shift, Ctrl-Super-Shift, Shift-Hyper, Ctrl-Shift-Hyper, Super-Shift-Hyper, Ctrl-Super-Shift-Hyper, Shift-Meta, Ctrl-Shift-Meta, Super-Shift-Meta, Ctrl-Super-Shift-Meta, Shift-Hyper-Meta, Ctrl-Shift-Hyper-Meta, Super-Shift-Hyper-Meta, Ctrl-Super-Shift-Hyper-Meta
+media-auto-select | LeftDrag | none, Ctrl, Super, Ctrl-Super, Hyper, Ctrl-Hyper, Super-Hyper, Ctrl-Super-Hyper, Meta, Ctrl-Meta, Super-Meta, Ctrl-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta
+media-toggle-zoom | LeftDoubleClick | none, Ctrl, Super, Ctrl-Super, Hyper, Ctrl-Hyper, Super-Hyper, Ctrl-Super-Hyper, Meta, Ctrl-Meta, Super-Meta, Ctrl-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta
+media-zoom | Wheel | any modifiers except none, Shift, Alt, Alt-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta
+media-horizontal | Wheel | Shift, Alt-Shift, Shift-Hyper, Alt-Shift-Hyper, Shift-Meta, Alt-Shift-Meta, Shift-Hyper-Meta, Alt-Shift-Hyper-Meta
+media-scroll | Wheel | none, Alt, Hyper, Alt-Hyper, Meta, Alt-Meta, Hyper-Meta, Alt-Hyper-Meta
+preview-select | LeftDrag | any modifiers
+preview-horizontal | Wheel | Shift, Alt-Shift, Shift-Hyper, Alt-Shift-Hyper, Shift-Meta, Alt-Shift-Meta, Shift-Hyper-Meta, Alt-Shift-Hyper-Meta
+preview-scroll | Wheel | none, Alt, Hyper, Alt-Hyper, Meta, Alt-Meta, Hyper-Meta, Alt-Hyper-Meta
+preview-zoom | Wheel | any modifiers except none, Shift, Alt, Alt-Shift, Hyper, Shift-Hyper, Alt-Hyper, Alt-Shift-Hyper, Meta, Shift-Meta, Alt-Meta, Alt-Shift-Meta, Hyper-Meta, Shift-Hyper-Meta, Alt-Hyper-Meta, Alt-Shift-Hyper-Meta
+input-overflow-dismiss | LeftClick | any modifiers

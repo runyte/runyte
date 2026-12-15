@@ -74,7 +74,7 @@ pub enum Owner {
 }
 
 impl Owner {
-    const ALL: [Self; 45] = [
+    pub(super) const ALL: [Self; 45] = [
         Self::PaneResize,
         Self::PaneMove,
         Self::PaneMerge,
