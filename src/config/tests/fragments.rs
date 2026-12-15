@@ -524,3 +524,48 @@ fn mode_property_provenance_is_captured_without_a_keys_section() {
     assert_eq!(location.file, root.0.join("config.yaml"));
     assert_eq!(location.line, Some(3));
 }
+
+#[test]
+fn written_configuration_leaves_the_macros_of_macros_d_in_their_files() {
+    let root = Root::new();
+    root.write(
+        "config.yaml",
+        "editor:\n  tab_width: 3\nkeys: {macros: {mine: 'j'}}\n",
+    );
+    root.write("macros.d/greeting.yaml", "keys: 'ihello<Esc>'\n");
+    let config = root.load().unwrap();
+    crate::settings::write_config(&root.config(), &config, true).unwrap();
+    let main = fs::read_to_string(root.config()).unwrap();
+    assert!(!main.contains("greeting"), "{main}");
+    assert!(main.contains("mine"), "{main}");
+    let loaded = root.load().unwrap();
+    assert!(loaded.macro_errors.is_empty(), "{:?}", loaded.macro_errors);
+    // The file stays the one place the macro is defined.
+    root.write("macros.d/greeting.yaml", "keys: 'ibye<Esc>'\n");
+    let loaded = root.load().unwrap();
+    assert!(loaded.macro_errors.is_empty(), "{:?}", loaded.macro_errors);
+
+    // Without a keys section of your own, none is written.
+    let root = Root::new();
+    root.write("config.yaml", "editor:\n  tab_width: 3\n");
+    root.write("macros.d/greeting.yaml", "keys: 'ihello<Esc>'\n");
+    let config = root.load().unwrap();
+    assert!(config.keys.is_some());
+    crate::settings::write_config(&root.config(), &config, true).unwrap();
+    let main = fs::read_to_string(root.config()).unwrap();
+    assert!(!main.contains("\nkeys:"), "{main}");
+    assert!(root.load().unwrap().macro_errors.is_empty());
+}
+
+#[test]
+fn a_malformed_theme_file_being_replaced_does_not_poison_the_preview() {
+    let root = Root::new();
+    let mut config = Config::default();
+    config
+        .themes
+        .insert("mine".into(), ThemeDefinition::default());
+    root.write("themes.d/mine.yaml", "accent: [\n");
+    assert!(root.load().is_err());
+    crate::settings::write_config(&root.config(), &config, true).unwrap();
+    assert!(root.load().unwrap().themes.contains_key("mine"));
+}

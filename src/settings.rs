@@ -2712,6 +2712,20 @@ mod tests {
     }
 
     #[test]
+    fn the_key_preset_is_saved_when_the_configuration_file_is_missing() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+
+        let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keys:\n  preset: vim\n");
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+    }
+
+    #[test]
     fn the_key_preset_is_saved_under_keys_and_read_back() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");

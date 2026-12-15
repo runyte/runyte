@@ -323,6 +323,7 @@ impl Config {
     /// with another on a case-insensitive filesystem, stays inline.
     pub fn to_files(&self, file_name: &Path) -> Result<Vec<(PathBuf, String)>> {
         let mut main = self.clone();
+        main.keys = self.keys_without_macro_files();
         let mut taken = HashSet::new();
         let mut themes = Vec::new();
         for (name, theme) in custom_themes(&self.themes) {
@@ -340,6 +341,32 @@ impl Config {
             files.push((PathBuf::from(preset.path()), preset.source.clone()));
         }
         Ok(files)
+    }
+}
+
+impl Config {
+    /// `keys` without the macros `macros.d` defines, which stay in their files
+    /// rather than being copied into the configuration file. A section left
+    /// empty is left out.
+    fn keys_without_macro_files(&self) -> Option<Value> {
+        let mut keys = self.keys.clone()?;
+        let Some(members) = keys.as_mapping_mut() else {
+            return Some(keys);
+        };
+        if let Some(Value::Mapping(macros)) = members.get_mut("macros") {
+            macros.retain(|name, _| {
+                !name.as_str().is_some_and(|name| {
+                    self.key_sources
+                        .location(&["macros".into(), name.into()])
+                        .and_then(|location| location.file.parent())
+                        .is_some_and(|directory| directory.ends_with(MACROS_DIRECTORY))
+                })
+            });
+            if macros.is_empty() {
+                members.remove("macros");
+            }
+        }
+        (!members.is_empty()).then_some(keys)
     }
 }
 

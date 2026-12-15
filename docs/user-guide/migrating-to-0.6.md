@@ -12,14 +12,17 @@ configuration.
 
 Runyte 0.5 read every `.yaml` file in a `keybinds.d/` directory beside the
 configuration file and added it to your `keys` section. Runyte 0.6 doesn't
-read the directory. If it is still there and has `.yaml` files, Runyte tells
-you once each time it loads the configuration.
+read the directory. If it is still there and has `.yaml` files, or Runyte
+can't list what is in it, Runyte tells you once each time it loads the
+configuration.
 
 Move what the files hold into the `keys` section of your configuration file,
 or into a [preset of your own](key-binding-advanced.md#presets-of-your-own) in
 `presets.d/`. Then delete the directory. When two files set the same key, keep
 the one from the file that came last in name order, since that is the one
-0.5 used.
+0.5 used. A `keybinds.d` file also won over the keys written in the
+configuration file itself, so where both set a key, keep the one from
+`keybinds.d`.
 
 ```yaml
 # 0.5: keybinds.d/normal.yaml

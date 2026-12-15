@@ -4094,10 +4094,16 @@ impl App {
             rejected: key_rejection_count,
         } = keymap_compilation.1.clone();
         if !key_errors.is_empty() {
-            status.push_str(&format!(
-                " · {} key binding entries rejected",
-                key_rejection_count
-            ));
+            // A leftover keybinds.d alone rejects no entry; the notification
+            // says what it is.
+            if key_rejection_count == 0 {
+                status.push_str(" · key binding configuration reported");
+            } else {
+                status.push_str(&format!(
+                    " · {} key binding entries rejected",
+                    key_rejection_count
+                ));
+            }
             status_error = true;
         }
         let keymap = configured_keymaps
@@ -5894,8 +5900,14 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
+        // A directory that is no longer read rejects no entry of the keys.
         rejected = crate::keymap::configured::rejected_entry_count(
-            normal.errors.iter().chain(&fast.errors).map(String::as_str),
+            normal
+                .errors
+                .iter()
+                .chain(&fast.errors)
+                .filter(|error| !config.fragment_errors.contains(error))
+                .map(String::as_str),
         );
         [normal.keymap, fast.keymap]
     });

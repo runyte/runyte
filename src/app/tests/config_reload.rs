@@ -419,6 +419,13 @@ fn a_keybinds_directory_is_reported_at_load_and_reload_and_not_read() {
     .unwrap();
     let (config, _) = Config::load(Some(&path)).unwrap();
     let mut app = App::new(config, None).unwrap();
+    // It rejects no entry of the keys, and the status does not say so.
+    assert!(
+        app.status.contains("key binding configuration reported")
+            && !app.status.contains("entries rejected"),
+        "{}",
+        app.status
+    );
     app.note_loaded_config(&path);
     let lookup = |app: &App, key: u8| match app.keymap().lookup(
         Mode::Normal,
