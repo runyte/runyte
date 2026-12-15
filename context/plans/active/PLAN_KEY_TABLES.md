@@ -5,6 +5,9 @@ Source: user guide feedback in
 [#304](https://github.com/runyte/runyte/issues/304), second round
 (comments of 2026-12-15).
 Tracking issue: [#329](https://github.com/runyte/runyte/issues/329).
+Co-author of the design: Andrew Browne (@DerSaidin), whose feedback proposed
+key variables, `bind` under each mode, menu titles, input-to-action control
+bindings and a separate word for binding tables.
 Status: approved 2026-12-15. Three approvals remain, each after a stage 0
 inventory: D5, D8 and D12.
 
@@ -326,6 +329,10 @@ fixtures, the guide's examples and `docs/keymaps/runyte.yaml`. That is its
 acceptance test.
 
 ## Stages
+
+Every commit of stages 2 to 8 carries the trailer
+`Co-authored-by: Andrew Browne <dersaidin@dersaidin.net>`, the identity of his
+existing commits in this repository.
 
 Each stage is one branch in a worktree slot and ends with targeted tests, its
 own reference documentation and an independent review. Stages that share files
