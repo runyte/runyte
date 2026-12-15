@@ -667,6 +667,19 @@ Made on 2026-12-15.
   while stage 2 converts the fixtures, so each literal is rewritten once.
 - **D24.** A character key cannot start a binding in a typing table.
 
+- **D25.** The policy unifications that follow from shared parent tables
+  (the second table in section A of the control defaults inventory) are
+  approved, approving keys included: a control that inherits a parent takes
+  the parent's keys and matching policy. One exception: the leader does not
+  start cancelling the session pickers, the plugin picker or the plugin
+  confirmation; that waits for the stage that makes the leader a variable.
+  The built-in control tables are the 38 of the inventory, without leaf
+  overrides that only preserve 0.5 behaviour. D5 row 6 (the tree's delete
+  question, `y Y n N` exact) is implemented in the tree's own key matching.
+- **D26.** In control tables `Shift-Tab` and `BackTab` are one key. A key a
+  person binds wins over a built-in `Any-` entry that matches it only with
+  extra modifiers.
+
 Chosen by the orchestrator from the inventories' recommendations, open to
 correction:
 
