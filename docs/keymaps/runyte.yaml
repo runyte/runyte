@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# Every mode and key of the Runyte preset, written as you would write them in
+# Every table and key of the Runyte preset, written as you would write them in
 # your own configuration. Use it as a reference: your file needs only the keys
 # you change. Guide: docs/user-guide/key-binding-advanced.md, "Complete examples".
 #
@@ -39,78 +39,17 @@ buffer-types:
   diff: {normal: diff, select: diff-select, insert: insert, replace: replace}
   markdown: {normal: markdown, select: markdown-select, insert: insert, replace: replace}
 
-# The modes, where each gets more keys from (inherits), and how it behaves.
-modes:
-  common: {}
-  modal: {inherits: common}
-  git-lists: {inherits: modal} # no keys here: for your own in all the Git lists
-  typing: {inherits: common}
-  normal: {inherits: modal, motions: select, display-name: NOR}
-  select: {inherits: normal, motions: extend, display-name: SEL}
-  insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
-  list: {}
-  session-manager: {inherits: list, display-name: LST}
-  media: {inherits: modal, display-name: NOR, motions: select}
-  media-select: {inherits: media, motions: extend, display-name: SEL}
-  pdf-pages: {inherits: modal, display-name: NOR, motions: select}
-  pdf-pages-select: {inherits: pdf-pages, motions: extend, display-name: SEL}
-  directory: {inherits: modal, display-name: NOR, motions: select}
-  directory-select: {inherits: directory, motions: extend, display-name: SEL}
-  directory-tree: {inherits: modal, display-name: NOR, motions: select}
-  directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
-  settings: {inherits: modal, display-name: NOR, motions: select}
-  settings-select: {inherits: settings, motions: extend, display-name: SEL}
-  git-status: {inherits: git-lists, display-name: NOR, motions: select}
-  git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
-  git-branches: {inherits: git-lists, display-name: NOR, motions: select}
-  git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
-  git-conflicts: {inherits: git-lists, display-name: NOR, motions: select}
-  git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
-  git-conflict-file: {inherits: modal, display-name: NOR, motions: select}
-  git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
-  git-conflict-markdown: {inherits: markdown, display-name: NOR, motions: select}
-  git-conflict-markdown-select: {inherits: git-conflict-markdown, motions: extend, display-name: SEL}
-  git-merge-review: {inherits: common, display-name: NOR, motions: select}
-  git-merge-review-select: {inherits: git-merge-review, motions: extend, display-name: SEL}
-  git-merge-detail: {inherits: common, display-name: NOR, motions: select}
-  git-merge-detail-select: {inherits: git-merge-detail, motions: extend, display-name: SEL}
-  git-merge-input: {inherits: common, display-name: NOR, motions: select}
-  git-merge-input-select: {inherits: git-merge-input, motions: extend, display-name: SEL}
-  terminal: {inherits: modal, display-name: NOR}
-  terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
-  terminal-insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  terminal-replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
-  git-worktrees: {inherits: git-lists, display-name: NOR, motions: select}
-  git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
-  git-comparison: {inherits: git-lists, display-name: NOR, motions: select}
-  git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
-  git-revision-diff: {inherits: modal, display-name: NOR, motions: select}
-  git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
-  git-log: {inherits: git-lists, display-name: NOR, motions: select}
-  git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
-  git-network: {inherits: git-lists, display-name: NOR, motions: select}
-  git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
-  git-blame: {inherits: git-lists, display-name: NOR, motions: select}
-  git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
-  git-stash: {inherits: git-lists, display-name: NOR, motions: select}
-  git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
-  workspace-search: {inherits: modal, display-name: NOR, motions: select}
-  workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}
-  help: {inherits: modal, display-name: NOR, motions: select}
-  help-select: {inherits: help, motions: extend, display-name: SEL}
-  commit-message: {inherits: modal, display-name: NOR, motions: select}
-  commit-message-select: {inherits: commit-message, motions: extend, display-name: SEL}
-  diff: {inherits: modal, display-name: NOR, motions: select}
-  diff-select: {inherits: diff, motions: extend, display-name: SEL}
-  markdown: {inherits: normal, display-name: NOR, motions: select}
-  markdown-select: {inherits: markdown, motions: extend, display-name: SEL}
-
 keys:
   preset: runyte
-  bind:
-    # Normal and Select, in almost every buffer type.
-    modal:
+
+# The tables: where each gets more keys from (inherits), how it behaves when
+# it is a mode, and its keys (bind).
+tables:
+  common: {}
+  # Normal and Select, in almost every buffer type.
+  modal:
+    inherits: common
+    bind:
       .: repeat-last-change
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -453,8 +392,11 @@ keys:
       m a f: [select-syntax-function, {action: mode-enter, arg: select}]
       m a t: [select-syntax-class, {action: mode-enter, arg: select}]
       m a a: [select-syntax-parameter, {action: mode-enter, arg: select}]
-    # Insert, Replace and terminal input.
-    typing:
+  git-lists: {inherits: modal} # no keys here: for your own in all the Git lists
+  # Insert, Replace and terminal input.
+  typing:
+    inherits: common
+    bind:
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
       Ctrl-v: clipboard-paste
@@ -503,8 +445,16 @@ keys:
       PageUp: view-page-up
       PageDown: view-page-down
       Ctrl-s: save
-    # Images.
-    media:
+  normal: {inherits: modal, motions: select, display-name: NOR}
+  select: {inherits: normal, motions: extend, display-name: SEL}
+  insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  # Images.
+  media:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       +: media-zoom-in
       j: media-move-down
       Down: media-move-down
@@ -529,8 +479,13 @@ keys:
         steps: [{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}]
         description: 'Fit media, clear selection, or leave preview'
       '%': media-select-all
-    # PDF pages. It inherits the rest from media.
-    pdf-pages:
+  media-select: {inherits: media, motions: extend, display-name: SEL}
+  # PDF pages. It inherits the rest from media.
+  pdf-pages:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Esc:
         steps: [{if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}]
         description: Return to Normal mode or open the containing directory
@@ -538,16 +493,26 @@ keys:
         steps: [{if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}]
         description: Return to Normal mode or open the containing directory
       Enter: media-show-page
-    # Directory listings.
-    directory:
+  pdf-pages-select: {inherits: pdf-pages, motions: extend, display-name: SEL}
+  # Directory listings.
+  directory:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: directory-open-entry
       Backspace: directory-open-parent
       -: directory-open-parent
       .: directory-toggle-hidden-files
       '?': directory-toggle-details
       p: [directory-paste, {action: mode-enter, arg: normal}]
-    # The directory tree beside the panes.
-    directory-tree:
+  directory-select: {inherits: directory, motions: extend, display-name: SEL}
+  # The directory tree beside the panes.
+  directory-tree:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       g g: directory-tree-first
       g e: directory-tree-last
       g w: goto-word
@@ -612,18 +577,47 @@ keys:
         description: Open or expand the selected tree entry
       Esc: directory-tree-close
       Space r: directory-tree-refresh
-    # The settings page.
-    settings:
+  directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
+  # The settings page.
+  settings:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: activate-setting
-    # Git lists and pages.
-    git-status:
+  settings-select: {inherits: settings, motions: extend, display-name: SEL}
+  # Git lists and pages.
+  git-status:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-diff
-    git-branches:
+  git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
+  git-branches:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-checkout-branch
-    git-conflicts:
+  git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
+  git-conflicts:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-conflict
-    # Reviews of merges and conflicts.
-    git-merge-review:
+  git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
+  git-conflict-file: {inherits: modal, display-name: NOR, motions: select}
+  git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
+  git-conflict-markdown: {inherits: markdown, display-name: NOR, motions: select}
+  git-conflict-markdown-select: {inherits: git-conflict-markdown, motions: extend, display-name: SEL}
+  # Reviews of merges and conflicts.
+  git-merge-review:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
@@ -635,7 +629,12 @@ keys:
       A: git-review-approve
       c: git-review-cancel
       C: git-review-cancel
-    git-merge-detail:
+  git-merge-review-select: {inherits: git-merge-review, motions: extend, display-name: SEL}
+  git-merge-detail:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-back
       Down: git-review-next
       Up: git-review-previous
@@ -643,7 +642,12 @@ keys:
       Right: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-    git-merge-input:
+  git-merge-detail-select: {inherits: git-merge-detail, motions: extend, display-name: SEL}
+  git-merge-input:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
@@ -651,8 +655,12 @@ keys:
       # Right is fixed: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-    # Reading a terminal, then typing in one.
-    terminal:
+  git-merge-input-select: {inherits: git-merge-input, motions: extend, display-name: SEL}
+  # Reading a terminal, then typing in one.
+  terminal:
+    inherits: modal
+    display-name: NOR
+    bind:
       i: terminal-enter-input
       a: terminal-enter-input
       I: terminal-enter-input
@@ -671,7 +679,13 @@ keys:
       (: terminal-search-previous
       Space c p: terminal-clipboard-paste-text
       Space c P: terminal-clipboard-paste-text
-    terminal-insert:
+  terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
+  terminal-insert:
+    inherits: typing
+    motions: move
+    display-name: INS
+    unbound-keys: pass-to-buffer
+    bind:
       Ctrl-w t: terminal-floating-toggle
       Ctrl-w v: pane-split-vertical
       Ctrl-w Ctrl-v: pane-split-vertical
@@ -679,7 +693,12 @@ keys:
       Ctrl-w Ctrl-s: pane-split-horizontal
       Ctrl-w f: toggle-fullscreen
       Ctrl-w z: toggle-zen
-    terminal-replace:
+  terminal-replace:
+    inherits: typing
+    motions: move
+    display-name: REP
+    unbound-keys: overwrite
+    bind:
       Ctrl-w t: terminal-floating-toggle
       Ctrl-w v: pane-split-vertical
       Ctrl-w Ctrl-v: pane-split-vertical
@@ -687,30 +706,79 @@ keys:
       Ctrl-w Ctrl-s: pane-split-horizontal
       Ctrl-w f: toggle-fullscreen
       Ctrl-w z: toggle-zen
-    git-worktrees:
+  git-worktrees:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-worktree
-    git-comparison:
+  git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
+  git-comparison:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-diff
-    git-log:
+  git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
+  git-revision-diff: {inherits: modal, display-name: NOR, motions: select}
+  git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
+  git-log:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
       Ctrl-n: git-log-next-page
       Ctrl-p: git-log-previous-page
-    git-network:
+  git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
+  git-network:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
       Ctrl-n: git-network-next-page
       Ctrl-p: git-network-previous-page
-    git-blame:
+  git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
+  git-blame:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
-    # Search results, help and Markdown.
-    workspace-search:
+  git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
+  git-stash: {inherits: git-lists, display-name: NOR, motions: select}
+  git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
+  # Search results, help and Markdown.
+  workspace-search:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: search-open-workspace-result
-    help:
+  workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}
+  help:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       q: close
-    markdown:
+  help-select: {inherits: help, motions: extend, display-name: SEL}
+  commit-message: {inherits: modal, display-name: NOR, motions: select}
+  commit-message-select: {inherits: commit-message, motions: extend, display-name: SEL}
+  diff: {inherits: modal, display-name: NOR, motions: select}
+  diff-select: {inherits: diff, motions: extend, display-name: SEL}
+  markdown:
+    inherits: normal
+    display-name: NOR
+    motions: select
+    bind:
       '?': toggle-markdown-render
-    # The buffer list and the other result lists. With Shift, Ctrl and other
-    # modifiers, Enter, Tab and Backspace do the same as alone.
-    list:
+  markdown-select: {inherits: markdown, motions: extend, display-name: SEL}
+  # The buffer list and the other result lists. With Shift, Ctrl and other
+  # modifiers, Enter, Tab and Backspace do the same as alone.
+  list:
+    bind:
       Ctrl-n: list-next
       Down: list-next
       Ctrl-p: list-previous
@@ -729,8 +797,11 @@ keys:
       Enter: list-accept
       Tab: list-open-actions
       Backspace: list-backspace
-    # The session list. It inherits the rest from list.
-    session-manager:
+  # The session list. It inherits the rest from list.
+  session-manager:
+    inherits: list
+    display-name: LST
+    bind:
       Ctrl-o: session-open-directory
       Ctrl-e: session-open-destinations
       Ctrl-g: git-worktrees

@@ -69,7 +69,7 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
     assert!(!page.contains("configuration modes."), "{page}");
     // The preset's own properties are named as the preset writes them.
     assert!(
-        page.contains("inherits: modal\n  Source: preset modes.normal.inherits"),
+        page.contains("inherits: modal\n  Source: preset tables.normal.inherits"),
         "{page}"
     );
 }
@@ -87,10 +87,10 @@ fn a_configuration_without_lines_names_its_tables() {
         page.contains("Source: configuration tables.vim-normal.bind.Z (file/line unavailable)"),
         "{page}"
     );
-    // The Vim-style preset is still written in the old format.
+    // The Vim-style preset is written in tables too.
     let page = described(&mut app, "x");
     assert!(
-        page.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        page.contains("Source: Vim-style preset (tables.vim-normal.bind.x)"),
         "{page}"
     );
 
@@ -108,7 +108,7 @@ fn a_configuration_without_lines_names_its_tables() {
         "{page}"
     );
     assert!(
-        page.contains("display-name: NOR\n  Source: preset modes.normal.display-name"),
+        page.contains("display-name: NOR\n  Source: preset tables.normal.display-name"),
         "{page}"
     );
 }
@@ -130,7 +130,10 @@ fn a_preset_file_in_tables_names_its_own_lines() {
         "{page}"
     );
     let page = described(&mut app, "x");
-    assert!(page.contains("Vim-style preset (keys.bind."), "{page}");
+    assert!(
+        page.contains("Vim-style preset (tables.vim-normal.bind."),
+        "{page}"
+    );
 }
 
 #[test]

@@ -284,12 +284,31 @@ chapter_tests! {
     the_terminals_chapter_reads_alike_in_tables: "terminals.md", part 0 of 1, at least 1;
 }
 
+/// Whether `document` writes its tables in `tables` alone.
+fn in_tables_alone(document: &Value) -> bool {
+    document.get("tables").is_some()
+        && document.get("modes").is_none()
+        && document
+            .get("keys")
+            .and_then(|keys| keys.get("bind"))
+            .is_none()
+}
+
+/// The presets the editor embeds and the keymap the guide shows are written
+/// in `tables`.
 #[test]
-fn the_readable_runyte_keymap_reads_alike_in_tables() {
-    let source = include_str!("../../../docs/keymaps/runyte.yaml");
-    assert!(rewritable(source));
-    let (old, new) = same_keymap_in(source, &[false]);
-    assert!(old.is_empty() && new.is_empty(), "{old:?} {new:?}");
+fn the_presets_and_the_readable_keymap_are_written_in_tables() {
+    for (name, source) in [
+        ("the Runyte preset", crate::keymap::presets::RUNYTE),
+        ("the Vim-style preset", crate::keymap::presets::VIM),
+        (
+            "docs/keymaps/runyte.yaml",
+            include_str!("../../../docs/keymaps/runyte.yaml"),
+        ),
+    ] {
+        let document: Value = serde_yaml::from_str(source).unwrap();
+        assert!(in_tables_alone(&document), "{name}");
+    }
 }
 
 /// A mistake in `tables` is named by its path there; the same mistake in the

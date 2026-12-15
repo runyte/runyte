@@ -840,49 +840,6 @@ fn expected(name: &str) -> String {
     }
 }
 
-/// Both presets rewritten into `tables` by the test rewriter compile to the
-/// keymaps the recorded dumps describe, on every platform, with fast pane
-/// keys off and on. SCAFFOLDING for sub-steps 2d to 2f of #329: once the
-/// presets are written in `tables`, the tests above prove the same.
-#[test]
-fn both_presets_rewritten_into_tables_match_their_reference_dumps() {
-    use super::super::table_section::{Format, rewrite};
-    let runyte = rewrite::text(super::RUNYTE).expect("the Runyte preset rewrites");
-    let vim = rewrite::text(super::VIM).expect("the Vim-style preset rewrites");
-    assert!(runyte.contains("\ntables:\n") && !runyte.contains("\nmodes:\n"));
-    assert!(vim.contains("\ntables:\n") && !vim.contains("\nmodes:\n"));
-    let document: &'static super::Preset = Box::leak(Box::new(
-        serde_yaml::from_str(&runyte).expect("the rewritten Runyte preset reads"),
-    ));
-    assert_eq!(document.format, Format::Tables);
-    for preset in ["runyte", "vim"] {
-        for fast in [false, true] {
-            let compiled: Compiled = PLATFORMS
-                .iter()
-                .map(|&(platform, name)| {
-                    let runyte =
-                        compile_for_platform(document, fast, platform).expect("Runyte preset");
-                    let map = if preset == "vim" {
-                        let config: crate::config::Config =
-                            serde_yaml::from_str("keys: {preset: vim}").expect("configuration");
-                        let compiled = super::with_vim_preset(&vim, || {
-                            super::super::configured::compile_configuration(&config, &runyte)
-                        });
-                        assert!(compiled.errors.is_empty(), "{name}: {:?}", compiled.errors);
-                        compiled.keymap
-                    } else {
-                        Arc::new(runyte)
-                    };
-                    (name, map)
-                })
-                .collect();
-            let name = file_name(preset, fast);
-            let actual = render(&dump_of(preset, fast, &compiled));
-            compare(&name, &actual, &expected(&name));
-        }
-    }
-}
-
 #[test]
 fn the_runyte_preset_matches_its_reference_dump() {
     check_preset("runyte", false);

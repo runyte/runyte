@@ -732,9 +732,24 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
 
     let preset: Value = serde_yaml::from_str(crate::keymap::presets::RUNYTE).unwrap();
     let readable: Value = serde_yaml::from_str(READABLE).unwrap();
-    for section in ["buffer-types", "modes"] {
-        assert_eq!(preset[section], readable[section], "{section}");
-    }
+    assert_eq!(preset["buffer-types"], readable["buffer-types"]);
+    // The same tables, with the same properties.
+    let properties = |document: &Value| -> Vec<(Value, Value)> {
+        document["tables"]
+            .as_mapping()
+            .unwrap()
+            .iter()
+            .map(|(name, table)| {
+                let mut table = table.as_mapping().cloned().unwrap_or_default();
+                table.remove("bind");
+                (name.clone(), Value::Mapping(table))
+            })
+            .collect()
+    };
+    let (mut expected, mut shown) = (properties(&preset), properties(&readable));
+    expected.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
+    shown.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
+    assert_eq!(expected, shown);
     let internal = ["target", "role", "alias", "alias-modes", "platforms"];
     // A configuration can't bind these, so the readable file has them as
     // comments.
@@ -743,8 +758,12 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
         ("git-merge-input", "Left"),
         ("git-merge-input", "Right"),
     ];
-    for (mode, keys) in preset["keys"]["bind"].as_mapping().unwrap() {
-        let shown = readable["keys"]["bind"][mode].as_mapping().unwrap();
+    for (mode, table) in preset["tables"].as_mapping().unwrap() {
+        let Some(keys) = table.get("bind") else {
+            assert!(readable["tables"][mode].get("bind").is_none(), "{mode:?}");
+            continue;
+        };
+        let shown = readable["tables"][mode]["bind"].as_mapping().unwrap();
         let mut count = 0;
         for (key, binding) in keys.as_mapping().unwrap() {
             // One comment stands for these in the readable file.
@@ -1110,7 +1129,7 @@ fn the_vim_excerpts_match_the_preset() {
     for index in [1, 3] {
         for (mode, keys) in excerpt(index)["keys"]["bind"].as_mapping().unwrap() {
             for (key, binding) in keys.as_mapping().unwrap() {
-                assert_eq!(binding, &preset["keys"]["bind"][mode][key], "{key:?}");
+                assert_eq!(binding, &preset["tables"][mode]["bind"][key], "{key:?}");
             }
         }
     }
@@ -1122,7 +1141,7 @@ fn the_vim_excerpts_match_the_preset() {
         ("delete-pending", "inherits"),
         ("delete-pending", "display-name"),
     ] {
-        assert_eq!(modes[mode][property], preset["modes"][mode][property]);
+        assert_eq!(modes[mode][property], preset["tables"][mode][property]);
     }
 }
 

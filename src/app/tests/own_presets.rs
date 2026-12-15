@@ -405,7 +405,7 @@ fn describe_key_names_the_file_that_supplies_a_key() {
             "F6",
             "presets.d/mine.yaml:6 (tables.vim-normal.bind.F6)".to_owned(),
         ),
-        ("x", "Vim-style preset (keys.bind.".to_owned()),
+        ("x", "Vim-style preset (tables.vim-normal.bind.".to_owned()),
     ] {
         app.start_describe_key();
         for stroke in KeySequence::parse(key).unwrap().as_slice() {

@@ -23,6 +23,11 @@ fn vim_overlay(source: &str) -> (Overlay, super::table_section::Format) {
     let document = serde_yaml::from_str(source).expect("embedded Vim-style preset YAML");
     let (document, format, errors) = super::table_section::normalised_document(document);
     assert!(errors.is_empty(), "embedded Vim-style preset: {errors:?}");
+    assert_eq!(
+        format,
+        super::table_section::Format::Tables,
+        "the embedded Vim-style preset writes its keys in tables"
+    );
     let overlay = Overlay {
         name: "Vim".into(),
         document: std::sync::Arc::new(document),
@@ -31,35 +36,7 @@ fn vim_overlay(source: &str) -> (Overlay, super::table_section::Format) {
     (overlay, format)
 }
 
-#[cfg(test)]
-thread_local! {
-    /// A Vim-style preset to use on this thread in place of the embedded one,
-    /// as tests that rewrite it compile it.
-    static VIM_REPLACED: std::cell::RefCell<Option<Overlay>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Runs `body` with the Vim-style preset read from `source` in place of the
-/// embedded one, on this thread.
-#[cfg(test)]
-pub(super) fn with_vim_preset<R>(source: &str, body: impl FnOnce() -> R) -> R {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            VIM_REPLACED.with(|replaced| replaced.borrow_mut().take());
-        }
-    }
-    let (overlay, _) = vim_overlay(source);
-    VIM_REPLACED.with(|replaced| *replaced.borrow_mut() = Some(overlay));
-    let _restore = Restore;
-    body()
-}
-
 fn vim_overlay_in_use() -> Overlay {
-    #[cfg(test)]
-    if let Some(overlay) = VIM_REPLACED.with(|replaced| replaced.borrow().clone()) {
-        return overlay;
-    }
     VIM_OVERLAY.0.clone()
 }
 
@@ -165,7 +142,7 @@ pub(crate) fn format(config: &crate::config::Config) -> super::table_section::Fo
     match file(config) {
         Some(file) => file.format,
         None if base(config) == Base::Vim => VIM_OVERLAY.1,
-        None => DOCUMENT.format,
+        None => super::table_section::Format::Tables,
     }
 }
 
@@ -507,20 +484,15 @@ struct Preset {
     namespaces: Vec<Namespace>,
     context_actions: Vec<Context>,
     fast_pane: Tables,
-    /// How the preset writes its tables.
-    format: super::table_section::Format,
 }
-/// The embedded preset as written, with `tables` or with `modes` and
-/// `keys.bind`.
+/// The embedded preset as written: its tables, each with its mode properties
+/// and keys, and the keys that `editor.fast_pane_keys` adds, in tables of
+/// keys alone.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct RawPreset {
     #[serde(default)]
-    keys: Tables,
-    #[serde(default)]
-    modes: mode_graph::Definitions,
-    #[serde(default)]
-    tables: Option<Ordered<EmbeddedTable>>,
+    tables: Ordered<EmbeddedTable>,
     #[serde(default)]
     buffer_types: mode_graph::BufferTypes,
     #[serde(default)]
@@ -528,7 +500,14 @@ struct RawPreset {
     #[serde(default)]
     context_actions: Vec<Context>,
     #[serde(default)]
-    fast_pane: Tables,
+    fast_pane: FastPane,
+}
+/// `fast-pane`: tables that have keys and nothing else.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct FastPane {
+    #[serde(default)]
+    tables: Ordered<EmbeddedTable>,
 }
 /// One table of the embedded preset: the mode properties, which declare the
 /// mode, and the keys. A table with keys and nothing else declares its mode
@@ -587,29 +566,33 @@ impl TryFrom<RawPreset> for Preset {
     type Error = String;
     fn try_from(raw: RawPreset) -> Result<Self, String> {
         let RawPreset {
-            mut keys,
-            mut modes,
             tables,
             buffer_types,
             namespaces,
             context_actions,
             fast_pane,
         } = raw;
-        let format = if tables.is_some() {
-            super::table_section::Format::Tables
-        } else {
-            super::table_section::Format::Sections
-        };
-        if let Some(tables) = tables {
-            if !modes.is_empty() || !keys.bind.0.is_empty() {
-                return Err("a preset with tables has no modes or keys.bind".into());
+        let mut keys = Tables::default();
+        let mut modes = mode_graph::Definitions::default();
+        for (name, table) in tables.0 {
+            if let Some(properties) = table.properties {
+                modes.insert(name.clone(), properties);
             }
-            for (name, table) in tables.0 {
-                if let Some(properties) = table.properties {
-                    modes.insert(name.clone(), properties);
-                }
-                if let Some(bind) = table.bind {
-                    keys.bind.0.push((name, bind));
+            if let Some(bind) = table.bind {
+                keys.bind.0.push((name, bind));
+            }
+        }
+        let mut fast = Tables::default();
+        for (name, table) in fast_pane.tables.0 {
+            match table {
+                EmbeddedTable {
+                    properties: None,
+                    bind: Some(bind),
+                } => fast.bind.0.push((name, bind)),
+                _ => {
+                    return Err(format!(
+                        "fast-pane.tables.{name} has keys under bind and nothing else"
+                    ));
                 }
             }
         }
@@ -619,15 +602,12 @@ impl TryFrom<RawPreset> for Preset {
             buffer_types,
             namespaces,
             context_actions,
-            fast_pane,
-            format,
+            fast_pane: fast,
         })
     }
 }
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[derive(Default)]
 struct Tables {
-    #[serde(default)]
     bind: ModeTable,
 }
 #[derive(Debug, PartialEq)]
@@ -1569,15 +1549,32 @@ mod tests {
 
     #[test]
     fn preset_schema_rejects_unknown_and_duplicate_authored_fields() {
+        // What the rejections below change from.
+        for source in [
+            "tables: {normal: {bind: {x: {steps: [move-left], platforms: [macos]}}}}",
+            "tables: {normal: {inherits: modal}, modal: {}}",
+            "fast-pane: {tables: {modal: {bind: {x: move-left}}}}",
+        ] {
+            assert!(serde_yaml::from_str::<Preset>(source).is_ok(), "{source}");
+        }
         for source in [
             "mystery: true",
-            "bind: {normal: {x: {steps: [move-left], platforms: []}}}",
-            "bind: {normal: {x: {steps: [move-left], platforms: [unknown]}}}",
-            "bind: {normal: {x: {action: move-left, platforms: [macos]}}}",
-            "bind: {normal: {x: move-left, x: move-right}}",
-            "bind: {normal: {x: {steps: [move-left], mystery: true}}}",
-            "bind: {normal: {x: {steps: [move-left], role: other}}}",
+            "tables: {normal: {bind: {x: {steps: [move-left], platforms: []}}}}",
+            "tables: {normal: {bind: {x: {steps: [move-left], platforms: [unknown]}}}}",
+            "tables: {normal: {bind: {x: {action: move-left, platforms: [macos]}}}}",
+            "tables: {normal: {bind: {x: move-left, x: move-right}}}",
+            "tables: {normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
+            "tables: {normal: {bind: {x: {steps: [move-left], role: other}}}}",
+            "tables: {normal: {colour: red}}",
+            "tables: {normal: {bind: {}}, normal: {}}",
             "namespaces: [{scope: global, modes: [normal], key: g, description: Goto, capability: Other}]",
+            // The embedded presets write tables alone.
+            "modes: {normal: {inherits: modal}}",
+            "keys: {bind: {normal: {x: move-left}}}",
+            // A fast-pane table has keys and nothing else.
+            "fast-pane: {bind: {modal: {x: move-left}}}",
+            "fast-pane: {tables: {modal: {inherits: common, bind: {x: move-left}}}}",
+            "fast-pane: {tables: {modal: {}}}",
         ] {
             assert!(serde_yaml::from_str::<Preset>(source).is_err(), "{source}");
         }

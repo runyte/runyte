@@ -24,10 +24,9 @@
 //!   `compile_configuration_bindings`, `compile_configuration_checked` and
 //!   `compile_preset` (`compile_preset_alone` folds back in), and the
 //!   old-format half of the dependents' report in `without_named`;
-//! - in `keymap/presets.rs`: the acceptance of `modes` and `keys.bind` in
-//!   `RawPreset` and its `TryFrom` (with the mixed-format refusal),
-//!   `Preset.format`, `format`, `vim_format`, and the test hook
-//!   `with_vim_preset` with `VIM_REPLACED`;
+//! - in `keymap/presets.rs`: `format` and `vim_format`, and the format the
+//!   Vim-style preset's overlay keeps beside it (the embedded presets read
+//!   `tables` alone since sub-step 2f);
 //! - in `config/fragments.rs` and `config/key_sources.rs`:
 //!   `PresetFile.format`, and the `modes` and `keys.bind` parts of
 //!   `KeySources::merge_sections`;

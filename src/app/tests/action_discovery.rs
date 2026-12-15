@@ -301,7 +301,7 @@ fn describe_mode_does_not_attribute_rejected_properties_to_configuration() {
     app.execute_command("describe-mode").unwrap();
     let text = app.active_buffer().text().to_string();
     assert!(text.contains("display-name: NOR"), "{text}");
-    assert!(text.contains("preset modes.normal.display-name"), "{text}");
+    assert!(text.contains("preset tables.normal.display-name"), "{text}");
     assert!(!text.contains("configuration tables.normal"), "{text}");
 }
 
@@ -377,7 +377,7 @@ fn preset_bindings_name_the_preset_and_can_be_copied() {
     inspect(&mut app, &['x']);
     let text = app.active_buffer().text().to_string();
     assert!(
-        text.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        text.contains("Source: Vim-style preset (tables.vim-normal.bind.x)"),
         "{text}"
     );
     assert!(
@@ -413,7 +413,7 @@ fn a_preset_binding_kept_under_a_mistake_names_the_preset() {
     inspect(&mut app, &['x']);
     let text = app.active_buffer().text().to_string();
     assert!(
-        text.contains("Source: Vim-style preset (keys.bind.vim-normal.x)"),
+        text.contains("Source: Vim-style preset (tables.vim-normal.bind.x)"),
         "{text}"
     );
     let yaml = app.described_binding.as_ref().expect("a copy of the key");
