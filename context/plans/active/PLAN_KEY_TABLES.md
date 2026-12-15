@@ -78,8 +78,9 @@ These facts shape the design. They were read at `dev` 15307db1.
   `src/app/tests/guide_examples.rs`, and a test keeps
   `docs/keymaps/runyte.yaml` equal to the embedded preset.
 - 0.5.0 is the released version. `presets.d` and `keys.preset: null` are newer.
-- The guide's diagrams are served from the website; their sources are not in
-  this repository.
+- The guide's diagrams are SVG files in the website repository,
+  `runyte.github.io`, under `static/images/guide/`, and the guide links to
+  them by URL.
 
 ## Goals
 
@@ -427,8 +428,9 @@ Follows stage 2 and the 0e inventory. Owns the plugin binding code under
 
 ### Stage 7: the guide
 
-- Rewrite the key binding chapters for the new model, with a diagram of how
-  tables overlap (D9).
+- Rewrite the key binding chapters for the new model, with SVG diagrams of
+  how tables overlap and of how a key is resolved (D9), and the two existing
+  figures redrawn for the new names.
 - `migrating-to-0.6.md`; `configuration.md`; the Vim preset chapter.
 - `context/reference/helix-keymap-v1.md` and `ui-vocabulary.md`; `AGENTS.md`
   terminology.
@@ -503,9 +505,10 @@ Made on 2026-12-15 unless marked open.
 - **D8. Pointer regions (open).** Two actions in one region can no longer
   share a gesture. Accepted in principle; stage 0b lists the affected pairs
   for approval before stage 6.
-- **D9. Diagrams.** The diagram sources are outside this repository. Stage 7
-  delivers text diagrams in the guide and a description of each figure for
-  the website.
+- **D9. Diagrams.** SVG, as the existing figures are. Stage 7 adds and
+  updates them in the website repository under `static/images/guide/`, each
+  with alternative text in the guide. That repository is changed and published
+  separately from this one.
 - **D10. Tracking.** [#329](https://github.com/runyte/runyte/issues/329).
 - **D11. Additive control entries.** A new key for `accept` does not remove
   the old ones; removal is explicit.
