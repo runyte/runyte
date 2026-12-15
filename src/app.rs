@@ -333,6 +333,7 @@ mod program_history;
 mod prompt_cancel;
 mod prompt_continuation;
 mod prompt_editing;
+mod prompt_input;
 mod search_history;
 mod search_preview;
 mod selection_history;
