@@ -240,7 +240,7 @@ impl App {
 
         let mut parts = Vec::new();
         if key_collision.is_some() {
-            parts.push("keys section refused; bindings unchanged".to_owned());
+            parts.push("key configuration refused; bindings unchanged".to_owned());
         }
         if lsp_refused {
             parts.push("language servers not reconfigured".to_owned());
@@ -315,7 +315,7 @@ impl App {
                 "Configuration",
                 "Key bindings",
                 format!(
-                    "{error} · the keys section was not applied; the bindings in use are unchanged"
+                    "{error} · the key configuration was not applied; the bindings in use are unchanged"
                 ),
             ));
         }

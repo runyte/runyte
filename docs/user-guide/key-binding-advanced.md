@@ -407,8 +407,8 @@ If you go to another pane or buffer, Runyte no longer takes you back.
 
 ### Named modes and buffer types
 
-Make a mode of your own when you want keys for one role in one kind of buffer, such
-as typing in Markdown, or when a buffer should behave differently. Write it as a new table
+Make a mode of your own when you want keys for one role in one kind of buffer, such as
+typing in Markdown, or when a buffer should behave differently. Write it as a new table
 under `tables`, and say who uses it under `buffer-types`.
 
 #### A key only while you type Markdown
@@ -493,7 +493,7 @@ want it.
   won't get the keys you bind there. With the Vim preset, the mode for Visual, such as
   `git-log-select`, has to inherit `git-lists-visual`. A complete keymap that you exported
   from an earlier version sets all of them.
-- Every table has one parent at most, and it can't be its own parent in a roundabout way.
+- A table has one parent at most, and it can't be its own parent in a roundabout way.
 - A table name has up to 64 letters, digits, hyphens and underscores.
 - Normal in text has to have a key for `open-command-palette`. Otherwise you couldn't
   fix your configuration from inside Runyte, so it leaves out your changes to the modes
@@ -524,8 +524,8 @@ for it, so it has both names.) Don't remove it without another key to Normal, su
 
 ### Sharing binding tables
 
-A table inherits from one other table. With `use-bindings` it can also borrow the keys of
-several more, without their properties and without what they inherit:
+A table inherits from one other table. With `use-bindings` it can also borrow the keys
+of several more, without their properties and without what they inherit:
 
 ```yaml
 tables:
@@ -847,8 +847,8 @@ table more than once, the first of these wins:
 2. The preset you chose: `presets.d/colemak.yaml`.
 3. What that preset builds on: `runyte`.
 
-This only decides what is in each table. Which table a key comes from is decided when you
-press it, [as always](key-binding-syntax.md#when-two-tables-have-the-same-key). So
+This only decides what is in each table. Which table a key comes from is decided when
+you press it, [as always](key-binding-syntax.md#when-two-tables-have-the-same-key). So
 your `Enter` in `modal` doesn't replace the preset's `Enter` in `directory`.
 
 The settings page lists the presets in `presets.d`. Only the one you chose is read.
@@ -886,10 +886,11 @@ so and uses its own keys. It also puts its own keys under a preset that builds o
 ### Exporting your keymap
 
 `:keymap-export` writes all the keys you have now to `keymap.yaml`, beside your
-configuration file: the preset's and your own, in `tables` with the properties of the
-modes, and macros, `keys.ui` and `keys.pointer`. Use it to look something up, or as the start of a [preset of your
-own](#turn-your-keys-into-a-preset). If you export from the Vim preset, write `preset: vim`
-under `keys` at the top, because the file doesn't say what it was made from.
+configuration file: the preset's keys and your own in `tables`, beside the properties of
+each mode, and your macros, `keys.ui` and `keys.pointer`. Use it to look something up,
+or as the start of a [preset of your own](#turn-your-keys-into-a-preset). If you export
+from the Vim preset, write `preset: vim` under `keys` at the top, because the file
+doesn't say what it was made from.
 
 Give it a path to write somewhere else, as in `:keymap-export ~/keys.yaml`. It never
 replaces a file.

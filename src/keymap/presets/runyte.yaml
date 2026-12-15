@@ -803,7 +803,7 @@ tables:
         - select-syntax-parameter
         - action: mode-enter
           arg: select
-  # No keys here: a person's keys for every Git browser go in this table.
+  # No keys here: a person's keys for every Git list go in this table.
   git-lists:
     inherits: modal
   typing:

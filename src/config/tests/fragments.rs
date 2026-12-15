@@ -580,3 +580,50 @@ fn a_malformed_theme_file_being_replaced_does_not_poison_the_preview() {
     crate::settings::write_config(&root.config(), &config, true).unwrap();
     assert!(root.load().unwrap().themes.contains_key("mine"));
 }
+
+/// `config.example.yaml` loads as it is, and with every optional block
+/// uncommented as a person would: a `# name:` line that starts a top-level
+/// section, with the indented lines under it.
+#[test]
+fn the_example_configuration_loads_with_its_optional_blocks_uncommented() {
+    let example = include_str!("../../../config.example.yaml").replace("\r\n", "\n");
+    let mut uncommented = String::new();
+    let (mut in_block, mut blocks) = (false, 0);
+    for line in example.lines() {
+        let body = line.strip_prefix("# ");
+        let starts = body
+            .and_then(|body| body.split_once(':'))
+            .is_some_and(|(name, rest)| {
+                !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '_' || c == '-')
+                    && rest.trim().is_empty()
+            });
+        if starts {
+            in_block = true;
+            blocks += 1;
+        } else if !(in_block && body.is_some_and(|body| body.starts_with("  "))) {
+            in_block = false;
+        }
+        uncommented.push_str(if in_block { body.unwrap() } else { line });
+        uncommented.push('\n');
+    }
+    assert_eq!(blocks, 5, "{uncommented}");
+    for source in [example.as_str(), uncommented.as_str()] {
+        let root = Root::new();
+        root.write("config.yaml", source);
+        let config = root
+            .load()
+            .unwrap_or_else(|error| panic!("{error:#}\n{source}"));
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(
+            compiled.errors.is_empty(),
+            "{:?}\n{source}",
+            compiled.errors
+        );
+    }
+}

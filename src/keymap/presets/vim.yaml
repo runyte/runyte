@@ -126,6 +126,7 @@ tables:
       "a '": select-around-single-quotes
       i `: select-inside-backticks
       a `: select-around-backticks
+
   # ── Normal and Visual mode. A count is the row to go to.
   #
   # A final line break ends the last row; commands do not move past it.

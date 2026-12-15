@@ -888,7 +888,9 @@ fn a_keys_section_colliding_with_a_live_plugin_binding_is_refused_on_its_own() {
     assert!(
         host.app.notifications().entries().iter().any(|retained| {
             retained.title == "Key bindings"
-                && retained.body.contains("the keys section was not applied")
+                && retained
+                    .body
+                    .contains("the key configuration was not applied")
         }),
         "the refusal is reported rather than silently dropped"
     );

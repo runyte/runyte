@@ -30,7 +30,7 @@ section and a `tables` section. Your own configuration goes on top of it.
 A table you write under `tables` merges its properties over the preset's table
 of the same name, and an empty value (`~`) keeps the preset's value.
 
-A key you bind in a mode replaces the preset's binding for that key, however
+A key you bind in a table replaces the preset's binding for that key, however
 you spell it. It also removes the preset's keys that it is a prefix of, or
 that are a prefix of it. For example, binding `Z` alone in `vim-normal` removes
 the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.

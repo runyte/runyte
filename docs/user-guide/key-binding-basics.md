@@ -62,8 +62,9 @@ own](key-binding-advanced.md#presets-of-your-own).
 3. Run `:config-reload`.
 4. Press `Ctrl-p`. The Finder opens.
 
-`normal` is the **table** the key is in. A table holds keys, and it is a **mode** when
-the editor can be in it, as it is in Normal mode here. `bind` holds the table's keys.
+`normal` is the **table** the key is in. A table holds keys, and a table the editor
+can be in is a **mode**: in Normal mode the editor is in `normal`. `bind` holds the
+table's keys.
 `Ctrl-p` is the **key**, and `open-file-picker` is the **action** it runs - one thing
 Runyte can do, with a name.
 
@@ -177,9 +178,9 @@ table](key-binding-reference.md#where-a-key-works-in-full), with the names for
 terminals, the Git lists and the buffer list.
 
 `insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
-inherit `typing`, so a key you bind there works in both. In a terminal, most other
-keys go to the program. `typing` is a **shared table**: no buffer uses it directly,
-so it is not a mode, and modes inherit its keys. `modal` and `git-lists` are shared tables too.
+inherit `typing`, so a key you bind there works in both. In a terminal, most other keys
+go to the program. `typing` is a **shared table**: no buffer uses it directly, so it is
+not a mode, and modes inherit its keys. `modal` and `git-lists` are shared tables too.
 
 This opens the Navigator with `F9` from anywhere, terminals included:
 
@@ -302,10 +303,10 @@ this `Ctrl-w` already, as Vim does.
 
 #### When something is wrong
 
-A mistake in `keys` or `tables` never stops Runyte from starting. It tells you what is wrong in
-a `Key bindings` notification and keeps the key it had before. If a key does
-something you didn't expect, `:describe-key` shows what it runs and which file and
-line that came from.
+A mistake in `keys` or `tables` never stops Runyte from starting. It tells you what is
+wrong in a `Key bindings` notification and keeps the key it had before. If a key does
+something you didn't expect, `:describe-key` shows what it runs and which file and line
+that came from.
 
 ### Rebind
 

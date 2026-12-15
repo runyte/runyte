@@ -91,8 +91,9 @@ says so when you save them:
 | `lsp.enable` | Language servers are started or suppressed at startup. |
 | `mode` | The run mode is chosen before the editor starts. The saved value applies to future launches. |
 
-Restart settings are not previewed, and the key preset applies when you save
-it. The page never writes the `keys` or `tables` sections.
+Restart settings are not previewed. The key preset applies when you save it,
+and the page writes it as `keys.preset`. It never writes your keys in `tables`,
+or the rest of `keys`.
 
 ### Editing the file and reloading
 
@@ -346,7 +347,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
 | `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `tables.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.native_cursor` | `false` | boolean | Let the terminal you run Runyte in draw the main cursor, with its own shape, colour, and blinking. See [The cursor](the-screen.md#the-cursor). Applies immediately. The desktop edition ignores it. |

@@ -151,9 +151,9 @@ the key it had before stays.
 
 Each mode has properties that decide how it behaves. You write them in its
 table, beside `bind`. The Runyte preset gives Normal, Select, Insert and
-Replace the same properties you can use. `:help modes` shows this table in the editor. `Space h m`
-(`:describe-mode`) shows the current mode's values and where each comes from,
-and `Space h k` shows which mode supplied a key.
+Replace the same properties you can use. `:help modes` shows these properties
+in the editor. `Space h m` (`:describe-mode`) shows the current mode's values
+and where each comes from, and `Space h k` shows which mode supplied a key.
 
 <!-- mode-schema:start -->
 | Property | Values | Default | Meaning |
@@ -488,7 +488,7 @@ tables:
 - A step that fails ends the program, unless it has `continue-on-failure`.
 - Steps in the list can't be undone, because they change nothing in the pane. Steps in
   the editor are one undo step and can wait for a prompt. `.` repeats neither.
-- `modes.list.after-each` runs after a key whose steps all worked, if the list is still
+- `tables.list.after-each` runs after a key whose steps all worked, if the list is still
   open. It doesn't run when you only change the filter. The editor's own `after-each`
   doesn't run after a key in a list.
 - A step that approves something has to be the first one, so that the question was on

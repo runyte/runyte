@@ -480,7 +480,7 @@ tables:
         description: 'Fit media, clear selection, or leave preview'
       '%': media-select-all
   media-select: {inherits: media, motions: extend, display-name: SEL}
-  # PDF pages. It inherits the rest from media.
+  # PDF pages.
   pdf-pages:
     inherits: modal
     display-name: NOR

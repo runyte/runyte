@@ -10,8 +10,8 @@ modes](#vim-modes).
 
 A key binding configuration mixes two kinds of words:
 
-- **Keywords**, such as `keys`, `tables`, `bind`, `steps` and `inherits`. Runyte gives them
-  their meaning, and you can't rename them or add new ones.
+- **Keywords**, such as `keys`, `tables`, `bind`, `steps` and `inherits`. Runyte gives
+  them their meaning, and you can't rename them or add new ones.
 - Names and keys, such as `normal`, `delete-pending` and `Ctrl-p`. You choose
   these. Some names come with Runyte, and others you make up.
 
@@ -168,9 +168,9 @@ tables:
 You don't need this page to change a few keys. Read it when a key works in one place and
 not in another, or before you make modes of your own.
 
-Runyte itself knows four **roles**: Normal, Select, Insert and Replace. Your keys are in
-**tables**, and the preset has those. A table is a **mode** when the editor can be in it. This is how the two fit together in a text file,
-with the Vim preset:
+Runyte itself knows four **roles**: Normal, Select, Insert and Replace. The preset's
+tables hold your keys, and the tables the editor can be in are its **modes**. This is
+how roles and modes fit together in a text file, with the Vim preset:
 
 ![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode vim-normal, Select in visual, Insert in insert and Replace in replace. The modes visual-line and visual-block have the role Select too, because they inherit visual. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. insert and replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
 
@@ -194,7 +194,7 @@ the same names as the roles: `normal`, `select`, `insert` and `replace`.
 
 #### What a mode is
 
-A **mode** is a table that the editor can be in. There are more tables than roles, for two
+A mode is a table that the editor can be in. There are more tables than roles, for two
 reasons:
 
 - Several modes can have the same role. In Vim, `V` and `Ctrl-v` select in other ways
@@ -233,8 +233,8 @@ tables:
 1. Runyte checks what is in the pane (its buffer type, here `text`) and which role you are
    in. Together they give the mode, here `vim-normal`.
 2. It looks for the key in that mode, then in the table it inherits from, and so on.
-   (`vim-nav` also borrows keys from another table. [Vim modes](#inheriting-and-borrowing)
-   shows the full order.)
+   (`vim-nav` also borrows keys from another table. [Vim
+   modes](#inheriting-and-borrowing) shows the full order.)
 3. It stops at the first one that has the key, and runs what is bound there. If
    that is `null`, the key does nothing.
 4. If no table has the key, Normal and Select tell you it isn't bound. Insert and

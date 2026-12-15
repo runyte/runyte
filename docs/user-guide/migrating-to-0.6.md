@@ -50,12 +50,15 @@ tables:
 
 To move your configuration:
 
-1. Add a `tables` section at the top of the file, beside `keys`.
+1. Add a `tables` section at the top level of the file, beside `keys`.
 2. Move the properties of each mode under `modes` into a table with the same
    name.
 3. Move the keys of each table under `keys.bind` into `bind` in the table with
    the same name.
 4. Delete `modes`, and `bind` under `keys`.
+
+A mode that had no properties and no keys becomes a table with nothing in it,
+such as `scrolling: {}`.
 
 The rest of `keys`, such as `preset`, `leader`, `rebind` and `macros`, stays
 where it is, and so does `buffer-types`. Do the same in a preset of your own
@@ -85,12 +88,12 @@ read the directory. If it is still there and has `.yaml` files, or Runyte
 can't list what is in it, Runyte tells you once each time it loads the
 configuration.
 
-Move the keys the files hold into the `tables` section of your configuration
-file, and their other settings into `keys`, or move both into a [preset of your
-own](key-binding-advanced.md#presets-of-your-own) in `presets.d/`. Then delete the directory. When two files set the same key, keep
-the one from the file that came last in name order, since that is the one
-0.5 used. A `keybinds.d` file also won over the keys written in the
-configuration file itself, so where both set a key, keep the one from
+Move the keys the files hold into the `tables` section of your configuration file, and
+their other settings into `keys`, or move both into a [preset of your
+own](key-binding-advanced.md#presets-of-your-own) in `presets.d/`. Then delete the
+directory. When two files set the same key, keep the one from the file that came last in
+name order, since that is the one 0.5 used. A `keybinds.d` file also won over the keys
+written in the configuration file itself, so where both set a key, keep the one from
 `keybinds.d`.
 
 ```yaml

@@ -254,8 +254,8 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let (written, _) = Config::load(Some(&target)).unwrap();
     assert_eq!(exported(&written), before);
 
-    // `:keymap-export` writes tables for a configuration that has them, and
-    // what it writes loads to the same keymap.
+    // `:keymap-export` writes tables, and what it writes loads to the same
+    // keymap.
     let export = directory.path("keymap.yaml");
     app.execute_command(&format!("keymap-export {}", export.display()))
         .unwrap();
@@ -277,6 +277,27 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
         .execute_command(&format!("keymap-export {}", again.display()))
         .unwrap();
     assert_eq!(fs::read_to_string(&again).unwrap(), text);
+}
+
+/// Until sub-step 2g removes the old format, a configuration written in it
+/// exports `tables` too.
+#[test]
+fn an_old_format_configuration_exports_tables() {
+    let config: Config = serde_yaml::from_str(
+        "keys:\n  bind:\n    normal:\n      F5: save\nmodes:\n  normal: {display-name: Edit}\n",
+    )
+    .unwrap();
+    let text = exported(&config);
+    let document: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    assert!(document.get("modes").is_none(), "{text}");
+    assert!(document["keys"].get("bind").is_none(), "{text}");
+    assert_eq!(document["tables"]["normal"]["display-name"], "Edit");
+    assert_eq!(
+        document["tables"]["normal"]["bind"]["F5"]["steps"][0],
+        "save"
+    );
+    let reloaded: Config = serde_yaml::from_str(&text).unwrap();
+    assert_eq!(exported(&reloaded), text);
 }
 
 #[test]

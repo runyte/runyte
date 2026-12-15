@@ -245,37 +245,44 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         let document: Value = serde_yaml::from_str(source).unwrap();
         assert!(in_tables_alone(&document), "{name}");
     }
+    // Every chapter of the guide and the example configuration, in their YAML
+    // and in their prose. Only "Migrating to 0.5", and the part of "Migrating
+    // to 0.6" that moves a 0.5 configuration, show the old format.
+    static OLD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"`modes\.|\bmodes\.[a-z-]+\.|keys\.bind|bind table|under `modes`|`modes`|^modes:|^# modes:|^#   bind:").unwrap()
+    });
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut pages = std::fs::read_dir(root.join("docs/user-guide"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        .filter(|path| !path.ends_with("migrating-to-0.5.md"))
+        .collect::<Vec<_>>();
+    pages.push(root.join("config.example.yaml"));
+    assert!(pages.len() > 25, "{pages:?}");
     let mut checked = 0;
-    for (chapter, text) in [
-        (
-            "custom-key-bindings.md",
-            include_str!("../../../docs/user-guide/custom-key-bindings.md"),
-        ),
-        (
-            "key-binding-basics.md",
-            include_str!("../../../docs/user-guide/key-binding-basics.md"),
-        ),
-        (
-            "key-binding-syntax.md",
-            include_str!("../../../docs/user-guide/key-binding-syntax.md"),
-        ),
-        (
-            "key-binding-advanced.md",
-            include_str!("../../../docs/user-guide/key-binding-advanced.md"),
-        ),
-        (
-            "key-binding-reference.md",
-            include_str!("../../../docs/user-guide/key-binding-reference.md"),
-        ),
-        (
-            "terminals.md",
-            include_str!("../../../docs/user-guide/terminals.md"),
-        ),
-    ] {
-        for source in yaml_blocks(text) {
+    for page in pages {
+        let name = page.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&page)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let mut moving = false;
+        for line in text.lines() {
+            if line.starts_with("### ") {
+                moving = line == "### `modes` and `keys.bind` are now `tables`";
+            }
+            // A pointer to that part.
+            let pointer = name == "custom-key-bindings.md"
+                && line.starts_with("Does yours still have `modes` or `keys.bind`?");
+            assert!(moving || pointer || !OLD.is_match(line), "{name}: {line}");
+        }
+        for source in yaml_blocks(&text) {
             let Ok(Value::Mapping(document)) = serde_yaml::from_str::<Value>(&source) else {
                 continue;
             };
+            if source.starts_with("# 0.5") {
+                continue;
+            }
             let document = Value::Mapping(document);
             if document.get("tables").is_some() {
                 checked += 1;
@@ -286,7 +293,7 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
                         .get("keys")
                         .and_then(|keys| keys.get("bind"))
                         .is_none(),
-                "{chapter}: {source}"
+                "{name}: {source}"
             );
         }
     }

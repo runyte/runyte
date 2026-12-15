@@ -1216,7 +1216,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     keymap.pointer = super::pointer_actions::compile(section.get("pointer"), &mut errors);
     if section.get("scopes").is_some() {
         errors.push(
-            "keys.scopes was removed in 0.5; use keys.bind.<mode> and buffer-types role maps"
+            "keys.scopes was removed in 0.5; use tables.<mode>.bind and buffer-types role maps"
                 .into(),
         );
     }

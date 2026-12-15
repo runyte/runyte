@@ -81,7 +81,7 @@ notifications:
 #   window: Ctrl-a
 #   rebind:
 #     Space g: Leader G
-#     Space g l: Leader G c
+#     Space g l: Leader L
 #     Ctrl-w x: Window e
 #     Space e: Space
 #     ",": F12

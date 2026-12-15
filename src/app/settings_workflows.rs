@@ -830,7 +830,7 @@ impl App {
         let suffix = if setting.descriptor().preview == PreviewPolicy::RestartRequired {
             " · restart Runyte to apply".to_owned()
         } else if key_collision.is_some() {
-            " · keys section refused; bindings unchanged".to_owned()
+            " · key configuration refused; bindings unchanged".to_owned()
         } else if rejected_keys != 0 {
             format!(" · {rejected_keys} key binding entries rejected")
         } else {

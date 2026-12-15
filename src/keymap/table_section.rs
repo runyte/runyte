@@ -26,7 +26,11 @@
 //!   old-format half of the dependents' report in `without_named`;
 //! - in `keymap/presets.rs`: `format` and `vim_format`, and the format the
 //!   Vim-style preset's overlay keeps beside it (the embedded presets read
-//!   `tables` alone since sub-step 2f);
+//!   `tables` alone since sub-step 2f). `format` also chooses the spelling
+//!   of the `:describe-mode` source of a property from an old-format
+//!   preset file in `presets.d`;
+//! - in `keymap/renamed.rs`: the `Format::Sections` arm that names a renamed
+//!   table as `keys.bind.NAME`;
 //! - in `config/fragments.rs` and `config/key_sources.rs`:
 //!   `PresetFile.format`, and the `modes` and `keys.bind` parts of
 //!   `KeySources::merge_sections`;
@@ -39,7 +43,12 @@
 //! - `Config.modes` as a member that is read, the `modes` and `keys.bind`
 //!   tests in `keymap/configured.rs` (`may_run_flow`), `app.rs` (the compile
 //!   condition and `KeymapConfiguration`) and `settings.rs`
-//!   (`write_config`).
+//!   (`write_config`);
+//! - in the guide: the generated mode schema in the key binding reference,
+//!   which still says "declared mode name" and gains a `bind` row, and the
+//!   part of "Migrating to 0.6" that says what happens to a file that has
+//!   only `modes` and `keys.bind`. "Migrating to 0.5" keeps quoting the
+//!   `keys.scopes` message as 0.5 printed it.
 //!
 //! The wording of the messages that still say *mode* changes in 2g, not
 //! before: `names missing mode` becomes `names missing table`,

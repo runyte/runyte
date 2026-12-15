@@ -591,7 +591,7 @@ impl TryFrom<RawPreset> for Preset {
                 } => fast.bind.0.push((name, bind)),
                 _ => {
                     return Err(format!(
-                        "fast-pane.tables.{name} has keys under bind and nothing else"
+                        "fast-pane.tables.{name}: a fast-pane table has only bind"
                     ));
                 }
             }
@@ -1566,6 +1566,8 @@ mod tests {
             "tables: {normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
             "tables: {normal: {bind: {x: {steps: [move-left], role: other}}}}",
             "tables: {normal: {colour: red}}",
+            "tables: {normal: {display-name: A, bind: {}, display-name: B}}",
+            "tables: {normal: {bind: {}, inherits: modal, bind: {}}}",
             "tables: {normal: {bind: {}}, normal: {}}",
             "namespaces: [{scope: global, modes: [normal], key: g, description: Goto, capability: Other}]",
             // The embedded presets write tables alone.

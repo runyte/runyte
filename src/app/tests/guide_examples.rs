@@ -1449,3 +1449,17 @@ fn the_short_form_of_a_buffer_type_sets_all_four_roles() {
         assert_eq!(roles, expected);
     }
 }
+
+/// The terminals chapter binds `Ctrl-w t` to open a terminal from Normal.
+#[test]
+fn the_terminals_chapter_example_loads_and_binds_its_key() {
+    let chapter = include_str!("../../../docs/user-guide/terminals.md").replace("\r\n", "\n");
+    let start = chapter.find("```yaml\n").unwrap() + "```yaml\n".len();
+    let source = &chapter[start..start + chapter[start..].find("```").unwrap()];
+    assert_eq!(compile(source), [""; 0]);
+    let app = app_with(source, LINES);
+    assert!(matches!(
+        app.lookup_active_binding(&KeySequence::parse("Ctrl-w t").unwrap()),
+        crate::keymap::Lookup::Exact(binding) if binding.target.name() == "terminal-open"
+    ));
+}
