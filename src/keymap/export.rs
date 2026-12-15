@@ -324,7 +324,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "modes: {normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
+            "tables: {normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
             false,
         );
     }
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn explicit_mode_property_resets_round_trip() {
         round_trip(
-            "modes: {normal: {display-name: null}, insert: {unbound-keys: null, insert-exit-previous: null}}",
+            "tables: {normal: {display-name: null}, insert: {unbound-keys: null, insert-exit-previous: null}}",
             false,
         );
     }
@@ -340,18 +340,17 @@ mod tests {
     #[test]
     fn macro_bindings_and_definitions_round_trip() {
         round_trip(
-            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\n  bind:\n    normal:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
+            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\ntables:\n  normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
             false,
         );
     }
 
     /// Every kind of row in every list and merge review table.
     const OWNERS: &str = r#"
-modes:
-  list: { after-each: [list-first] }
-keys:
-  bind:
-    list:
+tables:
+  list:
+    after-each: [list-first]
+    bind:
       F2: [list-next, list-accept]
       F3: { steps: [list-accept, view-align-center], description: Open and center }
       F4: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
@@ -362,22 +361,26 @@ keys:
       # Bound again as the preset has them.
       Ctrl-Enter: list-accept
       Ctrl-n: { action: list-next }
-    session-manager:
+  session-manager:
+    bind:
       F2: [list-next, list-accept]
       F3: { steps: [list-first], description: Top }
       Ctrl-o: list-next
       Ctrl-e: null
-    git-merge-review:
+  git-merge-review:
+    bind:
       F2: [git-review-next, git-review-enter]
       F3: { steps: [git-review-approve], description: Merge }
       Down: git-review-previous
       Left: null
       Ctrl-c: git-review-cancel
-    git-merge-detail:
+  git-merge-detail:
+    bind:
       F2: { action: git-review-next, count: 5 }
       Down: git-review-previous
       Left: null
-    git-merge-input:
+  git-merge-input:
+    bind:
       F2: { if: recording-macro, then: [], else: [git-review-next] }
       Down: git-review-previous
       Up: null
@@ -516,7 +519,7 @@ keys:
         let argument = format!("\"{}\"", "a".repeat(1100));
         let config = serde_yaml::to_string(
             &serde_yaml::from_str::<Value>(&format!(
-                "keys: {{bind: {{normal: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
+                "tables: {{normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
             ))
             .unwrap(),
         )
@@ -564,15 +567,19 @@ keys:
             r#"
 keys:
   preset: null
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       ':': open-command-palette
       F5: move-right
-    select:
+  select:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-    insert:
+  insert:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-    replace:
+  replace:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 "#,
             false,
@@ -583,14 +590,9 @@ keys:
     fn configured_programs_and_owner_overrides_round_trip() {
         round_trip(
             r#"
-modes:
-  review: { inherits: normal }
-keys:
-  leader: Ctrl-x
-  window: Ctrl-z
-  rebind: { 'Space f': 'F9' }
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F2: move-right
       F3:
         description: 'A supplied program'
@@ -612,15 +614,23 @@ keys:
       Alt-F11: { action: write-config }
       Ctrl-Super-F12: move-left
       x: null
-    review:
+  review:
+    inherits: normal
+    bind:
       F2: move-left
       F3: null
-    insert:
+  insert:
+    bind:
       F2: { action: insert-text, arg: "hello\nworld" }
-    list:
+  list:
+    bind:
       F2: list-next
       Down: list-previous
       Up: null
+keys:
+  leader: Ctrl-x
+  window: Ctrl-z
+  rebind: { 'Space f': 'F9' }
   ui:
     context-launcher: {open-actions: []}
     command-prompt: {cancel: [F12]}

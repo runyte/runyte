@@ -1570,25 +1570,25 @@ mod tests {
         // Five letters after F12 per entry: distinct, equally long, and clear
         // of the count keys.
         let section = |count: usize| {
-            let mut source = String::from("bind:\n  normal:\n");
+            let mut source = String::from("tables:\n  normal:\n    bind:\n");
             for n in 0..count {
                 let letters = format!("{n:05}")
                     .bytes()
                     .map(|digit| char::from(b'a' + digit - b'0').to_string())
                     .collect::<Vec<_>>()
                     .join(" ");
-                source.push_str(&format!("    F12 {letters}: save\n"));
+                source.push_str(&format!("      F12 {letters}: save\n"));
             }
-            serde_yaml::from_str::<serde_yaml::Value>(&source).unwrap()
+            serde_yaml::from_str::<crate::config::Config>(&source).unwrap()
         };
         // The boundary is the same at any limit; compiling the real one in a
         // debug build took most of a minute.
         let limit = 64;
         super::with_max_bindings(limit, || {
             let built_in = crate::keymap::keymap_for(false);
-            let errors = configured::compile(&section(limit), &built_in).errors;
+            let errors = configured::compile_configuration(&section(limit), &built_in).errors;
             assert!(errors.is_empty(), "{errors:?}");
-            let errors = configured::compile(&section(limit + 1), &built_in).errors;
+            let errors = configured::compile_configuration(&section(limit + 1), &built_in).errors;
             assert!(
                 errors
                     .iter()
@@ -1603,18 +1603,16 @@ mod tests {
         let sections = [
             None,
             Some(
-                "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { action: pipe, arg: sort }\n  insert:\n    Ctrl-s: save\n",
+                "keys:\n  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\ntables:\n  normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n  insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "preset: null\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
-            let section = source.map(|source| serde_yaml::from_str(source).unwrap());
-            let config = crate::config::Config {
-                keys: section.clone(),
-                ..Default::default()
-            };
+            let config: crate::config::Config = source
+                .map(|source| serde_yaml::from_str(source).unwrap())
+                .unwrap_or_default();
             let files = config
                 .to_files(std::path::Path::new("config.yaml"))
                 .unwrap();
@@ -1624,12 +1622,12 @@ mod tests {
             let text = &files[0].1;
             assert!(!text.contains("move-word-forward"), "{text}");
             let written: crate::config::Config = serde_yaml::from_str(text).unwrap();
-            assert_eq!(written.keys, section, "{text}");
-            let empty = serde_yaml::Value::Mapping(Default::default());
+            assert_eq!(written.keys, config.keys, "{text}");
+            assert_eq!(written.tables, config.tables, "{text}");
             for fast in [false, true] {
                 let built_in = crate::keymap::keymap_for(fast);
-                let before = configured::compile(section.as_ref().unwrap_or(&empty), &built_in);
-                let after = configured::compile(written.keys.as_ref().unwrap_or(&empty), &built_in);
+                let before = configured::compile_configuration(&config, &built_in);
+                let after = configured::compile_configuration(&written, &built_in);
                 assert_eq!(after.errors, before.errors, "{text}");
                 assert_eq!(dispatch(&after.keymap), dispatch(&before.keymap), "{text}");
             }
@@ -1648,8 +1646,12 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_without_the_preset() {
         use super::{BindingScope, Key, KeySequence, Mode, Value};
-        let source: Value = serde_yaml::from_str("preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
-        let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
+        let source: Value = serde_yaml::from_str("keys:\n  preset: null\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
+        let compiled = super::super::configured::compile_configuration(
+            &config,
+            &super::super::keymap_for(false),
+        );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         for mode in [Mode::Normal, Mode::Select] {
             for key in [
@@ -1707,10 +1709,12 @@ mod tests {
     #[test]
     fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
         let source: serde_yaml::Value = serde_yaml::from_str(
-            "bind:\n  normal:\n    F5: terminal-rename\n    F6: [{ action: search, arg: foo }, yank]\n    F7: [{ action: join-selections, arg: ',' }, yank]\n",
+            "tables:\n  normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
         )
         .unwrap();
-        let compiled = configured::compile(&source, &crate::keymap::keymap_for(false));
+        let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
+        let compiled =
+            configured::compile_configuration(&config, &crate::keymap::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 
         let reference = reference();

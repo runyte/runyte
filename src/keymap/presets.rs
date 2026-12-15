@@ -1248,11 +1248,20 @@ mod tests {
             std::borrow::Cow::Borrowed(_)
         ));
         let config: crate::config::Config = serde_yaml::from_str(
-            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      x: undo\n      F9: redo\n\
-             modes:\n  vim-normal: {display-name: MINE}\n",
+            "keys:\n  \
+             preset: vim\n\
+             tables:\n  \
+             vim-normal:\n    \
+             display-name: MINE\n    \
+             bind:\n      \
+             x: undo\n      \
+             F9: redo\n",
         )
         .unwrap();
-        let merged = layer(&config, base(&config).overlay().as_ref());
+        // The layers are made of tables as the compiler reads them.
+        let (normalised, split) = super::table_section::normalised(&config);
+        assert!(split.is_empty(), "{split:?}");
+        let merged = layer(&normalised, base(&config).overlay().as_ref());
         let modes = merged.modes.as_ref().unwrap();
         // A mode the person defines keeps the preset's other properties.
         assert_eq!(modes["vim-normal"]["display-name"], Value::from("MINE"));
@@ -1267,7 +1276,7 @@ mod tests {
         // and an empty section adds nothing and removes nothing.
         let table = |bind: &str| {
             let config: crate::config::Config =
-                serde_yaml::from_str(&format!("keys:\n  preset: vim\n  bind:\n{bind}")).unwrap();
+                serde_yaml::from_str(&format!("keys:\n  preset: vim\ntables:\n{bind}")).unwrap();
             let compiled = super::super::configured::compile_configuration(
                 &config,
                 &super::super::keymap_for(false),
@@ -1284,7 +1293,7 @@ mod tests {
         let preset = table("");
         assert!(preset.iter().all(|(_, _, from_preset)| *from_preset));
         assert!(preset.contains(&("Ctrl-a".into(), "number-increment", true)));
-        assert_eq!(table("    vim-normal:\n"), preset);
+        assert_eq!(table("  vim-normal: {bind: ~}\n"), preset);
         let mut expected = preset
             .iter()
             .filter(|(key, _, _)| !["x", "g i"].contains(&key.as_str()) && !key.starts_with('Z'))
@@ -1299,7 +1308,7 @@ mod tests {
         ]);
         expected.sort();
         let mut merged = table(
-            "    vim-normal:\n      x: undo\n      F9: redo\n      'g  i': undo\n      Z: redo\n",
+            "  vim-normal:\n    bind:\n      x: undo\n      F9: redo\n      'g  i': undo\n      Z: redo\n",
         );
         merged.sort();
         assert_eq!(merged, expected);
@@ -1334,7 +1343,7 @@ mod tests {
         }
         // An empty property keeps the preset's value and is not the person's.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\nmodes:\n  directory: {motions: ~}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\ntables:\n  directory: {motions: ~}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1351,7 +1360,7 @@ mod tests {
         assert!(!graph.property_is_configured("directory", "motions"));
         // A person's own motions in a preset mode still meet the shorthand.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\nmodes:\n  directory: {motions: move}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\ntables:\n  directory: {motions: move}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1362,7 +1371,7 @@ mod tests {
             compiled
                 .errors
                 .iter()
-                .any(|error| error.contains("modes.directory.motions")),
+                .any(|error| error.contains("tables.directory.motions")),
             "{:?}",
             compiled.errors
         );
@@ -1511,8 +1520,8 @@ mod tests {
             "escape\u{1b}".into(),
             "é".repeat(513),
         ] {
-            let value=serde_yaml::to_value(serde_json::json!({"bind":{"normal":{"F6":{"steps":["move-left"],"description":label}}}})).unwrap();
-            let result = configured::compile(&value, &base);
+            let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"normal":{"bind":{"F6":{"steps":["move-left"],"description":label}}}}})).unwrap()).unwrap();
+            let result = configured::compile_configuration(&value, &base);
             assert!(
                 result.errors.iter().any(|e| e.contains("description")),
                 "{:?}",
@@ -1520,8 +1529,12 @@ mod tests {
             );
             assert_eq!(result.keymap.bindings(), base.bindings());
         }
-        let value=serde_yaml::to_value(serde_json::json!({"bind":{"normal":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}})).unwrap();
-        assert!(configured::compile(&value, &base).errors.is_empty());
+        let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"normal":{"bind":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}}})).unwrap()).unwrap();
+        assert!(
+            configured::compile_configuration(&value, &base)
+                .errors
+                .is_empty()
+        );
         for extra in [
             "role: primary",
             "target: move-left",
@@ -1531,21 +1544,26 @@ mod tests {
             "platforms: [macos]",
         ] {
             let value = serde_yaml::from_str(&format!(
-                "bind: {{normal: {{F6: {{steps: [move-left], {extra}}}}}}}"
+                "tables: {{normal: {{bind: {{F6: {{steps: [move-left], {extra}}}}}}}}}"
             ))
             .unwrap();
             assert!(
-                configured::compile(&value, &base)
+                configured::compile_configuration(&value, &base)
                     .errors
                     .iter()
                     .any(|e| e.contains("reserved for embedded presets"))
             );
         }
         for steps in ["null", "move-left", "[]"] {
-            let value =
-                serde_yaml::from_str(&format!("bind: {{normal: {{F6: {{steps: {steps}}}}}}}"))
-                    .unwrap();
-            assert!(!configured::compile(&value, &base).errors.is_empty());
+            let value = serde_yaml::from_str(&format!(
+                "tables: {{normal: {{bind: {{F6: {{steps: {steps}}}}}}}}}"
+            ))
+            .unwrap();
+            assert!(
+                !configured::compile_configuration(&value, &base)
+                    .errors
+                    .is_empty()
+            );
         }
     }
 
@@ -1589,7 +1607,7 @@ mod tests {
                 assert!(!result.errors.is_empty(), "{source}");
                 assert_eq!(result.keymap.bindings(), base.bindings());
             }
-            let described = configured::compile(&serde_yaml::from_str("preset: runyte\nbind:\n  normal:\n    F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
+            let described = configured::compile_configuration(&serde_yaml::from_str("keys:\n  preset: runyte\ntables:\n  normal:\n    bind:\n      F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
             assert!(described.errors.is_empty(), "{:?}", described.errors);
             let Lookup::Exact(binding) = described
                 .keymap

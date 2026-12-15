@@ -1891,7 +1891,7 @@ mod tests {
             "[insert-newline, {action: mode-enter, arg: insert}]",
         ] {
             let config: Config = serde_yaml::from_str(&format!(
-                "keys:\n  bind:\n    normal:\n      F6: {program}\n"
+                "tables:\n  normal:\n    bind:\n      F6: {program}\n"
             ))
             .unwrap();
             let compile = || {
@@ -1975,11 +1975,11 @@ mod tests {
     #[test]
     fn changing_retained_recipients_invalidates_remembered_flow() {
         let config: Config = serde_yaml::from_str(
-            "keys:\n  preset: null\n  bind:\n    normal: {':': open-command-palette}\n",
+            "keys:\n  preset: null\ntables:\n  normal: {bind: {':': open-command-palette}}\n",
         )
         .unwrap();
         let preset = super::super::keymap_for(false);
-        let compiled = super::super::configured::compile(config.keys.as_ref().unwrap(), &preset);
+        let compiled = super::super::configured::compile_configuration(&config, &preset);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let mut map = (*compiled.keymap).clone();
         // Namespace naming can replace tables after bind validation; capture
@@ -2181,7 +2181,7 @@ mod tests {
     fn preview_fixture_preserves_preset_reachability() {
         use super::*;
         let config = serde_yaml::from_str(
-            "editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
+            "editor:\n  fast_pane_keys: true\ntables:\n  normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ).unwrap();
         for fast in [false, true] {
             let preset = super::super::keymap_for(fast);
@@ -2229,9 +2229,9 @@ mod tests {
     #[test]
     fn cached_analysis_matches_the_full_one_in_every_kind_of_mode() {
         use super::*;
-        const ENTERS: &str = "normal: {':': open-command-palette, l: move-right, G: move-file-end, u: undo, v: {action: mode-enter, arg: select}, d: cut-selection, n: new-buffer, i: {action: mode-enter, arg: insert}, F6: {action: mode-enter, arg: pending}, F7: {action: mode-enter, arg: pending, temporary: true}}, \
-             insert: {F6: {action: mode-enter, arg: pending, temporary: command}}, \
-             directory: {F6: {action: mode-enter, arg: pending}}";
+        const ENTERS: &str = "normal: {bind: {':': open-command-palette, l: move-right, G: move-file-end, u: undo, v: {action: mode-enter, arg: select}, d: cut-selection, n: new-buffer, i: {action: mode-enter, arg: insert}, F6: {action: mode-enter, arg: pending}, F7: {action: mode-enter, arg: pending, temporary: true}}}, \
+             insert: {bind: {F6: {action: mode-enter, arg: pending, temporary: command}}}, \
+             directory: {bind: {F6: {action: mode-enter, arg: pending}}}";
         let keys = "F8: [pane-focus-right, selection-undo], F9: {action: mode-enter, arg: normal, keep-count: true}, \
              F10: [{action: cut-selection, continue-on-failure: true}, pane-focus-left], \
              F11: {if: selection-linewise, then: [selection-undo], else: [move-left]}";
@@ -2243,24 +2243,18 @@ mod tests {
         ]
         .map(|hook| {
             format!(
-                "modes: {{pending: {{inherits: normal, after-each: [{hook}]}}}}\n\
-                 keys: {{preset: null, bind: {{{ENTERS}, pending: {{{keys}}}}}}}"
+                "tables: {{{ENTERS}, pending: {{inherits: normal, after-each: [{hook}], bind: {{{keys}}}}}}}\n\
+                 keys: {{preset: null}}"
             )
         })
         .to_vec();
         sources.extend(
             [
                 // Merge reviews refuse steps that a text buffer lets pass.
-                "modes: {git-merge-review: {after-each: [selection-undo]}}\n\
-                 keys: {bind: {normal: {F6: {action: mode-enter, arg: git-merge-review}}, git-merge-review: {F7: pane-focus-right}}}",
+                "tables: {normal: {bind: {F6: {action: mode-enter, arg: git-merge-review}}}, git-merge-review: {after-each: [selection-undo], bind: {F7: pane-focus-right}}}",
                 // Modes and temporary origins found late change what a program
                 // that was followed before can do.
-                "modes: {directory: {after-each: [{if: {mode: select}, then: [yank], else: [selection-undo]}, move-file-end]}}\n\
-                 keys: {bind: {normal: {F5: {action: mode-enter, arg: mb, temporary: true}}, \
-                 ma: {F5: [selection-collapse, syntax-shrink-selection, {action: mode-enter, arg: mb, temporary: command}, yank]}, \
-                 mb: {F6: [yank, pane-focus-right]}, \
-                 mc: {F6: [{action: move-file-end, count: inherit}, view-page-down, selection-redo, view-page-down]}, \
-                 insert: {F5: {action: mode-enter, arg: mb, temporary: true}}}}",
+                "tables: {normal: {bind: {F5: {action: mode-enter, arg: mb, temporary: true}}}, ma: {bind: {F5: [selection-collapse, syntax-shrink-selection, {action: mode-enter, arg: mb, temporary: command}, yank]}}, mb: {bind: {F6: [yank, pane-focus-right]}}, mc: {bind: {F6: [{action: move-file-end, count: inherit}, view-page-down, selection-redo, view-page-down]}}, insert: {bind: {F5: {action: mode-enter, arg: mb, temporary: true}}}, directory: {after-each: [{if: {mode: select}, then: [yank], else: [selection-undo]}, move-file-end]}}",
             ]
             .map(str::to_owned),
         );
@@ -2292,8 +2286,8 @@ mod tests {
     /// and stays active after each of them.
     fn large_mode(hook: &str) -> Config {
         serde_yaml::from_str(&format!(
-            "modes: {{mine: {{inherits: vim-normal, after-each: [{hook}]}}}}\n\
-             keys: {{preset: vim, bind: {{vim-normal: {{F10: {{action: mode-enter, arg: mine}}}}, mine: {{F5: undo}}}}}}"
+            "tables: {{vim-normal: {{bind: {{F10: {{action: mode-enter, arg: mine}}}}}}, mine: {{inherits: vim-normal, after-each: [{hook}], bind: {{F5: undo}}}}}}\n\
+             keys: {{preset: vim}}"
         ))
         .unwrap()
     }
@@ -2336,24 +2330,21 @@ mod tests {
             assert_eq!(
                 compiled.errors,
                 [
-                    "modes.mine rejected: mode \"mine\" is too large to check; bind or inherit fewer keys in it",
-                    "bind.mine rejected: mode \"mine\" was left out",
-                    "bind.vim-normal.F10: unknown editor mode \"mine\"",
+                    "tables.mine rejected: mode \"mine\" is too large to check; bind or inherit fewer keys in it",
+                    "tables.vim-normal.bind.F10: unknown editor mode \"mine\"",
                 ]
             );
             assert!(!flow.recordable());
             let mut without = config.clone();
-            without.modes = None;
-            let keys = without.keys.as_mut().unwrap();
-            let bind = keys.get_mut("bind").unwrap().as_mapping_mut().unwrap();
-            bind.remove("mine");
+            let tables = without.tables.as_mut().unwrap();
+            tables.as_mapping_mut().unwrap().remove("mine");
             let expected =
                 compile_configuration_checked(&without, &preset, &mut FlowCheck::Trusted);
             assert_eq!(compiled.keymap.bindings(), expected.keymap.bindings());
         }
         // Without modes of the person's, the keys are what is too large.
         let config: Config = serde_yaml::from_str(
-            "keys: {bind: {normal: {F6: {action: mode-enter, arg: mine}}, mine: {F7: move-left}}}",
+            "tables: {normal: {bind: {F6: {action: mode-enter, arg: mine}}}, mine: {bind: {F7: move-left}}}",
         )
         .unwrap();
         let compiled = compile_configuration_checked(
@@ -2363,7 +2354,8 @@ mod tests {
         );
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
-            compiled.errors[0].starts_with("keys.bind rejected; Runyte preset restored: mode ")
+            compiled.errors[0]
+                .starts_with("bindings in tables rejected; Runyte preset restored: mode ")
                 && compiled.errors[0].contains("too large to check"),
             "{:?}",
             compiled.errors
@@ -2385,9 +2377,12 @@ mod tests {
             "selection-undo",
             "{action: mode-enter, arg: select, temporary: true}",
         ] {
-            for hook in ["", "after-each: [yank, {action: mode-enter, arg: normal}]"] {
+            for hook in [
+                "",
+                "after-each: [yank, {action: mode-enter, arg: normal}], ",
+            ] {
                 let source = format!(
-                    "modes: {{pending: {{{hook}}}}}\nkeys: {{bind: {{insert: {{F6: {{action: mode-enter, arg: normal, temporary: command}}}}, normal: {{F7: {{action: mode-enter, arg: pending}}, F8: {body}}}, pending: {{F9: {body}}}}}}}"
+                    "tables: {{insert: {{bind: {{F6: {{action: mode-enter, arg: normal, temporary: command}}}}}}, normal: {{bind: {{F7: {{action: mode-enter, arg: pending}}, F8: {body}}}}}, pending: {{{hook}bind: {{F9: {body}}}}}}}"
                 );
                 let config: Config = serde_yaml::from_str(&source).unwrap();
                 let compiled = configured::compile_configuration_checked(
@@ -2409,7 +2404,7 @@ mod tests {
     #[test]
     fn cached_operator_flow_preserves_combined_program_validation() {
         use super::*;
-        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [yank, {action: mode-enter, arg: normal}]}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right}}}").unwrap();
+        let config: Config = serde_yaml::from_str("tables: {normal: {bind: {F6: {action: mode-enter, arg: pending}}}, pending: {after-each: [yank, {action: mode-enter, arg: normal}], bind: {F7: move-right}}}").unwrap();
         let preset = super::super::default_keymap();
         let compiled = configured::compile_configuration(&config, preset);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -2446,7 +2441,7 @@ mod tests {
             "[selection-undo]",
             "[new-buffer]",
         ] {
-            let source = "modes: {pending: {after-each: HOOK}}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: selection-collapse, F9: move-left, F10: selection-collapse-start}, directory: {F6: {action: mode-enter, arg: pending}}}}".replace("HOOK", hook);
+            let source = "tables: {normal: {bind: {F6: {action: mode-enter, arg: pending}}}, pending: {after-each: HOOK, bind: {F7: move-right, F8: selection-collapse, F9: move-left, F10: selection-collapse-start}}, directory: {bind: {F6: {action: mode-enter, arg: pending}}}}".replace("HOOK", hook);
             let config: Config = serde_yaml::from_str(&source).unwrap();
             let compiled = configured::compile_configuration(&config, preset);
             assert!(compiled.errors.is_empty(), "{hook}: {:?}", compiled.errors);
@@ -2476,7 +2471,7 @@ mod tests {
     fn cached_hooks_keep_explicit_refusals_separate_from_inherited_paths() {
         use super::*;
         let preset = super::super::default_keymap();
-        let config: Config = serde_yaml::from_str("modes: {pending: {after-each: [reindent]}}\nkeys: {bind: {media: {F6: {action: mode-enter, arg: pending}}, pending: {F7: move-right, F8: move-left, F9: move-up}}}").unwrap();
+        let config: Config = serde_yaml::from_str("tables: {media: {bind: {F6: {action: mode-enter, arg: pending}}}, pending: {after-each: [reindent], bind: {F7: move-right, F8: move-left, F9: move-up}}}").unwrap();
         let compiled = configured::compile_configuration(&config, preset);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let mut map = (*compiled.keymap).clone();

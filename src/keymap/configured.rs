@@ -1765,7 +1765,13 @@ mod tests {
 
     /// The smallest standalone keymap the editor accepts: a way to the
     /// command palette and a way back to Normal mode.
-    const WAY_OUT: &str = "preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
+    const WAY_OUT: &str = "keys:\n  preset: null\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
+
+    /// Compiles `document`, a whole configuration, over `built_in`.
+    fn compile_document(document: &Value, built_in: &Keymap) -> CompiledKeymap {
+        let config: crate::config::Config = serde_yaml::from_value(document.clone()).unwrap();
+        compile_configuration(&config, built_in)
+    }
 
     /// Whether `keys.preset: null` took effect without complaint.
     fn standalone(compiled: &CompiledKeymap) -> bool {
@@ -1787,8 +1793,8 @@ mod tests {
     #[test]
     fn without_defaults_only_the_configured_global_keys_remain() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["normal"]["h"] = Value::String("move-down".into());
-        let compiled = compile(&value, default_keymap());
+        value["tables"]["normal"]["bind"]["h"] = Value::String("move-down".into());
+        let compiled = compile_document(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 
         assert_eq!(
@@ -1829,15 +1835,17 @@ mod tests {
 
     #[test]
     fn without_defaults_a_keymap_that_cannot_be_left_keeps_the_defaults() {
-        let value: Value =
-            serde_yaml::from_str("preset: null\nbind:\n  normal:\n    x: move-left\n").unwrap();
-        let compiled = compile(&value, default_keymap());
+        let value: Value = serde_yaml::from_str(
+            "keys:\n  preset: null\ntables:\n  normal:\n    bind:\n      x: move-left\n",
+        )
+        .unwrap();
+        let compiled = compile_document(&value, default_keymap());
 
         // `Ctrl-\\` still leaves the other modes, so only the palette is missing.
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: bind has no open-command-palette in normal; the built-in bindings were kept"
+                "preset: null rejected: no table has open-command-palette in normal; the built-in bindings were kept"
             ]
         );
         assert_eq!(
@@ -1850,13 +1858,13 @@ mod tests {
 
         // Taking the terminal escape away as well leaves Insert with no exit.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["insert"] =
+        value["tables"]["insert"]["bind"] =
             serde_yaml::from_str("{ 'Ctrl-\\': null, Ctrl-4: null }").unwrap();
-        let compiled = compile(&value, default_keymap());
+        let compiled = compile_document(&value, default_keymap());
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: bind has no mode-enter normal in insert; the built-in bindings were kept"
+                "preset: null rejected: no table has mode-enter normal in insert; the built-in bindings were kept"
             ]
         );
     }
@@ -1866,10 +1874,10 @@ mod tests {
         // A leader and window on one key is the window's fault, as with the
         // defaults, rather than a reason to drop all of `bind`.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["leader"] = Value::String("Ctrl-a".into());
-        value["window"] = Value::String("Ctrl-a".into());
-        value["bind"]["normal"]["Leader h"] = Value::String("move-down".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["leader"] = Value::String("Ctrl-a".into());
+        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["tables"]["normal"]["bind"]["Leader h"] = Value::String("move-down".into());
+        let compiled = compile_document(&value, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
             compiled.errors[0].starts_with("window prefix rejected"),
@@ -1886,9 +1894,9 @@ mod tests {
 
         // So is a leader a special view uses on its own, as Media uses `-`.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["leader"] = Value::String("-".into());
-        value["bind"]["normal"]["Leader f"] = Value::String("move-down".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["leader"] = Value::String("-".into());
+        value["tables"]["normal"]["bind"]["Leader f"] = Value::String("move-down".into());
+        let compiled = compile_document(&value, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
             compiled.errors[0].starts_with("leader prefix rejected"),
@@ -1904,19 +1912,20 @@ mod tests {
 
         // When the rejected entry was the way out, the rejection says why.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["leader"] = Value::String("x".into());
-        value["bind"]["normal"] = serde_yaml::from_str("{ x: open-command-palette }").unwrap();
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["leader"] = Value::String("x".into());
+        value["tables"]["normal"]["bind"] =
+            serde_yaml::from_str("{ x: open-command-palette }").unwrap();
+        let compiled = compile_document(&value, default_keymap());
         assert!(
             compiled.errors[0]
-                .starts_with("preset: null rejected: bind has no open-command-palette in normal"),
+                .starts_with("preset: null rejected: no table has open-command-palette in normal"),
             "{:?}",
             compiled.errors
         );
         assert!(
             compiled.errors[1..]
                 .iter()
-                .any(|error| error.starts_with("bind.normal.x:")),
+                .any(|error| error.starts_with("tables.normal.bind.x:")),
             "{:?}",
             compiled.errors
         );
@@ -1949,7 +1958,7 @@ mod tests {
 
     #[test]
     fn without_defaults_the_terminal_escape_stays() {
-        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         // Escape belongs to the program inside a terminal; `Ctrl-\\` in both
         // its spellings is the only way out of its input.
@@ -1979,8 +1988,8 @@ mod tests {
     #[test]
     fn without_defaults_terminals_keep_their_insert_keys() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["window"] = Value::String("Ctrl-a".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let keymap = &compiled.keymap;
         // Nothing `bind` assigns reaches a terminal's input, so what the
@@ -2008,9 +2017,9 @@ mod tests {
         // prefix may still take one only a dropped Insert default used.
         assert_eq!(terminal("Ctrl-s"), None);
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["window"] = Value::String("Ctrl-s".into());
-        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["window"] = Value::String("Ctrl-s".into());
+        value["tables"]["insert"]["bind"]["Window l"] = Value::String("pane-focus-right".into());
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(
             exact(&compiled, Mode::Insert, "Ctrl-s l"),
@@ -2023,11 +2032,11 @@ mod tests {
     #[test]
     fn without_defaults_prefixes_take_keys_only_dropped_defaults_used() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["leader"] = Value::String("x".into());
-        value["window"] = Value::String("Ctrl-a".into());
-        value["bind"]["normal"]["Leader h"] = Value::String("move-down".into());
-        value["bind"]["insert"]["Window l"] = Value::String("pane-focus-right".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["leader"] = Value::String("x".into());
+        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["tables"]["normal"]["bind"]["Leader h"] = Value::String("move-down".into());
+        value["tables"]["insert"]["bind"]["Window l"] = Value::String("pane-focus-right".into());
+        let compiled = compile_document(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(standalone(&compiled), "{:?}", compiled.errors);
 
@@ -2062,9 +2071,9 @@ mod tests {
         // A built-in namespace key is free too: its name goes with its keys.
         for leader in ["g", "z"] {
             let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-            value["leader"] = Value::String(leader.into());
-            value["bind"]["normal"]["Leader h"] = Value::String("move-down".into());
-            let compiled = compile(&value, default_keymap());
+            value["keys"]["leader"] = Value::String(leader.into());
+            value["tables"]["normal"]["bind"]["Leader h"] = Value::String("move-down".into());
+            let compiled = compile_document(&value, default_keymap());
             assert!(standalone(&compiled), "{leader}: {:?}", compiled.errors);
             assert_eq!(
                 exact(&compiled, Mode::Normal, &format!("{leader} h")),
@@ -2089,8 +2098,8 @@ mod tests {
     #[test]
     fn without_defaults_help_still_spells_every_built_in_prefix() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["window"] = Value::String("Ctrl-a".into());
-        let compiled = compile(&value, default_keymap());
+        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         // Every default prefix keeps its configured spelling, whether or not
         // anything is left under it; a marker for one that is gone resolves
@@ -2131,13 +2140,13 @@ mod tests {
     #[test]
     fn without_defaults_a_sequence_of_actions_is_a_way_out() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["insert"] = serde_yaml::from_str(
+        value["tables"]["insert"]["bind"] = serde_yaml::from_str(
             "{ Esc: [move-left, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], 'Ctrl-\\': null, Ctrl-4: null }",
         )
         .unwrap();
-        value["bind"]["normal"] =
+        value["tables"]["normal"]["bind"] =
             serde_yaml::from_str("{ ':': [select-all, open-command-palette] }").unwrap();
-        let compiled = compile(&value, default_keymap());
+        let compiled = compile_document(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(standalone(&compiled), "{:?}", compiled.errors);
     }
@@ -2149,15 +2158,15 @@ mod tests {
             "[{if: {mode: normal}, then: [{action: mode-enter, arg: normal}], else: []}]",
         ] {
             let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-            value["bind"]["insert"]["Esc"] = serde_yaml::from_str(program).unwrap();
-            value["bind"]["insert"]["Ctrl-\\"] = Value::Null;
-            value["bind"]["insert"]["Ctrl-4"] = Value::Null;
-            let compiled = compile(&value, default_keymap());
+            value["tables"]["insert"]["bind"]["Esc"] = serde_yaml::from_str(program).unwrap();
+            value["tables"]["insert"]["bind"]["Ctrl-\\"] = Value::Null;
+            value["tables"]["insert"]["bind"]["Ctrl-4"] = Value::Null;
+            let compiled = compile_document(&value, default_keymap());
             assert!(
                 compiled
                     .errors
                     .iter()
-                    .any(|e| e.contains("no mode-enter normal in insert")),
+                    .any(|e| e.contains("no table has mode-enter normal in insert")),
                 "{:?}",
                 compiled.errors
             );
@@ -2168,7 +2177,7 @@ mod tests {
     #[test]
     fn without_defaults_fast_pane_keys_stay_while_configured_on() {
         let value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        let fast = compile(&value, &crate::keymap::keymap_for(true));
+        let fast = compile_document(&value, &crate::keymap::keymap_for(true));
         assert!(standalone(&fast), "{:?}", fast.errors);
         for mode in [Mode::Normal, Mode::Insert] {
             assert_eq!(
@@ -2180,7 +2189,7 @@ mod tests {
             );
         }
         // Off, the keys are ordinary defaults and go with the rest.
-        let plain = compile(&value, &crate::keymap::keymap_for(false));
+        let plain = compile_document(&value, &crate::keymap::keymap_for(false));
         assert_eq!(exact(&plain, Mode::Insert, "Ctrl-h"), None);
     }
 
@@ -2201,7 +2210,7 @@ mod tests {
     #[test]
     fn without_defaults_specialized_buffer_types_keep_their_inherited_keys() {
         use crate::command::EditorCommand as C;
-        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let palette = Some(BindingTarget::Editor(C::OpenCommandPalette));
         for mode in [
@@ -2240,9 +2249,9 @@ mod tests {
         assert_eq!(named(&compiled, "markdown", ":"), palette);
         // A buffer type's mode still takes configured keys over the copies.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["directory"] =
+        value["tables"]["directory"]["bind"] =
             serde_yaml::from_str("{':': null, F5: open-command-palette}").unwrap();
-        let compiled = compile(&value, default_keymap());
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(named(&compiled, "directory", ":"), None);
         assert_eq!(named(&compiled, "directory", "F5"), palette);
@@ -2250,7 +2259,7 @@ mod tests {
 
     #[test]
     fn without_defaults_stock_graph_shares_retained_programs_without_new_modes() {
-        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert!(
             compiled.keymap.bindings.len() < 1000,
@@ -2308,8 +2317,9 @@ mod tests {
     fn without_defaults_stock_group_prunes_only_the_assigned_recipient() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["directory"] = serde_yaml::from_str("{'j j': move-up, ':': null}").unwrap();
-        let compiled = compile(&value, default_keymap());
+        value["tables"]["directory"]["bind"] =
+            serde_yaml::from_str("{'j j': move-up, ':': null}").unwrap();
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(named(&compiled, "directory", "j"), None);
         assert_eq!(
@@ -2332,22 +2342,19 @@ mod tests {
     #[test]
     fn without_defaults_grouped_keys_keep_descendant_overrides_and_source_entry_separate() {
         use crate::command::EditorCommand as C;
-        let mut value = serde_yaml::Mapping::new();
-        value.insert("keys".into(), serde_yaml::from_str(WAY_OUT).unwrap());
-        let mut value = Value::Mapping(value);
-        value["modes"] =
-            serde_yaml::from_str("{child: {inherits: directory}, source: {inherits: modal}}")
-                .unwrap();
-        value["keys"]["bind"]["directory"] =
-            serde_yaml::from_str("{F5: {action: mode-enter, arg: child}}").unwrap();
-        value["keys"]["bind"]["normal"]["F6"] =
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["tables"]["normal"]["bind"]["F6"] =
             serde_yaml::from_str("{action: mode-enter, arg: source}").unwrap();
-        value["keys"]["bind"]["child"] = serde_yaml::from_str(
-            "{j: move-up, Alt-o: null, Esc: {action: mode-enter, arg: normal}}",
+        value["tables"]["directory"]["bind"] =
+            serde_yaml::from_str("{F5: {action: mode-enter, arg: child}}").unwrap();
+        value["tables"]["child"] = serde_yaml::from_str(
+            "{inherits: directory, bind: {j: move-up, Alt-o: null, Esc: {action: mode-enter, arg: normal}}}",
         )
         .unwrap();
-        value["keys"]["bind"]["source"] =
-            serde_yaml::from_str("{Esc: {action: mode-enter, arg: normal}}").unwrap();
+        value["tables"]["source"] = serde_yaml::from_str(
+            "{inherits: modal, bind: {Esc: {action: mode-enter, arg: normal}}}",
+        )
+        .unwrap();
         let config = serde_yaml::from_value(value).unwrap();
         let compiled = compile_configuration(&config, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -2372,9 +2379,8 @@ mod tests {
     fn a_configured_root_mode_needs_no_preset_namespace() {
         use crate::command::EditorCommand as C;
         let config: crate::config::Config = serde_yaml::from_str(
-            "modes: {composing: {display-name: COMPOSE}}\n\
-             buffer-types: {text: {normal: composing, select: select, insert: insert, replace: replace}}\n\
-             keys: {bind: {composing: {':': open-command-palette, i: [{action: mode-enter, arg: insert}, selection-collapse-start]}}}\n",
+            "tables: {composing: {display-name: COMPOSE, bind: {':': open-command-palette, i: [{action: mode-enter, arg: insert}, selection-collapse-start]}}}\n\
+             buffer-types: {text: {normal: composing, select: select, insert: insert, replace: replace}}\n",
         )
         .unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2400,10 +2406,11 @@ mod tests {
     /// A standalone graph whose text modes inherit nothing of the preset, so
     /// only specialized buffer types use `modal`.
     const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
-         modes: {plain: {display-name: PLAIN}, plain-insert: {unbound-keys: pass-to-buffer}}\n\
-         keys:\n  preset: null\n  bind:\n    \
-         plain: {':': open-command-palette, i: {action: mode-enter, arg: insert}}\n    \
-         plain-insert: {Esc: {action: mode-enter, arg: normal}}\n";
+         tables:\n  \
+         plain: {display-name: PLAIN, bind: {':': open-command-palette, i: {action: mode-enter, arg: insert}}}\n  \
+         plain-insert: {unbound-keys: pass-to-buffer, bind: {Esc: {action: mode-enter, arg: normal}}}\n\
+         keys:\n  \
+         preset: null\n";
 
     #[test]
     fn without_defaults_a_table_only_specialized_buffer_types_use_keeps_its_keys_once() {
@@ -2442,10 +2449,10 @@ mod tests {
     fn without_defaults_a_mode_bind_enters_under_a_shared_table_gets_no_built_in_keys() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
-        value["modes"]["goto"] = serde_yaml::from_str("{inherits: modal}").unwrap();
-        value["keys"]["bind"]["plain"]["g"] =
+        value["tables"]["goto"] = serde_yaml::from_str("{inherits: modal}").unwrap();
+        value["tables"]["plain"]["bind"]["g"] =
             serde_yaml::from_str("{action: mode-enter, arg: goto}").unwrap();
-        value["keys"]["bind"]["goto"] =
+        value["tables"]["goto"]["bind"] =
             serde_yaml::from_str("{Esc: {action: mode-enter, arg: normal}}").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2466,7 +2473,7 @@ mod tests {
     fn without_defaults_a_key_assigned_under_a_shared_table_replaces_it_there_alone() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
-        value["keys"]["bind"]["directory"] =
+        value["tables"]["directory"]["bind"] =
             serde_yaml::from_str("{j j: move-up, ':': null}").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(value).unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2498,9 +2505,9 @@ mod tests {
     fn without_defaults_shared_tables_still_reach_specialized_buffer_types() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["modal"] =
+        value["tables"]["modal"]["bind"] =
             serde_yaml::from_str("{j: move-up, Z: move-file-start, Alt-o: null, g: null}").unwrap();
-        let compiled = compile(&value, default_keymap());
+        let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         for mode in ["directory", "help", "git-status"] {
             assert_eq!(
@@ -2558,9 +2565,9 @@ mod tests {
     fn a_configured_root_mode_keeps_a_moved_leader_and_window() {
         use crate::command::EditorCommand as C;
         let config: crate::config::Config = serde_yaml::from_str(
-            "modes: {composing: {}}\n\
+            "tables: {composing: {bind: {':': open-command-palette, Leader f: open-file-picker, Window h: pane-focus-left}}}\n\
              buffer-types: {text: {normal: composing, select: select, insert: insert, replace: replace}}\n\
-             keys: {leader: F12, window: Ctrl-a, bind: {composing: {':': open-command-palette, Leader f: open-file-picker, Window h: pane-focus-left}}}\n",
+             keys: {leader: F12, window: Ctrl-a}\n",
         )
         .unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2583,7 +2590,7 @@ mod tests {
     #[test]
     fn a_graph_that_did_not_remove_the_palette_is_kept() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "modes: {normal: {display-name: NAV}}\nkeys: {bind: {modal: {':': null}}}\n",
+            "tables: {modal: {bind: {':': null}}, normal: {display-name: NAV}}\n",
         )
         .unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2607,11 +2614,10 @@ mod tests {
 
     #[test]
     fn a_configured_graph_without_a_way_out_restores_the_preset_graph() {
-        for bind in ["oops", "{composing: oops}", "{composing: {F5: move-right}}"] {
+        for bind in ["", "bind: oops", "bind: {F5: move-right}"] {
             let config: crate::config::Config = serde_yaml::from_str(&format!(
-                "modes: {{composing: {{}}}}\n\
-                 buffer-types: {{text: {{normal: composing, select: select, insert: insert, replace: replace}}}}\n\
-                 keys: {{bind: {bind}}}\n",
+                "tables: {{composing: {{{bind}}}}}\n\
+                 buffer-types: {{text: {{normal: composing, select: select, insert: insert, replace: replace}}}}\n",
             ))
             .unwrap();
             let compiled = compile_configuration(&config, default_keymap());
@@ -2636,13 +2642,18 @@ mod tests {
     fn a_layered_preset_that_fails_on_its_own_names_the_one_in_use() {
         let overlay = crate::keymap::presets::Overlay {
             name: "Vim".into(),
+            // An overlay is a preset as the compiler reads it.
             document: Arc::new(
                 serde_yaml::from_str("modes: {broken: {inherits: missing}}").unwrap(),
             ),
             file_keys: None,
         };
         let config: crate::config::Config =
-            serde_yaml::from_str("keys: {preset: vim, bind: {normal: {F6: undo}}}").unwrap();
+            serde_yaml::from_str("keys: {preset: vim}\ntables: {normal: {bind: {F6: undo}}}")
+                .unwrap();
+        // The layers are compiled from tables as the compiler reads them.
+        let (config, split) = super::super::table_section::normalised(&config);
+        assert!(split.is_empty(), "{split:?}");
         for fast in [false, true] {
             let mut flow = FlowCheck::verifying();
             let compiled = compile_layers(
@@ -2678,7 +2689,7 @@ mod tests {
 
     #[test]
     fn without_defaults_unimplemented_bindings_go_too() {
-        let compiled = compile(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let remaining = compiled
             .keymap
@@ -2701,9 +2712,9 @@ mod tests {
 
     #[test]
     fn without_defaults_rebind_is_ignored() {
-        let value: Value =
-            serde_yaml::from_str(&format!("{WAY_OUT}rebind:\n  Space g: Leader G\n")).unwrap();
-        let compiled = compile(&value, default_keymap());
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["keys"]["rebind"] = serde_yaml::from_str("{Space g: Leader G}").unwrap();
+        let compiled = compile_document(&value, default_keymap());
         assert_eq!(
             compiled.errors,
             [
@@ -2714,7 +2725,7 @@ mod tests {
 
     #[test]
     fn only_an_explicit_null_starts_without_a_preset() {
-        let unnamed = WAY_OUT.replace("preset: null\n", "");
+        let unnamed = WAY_OUT.replace("keys:\n  preset: null\n", "");
         for (preset, starts_empty) in [
             ("", false),
             ("preset: runyte\n", false),
@@ -2722,8 +2733,13 @@ mod tests {
             ("preset: ~\n", true),
             ("preset:\n", true),
         ] {
-            let value: Value = serde_yaml::from_str(&format!("{preset}{unnamed}")).unwrap();
-            let compiled = compile(&value, default_keymap());
+            let keys = if preset.is_empty() {
+                String::new()
+            } else {
+                format!("keys:\n  {preset}")
+            };
+            let value: Value = serde_yaml::from_str(&format!("{keys}{unnamed}")).unwrap();
+            let compiled = compile_document(&value, default_keymap());
             assert!(
                 compiled.errors.is_empty(),
                 "{preset:?}: {:?}",
@@ -2752,11 +2768,9 @@ mod tests {
 
     #[test]
     fn a_rejected_mode_graph_without_a_preset_brings_none_back() {
-        let source = format!(
-            "modes: {{mine: {{inherits: missing}}}}\nkeys:\n  {}",
-            WAY_OUT.replace('\n', "\n  ")
-        );
-        let config: crate::config::Config = serde_yaml::from_str(&source).unwrap();
+        let mut source: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        source["tables"]["mine"] = serde_yaml::from_str("{inherits: missing}").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
         let compiled = compile_configuration(&config, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
@@ -2772,10 +2786,10 @@ mod tests {
     fn the_removed_defaults_switch_is_reported_and_changes_nothing_else() {
         for defaults in ["false", "true"] {
             let value: Value = serde_yaml::from_str(&format!(
-                "defaults: {defaults}\nbind: {{normal: {{F6: yank}}}}\n"
+                "keys:\n  defaults: {defaults}\ntables: {{normal: {{bind: {{F6: yank}}}}}}\n"
             ))
             .unwrap();
-            let compiled = compile(&value, default_keymap());
+            let compiled = compile_document(&value, default_keymap());
             assert_eq!(
                 compiled.errors,
                 [
@@ -2845,12 +2859,12 @@ mod tests {
         };
 
         for source in [
-            "leader: '1'",
-            "leader: Tab",
-            "rebind: {'Space e': '2 e'}",
-            "rebind: {'Space e': 'Tab e'}",
-            "rebind: {'Space e': 'F12 Esc e'}",
-            "rebind: {'Space e': 'F12 Ctrl-Backspace e'}",
+            "keys: {leader: '1'}",
+            "keys: {leader: Tab}",
+            "keys: {rebind: {'Space e': '2 e'}}",
+            "keys: {rebind: {'Space e': 'Tab e'}}",
+            "keys: {rebind: {'Space e': 'F12 Esc e'}}",
+            "keys: {rebind: {'Space e': 'F12 Ctrl-Backspace e'}}",
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "accepted {source}");
@@ -2877,8 +2891,9 @@ mod tests {
             }
         }
 
-        let compiled =
-            configured("leader: Ctrl-x\nrebind: {'Space e': 'F12 Esc e', 'Space f': F10}");
+        let compiled = configured(
+            "keys:\n  leader: Ctrl-x\n  rebind: {'Space e': 'F12 Esc e', 'Space f': F10}",
+        );
         assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
         assert!(matches!(
             compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("F10").unwrap()),
@@ -2887,7 +2902,7 @@ mod tests {
 
         // Grammar-owned reservations do not apply to a literal Tab in Insert
         // mode, or to the directory tree's direct numbered pane commands.
-        let compiled = configured("bind: {insert: {Tab: insert-newline}}");
+        let compiled = configured("tables: {insert: {bind: {Tab: insert-newline}}}");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         validate::assert_valid(&compiled.keymap);
         let mut grammar = RunyteGrammar::default();
@@ -2910,10 +2925,10 @@ mod tests {
     #[test]
     fn hint_scroll_keys_cannot_replace_prefix_continuations() {
         for source in [
-            "rebind: {'Space e': 'F12 Ctrl-n'}",
-            "rebind: {'Ctrl-w h': 'Ctrl-w Ctrl-p'}",
-            "bind: {normal: {'F12 Ctrl-n': move-left}}",
-            "bind: {insert: {'Ctrl-w Ctrl-p': move-left}}",
+            "keys: {rebind: {'Space e': 'F12 Ctrl-n'}}",
+            "keys: {rebind: {'Ctrl-w h': 'Ctrl-w Ctrl-p'}}",
+            "tables: {normal: {bind: {'F12 Ctrl-n': move-left}}}",
+            "tables: {insert: {bind: {'Ctrl-w Ctrl-p': move-left}}}",
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "accepted {source}");
@@ -2929,7 +2944,7 @@ mod tests {
                 "replace"
             };
             let compiled = configured(&format!(
-                "bind: {{{mode_name}: {{'F12 Ctrl-n': move-left}}}}"
+                "tables: {{{mode_name}: {{bind: {{'F12 Ctrl-n': move-left}}}}}}"
             ));
             assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
             let mut app = crate::app::App::new(crate::config::Config::default(), None).unwrap();
@@ -2955,12 +2970,12 @@ mod tests {
 
     fn configured(source: &str) -> CompiledKeymap {
         let value: Value = serde_yaml::from_str(source).unwrap();
-        compile(&value, default_keymap())
+        compile_document(&value, default_keymap())
     }
 
     #[test]
     fn leader_and_literal_space_have_distinct_meanings() {
-        let compiled = configured("leader: Ctrl-x\nrebind:\n  Space e: Space\n");
+        let compiled = configured("keys:\n  leader: Ctrl-x\n  rebind:\n    Space e: Space\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
         assert!(matches!(
@@ -2968,7 +2983,7 @@ mod tests {
             Lookup::Exact(binding) if binding.target == BindingTarget::Editor(crate::command::EditorCommand::OpenExplorer)
         ));
 
-        let rejected = configured("rebind:\n  Space e: Space\n");
+        let rejected = configured("keys:\n  rebind:\n    Space e: Space\n");
         assert!(
             rejected
                 .errors
@@ -2985,7 +3000,7 @@ mod tests {
 
     #[test]
     fn advertised_alias_moves_with_its_registry_advertisement() {
-        let compiled = configured("rebind:\n  \",\": F12\n");
+        let compiled = configured("keys:\n  rebind:\n    \",\": F12\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let binding = compiled
             .keymap
@@ -3002,11 +3017,11 @@ mod tests {
 
     #[test]
     fn invalid_window_and_conflicting_rules_are_rolled_back() {
-        let invalid = configured("window: a\n");
+        let invalid = configured("keys: {window: a}\n");
         assert_eq!(invalid.keymap.window_prefix(), Key::ctrl('w'));
         assert!(invalid.errors[0].contains("ordinary text"));
 
-        let collision = configured("leader: q\n");
+        let collision = configured("keys: {leader: q}\n");
         assert_eq!(collision.keymap.leader(), Key::char(' '));
         assert!(
             collision
@@ -3015,7 +3030,7 @@ mod tests {
                 .any(|error| error.contains("leader prefix rejected"))
         );
 
-        let rebind = configured("rebind:\n  Space e: Space f\n");
+        let rebind = configured("keys:\n  rebind:\n    Space e: Space f\n");
         assert!(rebind.errors.iter().any(|error| error.contains("Space e")));
         assert!(matches!(
             rebind
@@ -3024,7 +3039,8 @@ mod tests {
             Lookup::Exact(_)
         ));
 
-        let rebind_with_leader = configured("leader: Ctrl-a\nrebind:\n  Space e: Leader f\n");
+        let rebind_with_leader =
+            configured("keys:\n  leader: Ctrl-a\n  rebind:\n    Space e: Leader f\n");
         assert_eq!(rebind_with_leader.keymap.leader(), Key::ctrl('a'));
         assert!(
             rebind_with_leader
@@ -3033,7 +3049,7 @@ mod tests {
                 .any(|error| error.starts_with("rebind "))
         );
 
-        let window_collision = configured("window: Ctrl-x\n");
+        let window_collision = configured("keys: {window: Ctrl-x}\n");
         assert_eq!(window_collision.keymap.window_prefix(), Key::ctrl('w'));
         assert!(
             window_collision
@@ -3046,25 +3062,28 @@ mod tests {
     #[test]
     fn structural_and_sequence_bounds_reject_without_panicking() {
         for source in [
-            "unknown: true\n",
-            "rebind: nope\n",
-            "leader: Space e\n",
-            "leader: NotAKey\n",
-            "rebind:\n  Space e: Shift-g\n",
-            "rebind:\n  Leader g: Space G\n",
-            "rebind:\n  Space a b c d e f g h i: Space e\n",
+            "keys:\n  unknown: true\n",
+            "keys:\n  rebind: nope\n",
+            "keys:\n  leader: Space e\n",
+            "keys:\n  leader: NotAKey\n",
+            "keys:\n  rebind:\n    Space e: Shift-g\n",
+            "keys:\n  rebind:\n    Leader g: Space G\n",
+            "keys:\n  rebind:\n    Space a b c d e f g h i: Space e\n",
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "{source}");
             assert_eq!(compiled.keymap.leader(), Key::char(' '));
         }
 
-        let bound = configured("leader: Ctrl-x\nrebind:\n  Space a b c d e f g h i: Space e\n");
+        let bound = configured(
+            "keys:\n  leader: Ctrl-x\n  rebind:\n    Space a b c d e f g h i: Space e\n",
+        );
         assert_eq!(bound.errors.len(), 1);
         assert!(bound.errors[0].starts_with("keys section rejected:"));
         assert_eq!(bound.keymap.leader(), Key::char(' '));
 
-        let resolved_bound = configured("leader: Ctrl-x\nrebind:\n  Space g: F13 a b c d e f g\n");
+        let resolved_bound =
+            configured("keys:\n  leader: Ctrl-x\n  rebind:\n    Space g: F13 a b c d e f g\n");
         assert_eq!(resolved_bound.errors.len(), 1);
         assert!(resolved_bound.errors[0].contains("resolved sequence"));
         assert_eq!(resolved_bound.keymap.leader(), Key::char(' '));
@@ -3072,7 +3091,8 @@ mod tests {
 
     #[test]
     fn canonical_duplicate_sources_reject_the_later_source() {
-        let compiled = configured("rebind:\n  \"Space  g\": Leader G\n  Space g: Leader H\n");
+        let compiled =
+            configured("keys:\n  rebind:\n    \"Space  g\": Leader G\n    Space g: Leader H\n");
         assert_eq!(
             compiled
                 .errors
@@ -3085,7 +3105,7 @@ mod tests {
 
     #[test]
     fn modified_character_window_prefixes_are_accepted() {
-        let compiled = configured("window: Ctrl-a\n");
+        let compiled = configured("keys: {window: Ctrl-a}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(compiled.keymap.window_prefix(), Key::ctrl('a'));
     }
@@ -3102,9 +3122,9 @@ mod tests {
             .map(|binding| binding.sequence.to_string())
             .collect::<HashSet<_>>();
         assert!(!descendants.is_empty());
-        let mut source = String::from("rebind:\n");
+        let mut source = String::from("keys:\n  rebind:\n");
         for (index, descendant) in descendants.iter().enumerate() {
-            source.push_str(&format!("  {descendant}: F13 {index}\n"));
+            source.push_str(&format!("    {descendant}: F13 {index}\n"));
         }
         let compiled = configured(&source);
         assert!(
