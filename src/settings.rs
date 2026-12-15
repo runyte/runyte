@@ -2894,7 +2894,7 @@ mod tests {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         let mut config = Config::default().with_builtin_defaults();
-        config.keys = Some(serde_yaml::from_str("bind:\n  normal:\n    F5: save\n").unwrap());
+        config.tables = Some(serde_yaml::from_str("normal:\n  bind:\n    F5: save\n").unwrap());
         config.themes.insert(
             "mine".into(),
             serde_yaml::from_str("accent: '#000002'\n").unwrap(),
@@ -2917,7 +2917,7 @@ mod tests {
         assert!(
             fs::read_to_string(&path)
                 .unwrap()
-                .contains("\nkeys:\n  bind:\n    normal:\n      F5: save\n")
+                .contains("\ntables:\n  normal:\n    bind:\n      F5: save\n")
         );
         // A file it did not write is left where it was.
         assert_eq!(
@@ -2931,9 +2931,8 @@ mod tests {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         let mut config = Config::default().with_builtin_defaults();
-        config.keys = Some(
-            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: save\n").unwrap(),
-        );
+        config.keys = Some(serde_yaml::from_str("preset: vim\n").unwrap());
+        config.tables = Some(serde_yaml::from_str("vim-normal:\n  bind:\n    F5: save\n").unwrap());
         let written = write_config(&path, &config, true).unwrap();
         assert!(
             written
@@ -2944,14 +2943,16 @@ mod tests {
         // file, so writing does not refuse it either.
         config.editor.selecting_motions = true;
         config.editor.selecting_motions_authored = true;
-        config.modes = Some(serde_yaml::from_str("directory: {motions: move}\n").unwrap());
-        write_config(&path, &config, true).unwrap();
-        config.modes = None;
-        // Bindings are still validated against the preset's graph.
-        config.keys = Some(
-            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: no-such-action\n")
-                .unwrap(),
+        config.tables = Some(
+            serde_yaml::from_str(
+                "vim-normal:\n  bind:\n    F5: save\ndirectory: {motions: move}\n",
+            )
+            .unwrap(),
         );
+        write_config(&path, &config, true).unwrap();
+        // Bindings are still validated against the preset's graph.
+        config.tables =
+            Some(serde_yaml::from_str("vim-normal:\n  bind:\n    F5: no-such-action\n").unwrap());
         assert!(matches!(
             write_config(&path, &config, true),
             Err(SettingError::InvalidConfig(message)) if message.contains("no-such-action")

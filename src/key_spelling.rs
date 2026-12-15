@@ -463,9 +463,9 @@ mod tests {
 
     #[test]
     fn equivalent_plain_invocation_keeps_the_authored_spelling() {
-        let compiled = crate::keymap::configured::compile(
+        let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(
-                "bind: {normal: {'Space r': null, F6: reload}, select: {'Space r': null, F6: reload}}",
+                "tables: {normal: {bind: {'Space r': null, F6: reload}}, select: {bind: {'Space r': null, F6: reload}}}",
             )
             .unwrap(),
             default_keymap(),
@@ -487,13 +487,12 @@ mod tests {
             resolve("{binding:Space ?}", &compiled.keymap).unwrap().text
         };
         assert_eq!(
-            label("keys: {bind: {select: {Space ?: null}}}"),
+            label("tables: {select: {bind: {Space ?: null}}}"),
             "Space ? (NOR) / [unbound: show-help] (SEL)"
         );
         assert_eq!(
             label(
-                "modes: {normal: {display-name: NAV}, select: {display-name: PICK}}\n\
-                 keys: {bind: {select: {Space ?: null}}}"
+                "tables: {select: {display-name: PICK, bind: {Space ?: null}}, normal: {display-name: NAV}}"
             ),
             "Space ? (NAV) / [unbound: show-help] (PICK)"
         );
@@ -510,9 +509,11 @@ mod tests {
         let rebound = Keymap::new(bindings).unwrap();
         assert_eq!(resolve("{binding:d}", &rebound).unwrap().text, "F6");
 
-        let replaced = crate::keymap::configured::compile(
-            &serde_yaml::from_str("bind: {normal: {d: cut-selection}, select: {d: cut-selection}}")
-                .unwrap(),
+        let replaced = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(
+                "tables: {normal: {bind: {d: cut-selection}}, select: {bind: {d: cut-selection}}}",
+            )
+            .unwrap(),
             default_keymap(),
         );
         assert!(replaced.errors.is_empty(), "{:?}", replaced.errors);

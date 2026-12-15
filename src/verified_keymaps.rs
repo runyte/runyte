@@ -188,11 +188,11 @@ mod tests {
     fn identity_preserves_nested_mapping_order_and_target() {
         assert!(configured_key(&crate::config::Config::default(), "", "target").is_none());
         let first = serde_yaml::from_str::<crate::config::Config>(
-            "keys:\n  bind:\n    normal:\n      'Ctrl-x': move-left\n      'C-x': move-right\n",
+            "tables:\n  normal:\n    bind:\n      'Ctrl-x': move-left\n      'C-x': move-right\n",
         )
         .unwrap();
         let second = serde_yaml::from_str::<crate::config::Config>(
-            "keys:\n  bind:\n    normal:\n      'C-x': move-right\n      'Ctrl-x': move-left\n",
+            "tables:\n  normal:\n    bind:\n      'C-x': move-right\n      'Ctrl-x': move-left\n",
         )
         .unwrap();
         assert_ne!(Store::key(&first), Store::key(&second));

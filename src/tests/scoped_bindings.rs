@@ -5,7 +5,7 @@ use crate::{
 };
 
 fn configured(source: &str) -> std::sync::Arc<Keymap> {
-    let result = keymap::configured::compile(
+    let result = keymap::configured::compile_configuration(
         &serde_yaml::from_str(source).unwrap(),
         keymap::default_keymap(),
     );
@@ -22,7 +22,7 @@ fn target(map: &Keymap, mode: Mode, scope: S, keys: &str) -> Option<BindingTarge
 
 #[test]
 fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
-    let map = configured("bind:\n  markdown:\n    j: move-up\n    k: null\n");
+    let map = configured("tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n");
     assert_eq!(
         target(&map, Mode::Normal, S::Markdown, "j"),
         Some(EditorCommand::MoveUp.into())
@@ -53,7 +53,7 @@ fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
 
 #[test]
 fn tombstone_only_scope_does_not_fall_back_to_global_index() {
-    let map = configured("bind:\n  insert:\n    Backspace: null\n");
+    let map = configured("tables:\n  insert:\n    bind:\n      Backspace: null\n");
     assert!(
         target(
             keymap::default_keymap(),
@@ -70,7 +70,7 @@ fn tombstone_only_scope_does_not_fall_back_to_global_index() {
 fn child_removal_and_assignment_override_the_single_parent() {
     for decision in ["null", "move-right"] {
         let map = configured(&format!(
-            "bind:\n  markdown: {{F9: move-up}}\n  git-conflict-file: {{F9: null}}\n  git-conflict-markdown: {{F9: {decision}}}"
+            "tables:\n  markdown: {{bind: {{F9: move-up}}}}\n  git-conflict-file: {{bind: {{F9: null}}}}\n  git-conflict-markdown: {{bind: {{F9: {decision}}}}}"
         ));
         assert_eq!(
             target(&map, Mode::Normal, S::GitConflictMarkdown, "F9"),
@@ -98,7 +98,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
         "{global: {normal: {j: move-up}}}",
         "[]",
     ] {
-        let result = keymap::configured::compile(&serde_yaml::from_str(&format!("scopes: {scopes}\nbind: {{normal: {{F8: move-up}}}}\nui: {{completion: {{accept: [F7]}}}}")).unwrap(), keymap::default_keymap());
+        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\n  ui: {{completion: {{accept: [F7]}}}}\ntables: {{normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scopes}: {:?}", result.errors);
         assert!(result.errors[0].contains("scopes was removed in 0.5"));
         assert_eq!(
@@ -122,7 +122,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
 #[test]
 fn list_bindings_can_swap_remove_and_override_inherited_keys() {
     let map = configured(
-        "bind:\n  list:\n    Ctrl-n: list-previous\n    Ctrl-p: list-next\n  session-manager:\n    Ctrl-n: null\n    F9: list-next\n",
+        "tables:\n  list:\n    bind:\n      Ctrl-n: list-previous\n      Ctrl-p: list-next\n  session-manager:\n    bind:\n      Ctrl-n: null\n      F9: list-next\n",
     );
     assert_eq!(
         target(&map, Mode::List, S::Global, "Ctrl-n"),
@@ -146,7 +146,9 @@ fn suppressing_an_alias_hides_it_only_in_affected_hints() {
         })
         .unwrap();
     let alias = binding.alias.as_ref().unwrap();
-    let map = configured(&format!("bind:\n  markdown:\n    '{alias}': null\n"));
+    let map = configured(&format!(
+        "tables:\n  markdown:\n    bind:\n      '{alias}': null\n"
+    ));
     let prefix = KeySequence::new(
         binding.sequence.as_slice()[..binding.sequence.len() - 1]
             .iter()
@@ -183,8 +185,9 @@ fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
     ] {
         let owner = if scope == "global" { mode } else { scope };
         let section =
-            serde_yaml::from_str(&format!("bind: {{{owner}: {{'{key}': null}}}}")).unwrap();
-        let result = keymap::configured::compile(&section, keymap::default_keymap());
+            serde_yaml::from_str(&format!("tables: {{{owner}: {{bind: {{'{key}': null}}}}}}"))
+                .unwrap();
+        let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scope} {mode} {key}");
     }
 }
@@ -201,7 +204,7 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
         .filter(|binding| binding.sequence.starts_with(&namespace.sequence))
         .map(|binding| format!("      '{}': null\n", binding.sequence))
         .collect::<String>();
-    let map = configured(&format!("bind:\n  markdown:\n{removals}"));
+    let map = configured(&format!("tables:\n  markdown:\n    bind:\n{removals}"));
     assert!(
         !map.namespaces_for_scope(Mode::Normal, S::Markdown)
             .any(|n| n.sequence == namespace.sequence)
@@ -214,21 +217,15 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
 
 #[test]
 fn scoped_fragments_export_and_reload_preserve_exact_removals() {
-    let mut config = crate::config::Config::default();
-    config
-        .merge_keys_source(
-            "bind:\n  markdown:\n    j: move-up\n    k: move-down\n  list:\n    F9: list-next\n",
-        )
-        .unwrap();
-    config
-        .merge_keys_source("bind:\n  markdown:\n    k: null\n  markdown-select:\n    F8: move-up\n")
-        .unwrap();
+    let config: crate::config::Config = serde_yaml::from_str(
+        "tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n  list:\n    bind:\n      F9: list-next\n  markdown-select:\n    bind:\n      F8: move-up\n",
+    )
+    .unwrap();
     let files = config
         .to_files(std::path::Path::new("config.yaml"))
         .unwrap();
     let written: crate::config::Config = serde_yaml::from_str(&files[0].1).unwrap();
-    let result =
-        keymap::configured::compile(written.keys.as_ref().unwrap(), keymap::default_keymap());
+    let result = keymap::configured::compile_configuration(&written, keymap::default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(
         target(&result.keymap, Mode::Normal, S::Markdown, "j"),
@@ -248,7 +245,7 @@ fn scoped_fragments_export_and_reload_preserve_exact_removals() {
 #[test]
 fn cross_mode_aliases_and_scope_action_reference_follow_admission() {
     let config: crate::config::Config = serde_yaml::from_str(
-        "modes:\n  markdown-insert:\n    inherits: insert\nbuffer-types:\n  markdown: {normal: markdown, select: markdown-select, insert: markdown-insert, replace: replace}\nkeys:\n  bind:\n    markdown-insert:\n      Ctrl-x: null\n    markdown:\n      F9: extend-line-above\n    directory-tree:\n      Tab: null\n",
+        "tables:\n  markdown-insert:\n    inherits: insert\n    bind:\n      Ctrl-x: null\n  markdown:\n    bind:\n      F9: extend-line-above\n  directory-tree:\n    bind:\n      Tab: null\nbuffer-types:\n  markdown: {normal: markdown, select: markdown-select, insert: markdown-insert, replace: replace}\n",
     ).unwrap();
     let compiled = keymap::configured::compile_configuration(&config, keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -287,7 +284,7 @@ fn cross_mode_aliases_and_scope_action_reference_follow_admission() {
 fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
     use crate::keymap::{Key, terminal_input::Route::*};
     let map = configured(
-        "bind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    F7 h: pane-focus-left\n    Ctrl-4: null\n    Ctrl-\\: null\n    Ctrl-w: null\n",
+        "tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      F7 h: pane-focus-left\n      Ctrl-4: null\n      Ctrl-\\: null\n      Ctrl-w: null\n",
     );
     let route = |s| map.terminal_input_route(Key::parse(s).unwrap(), false, false);
     assert_eq!(route("F6"), EditorGrammar);
@@ -310,7 +307,8 @@ fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
         rebuilt.terminal_input_route(Key::ctrl('4'), false, false),
         Child
     );
-    let map = configured("bind:\n  terminal-insert:\n    F8: session-next-running\n");
+    let map =
+        configured("tables:\n  terminal-insert:\n    bind:\n      F8: session-next-running\n");
     assert_eq!(
         map.terminal_input_route(Key::parse("F8").unwrap(), false, false),
         EditorGrammar
@@ -320,10 +318,10 @@ fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
 #[test]
 fn terminal_insert_rejects_text_editing_actions() {
     for source in [
-        "bind:\n  terminal-insert:\n    F6: insert-newline\n",
-        "bind:\n  terminal-insert:\n    F6: move-down\n",
+        "tables:\n  terminal-insert:\n    bind:\n      F6: insert-newline\n",
+        "tables:\n  terminal-insert:\n    bind:\n      F6: move-down\n",
     ] {
-        let result = keymap::configured::compile(
+        let result = keymap::configured::compile_configuration(
             &serde_yaml::from_str(source).unwrap(),
             keymap::default_keymap(),
         );
@@ -397,7 +395,7 @@ fn terminal_window_tombstone_suppresses_capture_only_after_last_descendant_remov
         .filter(|b| b.sequence.as_slice().first() == Some(&Key::ctrl('w')))
         .map(|b| format!("      '{}': null\n", b.sequence))
         .collect::<String>();
-    let source = format!("bind:\n  terminal-insert:\n{removals}");
+    let source = format!("tables:\n  terminal-insert:\n    bind:\n{removals}");
     let map = configured(&source);
     assert_eq!(
         map.terminal_input_route(Key::ctrl('w'), false, false),
@@ -424,7 +422,7 @@ fn terminal_help_and_routing_follow_scoped_remaps_and_removals() {
         help::{self, HelpTopic},
     };
     let map = configured(
-        "window: F10\nbind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    Ctrl-4: null\n    Ctrl-\\: null\n    F7 z: toggle-zen\n",
+        "keys:\n  window: F10\ntables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n      F7 z: toggle-zen\n",
     );
     let document = help::render(
         HelpTopic::Terminal,
@@ -467,7 +465,7 @@ fn list_raw_action_defaults_cover_all_modifiers_and_exact_overrides() {
     use crate::input::{KeyCode, KeyStroke, Modifiers};
     let defaults = keymap::default_keymap();
     let edited = configured(
-        "bind:\n  list:\n    Enter: null\n    Ctrl-Tab: list-backspace\n    F8: list-accept\n    F9: list-open-actions\n",
+        "tables:\n  list:\n    bind:\n      Enter: null\n      Ctrl-Tab: list-backspace\n      F8: list-accept\n      F9: list-open-actions\n",
     );
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();

@@ -3376,10 +3376,10 @@ mod tests {
     #[test]
     fn configured_character_binding_keeps_count_and_operand_progress() {
         let config: Config =
-            serde_yaml::from_str("keys:\n  bind:\n    normal:\n      'F12': surround-replace\n")
+            serde_yaml::from_str("tables:\n  normal:\n    bind:\n      'F12': surround-replace\n")
                 .unwrap();
-        let compiled = crate::keymap::configured::compile(
-            config.keys.as_ref().unwrap(),
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
             crate::keymap::default_keymap(),
         );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

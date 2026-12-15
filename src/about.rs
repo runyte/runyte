@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn the_buffer_jump_row_follows_the_keymap() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "keys: {bind: {modal: {Alt-o: null, Alt-i: null, F6: jump-forward-buffer}}}",
+            "tables: {modal: {bind: {Alt-o: null, Alt-i: null, F6: jump-forward-buffer}}}",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());

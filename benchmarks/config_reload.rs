@@ -32,11 +32,11 @@ fn main() {
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
         (
             "stock-without-defaults",
-            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\n  bind:\n    normal: {':': open-command-palette}\n",
+            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\ntables:\n  normal: {bind: {':': open-command-palette}}\n",
         ),
         (
             "preview",
-            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
+            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\ntables:\n  normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ),
     ];
     let vim = include_str!("../tests/fixtures/keymap/vim-acceptance.yaml");
@@ -55,11 +55,11 @@ fn main() {
             // active after each of them and one that returns.
             (
                 "vim-large-mode",
-                "lsp: {enable: false}\nmodes: {mine: {inherits: vim-normal, after-each: [move-right]}}\nkeys: {preset: vim, bind: {vim-normal: {F10: {action: mode-enter, arg: mine}}, mine: {F5: undo}}}\n",
+                "lsp: {enable: false}\ntables: {vim-normal: {bind: {F10: {action: mode-enter, arg: mine}}}, mine: {inherits: vim-normal, after-each: [move-right], bind: {F5: undo}}}\nkeys: {preset: vim}\n",
             ),
             (
                 "vim-large-operator",
-                "lsp: {enable: false}\nmodes: {mine: {inherits: vim-normal, after-each: [cut-selection, {action: mode-enter, arg: normal}]}}\nkeys: {preset: vim, bind: {vim-normal: {F10: {action: mode-enter, arg: mine}}, mine: {F5: undo}}}\n",
+                "lsp: {enable: false}\ntables: {vim-normal: {bind: {F10: {action: mode-enter, arg: mine}}}, mine: {inherits: vim-normal, after-each: [cut-selection, {action: mode-enter, arg: normal}], bind: {F5: undo}}}\nkeys: {preset: vim}\n",
             ),
         ]);
     }
