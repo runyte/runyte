@@ -214,18 +214,17 @@ fn a_commit_without_staged_files_says_so_wherever_the_keys_go() {
 #[test]
 fn a_commit_message_opens_from_wherever_it_was_asked_for() {
     const BOUND: &str = r#"
-modes:
-  commit-keys:
-    inherits: normal
-    after-each: [{action: mode-enter, arg: normal}]
-keys:
-  bind:
-    normal:
+tables:
+  normal:
+    bind:
       F6: git-commit
       F7 a: git-commit
       F8: [move-right, move-left, git-commit]
       F9: {action: mode-enter, arg: commit-keys}
-    commit-keys:
+  commit-keys:
+    inherits: normal
+    after-each: [{action: mode-enter, arg: normal}]
+    bind:
       a: git-commit
 "#;
     type Case = (&'static str, fn(&mut App));
@@ -250,7 +249,7 @@ keys:
             run_command(app, "git-commit");
         }),
         ("Normal that types text", |app| {
-            configure(app, "modes: {normal: {unbound-keys: pass-to-buffer}}");
+            configure(app, "tables: {normal: {unbound-keys: pass-to-buffer}}");
             run_command(app, "git-commit");
         }),
         ("a binding", |app| function(app, 6)),

@@ -4671,10 +4671,12 @@ fn configure_session_navigation(app: &mut App, owner: &str, cancel: &str) {
         ""
     };
     let source = format!(
-        "bind: {{list: {{Enter: null, Down: list-close}}}}\nui: {{{owner}: {{accept: [F8], cancel: [{cancel}], next: [F6], previous: [F5], page-up: [F3], page-down: [F4], first: [F1], last: [F2], backspace: [F7]{browse}}}}}"
+        "tables: {{list: {{bind: {{Enter: null, Down: list-close}}}}}}\nkeys:\n  ui: {{{owner}: {{accept: [F8], cancel: [{cancel}], next: [F6], previous: [F5], page-up: [F3], page-down: [F4], first: [F1], last: [F2], backspace: [F7]{browse}}}}}"
     );
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(&source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(&source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
 }

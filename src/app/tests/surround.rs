@@ -188,12 +188,7 @@ fn surround_edits_are_refused_in_a_read_only_buffer() {
 }
 
 fn atomic_surround_app(source: &str) -> App {
-    let config = Config {
-        keys: Some(serde_yaml::from_str(
-            "bind: {normal: {F1: surround-add, F2: surround-replace, F3: surround-delete}, select: {F1: surround-add, F2: surround-replace, F3: surround-delete}}",
-        ).unwrap()),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>("tables: {normal: {bind: {F1: surround-add, F2: surround-replace, F3: surround-delete}}, select: {bind: {F1: surround-add, F2: surround-replace, F3: surround-delete}}}").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, source);
     app

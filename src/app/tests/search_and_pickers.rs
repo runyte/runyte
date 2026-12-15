@@ -5464,8 +5464,9 @@ fn background_finder_keeps_selected_surviving_result_when_a_terminal_exits() {
 #[test]
 fn configurable_list_actions_execute_without_old_navigation_or_close_handlers() {
     let mut app = App::new(Config::default(), None).unwrap();
-    let section = serde_yaml::from_str("bind:\n  list:\n    Down: null\n    Ctrl-n: null\n    F9: list-next\n    F8: list-previous\n    Esc: null\n    Ctrl-c: null\n    F7: list-close\n").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let section: Config = serde_yaml::from_str("tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n      F8: list-previous\n      Esc: null\n      Ctrl-c: null\n      F7: list-close\n").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     let items = (0..25)
@@ -5498,9 +5499,11 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
         app.key_binding_scope(),
         crate::keymap::BindingScope::Markdown
     );
-    let section =
-        serde_yaml::from_str("bind:\n  markdown:\n    j: move-up\n    k: null\n").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let section: Config =
+        serde_yaml::from_str("tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n")
+            .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     app.active_mut().replace_selection(Selection::point(4));
@@ -5516,8 +5519,10 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
 }
 
 fn configure_picker_actions(app: &mut App, source: &str) {
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
 }
@@ -5534,7 +5539,7 @@ fn configured_file_picker_navigation_open_split_and_nested_text_keep_their_targe
         configure_picker_actions(
             &mut app,
             &format!(
-                "ui: {{file-picker: {{next: [F6], previous: [F7], {accept}: [F8], cancel: [F9], toggle-preview: [F10]}}}}"
+                "keys: {{ui: {{file-picker: {{next: [F6], previous: [F7], {accept}: [F8], cancel: [F9], toggle-preview: [F10]}}}}}}"
             ),
         );
         let mut picker = FilePicker::new(
@@ -5600,7 +5605,7 @@ fn configured_picker_pacing_classifies_resolved_actions_before_query_changes() {
         let mut app = App::new_in_isolated_project(&root, ports).unwrap();
         configure_picker_actions(
             &mut app,
-            &format!("ui: {{file-picker: {{{action}: [F6]}}}}"),
+            &format!("keys: {{ui: {{file-picker: {{{action}: [F6]}}}}}}"),
         );
         let (scanner, _events) = crate::file_picker::scanner();
         app.attach_file_scanner(scanner);
@@ -5650,7 +5655,7 @@ fn configured_finder_mode_and_cancel_keep_filter_text_owned() {
     let mut app = App::new_in_isolated_project(&root, ports).unwrap();
     configure_picker_actions(
         &mut app,
-        "ui: {finder: {next: [F6], toggle-mode: [F9], cancel: [F10]}}",
+        "keys: {ui: {finder: {next: [F6], toggle-mode: [F9], cancel: [F10]}}}",
     );
     app.open_project_picker().unwrap();
     let mode = app.finder.as_ref().unwrap().mode;
@@ -5684,7 +5689,7 @@ fn configured_list_actions_keep_filter_target_and_report_ownership() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    Tab: null\n    Backspace: null\n    F6: list-backspace\n    F7: list-open-actions\n    F8: list-accept\n",
+        "tables:\n  list:\n    bind:\n      Enter: null\n      Tab: null\n      Backspace: null\n      F6: list-backspace\n      F7: list-open-actions\n      F8: list-accept\n",
     );
     let root = temporary("configured-list-target");
     fs::create_dir_all(&root).unwrap();
@@ -5745,7 +5750,7 @@ fn configured_list_leader_follows_escape_and_consumes_tombstones() {
         let mut app = App::new(Config::default(), None).unwrap();
         configure_picker_actions(
             &mut app,
-            &format!("leader: F12\nbind: {{list: {{Esc: {escape}}}}}"),
+            &format!("keys:\n  leader: F12\ntables: {{list: {{bind: {{Esc: {escape}}}}}}}"),
         );
         app.list = Some(ListPicker::fuzzy(
             "Results",
@@ -5775,7 +5780,7 @@ fn configured_list_acceptance_requires_presented_lsp_permission() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    F8: list-accept\n    Esc: list-accept\n",
+        "tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n      Esc: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5808,7 +5813,7 @@ fn configured_list_acceptance_cannot_override_covering_decision_or_nested_guards
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    F8: list-accept\n",
+        "tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5871,7 +5876,7 @@ fn list_hints_resolve_named_leader_before_advertising_acceptance() {
         ])
         .unwrap(),
     );
-    configure_picker_actions(&mut app, "leader: Enter");
+    configure_picker_actions(&mut app, "keys: {leader: Enter}");
     app.list = Some(ListPicker::fuzzy(
         "Results",
         vec![PickerItem::new("alpha", "", 0)],
@@ -5902,7 +5907,7 @@ fn configured_report_hints_follow_removed_arrows_and_rebound_navigation() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Down: null\n    Ctrl-n: null\n    F9: list-next\n",
+        "tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n",
     );
     app.list = Some(
         ListPicker::new(

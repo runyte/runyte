@@ -386,7 +386,7 @@ fn search_prompt_departure_and_macro_cancellation_discard_continuation() {
 #[test]
 fn interactive_and_supplied_search_resume_ordinary_program_tails() {
     // The person's own bindings layer over the preset's mode.
-    let yaml = "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: [{action: search-cursor-forward, extend: true, exclusive: true}, cut-selection]\n      F7: [{action: search-cursor-forward, arg: def, extend: true, exclusive: true}, cut-selection]\n";
+    let yaml = "keys:\n  preset: vim\ntables:\n  vim-normal:\n    bind:\n      F6: [{action: search-cursor-forward, extend: true, exclusive: true}, cut-selection]\n      F7: [{action: search-cursor-forward, arg: def, extend: true, exclusive: true}, cut-selection]\n";
     for input in ["F6 d e f Enter", "F7", "F6 z Enter", "F6 Esc"] {
         let mut config: Config = serde_yaml::from_str(yaml).unwrap();
         config.editor.scratch_markdown = false;

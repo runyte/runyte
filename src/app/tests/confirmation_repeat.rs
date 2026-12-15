@@ -502,7 +502,7 @@ fn the_held_key_that_opens_a_confirmation_does_not_accept_it() {
 #[test]
 fn a_held_key_approves_no_merge() {
     // Enter, a program, a condition and the last key of a sequence.
-    let yaml = "keys: {bind: {git-merge-review: {F7: [git-review-enter, git-review-next], F8: {if: recording-macro, then: [], else: [git-review-enter]}, F6 x: git-review-enter}}}";
+    let yaml = "tables: {git-merge-review: {bind: {F7: [git-review-enter, git-review-next], F8: {if: recording-macro, then: [], else: [git-review-enter]}, F6 x: git-review-enter}}}";
     let review = || {
         let fixture = git_merges::MergeFixture::new(false, false);
         let (mut app, operations) = fixture.app();
@@ -576,7 +576,7 @@ fn a_held_key_stops_no_plugin() {
         app
     };
     let row = |app: &App| app.list.as_ref().unwrap().selected;
-    let bound = "keys: {bind: {list: {F6: list-accept, F7: [list-next, list-accept], F8: {if: recording-macro, then: [], else: [list-accept]}}}}";
+    let bound = "tables: {list: {bind: {F6: list-accept, F7: [list-next, list-accept], F8: {if: recording-macro, then: [], else: [list-accept]}}}}";
     for (key, action) in [
         ("Enter", Action::Stop),
         ("F6", Action::Stop),
@@ -618,7 +618,7 @@ fn a_held_key_stops_no_plugin() {
     assert!(app.take_plugin_manager_intents().is_empty());
 
     // The list's completion program, after a motion.
-    let mut app = manager("modes: {list: {after-each: [list-accept]}}\n");
+    let mut app = manager("tables: {list: {after-each: [list-accept]}}\n");
     press_key(&mut app, "Enter");
     if !app.plugin_manager_actions_open() {
         app.open_plugin_manager_actions(0);

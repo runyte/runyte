@@ -1040,8 +1040,10 @@ fn merge_ui_conflict_refresh_preserves_selected_row_over_the_last_opened_file() 
 }
 
 fn configure_merge_actions(app: &mut App, source: &str) {
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
 }
@@ -1053,7 +1055,7 @@ fn merge_acknowledgment_actions_preserve_cursor_semantics_and_pending_sequences(
     fixture.review(&mut app, &operations);
     configure_merge_actions(
         &mut app,
-        "ui:\n  merge-acknowledgment:\n    move-left:\n    - F2\n    - Enter\n    move-right:\n    - F3\n    backspace:\n    - F4\n    delete:\n    - F5\nbind:\n  git-merge-input:\n    F6 F7: git-review-enter\n    Left: git-review-next\n",
+        "keys:\n  ui:\n    merge-acknowledgment:\n      move-left:\n        - F2\n        - Enter\n      move-right:\n        - F3\n      backspace:\n        - F4\n      delete:\n        - F5\ntables:\n  git-merge-input:\n    bind:\n      F6 F7: git-review-enter\n      Left: git-review-next\n",
     );
     let review = app.merge_ui.review.as_mut().unwrap();
     review.requires_ack = true;
@@ -1126,7 +1128,7 @@ fn merge_prefix_reset_preserves_default_alias_policy_and_can_be_reassigned() {
     fixture.review(&mut app, &operations);
     configure_merge_actions(
         &mut app,
-        "bind:\n  git-merge-review:\n    F6 F7: git-review-next\n",
+        "tables:\n  git-merge-review:\n    bind:\n      F6 F7: git-review-next\n",
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL);
@@ -1141,7 +1143,7 @@ fn merge_prefix_reset_preserves_default_alias_policy_and_can_be_reassigned() {
     assert!(app.merge_ui.keys.is_empty());
     configure_merge_actions(
         &mut app,
-        "ui:\n  merge-prefix:\n    reset-and-continue:\n    - F8\nbind:\n  git-merge-review:\n    F6 Esc: git-review-next\n    F8: git-review-cancel\n",
+        "keys:\n  ui:\n    merge-prefix:\n      reset-and-continue:\n        - F8\ntables:\n  git-merge-review:\n    bind:\n      F6 Esc: git-review-next\n      F8: git-review-cancel\n",
     );
     app.merge_ui.review.as_mut().unwrap().focus = 0;
     let focus = app.merge_ui.review.as_ref().unwrap().focus;

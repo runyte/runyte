@@ -13,8 +13,8 @@ const PROMPTS: &[(&str, &str)] = &[
     ("join-selections", "F10"),
 ];
 
-fn with(preset: &str, normal: &str, text: &str) -> App {
-    let yaml = format!("keys:\n  preset: {preset}\n  bind:\n{normal}");
+fn with(preset: &str, tables: &str, text: &str) -> App {
+    let yaml = format!("keys:\n  preset: {preset}\ntables:\n{tables}");
     let mut config: Config = serde_yaml::from_str(&yaml).unwrap();
     config.editor.scratch_markdown = false;
     let mut app = App::new(config, None).unwrap();
@@ -44,7 +44,7 @@ fn start(app: &mut App, text: &str) {
 fn editor(program: &str, text: &str) -> App {
     with(
         "runyte",
-        &format!("    normal:\n      F6: {program}\n"),
+        &format!("  normal:\n    bind:\n      F6: {program}\n"),
         text,
     )
 }
@@ -173,7 +173,11 @@ fn a_refused_pattern_ends_the_program() {
             .iter()
             .map(|(action, key)| format!("      {key}: [{action}, cut-selection]\n"))
             .collect();
-        let mut app = with("runyte", &format!("    normal:\n{binds}"), "one two");
+        let mut app = with(
+            "runyte",
+            &format!("  normal:\n    bind:\n{binds}"),
+            "one two",
+        );
         keys(&mut app, input);
         assert_eq!(text(&app), "one two", "{input}");
         assert!(app.status.contains(message), "{input}: {}", app.status);
@@ -233,7 +237,7 @@ fn cancelling_leaves_what_cancelling_the_prompt_alone_leaves() {
         let mut app = with(
             preset,
             &format!(
-                "    {mode}:\n      F5: {{action: mode-enter, arg: waiting}}\n{binds}    waiting: {{}}\nmodes:\n  waiting: {{inherits: {mode}}}\n"
+                "  {mode}:\n    bind:\n      F5: {{action: mode-enter, arg: waiting}}\n{binds}  waiting: {{inherits: {mode}, bind: {{}}}}\n"
             ),
             "",
         );
@@ -294,7 +298,7 @@ fn an_accepted_prompt_is_typed_again_by_repeat_and_by_macros() {
 
     let mut app = with(
         "vim",
-        &format!("    vim-normal:\n      F6: {program}\n"),
+        &format!("  vim-normal:\n    bind:\n      F6: {program}\n"),
         "o a o",
     );
     keys(&mut app, "q a F6 o Enter q 2 @ a");
@@ -444,7 +448,7 @@ fn cancelling_leaves_a_mode_that_is_left_on_failure() {
     let mut app = with(
         "runyte",
         &format!(
-            "    normal:\n      F5: {{action: mode-enter, arg: pending}}\n    pending:\n{binds}modes:\n  pending: {{inherits: normal, motions: extend, leave-on-failure: true, after-each: [cut-selection, {{action: mode-enter, arg: normal}}]}}\n"
+            "  normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: normal\n    motions: extend\n    leave-on-failure: true\n    after-each: [cut-selection, {{action: mode-enter, arg: normal}}]\n    bind:\n{binds}"
         ),
         "",
     );
@@ -474,7 +478,7 @@ fn a_mode_left_after_the_prompt_takes_its_rows_with_it() {
         let mut app = with(
             "vim",
             &format!(
-                "    visual:\n      F8: [{action}, yank, {{action: mode-enter, arg: normal}}]\n"
+                "  visual:\n    bind:\n      F8: [{action}, yank, {{action: mode-enter, arg: normal}}]\n"
             ),
             "one\none two\nsix\n",
         );
@@ -496,7 +500,7 @@ fn a_join_that_joins_nothing_runs_no_hook() {
             let mut app = with(
                 "runyte",
                 &format!(
-                    "    normal:\n      F5: {{action: mode-enter, arg: pending}}\n    pending:\n      F6: {binding}\nmodes:\n  pending: {{inherits: normal, after-each: [selection-collapse-start, {{action: insert-text, arg: '!'}}]}}\n"
+                    "  normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: normal\n    after-each: [selection-collapse-start, {{action: insert-text, arg: '!'}}]\n    bind:\n      F6: {binding}\n"
                 ),
                 "ab\ncd",
             );
@@ -532,7 +536,7 @@ fn a_prompt_closed_from_outside_does_not_claim_the_next_key() {
 
 #[test]
 fn a_hook_runs_once_a_prompt_is_accepted_in_its_mode() {
-    let binds = "    normal:\n      F5: {action: mode-enter, arg: pending}\n    pending:\n      F6: selections-keep-matching\n      F7: search\n      F8: {action: mode-enter, arg: normal}\nmodes:\n  pending:\n    inherits: normal\n    motions: extend\n    after-each: [{action: insert-text, arg: x}]\n";
+    let binds = "  normal:\n    bind:\n      F5: {action: mode-enter, arg: pending}\n  pending:\n    inherits: normal\n    motions: extend\n    after-each: [{action: insert-text, arg: x}]\n    bind:\n      F6: selections-keep-matching\n      F7: search\n      F8: {action: mode-enter, arg: normal}\n";
     for (input, expected, mode) in [
         ("F5 F6 [ e r ] Enter", "xone two xfour", "pending"),
         ("F5 F6 z Enter", "one two four", "pending"),
@@ -560,7 +564,7 @@ fn default_prompt_keys_wait_for_nothing() {
     ] {
         for entry in ["", "v "] {
             for prompt in prompts {
-                let mut app = with(preset, "    common: {}\n", "one two one");
+                let mut app = with(preset, "  common: {bind: {}}\n", "one two one");
                 keys(&mut app, &format!("{entry}{prompt}"));
                 assert_eq!(app.mode, Mode::Command, "{preset} {prompt}");
                 assert!(app.prompt_continuation.is_none(), "{preset} {prompt}");
@@ -572,7 +576,7 @@ fn default_prompt_keys_wait_for_nothing() {
     // A mode that leaves on failure has no steps of its own to run.
     let mut app = with(
         "runyte",
-        "    normal: {F5: {action: mode-enter, arg: leaving}}\n    leaving: {F6: search}\nmodes: {leaving: {inherits: normal, leave-on-failure: true}}\n",
+        "  normal: {bind: {F5: {action: mode-enter, arg: leaving}}}\n  leaving: {inherits: normal, leave-on-failure: true, bind: {F6: search}}\n",
         "one",
     );
     keys(&mut app, "F5 F6");
@@ -596,7 +600,7 @@ fn a_visual_selection_reaches_a_typed_argument_as_it_reaches_a_supplied_one() {
             )
         })
         .collect();
-    let mut app = with("vim", &format!("    visual:\n{binds}"), "");
+    let mut app = with("vim", &format!("  visual:\n    bind:\n{binds}"), "");
     for (action, typed, _, key) in actions {
         for (entry, rows) in [
             ("V", 1),

@@ -24,8 +24,8 @@ const BROWSERS: [BindingScope; 9] = [
 ];
 
 /// A keymap without built-in keys still has the buffer types' own ones.
-const EMPTY: &str = "preset: null, bind: {normal: {':': open-command-palette}}";
-const PRESETS: [&str; 3] = ["preset: runyte", "preset: vim", EMPTY];
+const EMPTY: &str = "keys: {preset: null}\ntables: {normal: {bind: {':': open-command-palette}}}";
+const PRESETS: [&str; 3] = ["keys: {preset: runyte}", "keys: {preset: vim}", EMPTY];
 
 #[track_caller]
 fn compiled(config: &Config, fast: bool) -> std::sync::Arc<Keymap> {
@@ -47,8 +47,9 @@ static SHARED: std::sync::LazyLock<[(&str, std::sync::Arc<Keymap>); 2]> =
                 "
 keys:
   preset: {preset}
-  bind:
-    git-lists:
+tables:
+  git-lists:
+    bind:
       F6: {{steps: [move-down], description: Shared row}}
       F7 a: yank
       Alt-j: move-down
@@ -138,7 +139,7 @@ fn the_presets_keys_are_those_without_the_shared_table() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "keys: {preset: vim, bind: {vim-normal: {F6: yank}, visual: {F7: yank}}}\n",
+            "keys: {preset: vim}\ntables: {vim-normal: {bind: {F6: yank}}, visual: {bind: {F7: yank}}}\n",
         )],
     );
     // Whether the configuration is on the Vim preset, and whether to compare
@@ -150,15 +151,21 @@ fn the_presets_keys_are_those_without_the_shared_table() {
             false,
             inline(
                 "editor: {selecting_motions: false}\n\
-                 keys: {leader: F9, bind: {modal: {j: null, x: undo}}}",
+                 keys: {leader: F9}\n\
+                 tables: {modal: {bind: {j: null, x: undo}}}",
             ),
         ),
-        (false, true, inline(&format!("keys: {{{EMPTY}}}"))),
+        (false, true, inline(EMPTY)),
         (true, true, inline("keys: {preset: vim}")),
         (true, false, file.config()),
     ] {
         let mut former = config.clone();
-        former.modes = Some(former_parents(vim));
+        let tables = former
+            .tables
+            .get_or_insert_with(|| serde_yaml::Mapping::new().into());
+        for (name, parents) in former_parents(vim).as_mapping().unwrap() {
+            tables[name.as_str().unwrap()]["inherits"] = parents["inherits"].clone();
+        }
         for fast in [false, true].into_iter().take(1 + usize::from(both)) {
             let (now, former) = (compiled(&config, fast), compiled(&former, fast));
             // The reference does without the table, so the two differ in
@@ -192,9 +199,8 @@ fn the_presets_keys_are_those_without_the_shared_table() {
 fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
     let key = KeySequence::parse("F6").unwrap();
     for preset in PRESETS {
-        let mut source: serde_yaml::Value =
-            serde_yaml::from_str(&format!("keys: {{{preset}}}")).unwrap();
-        source["keys"]["bind"]["git-lists"] = serde_yaml::from_str("{F6: move-down}").unwrap();
+        let mut source: serde_yaml::Value = serde_yaml::from_str(preset).unwrap();
+        source["tables"]["git-lists"]["bind"] = serde_yaml::from_str("{F6: move-down}").unwrap();
         let keymap = compiled(&serde_yaml::from_value(source).unwrap(), false);
         for &scope in BindingScope::ALL {
             for mode in [
@@ -249,10 +255,10 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
 #[test]
 fn a_buffer_types_own_keys_win_over_the_shared_ones() {
     const BIND: &str = "
-  bind:
-    modal: {F8: yank}
-    git-lists: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}
-    git-log: {F6: redo, F7: null, F9: redo}
+tables:
+  modal: {bind: {F8: yank}}
+  git-lists: {bind: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}}
+  git-log: {bind: {F6: redo, F7: null, F9: redo}}
 ";
     let runyte = keymap(&format!("keys:\n  preset: runyte{BIND}"));
     let vim = keymap(&format!("keys:\n  preset: vim{BIND}"));
@@ -314,7 +320,7 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
     }
     // Visual can have keys and nulls of its own.
     let vim = keymap(
-        "keys: {preset: vim, bind: {git-lists: {F6: yank, F7: yank}, git-log-select: {F6: redo, F7: null}}}",
+        "keys: {preset: vim}\ntables: {git-lists: {bind: {F6: yank, F7: yank}}, git-log-select: {bind: {F6: redo, F7: null}}}",
     );
     assert_eq!(runs(&vim, "git-log-select", "F6").as_deref(), Some("redo"));
     assert_eq!(runs(&vim, "git-log-select", "F7"), None);
@@ -324,8 +330,8 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
 #[test]
 fn vims_visual_takes_the_shared_keys_and_nothing_else_of_normal() {
     let keymap = keymap(
-        "modes: {git-lists: {selection-extent: linewise, display-name: MINE}}\n\
-         keys: {preset: vim, bind: {vim-normal: {F5: yank}, git-lists: {F6: yank}, visual: {F7: yank}}}",
+        "tables: {vim-normal: {bind: {F5: yank}}, git-lists: {selection-extent: linewise, display-name: MINE, bind: {F6: yank}}, visual: {bind: {F7: yank}}}\n\
+         keys: {preset: vim}",
     );
     let graph = keymap.mode_graph().unwrap();
     let visual = graph.id("visual").unwrap();
@@ -529,16 +535,15 @@ fn help_hints_and_discovery_show_the_shared_keys() {
 #[test]
 fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
     for preset in PRESETS {
-        let mut source: serde_yaml::Value =
-            serde_yaml::from_str(&format!("keys: {{{preset}}}")).unwrap();
-        source["keys"]["bind"]["git-lists"] =
+        let mut source: serde_yaml::Value = serde_yaml::from_str(preset).unwrap();
+        source["tables"]["git-lists"]["bind"] =
             serde_yaml::from_str("{F6: yank, Tab: yank, F7: {action: mode-enter, arg: missing}}")
                 .unwrap();
         let config = serde_yaml::from_value(source).unwrap();
         let compiled = compile_configuration(&config, crate::keymap::default_keymap());
         assert_eq!(compiled.errors.len(), 2, "{:?}", compiled.errors);
         for key in ["Tab", "F7"] {
-            let start = format!("bind.git-lists.{key}: ");
+            let start = format!("tables.git-lists.bind.{key}: ");
             assert!(
                 compiled
                     .errors
@@ -562,21 +567,21 @@ fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
 #[test]
 fn modes_a_configuration_already_has_keep_working() {
     // Modes given another parent leave the shared table.
-    let map = keymap("modes: {git-log: {inherits: modal}}\nkeys: {bind: {git-lists: {F6: yank}}}");
+    let map = keymap("tables: {git-lists: {bind: {F6: yank}}, git-log: {inherits: modal}}");
     assert_eq!(runs(&map, "git-log", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6"), None);
     assert_eq!(runs(&map, "git-status", "F6").as_deref(), Some("yank"));
     let map = keymap(
-        "modes: {git-log: {inherits: vim-normal}}\nkeys: {preset: vim, bind: {git-lists: {F6: yank}}}",
+        "tables: {git-lists: {bind: {F6: yank}}, git-log: {inherits: vim-normal}}\nkeys: {preset: vim}",
     );
     assert_eq!(runs(&map, "git-log", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6").as_deref(), Some("yank"));
 
     // A mode of that name is now the presets' own, with what it has on top.
-    for (preset, declared) in [("runyte", "{}"), ("vim", "{inherits: vim-normal}")] {
+    for (preset, declared) in [("runyte", ""), ("vim", "inherits: vim-normal, ")] {
         let map = keymap(&format!(
-            "modes: {{git-lists: {declared}, git-log: {{inherits: git-lists}}}}\n\
-             keys: {{preset: {preset}, bind: {{git-lists: {{F6: yank}}}}}}"
+            "tables: {{git-lists: {{{declared}bind: {{F6: yank}}}}, git-log: {{inherits: git-lists}}}}\n\
+             keys: {{preset: {preset}}}"
         ));
         for mode in ["git-log", "git-log-select", "git-status"] {
             assert_eq!(
@@ -593,10 +598,8 @@ fn modes_a_configuration_already_has_keep_working() {
     }
 
     // One below a Git browser can't be its parent too. The keys stay.
-    let config: Config = serde_yaml::from_str(
-        "modes: {git-lists: {inherits: git-log}}\nkeys: {bind: {git-lists: {F6: yank}}}",
-    )
-    .unwrap();
+    let config: Config =
+        serde_yaml::from_str("tables: {git-lists: {inherits: git-log, bind: {F6: yank}}}").unwrap();
     let compiled = compile_configuration(&config, crate::keymap::default_keymap());
     assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
     assert!(
@@ -618,11 +621,11 @@ fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
         ("null", "normal"),
     ] {
         let directory = Directory::new(
-            "keys: {preset: mine, bind: {git-lists: {F7: undo}}}\n",
+            "keys: {preset: mine}\ntables: {git-lists: {bind: {F7: undo}}}\n",
             &[(
                 "mine",
                 &format!(
-                    "keys:\n  preset: {base}\n  bind:\n    git-lists: {{F6: yank, F7: yank}}\n    {normal}: {{':': open-command-palette}}\n"
+                    "keys:\n  preset: {base}\ntables:\n  git-lists: {{bind: {{F6: yank, F7: yank}}}}\n  {normal}: {{bind: {{':': open-command-palette}}}}\n"
                 ),
             )],
         );
@@ -652,10 +655,10 @@ fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
 /// The shared table replaces and removes those as well.
 #[test]
 fn the_shared_table_changes_the_keys_kept_without_a_preset() {
-    let kept = keymap(&format!("keys: {{{EMPTY}}}"));
+    let kept = keymap(EMPTY);
     let map = keymap(
-        "keys: {preset: null, bind: {normal: {':': open-command-palette}, \
-         git-lists: {j: undo, k: null}, git-log: {k: redo}}}",
+        "keys: {preset: null}\n\
+         tables: {normal: {bind: {':': open-command-palette}}, git-lists: {bind: {j: undo, k: null}}, git-log: {bind: {k: redo}}}",
     );
     for name in BROWSERS.map(BindingScope::name) {
         for mode in [name.to_owned(), format!("{name}-select")] {

@@ -216,7 +216,7 @@ fn the_runyte_preset_keeps_its_selection() {
 
 #[test]
 fn any_mode_can_set_the_property_and_a_child_can_clear_it() {
-    let source = "editor: {scratch_markdown: false}\nmodes:\n  one: {inherits: select, collapse-on-prompt-cancel: true}\n  two: {inherits: one}\n  three: {inherits: one, collapse-on-prompt-cancel: false}\nkeys: {bind: {normal: {F6: {action: mode-enter, arg: one}, F7: {action: mode-enter, arg: two}, F8: {action: mode-enter, arg: three}}}}\n";
+    let source = "editor: {scratch_markdown: false}\ntables:\n  normal:\n    bind: {F6: {action: mode-enter, arg: one}, F7: {action: mode-enter, arg: two}, F8: {action: mode-enter, arg: three}}\n  one: {inherits: select, collapse-on-prompt-cancel: true}\n  two: {inherits: one}\n  three: {inherits: one, collapse-on-prompt-cancel: false}\n";
     for (key, collapses) in [("F6", true), ("F7", true), ("F8", false)] {
         let mut app = open(serde_yaml::from_str(source).unwrap(), None);
         seed(&mut app, ROWS);
@@ -492,7 +492,7 @@ fn a_prompt_that_outlives_its_frontend_or_its_macro_can_be_cancelled() {
     keys(&mut app, "Esc");
     assert_caret(&app, 11, "reattached");
 
-    let source = "editor: {scratch_markdown: false}\nkeys: {preset: vim, macros: {open: 'Vj:w'}, bind: {vim-normal: {F6: {macro: open}}}}\n";
+    let source = "editor: {scratch_markdown: false}\nkeys: {preset: vim, macros: {open: 'Vj:w'}}\ntables: {vim-normal: {bind: {F6: {macro: open}}}}\n";
     let mut app = open(serde_yaml::from_str(source).unwrap(), None);
     seed(&mut app, ROWS);
     app.replace_active_selection(Selection::point(START));

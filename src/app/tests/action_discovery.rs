@@ -220,21 +220,10 @@ fn binding_yaml_accepts_a_key_bound_in_a_view_scoped_plugin_layer() {
 fn binding_yaml_accepts_a_key_bound_in_a_mode_and_its_custom_child() {
     // A custom mode rebinding a key its parent binds gives two bindings that
     // differ only in their owner mode. Copying either used to panic.
-    let mut config = Config {
-        modes: Some(
-            serde_yaml::from_str(
-                "delete-pending:\n  inherits: normal\n  motions: extend\n  after-each: [cut-selection, {action: mode-enter, arg: normal}]\n",
-            )
-            .unwrap(),
-        ),
-        keys: Some(
-            serde_yaml::from_str(
-                "bind:\n  normal:\n    d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}\n  delete-pending:\n    d: select-line\n",
-            )
-            .unwrap(),
-        ),
-        ..Config::default()
-    };
+    let mut config: Config = serde_yaml::from_str(
+        "tables:\n  normal:\n    bind:\n      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}\n  delete-pending:\n    inherits: normal\n    motions: extend\n    after-each: [cut-selection, {action: mode-enter, arg: normal}]\n    bind:\n      d: select-line\n",
+    )
+    .unwrap();
     config.editor.scratch_markdown = false;
     let mut app = App::new(config, None).unwrap();
     inspect(&mut app, &['d']);
@@ -268,7 +257,7 @@ fn default_help_keys_start_discovery_without_executing_inspected_input() {
 
 #[test]
 fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\ntables:\n  normal: {selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}\n  custom: {inherits: normal, display-name: Custom}\nbuffer-types: {text: custom}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "unchanged");
     let buffer = app.active().buffer;
@@ -279,28 +268,26 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
     assert!(text.contains("custom → normal → modal → common"));
     assert!(text.contains("display-name: Custom"));
     assert!(text.contains("selection-extent: linewise"));
-    assert!(text.contains("configuration modes.normal.selection-extent"));
-    assert!(
-        text.contains(
-            "leave-on-failure: true\n  Source: configuration modes.normal.leave-on-failure"
-        )
-    );
+    assert!(text.contains("configuration tables.normal.selection-extent"));
     assert!(text.contains(
-        "insert-exit-previous: true\n  Source: configuration modes.normal.insert-exit-previous"
+        "leave-on-failure: true\n  Source: configuration tables.normal.leave-on-failure"
     ));
     assert!(text.contains(
-        "include-empty-row-break: true\n  Source: configuration modes.normal.include-empty-row-break"
+        "insert-exit-previous: true\n  Source: configuration tables.normal.insert-exit-previous"
     ));
     assert!(text.contains(
-        "stop-at-final-line-break: true\n  Source: configuration modes.normal.stop-at-final-line-break"
+        "include-empty-row-break: true\n  Source: configuration tables.normal.include-empty-row-break"
     ));
     assert!(text.contains(
-        "collapse-on-prompt-cancel: true\n  Source: configuration modes.normal.collapse-on-prompt-cancel"
+        "stop-at-final-line-break: true\n  Source: configuration tables.normal.stop-at-final-line-break"
     ));
     assert!(text.contains(
-        "escape-runs-after-count: true\n  Source: configuration modes.normal.escape-runs-after-count"
+        "collapse-on-prompt-cancel: true\n  Source: configuration tables.normal.collapse-on-prompt-cancel"
     ));
-    assert!(text.contains("configuration modes.custom.display-name"));
+    assert!(text.contains(
+        "escape-runs-after-count: true\n  Source: configuration tables.normal.escape-runs-after-count"
+    ));
+    assert!(text.contains("configuration tables.custom.display-name"));
     assert!(text.contains("unbound-keys: report\n  Source: schema default"));
     assert_eq!(app.buffers[buffer].text().to_string(), "unchanged");
 }
@@ -308,19 +295,19 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
 #[test]
 fn describe_mode_does_not_attribute_rejected_properties_to_configuration() {
     let config: Config =
-        serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {normal: {display-name: Rejected, inherits: missing}}\n")
+        serde_yaml::from_str("editor: {scratch_markdown: false}\ntables: {normal: {display-name: Rejected, inherits: missing}}\n")
             .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.execute_command("describe-mode").unwrap();
     let text = app.active_buffer().text().to_string();
     assert!(text.contains("display-name: NOR"), "{text}");
     assert!(text.contains("preset modes.normal.display-name"), "{text}");
-    assert!(!text.contains("configuration modes.normal"), "{text}");
+    assert!(!text.contains("configuration tables.normal"), "{text}");
 }
 
 #[test]
 fn describe_mode_keeps_accepted_sources_when_config_reloads_without_the_keymap() {
-    let mut config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {normal: {display-name: Accepted, motions: extend}}\n").unwrap();
+    let mut config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\ntables: {normal: {display-name: Accepted, motions: extend}}\n").unwrap();
     for property in ["display-name", "motions"] {
         config.key_sources.0.insert(
             vec!["modes".into(), "normal".into(), property.into()],
@@ -346,9 +333,10 @@ fn describe_mode_keeps_accepted_sources_when_config_reloads_without_the_keymap()
 
 #[test]
 fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
-    let config: Config =
-        serde_yaml::from_str("keys: {preset: null, bind: {normal: {':': open-command-palette}}}")
-            .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "keys: {preset: null}\ntables: {normal: {bind: {':': open-command-palette}}}",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.open_help();
     inspect(&mut app, &['j']);
@@ -357,14 +345,14 @@ fn retained_binding_discovery_names_and_copies_the_actual_recipient() {
     let yaml: serde_yaml::Value =
         serde_yaml::from_str(app.described_binding.as_deref().unwrap()).unwrap();
     assert_eq!(
-        yaml["keys"]["bind"]["help"]["j"].as_str(),
+        yaml["tables"]["help"]["bind"]["j"].as_str(),
         Some("move-down")
     );
 }
 
 #[test]
 fn imported_binding_discovery_names_the_supplier() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {shared: {}, normal: {use-bindings: [shared]}}\nkeys: {bind: {shared: {Q: move-left}}}").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\ntables: {shared: {bind: {Q: move-left}}, normal: {use-bindings: [shared]}}").unwrap();
     let mut app = App::new(config.clone(), None).unwrap();
     inspect(&mut app, &['Q']);
     let text = app.active_buffer().text().to_string();
@@ -374,16 +362,17 @@ fn imported_binding_discovery_names_the_supplier() {
     let text = app.active_buffer().text().to_string();
     assert!(text.contains("use-bindings: [shared]"), "{text}");
     assert!(
-        text.contains("configuration modes.normal.use-bindings"),
+        text.contains("configuration tables.normal.use-bindings"),
         "{text}"
     );
 }
 
 #[test]
 fn preset_bindings_name_the_preset_and_can_be_copied() {
-    let config: Config =
-        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
-            .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "keys:\n  preset: vim\ntables:\n  vim-normal:\n    bind:\n      Z: undo\n",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     inspect(&mut app, &['x']);
     let text = app.active_buffer().text().to_string();
@@ -399,24 +388,27 @@ fn preset_bindings_name_the_preset_and_can_be_copied() {
     );
     // The person's own binding keeps its configuration source.
     let mut app = App::new(
-        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal:\n      Z: undo\n")
-            .unwrap(),
+        serde_yaml::from_str(
+            "keys:\n  preset: vim\ntables:\n  vim-normal:\n    bind:\n      Z: undo\n",
+        )
+        .unwrap(),
         None,
     )
     .unwrap();
     inspect(&mut app, &['Z']);
     let text = app.active_buffer().text().to_string();
     assert!(
-        text.contains("Source: configuration keys.bind.vim-normal.Z"),
+        text.contains("Source: configuration tables.vim-normal.bind.Z"),
         "{text}"
     );
 }
 
 #[test]
 fn a_preset_binding_kept_under_a_mistake_names_the_preset() {
-    let config: Config =
-        serde_yaml::from_str("keys: {preset: vim, bind: {vim-normal: {x: does-not-exist}}}")
-            .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "keys: {preset: vim}\ntables: {vim-normal: {bind: {x: does-not-exist}}}",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     inspect(&mut app, &['x']);
     let text = app.active_buffer().text().to_string();
@@ -434,7 +426,7 @@ fn describing_a_key_and_a_mode_names_their_own_lines_below_a_comment() {
     let path = root.path().join("config.yaml");
     fs::write(
         &path,
-        "modes:\n  # my modes\n  normal: # renamed\n    display-name: Edit\nkeys:\n  # my keys\n  bind: # more\n    normal:\n      F6: move-right\neditor: {scratch_markdown: false}\n",
+        "tables:\n  # my modes\n  normal: # renamed\n    display-name: Edit\n    # my keys\n    bind: # more\n      F6: move-right\neditor: {scratch_markdown: false}\n",
     )
     .unwrap();
     let (config, _) = Config::load(Some(&path)).unwrap();
@@ -442,7 +434,7 @@ fn describing_a_key_and_a_mode_names_their_own_lines_below_a_comment() {
     app.execute_command(discovery::DESCRIBE_KEY).unwrap();
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     let text = app.active_buffer().text().to_string();
-    let source = format!("Source: {}:9 (keys.bind.normal.F6)", path.display());
+    let source = format!("Source: {}:7 (tables.normal.bind.F6)", path.display());
     assert!(text.contains(&source), "{text}");
 
     let mut app = App::new(config, None).unwrap();

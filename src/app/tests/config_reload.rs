@@ -411,7 +411,7 @@ fn a_keybinds_directory_is_reported_at_load_and_reload_and_not_read() {
     let root = config_path("keybinds");
     fs::create_dir_all(root.join("keybinds.d")).unwrap();
     let path = root.join("config.yaml");
-    fs::write(&path, "keys:\n  bind:\n    normal:\n      F6: undo\n").unwrap();
+    fs::write(&path, "tables:\n  normal:\n    bind:\n      F6: undo\n").unwrap();
     fs::write(
         root.join("keybinds.d").join("normal.yaml"),
         "bind:\n  normal:\n    F5: save\n    F6: redo\n",
@@ -663,13 +663,13 @@ fn auto_close_setting_previews_rolls_back_persists_and_reloads() {
 fn action_bindings_reload_and_cancel_pending_sequences() {
     let (mut app, path) = editor(
         "actions.yaml",
-        "keys:\n  bind:\n    normal:\n      F1 x: move-right\n",
+        "tables:\n  normal:\n    bind:\n      F1 x: move-right\n",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(1), Modifiers::NONE);
     fs::write(
         &path,
-        "keys:\n  bind:\n    normal:\n      F1: [move-right, move-right]\n",
+        "tables:\n  normal:\n    bind:\n      F1: [move-right, move-right]\n",
     )
     .unwrap();
     app.execute_command("config-reload").unwrap();
@@ -875,7 +875,7 @@ fn focus_reload_adopts_the_file_toggle_and_tuning_and_rejects_invalid_values() {
 
 #[test]
 fn unrelated_reload_reuses_compilation_and_key_edits_invalidate_it() {
-    let source = "keys:\n  bind:\n    normal:\n      F6: move-left\n";
+    let source = "tables:\n  normal:\n    bind:\n      F6: move-left\n";
     let (mut app, path) = editor("cached-keymap.yaml", source);
     let previous = app.keymap_compilation.1.keymaps.as_ref().unwrap()[0].clone();
     fs::write(
@@ -907,7 +907,7 @@ fn unrelated_reload_reuses_compilation_and_key_edits_invalidate_it() {
 
 #[test]
 fn cached_rejected_entries_keep_reload_diagnostics() {
-    let source = "keys:\n  bind:\n    normal:\n      F6: no-such-action\n      F7: yank\n";
+    let source = "tables:\n  normal:\n    bind:\n      F6: no-such-action\n      F7: yank\n";
     let (mut app, path) = editor("cached-rejection.yaml", source);
     let errors = app.keymap_compilation.1.errors.clone();
     assert!(!errors.is_empty());
@@ -925,7 +925,7 @@ fn cached_rejected_entries_keep_reload_diagnostics() {
 
 #[test]
 fn mode_property_sources_follow_unchanged_declarations_on_reload() {
-    let source = "editor: {scratch_markdown: false}\nmodes:\n  normal: {display-name: Custom}\n";
+    let source = "editor: {scratch_markdown: false}\ntables:\n  normal: {display-name: Custom}\n";
     let (mut app, path) = editor("mode-sources.yaml", source);
     let location = |app: &App| {
         app.keymap

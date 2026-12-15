@@ -772,10 +772,10 @@ fn right_click_uses_viewport_relative_tab_stops_after_horizontal_scroll() {
 #[cfg(unix)]
 #[test]
 fn terminal_paste_action_keeps_the_mode_while_default_p_enters_insert() {
-    let config = Config {
-        keys: Some(serde_yaml::from_str("bind:\n  terminal:\n    F5: terminal-paste\n").unwrap()),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>(
+        "tables:\n  terminal:\n    bind:\n      F5: terminal-paste\n",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.open_terminal(Some("/bin/cat".to_owned()));
     let terminal = app.active_terminal().unwrap();
@@ -3066,7 +3066,7 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
 #[test]
 fn standalone_terminal_paste_does_not_require_insert_role() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  preset: null\ntables:\n  normal: {bind: {F6: open-command-palette}}\n  select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal:\n    bind: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
     )
     .unwrap();
     let compiled =

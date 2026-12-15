@@ -13,7 +13,7 @@ fn list(bindings: &str, rows: usize) -> App {
 
 /// An editor with these bindings in its lists.
 fn editor(bindings: &str) -> App {
-    configured(&format!("keys:\n  bind:\n    list:\n{bindings}"))
+    configured(&format!("tables:\n  list:\n    bind:\n{bindings}"))
 }
 
 fn configured(yaml: &str) -> App {
@@ -231,7 +231,7 @@ fn replayed_input_never_gives_a_language_server_permission() {
 
     // Macros that open the question, alone and inside another.
     let mut app = configured(
-        "keys:\n  bind:\n    normal:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
+        "tables:\n  normal:\n    bind:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
     );
     for outer in [false, true] {
         app.lsp_workspace_allowed = false;
@@ -485,7 +485,7 @@ fn a_binding_can_ask_whether_the_list_is_filtered() {
 #[test]
 fn a_lists_completion_program_follows_its_bindings() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-next]}}\nkeys:\n  bind:\n    list:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n      F9: list-clear-filter\n      F10: [list-clear-filter, list-first]\n",
+        "tables:\n  list:\n    after-each: [list-next]\n    bind:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n      F9: list-clear-filter\n      F10: [list-clear-filter, list-first]\n",
     );
     open(&mut app, 9);
     for (keys_, row) in [
@@ -511,7 +511,7 @@ fn a_lists_completion_program_follows_its_bindings() {
     ask_for_lsp(&mut app);
     keys(&mut app, "Down");
     assert_eq!(selected(&app), 0);
-    let mut app = configured("modes: {list: {after-each: [list-accept]}}\n");
+    let mut app = configured("tables: {list: {after-each: [list-accept]}}\n");
     ask_for_lsp(&mut app);
     keys(&mut app, "Down");
     assert!(!app.lsp_workspace_allowed);
@@ -522,7 +522,7 @@ fn a_lists_completion_program_follows_its_bindings() {
 #[test]
 fn a_key_whose_completion_program_asks_to_close_cannot_answer() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-close-target]}}\nkeys:\n  bind: {list: {F6: list-first}}\n  ui: {list-close: {accept: [F6, F7], next: [F8], cancel: [Esc]}}\n",
+        "tables: {list: {after-each: [list-close-target], bind: {F6: list-first}}}\nkeys:\n  ui: {list-close: {accept: [F6, F7], next: [F8], cancel: [Esc]}}\n",
     );
     app.open_scratch_buffer();
     app.open_buffer_picker();
@@ -550,7 +550,7 @@ fn the_session_manager_inherits_or_replaces_the_lists_completion_program() {
         ),
         ("session-manager: {after-each: [list-last]}", 8),
     ] {
-        let mut app = configured(&format!("modes: {{{modes}}}\n"));
+        let mut app = configured(&format!("tables: {{{modes}}}\n"));
         open(&mut app, 9);
         app.list.as_mut().unwrap().title = "Sessions".into();
         keys(&mut app, "Down");
@@ -585,7 +585,7 @@ fn focus(app: &App) -> usize {
 #[test]
 fn merge_review_bindings_run_every_step() {
     let (_fixture, mut app, operations) = review(
-        "keys:\n  bind:\n    git-merge-review:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
+        "tables:\n  git-merge-review:\n    bind:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
     );
     keys(&mut app, "F6 x");
     assert_eq!(focus(&app), 1);
@@ -606,7 +606,7 @@ fn merge_review_bindings_run_every_step() {
 
 #[test]
 fn only_a_first_step_approves_a_merge_review() {
-    let bindings = "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
+    let bindings = "tables:\n  git-merge-review:\n    bind:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
     let (_fixture, mut app, operations) = review(bindings);
     for key in ["F6", "F7", "F8"] {
         assert!(app.input_requires_presented_approval(&stroke(key)), "{key}");
@@ -639,7 +639,7 @@ fn only_a_first_step_approves_a_merge_review() {
 #[test]
 fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     let (_fixture, mut app, operations) = review(
-        "modes: {git-merge-review: {after-each: [git-review-previous]}, git-merge-detail: {after-each: [git-review-next]}}\n",
+        "tables: {git-merge-review: {after-each: [git-review-previous]}, git-merge-detail: {after-each: [git-review-next]}}\n",
     );
     keys(&mut app, "Up");
     assert_eq!(focus(&app), 1);
@@ -660,7 +660,7 @@ fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     review.focus = 2;
     app.keymap = {
         let config: Config =
-            serde_yaml::from_str("modes: {git-merge-review: {after-each: [git-review-enter]}}\n")
+            serde_yaml::from_str("tables: {git-merge-review: {after-each: [git-review-enter]}}\n")
                 .unwrap();
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap
@@ -681,7 +681,7 @@ fn review_hints_name_the_one_action_a_key_would_run() {
         ),
     ] {
         let (_fixture, app, _operations) = review(&format!(
-            "keys: {{bind: {{git-merge-review: {{{binding}}}}}}}"
+            "tables: {{git-merge-review: {{bind: {{{binding}}}}}}}"
         ));
         let snapshot = app.merge_review_snapshot().unwrap();
         assert_eq!(snapshot.actions[0].key_hint, hint, "{binding}");
@@ -859,7 +859,7 @@ fn a_macro_replays_the_steps_that_continue() {
 #[test]
 fn no_completion_program_follows_steps_that_continue() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-next]}, normal: {after-each: [{action: insert-text, arg: '!'}]}}\nkeys: {bind: {list: {F6: [list-close, {action: insert-text, arg: a}]}}}\n",
+        "tables: {list: {after-each: [list-next], bind: {F6: [list-close, {action: insert-text, arg: a}]}}, normal: {after-each: [{action: insert-text, arg: '!'}]}}\n",
     );
     open(&mut app, 3);
     keys(&mut app, "F6");
@@ -868,7 +868,7 @@ fn no_completion_program_follows_steps_that_continue() {
 
     // A step of one can close the list too.
     let mut app =
-        configured("modes: {list: {after-each: [list-close, {action: insert-text, arg: a}]}}\n");
+        configured("tables: {list: {after-each: [list-close, {action: insert-text, arg: a}]}}\n");
     open(&mut app, 3);
     keys(&mut app, "Down");
     assert_idle(&app);
@@ -887,7 +887,7 @@ fn a_binding_that_gives_permission_goes_on_in_the_editor() {
 #[test]
 fn steps_after_a_review_closes_run_in_the_editor() {
     let (_fixture, mut app, operations) = review(
-        "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
+        "tables:\n  git-merge-review:\n    bind:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
     );
     app.merge_ui.review.as_mut().unwrap().focus = 2;
     // Approving ends the binding.
@@ -898,7 +898,7 @@ fn steps_after_a_review_closes_run_in_the_editor() {
     assert!(operations.recv_timeout(Duration::from_secs(1)).is_ok());
 
     let (_fixture, mut app, _operations) = review(
-        "keys: {bind: {git-merge-review: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
+        "tables: {git-merge-review: {bind: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
     );
     let before = app.active().selection.clone();
     keys(&mut app, "F7");
@@ -931,7 +931,7 @@ fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
     for fast in [false, true] {
         for source in [
             "{}",
-            "keys: {bind: {list: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}, session-manager: {F5: [list-next, list-next]}, git-merge-review: {F6: [git-review-previous, git-review-enter]}}}",
+            "tables: {list: {bind: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}}, session-manager: {bind: {F5: [list-next, list-next]}}, git-merge-review: {bind: {F6: [git-review-previous, git-review-enter]}}}",
         ] {
             let mut config: Config = serde_yaml::from_str(source).unwrap();
             config.editor.fast_pane_keys = fast;
