@@ -558,3 +558,85 @@ fn a_configured_leader_that_would_hide_a_sequence_is_reported_and_left_out() {
         Some(Cancel)
     );
 }
+
+/// A confirmation of each kind the router runs, opened over the editor.
+type Open = fn(&mut App, &std::path::Path);
+
+fn routed_confirmations() -> Vec<(&'static str, Open)> {
+    vec![
+        ("buffer-discard", |app, _| {
+            app.buffer_discard_confirmation = Some(app.active().buffer);
+        }),
+        ("directory-reload", super::control_router::directory_reload),
+        ("stash", super::control_router::stash),
+        ("discard", |app, root| {
+            app.git_discard_confirmation = Some(GitDiscardConfirmation {
+                paths: vec![root.join("tracked.txt")],
+                skipped_untracked: 0,
+            });
+        }),
+        ("pull-rebase", |app, _| {
+            app.git_pull_rebase = Some(PullRebaseConfirmation {
+                branch: "topic".into(),
+                upstream: "origin/topic".into(),
+                ahead: 1,
+                behind: 1,
+            });
+        }),
+        ("file-reload", |app, root| {
+            let path = root.join("reloaded.txt");
+            fs::write(&path, "on disk\n").unwrap();
+            app.open_file(path.clone()).unwrap();
+            assert!(app.edit(Transaction::insert(0, "edited ")));
+            fs::write(&path, "changed on disk\n").unwrap();
+            app.reload_file().unwrap();
+            assert!(app.file_reload_confirmation.is_some());
+        }),
+    ]
+}
+
+fn a_routed_confirmation_is_open(app: &App) -> bool {
+    app.buffer_discard_confirmation.is_some()
+        || app.directory_reload_confirmation.is_some()
+        || app.git_stash_confirmation.is_some()
+        || app.git_discard_confirmation.is_some()
+        || app.git_pull_rebase.is_some()
+        || app.file_reload_confirmation.is_some()
+}
+
+#[test]
+fn a_held_approving_key_after_a_prefix_accepts_no_confirmation() {
+    // `Ctrl-y Enter` is no binding, and Enter alone would accept: the held
+    // Enter after the prefix is read by nobody.
+    for (name, open) in routed_confirmations() {
+        let (mut app, root) = project("control-sequence-held-after-prefix");
+        open(&mut app, &root);
+        let before = text(&app);
+        stroke(&mut app, "Ctrl-y");
+        assert!(app.live_pending_display().is_some(), "{name}");
+        app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+            .unwrap();
+        assert!(a_routed_confirmation_is_open(&app), "{name}: still asking");
+        assert_eq!(app.pending_control, None, "{name}");
+        assert_eq!(text(&app), before, "{name}");
+    }
+    // The program menu approves nothing, but neither does it act.
+    let (mut app, _root) = project("control-sequence-held-after-prefix-menu");
+    open_menu(&mut app);
+    stroke(&mut app, "Ctrl-g");
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert!(app.program_action_menu.is_some());
+    assert_eq!(app.pending_control, None);
+}
+
+#[test]
+fn a_sequence_runs_at_every_routed_confirmation() {
+    for (name, open) in routed_confirmations() {
+        let (mut app, root) = project("control-sequence-each-confirmation");
+        open(&mut app, &root);
+        stroke(&mut app, "Ctrl-y");
+        stroke(&mut app, "Ctrl-n");
+        assert!(!a_routed_confirmation_is_open(&app), "{name}: cancelled");
+    }
+}

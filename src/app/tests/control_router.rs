@@ -118,7 +118,7 @@ fn buffer_discard(app: &mut App, _: &std::path::Path) {
     app.buffer_discard_confirmation = Some(app.active().buffer);
 }
 
-fn stash(app: &mut App, _: &std::path::Path) {
+pub(super) fn stash(app: &mut App, _: &std::path::Path) {
     app.git_stash_confirmation = Some(GitStashConfirmation {
         repository: Repository::new("/example"),
         mutation: StashMutation::Drop {
@@ -128,7 +128,7 @@ fn stash(app: &mut App, _: &std::path::Path) {
     });
 }
 
-fn directory_reload(app: &mut App, root: &std::path::Path) {
+pub(super) fn directory_reload(app: &mut App, root: &std::path::Path) {
     app.directory_reload_confirmation = Some(DirectoryReloadConfirmation {
         buffer: app.active().buffer,
         destination: Some(root.join("child")),
@@ -509,7 +509,7 @@ pub(super) fn provider_overwrite(app: &mut App, _: &std::path::Path) {
     assert!(app.plugins.provider_overwrite.is_some());
 }
 
-fn plugin_confirmation(app: &mut App, _: &std::path::Path) {
+pub(super) fn plugin_confirmation(app: &mut App, _: &std::path::Path) {
     plugin_surface(
         app,
         vec![Field::text("choice", "choice".into())],

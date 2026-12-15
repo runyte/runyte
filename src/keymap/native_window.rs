@@ -191,6 +191,21 @@ impl Bindings {
         self.choices = choices.into();
         Ok(self)
     }
+    /// The host's side of `with_choices`: keeps the valid choices only, so
+    /// that building a snapshot cannot fail.
+    pub fn with_valid_choices(mut self, choices: impl IntoIterator<Item = char>) -> Self {
+        let choices = choices.into_iter().collect::<Vec<_>>();
+        debug_assert!(
+            choices.len() <= Self::MAX_CHOICES && choices.iter().all(char::is_ascii_alphanumeric),
+            "window guard choices {choices:?}"
+        );
+        self.choices = choices
+            .into_iter()
+            .filter(char::is_ascii_alphanumeric)
+            .take(Self::MAX_CHOICES)
+            .collect();
+        self
+    }
     pub fn choices(&self) -> &[char] {
         &self.choices
     }

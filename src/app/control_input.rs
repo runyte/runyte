@@ -727,13 +727,23 @@ impl App {
     /// The provider surfaces read only the physical frontend's keys
     /// (`handle_frontend_input_owned`; a replay never reaches them, and a
     /// macro cannot run while one is open), and take a sequence only from
-    /// fresh ones: a key the system repeats drops a prefix, starts none and
-    /// is read alone, as before. The host admits each key of a sequence only
-    /// on a presented frame (`control_key_in_sequence`), and an approving
-    /// action is only ever a first step.
+    /// fresh ones. A key the system repeats starts no sequence; one that
+    /// arrives while a prefix is pending is read by nobody and drops the
+    /// prefix, since read alone it could approve what the person was not
+    /// typing (`provider_repeat_suppressed` refuses such an approval as
+    /// well); otherwise it is read alone, as before. The host admits each
+    /// key of a sequence only on a presented frame
+    /// (`control_key_in_sequence`), and an approving action is only ever a
+    /// first step.
     pub(super) fn handle_provider_input(&mut self, input: InputEvent, fresh: bool) -> Result<()> {
         if let InputEvent::Key(key) = input {
             if !fresh {
+                if self.live_pending().is_some() {
+                    self.drop_pending_control();
+                    // The surface read the key, so its context continues.
+                    self.continue_provider_context();
+                    return Ok(());
+                }
                 self.drop_pending_control();
             } else {
                 self.continue_provider_context();

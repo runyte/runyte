@@ -795,3 +795,48 @@ fn menu_hints_list_the_same_keys() {
     assert_eq!(ui.label(Owner::TerminalActions, Accept), "Enter");
     assert_eq!(ui.label(Owner::Path, OpenActions), "Tab");
 }
+
+#[test]
+fn a_held_accept_after_a_prefix_approves_no_armed_menu() {
+    // Session menu, armed at force close: `Ctrl-g Enter` is no binding.
+    let (mut app, _root) = session_menu("control-family-session-held-after-prefix");
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+    stroke(&mut app, "Ctrl-g");
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert_eq!(session_armed(&app), Some(true), "still open and armed");
+    assert_ne!(app.status, "session service is unavailable");
+    assert_eq!(app.pending_control, None);
+    // Terminal menu, armed at force kill of a running terminal.
+    let (mut app, _root, id) = terminal_menu("control-family-terminal-held-after-prefix");
+    app.terminal_action_menu.as_mut().unwrap().close_armed = true;
+    stroke(&mut app, "Ctrl-g");
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert_eq!(terminal_armed(&app), Some(true));
+    assert!(terminal_live(&app, id));
+    assert_eq!(app.pending_control, None);
+    close_test_terminals(&mut app);
+}
+
+#[test]
+fn the_path_menus_option_keys_are_its_structural_keys() {
+    // A new copy target must be added here, and so to the guard and to
+    // validation, or this does not compile.
+    let targets = [PathClipboardTarget::System, PathClipboardTarget::Register];
+    for target in targets {
+        match target {
+            PathClipboardTarget::System | PathClipboardTarget::Register => {}
+        }
+    }
+    let mnemonics = targets
+        .iter()
+        .map(|target| target.mnemonic())
+        .collect::<std::collections::BTreeSet<_>>();
+    let structural = ('a'..='z')
+        .chain('A'..='Z')
+        .chain('0'..='9')
+        .filter(|c| Owner::PathActions.structural(KeyStroke::char(*c)))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(structural, mnemonics);
+}

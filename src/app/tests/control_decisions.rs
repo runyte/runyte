@@ -281,6 +281,7 @@ fn plugin_and_context_review_owners_refuse_sequences() {
     const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
     for table in [
         TableId::PluginConfirmation,
+        TableId::PluginPathCompletion,
         TableId::PluginPicker,
         TableId::PluginForm,
         TableId::PluginChoice,
@@ -293,4 +294,96 @@ fn plugin_and_context_review_owners_refuse_sequences() {
             "{table:?}: {error}"
         );
     }
+}
+
+#[test]
+fn a_held_key_after_a_prefix_approves_no_provider_decision() {
+    // `Ctrl-g Enter` is no binding, and Enter alone accepts.
+    let (mut app, _root) = overwrite("control-decision-held-after-prefix");
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Enter");
+    assert_eq!(overwrite_decision(&app), None);
+    assert!(app.plugins.provider_overwrite.is_some());
+    assert_eq!(app.pending_control, None);
+    // The surface stays live for the next fresh key.
+    stroke(&mut app, "Enter");
+    assert_eq!(overwrite_decision(&app), Some(true));
+    let (mut app, _root) = reload("control-decision-held-after-prefix-reload");
+    app.plugins.provider_reload.as_mut().unwrap().selected = 0;
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Enter");
+    assert!(app.plugins.provider_reload_decision.is_none());
+    assert!(app.plugins.provider_reload.is_some());
+    // A held key that approves nothing is read by nobody after a prefix.
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Down");
+    assert_eq!(app.plugins.provider_reload.as_ref().unwrap().selected, 0);
+    assert_eq!(app.pending_control, None);
+}
+
+#[test]
+fn whatever_ends_the_overwrite_between_two_keys_cancels_it() {
+    type Between = fn(&mut App);
+    let cases: [(&str, Between); 3] = [
+        ("command", |app| {
+            app.execute_command("path").unwrap();
+        }),
+        ("detach", |app| {
+            app.note_plugin_frontend(false);
+            app.cancel_frontend_input();
+            app.note_plugin_frontend(true);
+        }),
+        ("edit", |app| {
+            let buffer = app.active().buffer;
+            app.apply_to_buffer(buffer, &Transaction::insert(0, "later "));
+        }),
+    ];
+    for (name, between) in cases {
+        let (mut app, _root) = overwrite("control-decision-between");
+        stroke(&mut app, "Ctrl-g");
+        between(&mut app);
+        stroke(&mut app, "Ctrl-y");
+        assert_eq!(overwrite_decision(&app), Some(false), "{name}");
+        assert!(app.plugins.provider_overwrite.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn a_pane_preview_over_a_decision_asks_for_no_presented_frame() {
+    let (mut app, _root) = overwrite("control-decision-preview");
+    app.split(Axis::Horizontal, None).unwrap();
+    app.prepare_view(crate::ui::frame_geometry(ratatui::layout::Rect::new(
+        0, 0, 100, 32,
+    )));
+    app.begin_resize();
+    assert!(app.pane_resize.is_some());
+    let enter = key("Enter");
+    assert!(!app.input_requires_presented_approval(&enter));
+    assert!(!app.key_accepts_decision(KeyStroke::plain(KeyCode::Enter)));
+    stroke(&mut app, "Enter");
+    assert!(app.pane_resize.is_none(), "the preview took the key");
+    assert_eq!(overwrite_decision(&app), None);
+    assert!(app.plugins.provider_overwrite.is_some());
+}
+
+#[test]
+fn an_owner_that_refuses_sequences_cannot_run_one_from_an_unchecked_table() {
+    const SEQUENCE: &[Decl] = &[
+        Decl::new("Any-Enter", Some(Accept)),
+        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+    ];
+    let (mut app, root) = project("control-decision-unchecked-plugin");
+    let ui = Bindings::with_unchecked_entries(
+        &[(TableId::PluginConfirmation, SEQUENCE)],
+        KeyStroke::char(' '),
+    )
+    .unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+    super::control_router::plugin_confirmation(&mut app, &root);
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    assert!(app.plugins.input.is_some(), "not accepted");
+    assert!(app.plugins.input_finished.is_empty());
+    assert_eq!(app.pending_control, None);
 }

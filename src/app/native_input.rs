@@ -30,8 +30,8 @@ impl App {
         };
         base.clone()
             .with_policy(base.authored(), guard)
-            .and_then(|bindings| bindings.with_choices(choices))
             .expect("window input policy")
+            .with_valid_choices(choices)
     }
 
     /// The option keys the control reading keys reads raw with any
@@ -50,7 +50,6 @@ impl App {
                     Modifiers::CONTROL,
                 ))
             })
-            .take(native_window::Bindings::MAX_CHOICES)
             .collect()
     }
 
