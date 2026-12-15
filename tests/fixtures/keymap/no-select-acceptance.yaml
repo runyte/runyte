@@ -3,13 +3,13 @@
 editor: {scratch_markdown: false}
 buffer-types:
   text: {normal: kak-normal, insert: kak-insert}
-modes:
-  kak-normal: {motions: select, display-name: NORMAL}
-  kak-insert: {unbound-keys: pass-to-buffer, display-name: INSERT}
 keys:
   preset: null
-  bind:
-    kak-normal:
+tables:
+  kak-normal:
+    motions: select
+    display-name: NORMAL
+    bind:
       ":": open-command-palette
       h: move-left
       l: move-right
@@ -22,5 +22,8 @@ keys:
       p: paste-after
       ';': selection-collapse
       i: [{action: mode-enter, arg: kak-insert}, selection-collapse-start]
-    kak-insert:
+  kak-insert:
+    unbound-keys: pass-to-buffer
+    display-name: INSERT
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: kak-normal}]

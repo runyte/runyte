@@ -1915,6 +1915,9 @@ mod tests {
             "../../tests/fixtures/keymap/vim-acceptance.yaml"
         ))
         .unwrap();
+        // The tables as the compiler reads them: mode properties and keys.
+        let (config, errors) = super::super::table_section::normalised(&config);
+        assert!(errors.is_empty(), "{errors:?}");
         let section = config.keys.clone().unwrap();
         let preset = super::super::keymap_for(false);
         let base = super::super::named::configure_graph(

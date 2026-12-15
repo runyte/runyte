@@ -180,16 +180,21 @@ fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
     assert!(old.is_empty() && new.is_empty(), "{old:?} {new:?}");
 }
 
+/// The acceptance fixtures are written in `tables`, and load cleanly with
+/// both fast-pane settings. Sub-step 2e proved them equal to their 0.5 form.
 #[test]
-fn the_acceptance_fixtures_in_tables_give_the_same_keymap() {
+fn the_acceptance_fixtures_are_written_in_tables() {
     for source in [
         include_str!("../../../tests/fixtures/keymap/vim-acceptance.yaml"),
         include_str!("../../../tests/fixtures/keymap/no-select-acceptance.yaml"),
     ] {
-        let rewritten = rewrite::text(source).unwrap();
-        assert!(rewritten.contains("\ntables:\n"), "{rewritten}");
-        let (old, new) = same_keymap(source);
-        assert!(old.is_empty() && new.is_empty(), "{old:?} {new:?}");
+        let document: Value = serde_yaml::from_str(source).unwrap();
+        assert!(document.get("tables").is_some() && document.get("modes").is_none());
+        assert_eq!(
+            rewrite::document(&document),
+            Err(rewrite::Refusal::HasTables)
+        );
+        assert!(errors(source).is_empty(), "{:?}", errors(source));
     }
 }
 

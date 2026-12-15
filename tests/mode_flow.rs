@@ -927,8 +927,8 @@ fn a_buffer_type_without_select_keeps_its_search_binding() {
     let source = include_str!("fixtures/keymap/no-select-acceptance.yaml");
     for binding in ["search", "[search, yank]"] {
         let mut config: serde_yaml::Value = serde_yaml::from_str(source).unwrap();
-        config["modes"]["kak-normal"]["after-each"] = serde_yaml::from_str("[yank]").unwrap();
-        config["keys"]["bind"]["kak-normal"]["s"] = serde_yaml::from_str(binding).unwrap();
+        config["tables"]["kak-normal"]["after-each"] = serde_yaml::from_str("[yank]").unwrap();
+        config["tables"]["kak-normal"]["bind"]["s"] = serde_yaml::from_str(binding).unwrap();
         let result = compile(&serde_yaml::to_string(&config).unwrap());
         assert!(result.errors.is_empty(), "{binding}: {:?}", result.errors);
     }
