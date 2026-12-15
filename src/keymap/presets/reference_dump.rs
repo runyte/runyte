@@ -86,44 +86,7 @@ use std::sync::{Arc, OnceLock};
 
 /// Old mode names and their new ones, applied to the recorded dumps before
 /// they are compared. Empty except in a commit that renames modes.
-const MODE_RENAMES: &[(&str, &str)] = &[
-    ("normal", "text-normal"),
-    ("select", "text-select"),
-    ("insert", "text-insert"),
-    ("replace", "text-replace"),
-    ("directory", "directory-normal"),
-    ("directory-tree", "directory-tree-normal"),
-    ("terminal", "terminal-normal"),
-    ("markdown", "markdown-normal"),
-    ("git-conflict-markdown", "git-conflict-markdown-normal"),
-    ("commit-message", "commit-message-normal"),
-    ("diff", "diff-normal"),
-    ("media", "media-normal"),
-    ("pdf-pages", "pdf-pages-normal"),
-    ("settings", "settings-normal"),
-    ("help", "help-normal"),
-    ("workspace-search", "workspace-search-normal"),
-    ("git-conflict-file", "git-conflict-file-normal"),
-    ("git-revision-diff", "git-revision-diff-normal"),
-    ("git-status", "git-status-normal"),
-    ("git-branches", "git-branches-normal"),
-    ("git-worktrees", "git-worktrees-normal"),
-    ("git-log", "git-log-normal"),
-    ("git-network", "git-network-normal"),
-    ("git-blame", "git-blame-normal"),
-    ("git-stash", "git-stash-normal"),
-    ("git-comparison", "git-comparison-normal"),
-    ("git-conflicts", "git-conflicts-normal"),
-    ("git-merge-review", "git-merge-review-normal"),
-    ("git-merge-detail", "git-merge-detail-normal"),
-    ("git-merge-input", "git-merge-input-normal"),
-    // The Vim preset's text-normal and text-select inherit vim-normal and
-    // visual and add nothing. Text documents now start in them, so the editor
-    // is no longer in vim-normal or visual directly, and the dumps list the
-    // new modes with the same properties and keys in their place.
-    ("vim-normal", "text-normal"),
-    ("visual", "text-select"),
-];
+const MODE_RENAMES: &[(&str, &str)] = &[];
 const DIRECTORY: &str = "tests/fixtures/keymap/reference";
 const VARIABLE: &str = "RUNYTE_WRITE_REFERENCE_DUMPS";
 const PLATFORMS: [(Platform, &str); 4] = [
