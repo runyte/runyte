@@ -2,7 +2,7 @@
 
 //! Reversible keyboard placement, sharing docked drop operations with Alt-drag.
 use super::pane_drag::PaneDrop;
-use super::{App, Axis, Edge, InputEvent, Layout, Rect};
+use super::{App, Axis, Edge, Layout, Rect};
 use crate::keymap::ui::{Action, Owner};
 use crate::snapshot::{PaneSnapshot, ResizePaneSnapshot, ResizeSnapshot};
 
@@ -146,25 +146,9 @@ impl App {
         }
     }
 
-    pub(super) fn handle_placement_input(&mut self, input: InputEvent) {
-        self.validate_placement_preview(self.floating.editor);
-        let InputEvent::Key(key) = input else {
-            return;
-        };
-        let Some(owner) = self
-            .placement_preview
-            .as_ref()
-            .and(self.pane_geometry_owner())
-        else {
-            return;
-        };
-        self.placement_step(self.control_lookup(owner, key));
-    }
-
     /// Runs one action of the placement preview. Its bounds and destination
     /// change with every step; it stays the same preview.
     pub(super) fn placement_step(&mut self, action: Option<Action>) {
-        self.validate_placement_preview(self.floating.editor);
         if self.placement_preview.is_none() {
             return;
         }
@@ -174,7 +158,7 @@ impl App {
                 self.status("Geometry preview cancelled");
             }
             Some(Action::Accept) => {
-                let preview = self.placement_preview.take().expect("validated preview");
+                let preview = self.placement_preview.take().expect("an open preview");
                 if preview.floating {
                     if let Some(float) = self
                         .floating
@@ -204,7 +188,7 @@ impl App {
 
     /// The steps that change the preview rather than closing it.
     fn move_placement(&mut self, action: Option<Action>) {
-        let preview = self.placement_preview.as_mut().expect("validated preview");
+        let preview = self.placement_preview.as_mut().expect("an open preview");
         match action {
             Some(Action::Next | Action::Previous) if !preview.moving => {
                 preview.edge =

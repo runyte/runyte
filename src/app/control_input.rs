@@ -423,10 +423,9 @@ impl App {
     pub(super) fn dispatch_surface_key(&mut self, surface: Surface, key: KeyStroke) -> Result<()> {
         use Surface::*;
         match surface {
-            PaneGeometry => {
-                self.pane_geometry_key(key);
-                Ok(())
-            }
+            // Pane geometry reads its keys in `handle_pane_geometry_input`,
+            // ahead of this layer; `key_surface` never returns it.
+            PaneGeometry => Ok(()),
             Provider => Ok(()),
             SessionInventory => self.handle_session_inventory_key(key),
             SessionDirectory => self.handle_session_directory_key(key),

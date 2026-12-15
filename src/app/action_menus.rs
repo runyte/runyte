@@ -585,7 +585,8 @@ impl App {
     }
 
     /// Whether the menu of `owner` has armed its selected action, so that
-    /// its accept now approves it.
+    /// its accept now approves it: the one answer the approval gates
+    /// (`armed_menu_owner`) and the router (`step_approves`) both read.
     pub(super) fn menu_armed(&self, owner: crate::keymap::ui::Owner) -> bool {
         use crate::keymap::ui::Owner;
         match owner {

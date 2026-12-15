@@ -323,6 +323,8 @@ const LIST_ACTIONS: &[Decl] = &[
     Decl::new("Ctrl-g Ctrl-a", Some(Accept)).then(&[Accept]),
     Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
     Decl::new("F5", Some(Accept)).then(&[Next]),
+    Decl::new("Ctrl-g Ctrl-b", Some(Accept)).then(&[Next, Previous, Accept]),
+    Decl::new("Ctrl-g Ctrl-o", Some(Next)).then(&[Previous, Accept]),
 ];
 
 const MENUS: &[(TableId, &[Decl])] = &[
@@ -595,6 +597,154 @@ fn an_armed_menus_accept_reached_by_a_sequence_meets_the_gates() {
     assert_eq!(app.session_action_menu.as_ref().unwrap().selected, selected);
 }
 
+/// The terminal menu over the terminal list, at force kill of a running
+/// terminal.
+fn terminal_menu(label: &str) -> (App, TestRuntimeRoot, TerminalId) {
+    let (mut app, root) = menus(label);
+    app.config.editor.auto_close_terminal = false;
+    app.open_terminal(Some(terminal_fixture_command()));
+    let id = app.active_terminal().unwrap();
+    app.open_terminal_list();
+    app.open_terminal_actions_for(id);
+    let menu = app.terminal_action_menu.as_mut().unwrap();
+    menu.selected = menu
+        .actions
+        .iter()
+        .position(|action| *action == TerminalAction::ForceKill)
+        .unwrap();
+    (app, root, id)
+}
+
+fn terminal_live(app: &App, id: TerminalId) -> bool {
+    app.terminals.get(id).is_some_and(TerminalSession::live)
+}
+
+fn terminal_armed(app: &App) -> Option<bool> {
+    app.terminal_action_menu
+        .as_ref()
+        .map(|menu| menu.close_armed)
+}
+
+#[test]
+fn an_armed_terminal_menu_kills_only_on_an_accept_that_comes_first() {
+    // Unarmed: the first accept arms, the second is refused.
+    let (mut app, _root, id) = terminal_menu("control-family-terminal-arm");
+    strokes(&mut app, "Ctrl-g Ctrl-a");
+    assert_eq!(terminal_armed(&app), Some(true));
+    assert_eq!(
+        app.status,
+        "accept approves this choice and must be the binding's first step"
+    );
+    assert!(terminal_live(&app, id));
+    close_test_terminals(&mut app);
+    // Unarmed: accept arms, next disarms, previous returns, accept arms
+    // again; nothing is killed.
+    let (mut app, _root, id) = terminal_menu("control-family-terminal-rearm");
+    strokes(&mut app, "Ctrl-g Ctrl-b");
+    assert_eq!(terminal_armed(&app), Some(true));
+    assert!(terminal_live(&app, id));
+    close_test_terminals(&mut app);
+    // Armed: next disarms, so the later accept only arms again.
+    let (mut app, _root, id) = terminal_menu("control-family-terminal-armed-steps");
+    app.terminal_action_menu.as_mut().unwrap().close_armed = true;
+    strokes(&mut app, "Ctrl-g Ctrl-o");
+    assert_eq!(terminal_armed(&app), Some(true));
+    assert!(terminal_live(&app, id));
+    close_test_terminals(&mut app);
+    // Armed: an accept that comes first kills it.
+    let (mut app, _root, id) = terminal_menu("control-family-terminal-kill");
+    app.terminal_action_menu.as_mut().unwrap().close_armed = true;
+    strokes(&mut app, "Ctrl-g Ctrl-y");
+    assert!(!terminal_live(&app, id));
+    assert!(app.terminal_action_menu.is_none());
+    close_test_terminals(&mut app);
+}
+
+#[test]
+fn a_lost_destination_refuses_an_accept_at_any_step() {
+    // Both accepts of `accept, accept` reach the list's refusal; neither
+    // shows the terminal.
+    let (mut app, _root, id) = terminal_menu("control-family-lost-destination");
+    app.terminal_action_menu.as_mut().unwrap().selected = 0;
+    assert!(app.navigator_open());
+    app.navigator_selection_lost = true;
+    // Counted after each step: the hook is a plain function.
+    thread_local! {
+        static REFUSALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    REFUSALS.with(|count| count.set(0));
+    app.after_control_step = Some(|app| {
+        if app.status == "selected destination closed; select a destination again" {
+            REFUSALS.with(|count| count.set(count.get() + 1));
+        }
+    });
+    strokes(&mut app, "Ctrl-g Ctrl-a");
+    assert_eq!(REFUSALS.with(std::cell::Cell::get), 2, "both steps refused");
+    assert!(app.terminal_action_menu.is_some());
+    assert!(app.list.is_some(), "the terminal was not shown");
+    assert!(terminal_live(&app, id));
+    close_test_terminals(&mut app);
+}
+
+#[test]
+fn an_armed_menus_sequence_waits_for_its_painted_frame() {
+    let (mut app, _root) = session_menu("control-family-session-painted");
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+    let mut host = crate::workspace::WorkspaceHost::new(app);
+    host.defer_frontend_presentation(true);
+    let geometry = crate::ui::frame_geometry(ratatui::layout::Rect::new(0, 0, 100, 32));
+    let painted = host.prepare_frame(geometry).id;
+    // What the frontend loop does with each key (`cli.rs`): a key the host
+    // does not accept goes nowhere.
+    let deliver = |host: &mut crate::workspace::WorkspaceHost, key: &str, presented| {
+        let input = InputEvent::Key(KeyStroke::parse(key).unwrap());
+        let accepted = host.accepts_frontend_input(&input, Some(presented), false);
+        if accepted {
+            host.execute_frontend_input(input, false).unwrap();
+        }
+        accepted
+    };
+    assert!(
+        deliver(&mut host, "Ctrl-g", painted),
+        "a prefix needs no frame"
+    );
+    let shown = host.prepare_frame(geometry).id;
+    assert_ne!(shown, painted);
+    // The frontend has not painted the frame with the prefix yet.
+    assert!(!deliver(&mut host, "Ctrl-y", painted));
+    assert_ne!(host.app().status, "session service is unavailable");
+    assert!(host.app().live_pending_display().is_some(), "still pending");
+    assert_eq!(session_armed(host.app()), Some(true));
+    // Painted, the same key completes it.
+    assert!(deliver(&mut host, "Ctrl-y", shown));
+    assert_eq!(host.app().status, "session service is unavailable");
+}
+
+#[test]
+fn a_merge_accepted_as_a_later_step_keeps_buffers_and_terminals() {
+    let (mut app, _root) = project(
+        "control-family-merge-intact",
+        &[(TableId::PanePreview, PANE)],
+    );
+    app.config.editor.auto_close_terminal = false;
+    app.split(Axis::Horizontal, None).unwrap();
+    assert_eq!(app.active_pane, 1);
+    app.open_terminal(Some(terminal_fixture_command()));
+    let id = app.active_terminal().unwrap();
+    app.active_pane = 0;
+    let buffer = app.active().buffer;
+    app.apply_to_buffer(buffer, &Transaction::insert(0, "unsaved "));
+    assert!(app.buffers[buffer].dirty);
+    geometry(&mut app);
+    app.begin_merge();
+    strokes(&mut app, "g L");
+    assert_eq!(app.layout, Layout::Pane(0), "the terminal's pane closed");
+    assert!(app.buffers[buffer].dirty);
+    assert_eq!(text(&app), "unsaved alpha\n");
+    assert!(terminal_live(&app, id), "the terminal session runs on");
+    close_test_terminals(&mut app);
+}
+
 #[test]
 fn a_replayed_or_repeated_completing_menu_key() {
     // A repeated key completes a binding that approves nothing.
@@ -628,9 +778,12 @@ fn a_replayed_or_repeated_completing_menu_key() {
         finish_macro_replay(&mut app);
         (session_armed(&app), app.status.clone())
     };
+    let replayed = replay(vec![KeyStroke::ctrl('g'), KeyStroke::ctrl('y')]);
+    assert_eq!(replayed, replay(vec![KeyStroke::plain(KeyCode::Enter)]));
+    // Both reached the force close, which this isolated editor cannot do.
     assert_eq!(
-        replay(vec![KeyStroke::ctrl('g'), KeyStroke::ctrl('y')]),
-        replay(vec![KeyStroke::plain(KeyCode::Enter)])
+        replayed,
+        (Some(true), "session service is unavailable".to_owned())
     );
 }
 

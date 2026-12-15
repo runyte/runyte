@@ -1919,23 +1919,11 @@ impl App {
 
     /// The menu reading keys, if its action has asked for a second press.
     fn armed_menu_owner(&self) -> Option<crate::keymap::ui::Owner> {
-        use crate::keymap::ui::Owner;
         if !self.list_layer_input_active() {
             return None;
         }
-        let owner = self.list_menu_ui_owner()?;
-        let armed = match owner {
-            Owner::TerminalActions => self
-                .terminal_action_menu
-                .as_ref()
-                .is_some_and(|menu| menu.close_armed),
-            Owner::SessionActions => self
-                .session_action_menu
-                .as_ref()
-                .is_some_and(|menu| menu.force_armed),
-            _ => false,
-        };
-        armed.then_some(owner)
+        self.list_menu_ui_owner()
+            .filter(|owner| self.menu_armed(*owner))
     }
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {

@@ -388,44 +388,25 @@ impl App {
     }
 
     /// Pane geometry reads every input while a preview is open: the top of
-    /// the owner stack (`control_input`). A preview the layout no longer
-    /// matches closes before its key is read.
+    /// the owner stack (`control_input`). A preview the layout or screen no
+    /// longer matches closes before the input is read; this is the one place
+    /// a key's preview is validated, for its every step. A step changes only
+    /// the preview, and the router stops the rest once it closes.
     pub(super) fn handle_pane_geometry_input(&mut self, input: InputEvent) -> anyhow::Result<()> {
-        if let InputEvent::Key(key) = input {
-            if !self.validate_pane_geometry() {
-                self.drop_pending_control();
-            } else if self.route_control_key(Surface::PaneGeometry, key)? {
-                return Ok(());
-            }
-        }
-        self.pane_geometry_input(input);
-        Ok(())
-    }
-
-    /// Hands `key` to the open preview.
-    pub(super) fn pane_geometry_key(&mut self, key: crate::input::KeyStroke) {
-        self.pane_geometry_input(InputEvent::Key(key));
-    }
-
-    fn pane_geometry_input(&mut self, input: InputEvent) {
-        if self.placement_preview.is_some() {
-            self.handle_placement_input(input);
-        } else {
-            self.handle_resize_input(input);
-        }
-    }
-
-    pub(super) fn handle_resize_input(&mut self, input: InputEvent) {
-        if !self.validate_resize_preview(None) {
-            return;
+        if !self.validate_pane_geometry() {
+            self.drop_pending_control();
+            return Ok(());
         }
         let InputEvent::Key(key) = input else {
-            return;
+            return Ok(());
         };
-        let Some(owner) = self.pane_geometry_owner() else {
-            return;
-        };
-        self.resize_step(self.control_lookup(owner, key));
+        if self.route_control_key(Surface::PaneGeometry, key)? {
+            return Ok(());
+        }
+        if let Some(owner) = self.pane_geometry_owner() {
+            self.pane_geometry_step(self.control_lookup(owner, key));
+        }
+        Ok(())
     }
 
     /// The table pane geometry reads its keys from now.
@@ -468,13 +449,10 @@ impl App {
     /// Runs one action of the resize or merge preview. The preview's draft
     /// changes with every step; it stays the same preview.
     fn resize_step(&mut self, action: Option<Action>) {
-        if !self.validate_resize_preview(None) {
-            return;
-        }
-        let Some(action) = action else {
+        let (Some(action), Some(merge)) = (action, self.pane_resize.as_ref().map(|p| p.merge))
+        else {
             return;
         };
-        let merge = self.pane_resize.as_ref().is_some_and(|p| p.merge);
         match action {
             Action::Cancel => {
                 self.pane_resize = None;
@@ -485,7 +463,7 @@ impl App {
                 });
             }
             Action::Accept => {
-                let preview = self.pane_resize.take().expect("validated preview");
+                let preview = self.pane_resize.take().expect("an open preview");
                 let mut survivors = Vec::new();
                 preview.draft.layout.panes(&mut survivors);
                 let mut before = Vec::new();
@@ -509,7 +487,7 @@ impl App {
                 });
             }
             action => {
-                let preview = self.pane_resize.as_mut().expect("validated preview");
+                let preview = self.pane_resize.as_mut().expect("an open preview");
                 preview.feedback.clear();
                 preview.fade_started = None;
                 match action {
