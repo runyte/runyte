@@ -468,6 +468,7 @@ mod confirmation_repeat;
 #[cfg(target_os = "linux")]
 mod control_router;
 mod control_sequences;
+mod paste_under_controls;
 mod ui_confirmations;
 
 #[test]

@@ -47,11 +47,16 @@
 //! The native window and the native preview resolve their keys in the
 //! frontend, ahead of this stack.
 //!
+//! `handle_text` takes the confirmations and action menus that swallow
+//! pasted text from the same order (`text_swallowed_by_a_control`, #332),
+//! after the typed confirmations, which take it; it still asks the session
+//! directory after the picker, where key dispatch asks it first.
+//!
 //! Functions that still state their own order, because merging them into
 //! the stack would change what a key does in some stacked state:
-//! `has_single_line_text_input` and `handle_text` (text goes to a covered
-//! picker under a file reload, discard, stash or pull-rebase confirmation or
-//! the path menus, and to a filtered list under the session action menu),
+//! `has_single_line_text_input` (it turns a control character into text for
+//! a picker or list covered by a file reload, discard, stash or pull-rebase
+//! confirmation or the path menus, where `handle_text` then refuses it),
 //! `space_dismisses_input_overlay` (it puts the merge review before the
 //! confirmations and evaluates the leader's condition), `editor_reads_keys`
 //! and `fresh_physical_approval_key`, which ask about the editor and the
@@ -212,6 +217,33 @@ pub(super) enum Surface {
 }
 
 impl Surface {
+    /// Every surface, in the order the router asks them.
+    pub(super) const ALL: [Self; 23] = [
+        Self::Provider,
+        Self::SessionInventory,
+        Self::SessionDirectory,
+        Self::MergeReview,
+        Self::TreeDelete,
+        Self::TreeDestination,
+        Self::Filesystem,
+        Self::DirectoryReload,
+        Self::FileReload,
+        Self::GitDiscard,
+        Self::GitStash,
+        Self::BranchSwitch,
+        Self::BranchDeletion,
+        Self::PullRebase,
+        Self::WorktreeRemoval,
+        Self::ListClose,
+        Self::BufferDiscard,
+        Self::ContextActions,
+        Self::ProgramActions,
+        Self::PathActions,
+        Self::Path,
+        Self::Picker,
+        Self::List,
+    ];
+
     /// Whether this is one of the confirmations of row 14.
     pub(super) fn is_confirmation(self) -> bool {
         matches!(
@@ -262,58 +294,59 @@ enum Step {
 impl App {
     /// The control of the second layer that reads the next key, if any.
     pub(super) fn key_surface(&self) -> Option<Surface> {
+        Surface::ALL
+            .into_iter()
+            .find(|surface| self.surface_open(*surface))
+    }
+
+    /// Whether `surface` is open, whether or not it reads keys now.
+    pub(super) fn surface_open(&self, surface: Surface) -> bool {
         use Surface::*;
-        Some(
-            if self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some() {
-                Provider
-            } else if self.session_inventory_open() {
-                SessionInventory
-            } else if self.session_directory_chooser_open() {
-                SessionDirectory
-            } else if self.merge_review_reads_keys() {
-                MergeReview
-            } else if self.directory_tree_delete.is_some() {
-                TreeDelete
-            } else if self.directory_tree_destination.is_some() {
-                TreeDestination
-            } else if self.fs_confirmation.is_some() {
-                Filesystem
-            } else if self.directory_reload_confirmation.is_some() {
-                DirectoryReload
-            } else if self.file_reload_confirmation.is_some() {
-                FileReload
-            } else if self.git_discard_confirmation.is_some() {
-                GitDiscard
-            } else if self.git_stash_confirmation.is_some() {
-                GitStash
-            } else if self.git_branch_switch.is_some() {
-                BranchSwitch
-            } else if self.git_branch_deletion.is_some() {
-                BranchDeletion
-            } else if self.git_pull_rebase.is_some() {
-                PullRebase
-            } else if self.git_worktree_removal.is_some() {
-                WorktreeRemoval
-            } else if self.list_close.is_some() {
-                ListClose
-            } else if self.buffer_discard_confirmation.is_some() {
-                BufferDiscard
-            } else if self.context_action_menu.is_some() {
-                ContextActions
-            } else if self.program_action_menu.is_some() {
-                ProgramActions
-            } else if self.path_action_menu.is_some() {
-                PathActions
-            } else if self.path_popup.is_some() {
-                Path
-            } else if self.picker.is_some() {
-                Picker
-            } else if self.list.is_some() {
-                List
-            } else {
-                return None;
-            },
-        )
+        match surface {
+            Provider => {
+                self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some()
+            }
+            SessionInventory => self.session_inventory_open(),
+            SessionDirectory => self.session_directory_chooser_open(),
+            MergeReview => self.merge_review_reads_keys(),
+            TreeDelete => self.directory_tree_delete.is_some(),
+            TreeDestination => self.directory_tree_destination.is_some(),
+            Filesystem => self.fs_confirmation.is_some(),
+            DirectoryReload => self.directory_reload_confirmation.is_some(),
+            FileReload => self.file_reload_confirmation.is_some(),
+            GitDiscard => self.git_discard_confirmation.is_some(),
+            GitStash => self.git_stash_confirmation.is_some(),
+            BranchSwitch => self.git_branch_switch.is_some(),
+            BranchDeletion => self.git_branch_deletion.is_some(),
+            PullRebase => self.git_pull_rebase.is_some(),
+            WorktreeRemoval => self.git_worktree_removal.is_some(),
+            ListClose => self.list_close.is_some(),
+            BufferDiscard => self.buffer_discard_confirmation.is_some(),
+            ContextActions => self.context_action_menu.is_some(),
+            ProgramActions => self.program_action_menu.is_some(),
+            PathActions => self.path_action_menu.is_some(),
+            Path => self.path_popup.is_some(),
+            Picker => self.picker.is_some(),
+            List => self.list.is_some(),
+        }
+    }
+
+    /// Whether an open control that takes no text swallows pasted text, so
+    /// that it never reaches what is beneath: every confirmation and action
+    /// menu of the owner stack. The typed confirmations, which take the text,
+    /// are asked first by `handle_text`.
+    pub(super) fn text_swallowed_by_a_control(&self) -> bool {
+        Surface::ALL.into_iter().any(|surface| {
+            (surface.is_confirmation()
+                || matches!(
+                    surface,
+                    Surface::ContextActions
+                        | Surface::ProgramActions
+                        | Surface::PathActions
+                        | Surface::Path
+                ))
+                && self.surface_open(surface)
+        })
     }
 
     /// The control table a surface reads its keys from. The provider and the

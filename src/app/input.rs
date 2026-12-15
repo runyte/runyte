@@ -2591,15 +2591,8 @@ impl App {
             }
             return Ok(());
         }
-        if self.directory_tree_delete.is_some()
-            || self.directory_tree_destination.is_some()
-            || self.fs_confirmation.is_some()
-            || self.directory_reload_confirmation.is_some()
-            || self.list_close.is_some()
-            || self.buffer_discard_confirmation.is_some()
-            || self.context_action_menu.is_some()
-            || self.program_action_menu.is_some()
-        {
+        // Every other confirmation and action menu swallows text (#332).
+        if self.text_swallowed_by_a_control() {
             return Ok(());
         }
         if let Some(picker) = self.picker.as_mut() {
@@ -2622,8 +2615,8 @@ impl App {
             return Ok(());
         }
         if self.list.is_some() {
-            if self.buffer_action_menu.is_none()
-                && self.terminal_action_menu.is_none()
+            // An action menu over the list swallows text too (#332).
+            if self.list_menu_ui_owner().is_none()
                 && self
                     .list
                     .as_ref()
