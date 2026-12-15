@@ -531,8 +531,22 @@ Actions you don't mention keep their defaults, even with
 `keys.preset: null`. If an
 action's keys clash with another action, that owner goes back to its defaults
 and Runyte tells you. Each key is a single keystroke, up to 32 per action.
-Modifiers you write must match exactly. Default keys keep their usual handling
-of extra modifiers.
+Modifiers you write must match exactly.
+
+The default keys follow one rule: a key either works whatever other modifiers
+you hold, or it works only as written. `Shift` never counts on a letter, and
+`Shift-Tab` and `BackTab` are one key.
+
+| Default keys | How they match |
+| --- | --- |
+| Most keys of menus, prompts, pickers, confirmations, completion and plugin input: `Enter`, `Esc`, `Tab`, `Shift-Tab`, `Backspace`, `Delete`, the arrows, `Home`, `End`, `PageUp`, `PageDown`, and `Ctrl` with a letter | With any modifiers held. `Ctrl-Enter` accepts where `Enter` does, and `Ctrl-Alt-c` cancels where `Ctrl-c` does. |
+| `j` and `k` in menus, `Alt-b` and `Alt-f` in prompts, `Tab` as the Finder's `toggle-mode`, `Space` in a plugin choice field, and the `Ctrl-c` that stops a macro | Only as written. `Alt-j` doesn't move, and `Super-Alt-b` doesn't move by word. |
+| Every key of the pane previews, the permission review, plugin path completion, key hints, `hover`, `context-launcher`, the desktop window, and the preview's `forward-pane` | Only as written, apart from `Shift-Tab` in the permission review. |
+
+A key you list takes the place of a default that reaches it only because
+extra modifiers are ignored. `command-prompt: {save: [Ctrl-Enter]}` makes
+`Ctrl-Enter` save, while `Enter` still accepts. A key can't take a default's
+own key, such as `Enter`, while another action keeps it.
 
 Remapping a key never weakens the checks behind it. A remapped accept key
 still needs a fresh press where the default did, still checks that the file,
@@ -613,19 +627,17 @@ or `Enter` one.
 
 #### Menus
 
-Context and path actions move with `Down`/`j` and `Up`/`k`/`Shift-Tab`,
-accept with `Enter`, and cancel with `Tab`/`Esc`/`Ctrl-c`. Context menus keep
-their plain letter choices other than `j` and `k`. Path actions keep `r` and
-`s`. Cancel in path actions returns to the path popup, and cancel there closes
-it.
+Every action menu moves with `Down`/`Ctrl-n`/`j` and
+`Up`/`Ctrl-p`/`k`/`Shift-Tab`, and accepts with `Enter`.
 
-Program actions move with `Down`/`Ctrl-n` and `Up`/`Ctrl-p`/`Shift-Tab`,
-accept with `Enter`, and cancel with `Tab`/`Esc`/`Ctrl-c`. The path popup has
-`open-actions` (`Tab`) and `cancel` (`Esc`/`Ctrl-c`).
+Context, path and program actions cancel with `Tab`/`Esc`/`Ctrl-c`. Context
+menus keep their plain letter choices other than `j` and `k`. Path actions
+keep `r` and `s`. Cancel in path actions returns to the path popup, and cancel
+there closes it. The path popup has `open-actions` (`Tab`) and `cancel`
+(`Esc`/`Ctrl-c`).
 
-Buffer, terminal and session actions move with `Down`/`Ctrl-n` and
-`Up`/`Ctrl-p`/`Shift-Tab`, accept with `Enter`, go back with `Tab` and cancel
-with `Esc`/`Ctrl-c`. Back and cancel both close the menu. Back, like accept,
+Buffer, terminal and session actions go back with `Tab` and cancel with
+`Esc`/`Ctrl-c`. Back and cancel both close the menu. Back, like accept,
 refuses a row that is out of date, while cancel always closes. Change both to
 change every closing key. Where a terminal or session action asks twice, the
 accept key both arms and confirms it, and moving disarms it.
@@ -657,13 +669,13 @@ keys:
 
 | Owner | Default keys |
 | --- | --- |
-| `confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. |
-| `stash-confirmation` | `Enter` and `Esc`. `Ctrl-c` does nothing there. |
-| `text-confirmation` | Editing uses `Backspace`, `Delete`, `Left`, `Right`, `Home` and `End`. The prompt keys `Ctrl-h` and `Ctrl-a` don't apply. |
-| `filesystem-confirmation` | `Enter` applies the change, moving deleted files to the trash. `Esc` and `Ctrl-c` cancel. Moving uses `Down`/`Ctrl-n`, `Up`/`Ctrl-p`, `PageDown`/`Ctrl-d`, `PageUp`/`Ctrl-u`, `Home` and `End`. Plain `P` still chooses permanent deletion, and `Shift-P` doesn't confirm it. |
-| `tree-destination` | `Enter` accepts and `Esc` cancels. Pane digits still pick a pane at once. No `Ctrl-c`. |
-| `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` and `n`/`N` stay yes and no. No `Ctrl-c`. |
-| `provider-reload`, `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. Reload also moves with `Down`/`Tab`/`Ctrl-n` and `Up`/`Ctrl-p`/`BackTab`, while `Shift-Tab` does nothing. When `Enter` is the leader, reload cancels with it, while overwrite accepts. |
+| `confirmation`, `stash-confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. |
+| `text-confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. Editing uses `Backspace`, `Delete`, `Left`/`Ctrl-b`, `Right`/`Ctrl-f`, `Home`/`Ctrl-a` and `End`/`Ctrl-e`. The other prompt keys, such as `Ctrl-h`, don't apply. |
+| `filesystem-confirmation` | `Enter` applies the change, moving deleted files to the trash. `Esc` and `Ctrl-c` cancel. Moving uses `Down`/`Ctrl-n`, `Up`/`Ctrl-p`/`Shift-Tab`, `PageDown`/`Ctrl-d`, `PageUp`/`Ctrl-u`, `Home` and `End`. Plain `P` still chooses permanent deletion, and `Shift-P` doesn't confirm it. |
+| `tree-destination` | `Enter` accepts, and `Esc` and `Ctrl-c` cancel. Pane digits still pick a pane at once. |
+| `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` answers yes and `n`/`N` answers no, only with no other modifier held. No `Ctrl-c`. |
+| `list-close`, `provider-reload` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. When `Enter` is the leader, it cancels. |
+| `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. When `Enter` is the leader, it still accepts. |
 | `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. Scrolling uses your Normal-mode motions, plus `Home` and `End`. Setting a scrolling action replaces those motions, and `[]` turns them off. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
 
 A held key never accepts these confirmations, whatever key accepts them. It
@@ -717,7 +729,8 @@ keys:
 `move-start`, `move-end`, `backspace`, `delete-backward`, `delete`,
 `delete-word-backward`, `delete-to-end`, `split-horizontal`, `split-vertical`
 and `toggle-preview`. `finder` also has `toggle-mode` (`Tab`). In the file
-picker, `Tab` is another `next`. `Ctrl-s` and `Ctrl-v` open a file in a
+picker, `Tab` is another `next`. In the Finder, `Tab` with a modifier, such as
+`Ctrl-Tab`, is `next`. `Ctrl-s` and `Ctrl-v` open a file in a
 horizontal or vertical split, but not a buffer or terminal row. The leader
 cancels only while the filter is empty, and is ordinary input after that.
 
@@ -737,15 +750,17 @@ keys:
 
 `session-directory` and `session-inventory` work separately from
 `keys.bind.list`. In the directory list, `enter-directory` (`Tab`) browses
-into a directory, while `Enter` opens it as a workspace. `Tab` does nothing in
-the inventory. Cancel in the inventory returns to the session list with its
+into a directory, while `Enter` opens it as a workspace. In the inventory, `Tab`
+moves to the next session. Cancel in the inventory returns to the session list with its
 selection kept. Cancel in the directory list returns to the editor.
 
 #### Plugin input
 
-Plugin form text and picker filters stay literal input. Choice fields use
-plain `Left`/`Right`, and `Space` is their `toggle-selection`. Text fields
-keep `Space` as text. Path completion takes keys only while it has
+Plugin form text and picker filters stay literal input. Forms use the prompt
+keys `Ctrl-b`, `Ctrl-f`, `Ctrl-a` and `Ctrl-e` to move the cursor. Choice
+fields change with `Left`/`Ctrl-b` and `Right`/`Ctrl-f`, and plain `Space` is
+their `toggle-selection`. Text fields keep `Space` as text. In a plugin
+picker, `Tab` moves to the next row. Path completion takes keys only while it has
 candidates. `accept` is `Tab`, and `accept-or-continue` is `Enter`, which
 completes an unfinished path and otherwise lets the form have `Enter`.
 `Up`/`Down` cycle candidates. Repeating `Tab` can complete a path, but a
