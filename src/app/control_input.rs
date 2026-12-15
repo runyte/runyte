@@ -52,9 +52,12 @@
 //! prefix before they read a key, and the rows below 17 are not controls of
 //! the router. Of the routed rows, these run their actions through
 //! `run_control_step` (`runs_steps`), so that sequences, steps and
-//! conditions apply to them: pane geometry (row 1), the program menu (row
-//! 15), and the directory reload, file reload, discard, stash, pull-rebase
-//! and buffer discard confirmations (row 14).
+//! conditions apply to them: pane geometry (row 1), the directory reload,
+//! file reload, discard, stash, pull-rebase and buffer discard
+//! confirmations (row 14), the action menus (row 15), and the buffer,
+//! terminal and session menus over the list (row 17). A menu's choice keys
+//! (the context actions' letters, the path menu's `r` and `s`) are read raw
+//! and never start or continue a sequence (`menu_choice_key`).
 //!
 //! `handle_text` takes the confirmations and action menus that swallow
 //! pasted text from the same order (`text_swallowed_by_a_control`, #332),
@@ -76,7 +79,7 @@
 //! A control whose table has a binding of several keys or several steps
 //! (`Bindings::has_compound`) has its keys resolved here before its
 //! executor sees them; every other control's executor reads keys exactly as
-//! before. For such a control:
+//! before, through the same conditions-aware lookup. For such a control:
 //!
 //! - A key that extends a prefix is held as `PendingControl` and does
 //!   nothing else. The message line shows the pending keys.
@@ -86,9 +89,12 @@
 //!   not hold leaves the key unbound. A longer binding, or one with several
 //!   steps, runs its steps through `run_control_step`. A step runs only
 //!   while the same control instance reads keys; the rest are dropped once
-//!   it closes, is covered or is replaced, by the step before or otherwise. An approving step (`Owner::approves`) is refused anywhere but
-//!   first (validation refuses it as well) and ends the binding, and steps
-//!   after the first carry no physical-input authority.
+//!   it closes, is covered or is replaced, by the step before or otherwise.
+//!   An approving step (`Owner::approves`, or an armed terminal or session
+//!   menu's accept, `Owner::approves_when_armed`) is refused anywhere but
+//!   first (validation refuses the first kind as well; the second depends
+//!   on the menu's state) and ends the binding, and steps after the first
+//!   carry no physical-input authority.
 //! - A key that matches nothing while a prefix is pending drops the prefix
 //!   only; `Esc` is such a key unless the table continues the prefix with
 //!   it. A text or option key of the control drops the prefix and is then
@@ -102,7 +108,13 @@
 //!   are open, the focused pane and mode, `confirmation_revision`, the
 //!   session chooser's generation and the list's identity and length, so
 //!   closing, covering, uncovering, a pane change or content replaced under
-//!   an open control makes another instance. A prefix is read only through
+//!   an open control makes another instance. It also hashes what each
+//!   routed control acts on, but not what its steps change: a pane
+//!   preview's pane and the layout it was opened over, not its draft; a
+//!   menu's items and the item, terminal or session it was opened for, not
+//!   its selection or arming. Navigation steps and a growing preview stay
+//!   one instance; a menu refilled or retargeted in place is another. A
+//!   prefix is read only through
 //!   `live_pending`, by the router, the approval gates and the message line
 //!   alike, and only while the instance it was typed at reads keys.
 //! - It is also dropped outright: by a key no control reads
@@ -466,10 +478,9 @@ impl App {
     /// the target of each control that runs compound bindings.
     ///
     /// What it does not see, for the controls that cannot take a compound
-    /// binding yet: list rows replaced at the same length, menu items changed
-    /// in place, and a picker's items. Sub-steps 5c (menus) and 5h (lists)
-    /// must add them, or open those controls anew, before their owners join
-    /// `Owner::runs_compound`.
+    /// binding yet: list rows replaced at the same length and a picker's
+    /// items. Sub-step 5h (lists) and 5e (pickers) must add them, or open
+    /// those controls anew, before their owners join `Owner::runs_compound`.
     /// Together with `control_epoch`, which the opening of every routed
     /// control bumps, it tells one control instance from another of the same
     /// kind.
@@ -533,9 +544,12 @@ impl App {
         ]
         .hash(&mut hasher);
         // What the controls that run compound bindings act on, so that a
-        // control retargeted in place is another instance: the buffer, path,
-        // repository and mutation, or program choice. Their `Debug` form
-        // holds exactly the captured target, and nothing a step changes.
+        // control retargeted or refilled in place is another instance: the
+        // buffer, path, repository and mutation, or program choice, and a
+        // menu's items with the item, terminal or session it was opened
+        // for. Their `Debug` form holds exactly the captured target; a
+        // menu's selection and arming, which its steps change, are left out.
+        // A session menu that has sent its request waits for the answer.
         fn identity(value: Option<&impl std::fmt::Debug>) -> Option<String> {
             value.map(|value| format!("{value:?}"))
         }
@@ -549,6 +563,22 @@ impl App {
             identity(self.git_stash_confirmation.as_ref()),
             identity(self.git_pull_rebase.as_ref()),
             identity(self.buffer_discard_confirmation.as_ref()),
+            self.context_action_menu
+                .as_ref()
+                .map(|menu| format!("{:?}", menu.actions)),
+            identity(self.path_popup.as_ref()),
+            self.path_action_menu
+                .as_ref()
+                .map(|menu| format!("{:?}", menu.actions)),
+            self.buffer_action_menu
+                .as_ref()
+                .map(|menu| format!("{} {:?}", menu.buffer, menu.actions)),
+            self.terminal_action_menu
+                .as_ref()
+                .map(|menu| format!("{:?} {:?}", menu.id, menu.actions)),
+            self.session_action_menu
+                .as_ref()
+                .map(|menu| format!("{:?} {:?} {:?}", menu.selection, menu.actions, menu.request)),
         ]
         .hash(&mut hasher);
         hasher.finish()
@@ -647,6 +677,16 @@ impl App {
         let Some(owner) = self.surface_owner(surface) else {
             return Ok(false);
         };
+        // A menu's choice key is read raw: it neither starts nor continues
+        // a sequence. So is the plugin manager's return key, which the
+        // list reads ahead of a menu over it.
+        if self.menu_choice_key(owner, key)
+            || surface == Surface::List
+                && self.list_input_action(key)
+                    == Some(super::language_workflows::ListInputAction::ReturnToManager)
+        {
+            return Ok(false);
+        }
         if pending.is_none() && !self.keymap.ui().has_compound(owner) {
             return Ok(false);
         }
@@ -695,9 +735,10 @@ impl App {
     fn run_control_steps(&mut self, instance: ControlInstance, steps: &[Action]) -> Result<()> {
         let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
+            let approving = self.step_approves(owner, action);
             if index > 0 {
-                // Validation refuses this; the router refuses it again.
-                if owner.approves(action) {
+                // Validation refuses this, or for an armed menu cannot.
+                if approving {
                     self.action_failed(format!(
                         "{} approves this choice and must be the binding's first step",
                         action.name()
@@ -728,11 +769,17 @@ impl App {
             if let Some(hook) = self.after_control_step {
                 hook(self);
             }
-            if owner.approves(action) {
+            if approving {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// Whether running `action` at the control of `owner` now approves a
+    /// decision: an approving action, or an armed menu's accept.
+    fn step_approves(&self, owner: Owner, action: Action) -> bool {
+        owner.approves(action) || owner.approves_when_armed(action) && self.menu_armed(owner)
     }
 
     /// Runs one action of the control of `surface`. Each control family
@@ -742,7 +789,11 @@ impl App {
         let action = Some(action);
         match surface {
             Surface::PaneGeometry => self.pane_geometry_step(action),
+            Surface::ContextActions => self.context_action_step(action)?,
             Surface::ProgramActions => self.program_action_step(action),
+            Surface::PathActions => self.path_action_step(action),
+            Surface::Path => self.path_popup_step(action),
+            Surface::List if self.list_menu_ui_owner().is_some() => self.list_menu_step(action)?,
             Surface::DirectoryReload => self.directory_reload_step(action)?,
             Surface::FileReload => self.file_reload_step(action)?,
             Surface::GitDiscard => self.git_discard_step(action)?,
@@ -761,7 +812,11 @@ fn runs_steps(surface: Surface) -> bool {
     matches!(
         surface,
         Surface::PaneGeometry
+            | Surface::ContextActions
             | Surface::ProgramActions
+            | Surface::PathActions
+            | Surface::Path
+            | Surface::List
             | Surface::DirectoryReload
             | Surface::FileReload
             | Surface::GitDiscard

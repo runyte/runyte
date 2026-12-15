@@ -1484,8 +1484,8 @@ fn a_nearer_entry_shadows_an_inherited_sequence_whole() {
     ];
     const PROGRAM: &[Decl] = &[Decl::new("Ctrl-g", Some(Cancel))];
     const PATH: &[Decl] = &[Decl::new("Ctrl-g Ctrl-h", Some(Previous))];
-    // Resolution only: the menus other than the program menu do not take
-    // sequences yet, which the owner checks would refuse.
+    // Resolution only: `menu` does not take sequences while `list-close`
+    // and `provider-reload` inherit it, which the owner checks would refuse.
     let tables = Tables::built_in()
         .unwrap()
         .with_entries_unchecked(TableId::Menu, MENU)
@@ -1592,11 +1592,7 @@ fn control_entries_are_validated_when_tables_are_built() {
     );
     // Only the controls the router runs take compound bindings.
     const MENU_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
-    refused(
-        TableId::ContextActions,
-        MENU_SEQUENCE,
-        "does not take sequences",
-    );
+    refused(TableId::Question, MENU_SEQUENCE, "does not take sequences");
     // Typed text stays text: no literal entry of a control that takes text
     // uses a key that types a character, at any position, under any
     // condition; elsewhere no key of a sequence is a choice key.

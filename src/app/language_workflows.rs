@@ -2717,38 +2717,24 @@ impl App {
             self.return_to_plugin_manager();
             return Ok(());
         }
+        if let Some(owner) = self.list_menu_ui_owner() {
+            return self.list_menu_step(self.control_lookup(owner, key));
+        }
         // A removed Escape still consumes the generic empty-filter leader.
         let consumed = resolved == Some(ListInputAction::ConsumedLeader);
         let bound = resolved.and_then(ListInputAction::binding).cloned();
-        let activating = if let Some(owner) = self.list_menu_ui_owner() {
-            matches!(
-                self.control_lookup(owner, key),
-                Some(crate::keymap::ui::Action::Accept | crate::keymap::ui::Action::Back)
-            )
-        } else {
-            bound.as_ref().is_some_and(|binding| {
-                binding
-                    .program
-                    .iter()
-                    .any(|action| acts_on_list_selection(action.target()))
-            })
-        };
+        let activating = bound.as_ref().is_some_and(|binding| {
+            binding
+                .program
+                .iter()
+                .any(|action| acts_on_list_selection(action.target()))
+        });
         if self.refuse_lost_destination(activating) {
             return Ok(());
-        }
-        if self.terminal_action_menu.is_some() {
-            return self.handle_terminal_action_key(key);
-        }
-        #[cfg(any(unix, windows))]
-        if self.session_action_menu.is_some() {
-            return self.handle_session_action_key(key);
         }
         #[cfg(windows)]
         if self.refuse_lost_session(activating, false) {
             return Ok(());
-        }
-        if self.buffer_action_menu.is_some() {
-            return self.handle_buffer_action_key(key);
         }
         if let Some(binding) = bound {
             let closing = self.list_close.is_some();
@@ -2795,6 +2781,34 @@ impl App {
         }
         if preview_changed {
             self.list_selection_changed();
+        }
+        Ok(())
+    }
+
+    /// Runs one action of the menu open over the list, after the list's
+    /// refusal to act on a destination or session it lost.
+    pub(super) fn list_menu_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        let activating = matches!(action, Some(Action::Accept | Action::Back));
+        if self.refuse_lost_destination(activating) {
+            return Ok(());
+        }
+        if self.terminal_action_menu.is_some() {
+            return self.terminal_action_step(action);
+        }
+        #[cfg(any(unix, windows))]
+        if self.session_action_menu.is_some() {
+            return self.session_action_step(action);
+        }
+        #[cfg(windows)]
+        if self.refuse_lost_session(activating, false) {
+            return Ok(());
+        }
+        if self.buffer_action_menu.is_some() {
+            return self.buffer_action_step(action);
         }
         Ok(())
     }

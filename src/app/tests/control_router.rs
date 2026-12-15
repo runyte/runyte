@@ -136,7 +136,7 @@ fn directory_reload(app: &mut App, root: &std::path::Path) {
     });
 }
 
-fn path_popup(app: &mut App, _: &std::path::Path) {
+pub(super) fn path_popup(app: &mut App, _: &std::path::Path) {
     app.path_popup = Some(PathPopup {
         path: "example.txt".into(),
     });
@@ -233,7 +233,7 @@ fn program_menu(app: &mut App, _: &std::path::Path) {
     });
 }
 
-fn context_menu_open(app: &mut App, _: &std::path::Path) {
+pub(super) fn context_menu_open(app: &mut App, _: &std::path::Path) {
     let actions = app
         .keymap
         .context_actions(crate::keymap::BindingScope::GitBranches)
@@ -385,7 +385,7 @@ fn session_manager(app: &mut App, root: &std::path::Path, running: bool) {
 }
 
 /// The session menu over a running session, at force close.
-fn session_actions(app: &mut App, root: &std::path::Path) {
+pub(super) fn session_actions(app: &mut App, root: &std::path::Path) {
     session_manager(app, root, true);
     app.open_session_actions();
     let menu = app.session_action_menu.as_mut().unwrap();
@@ -422,7 +422,7 @@ fn terminal_actions_armed(app: &mut App, root: &std::path::Path) {
     app.terminal_action_menu.as_mut().unwrap().close_armed = true;
 }
 
-fn buffer_actions(app: &mut App, _: &std::path::Path) {
+pub(super) fn buffer_actions(app: &mut App, _: &std::path::Path) {
     app.open_buffer_picker();
     stroke(app, "Tab");
     let menu = app.buffer_action_menu.as_mut().expect("buffer menu");

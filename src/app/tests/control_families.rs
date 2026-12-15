@@ -293,3 +293,352 @@ fn pane_hints_list_the_same_keys() {
     assert_eq!(ui.label(Owner::PaneResize, MoveRight), "l");
     assert_eq!(ui.label(Owner::PaneResize, Accept), "Enter");
 }
+
+// The action menus. `menu` is inherited by `list-close` and
+// `provider-reload`, which do not take sequences yet, so the entries go into
+// the menus' own tables.
+
+const CONTEXT: &[Decl] = &[
+    Decl::new("Ctrl-g Ctrl-g", Some(Next)).then(&[Next, Accept]),
+    Decl::new("Ctrl-g Ctrl-n", Some(Next)),
+    Decl::new("Ctrl-g Ctrl-c", Some(Cancel)).then(&[Next]),
+    Decl::new("Ctrl-g 2", Some(Previous)),
+    Decl::new("1 Ctrl-n", Some(Next)),
+    Decl::new("Ctrl-e", Some(Cancel)).when(Condition::PersistentSession),
+];
+
+const PATH: &[Decl] = &[
+    Decl::new("Any-Tab", Some(OpenActions)),
+    Decl::new("Ctrl-g Ctrl-g", Some(OpenActions)).then(&[Cancel]),
+];
+
+const PATH_ACTIONS: &[Decl] = &[
+    Decl::new("Ctrl-g Ctrl-g", Some(Next)).then(&[Accept]),
+    Decl::new("Ctrl-g Ctrl-n", Some(Next)),
+];
+
+const LIST_ACTIONS: &[Decl] = &[
+    Decl::new("Any-Tab", Some(Back)),
+    Decl::new("Ctrl-g Ctrl-g", Some(Next)).then(&[Next, Accept]),
+    Decl::new("Ctrl-g Ctrl-a", Some(Accept)).then(&[Accept]),
+    Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+    Decl::new("F5", Some(Accept)).then(&[Next]),
+];
+
+const MENUS: &[(TableId, &[Decl])] = &[
+    (TableId::ContextActions, CONTEXT),
+    (TableId::Path, PATH),
+    (TableId::PathActions, PATH_ACTIONS),
+    (TableId::ListActions, LIST_ACTIONS),
+];
+
+fn menus(label: &str) -> (App, TestRuntimeRoot) {
+    project(label, MENUS)
+}
+
+/// A context menu of three git branch actions, the first two lettered `1`
+/// and `2`, which validation cannot keep out of a sequence.
+fn context_menu(app: &mut App, root: &std::path::Path) {
+    super::control_router::context_menu_open(app, root);
+    let menu = app.context_action_menu.as_mut().unwrap();
+    assert_eq!(menu.actions.len(), 3);
+    menu.actions[0].mnemonic = KeyStroke::char('1');
+    menu.actions[1].mnemonic = KeyStroke::char('2');
+}
+
+fn context_selected(app: &App) -> Option<usize> {
+    app.context_action_menu.as_ref().map(|menu| menu.selected)
+}
+
+#[test]
+fn navigation_then_accept_in_a_menu_is_one_binding() {
+    let (mut app, root) = menus("control-family-menu-steps");
+    context_menu(&mut app, &root);
+    stroke(&mut app, "Ctrl-g");
+    assert_eq!(
+        message(&app),
+        "Ctrl-g … (context-actions; Esc drops the keys)"
+    );
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.context_action_menu.is_none(), "the third action ran");
+    let (mut reference, root) = menus("control-family-menu-reference");
+    context_menu(&mut reference, &root);
+    strokes(&mut reference, "Down Down Enter");
+    assert_eq!(
+        app.displayed_status_message(),
+        reference.displayed_status_message()
+    );
+    assert!(app.displayed_status_message().starts_with("Tab "));
+    // A two-key sequence of one step.
+    let (mut app, root) = menus("control-family-menu-two-keys");
+    context_menu(&mut app, &root);
+    strokes(&mut app, "Ctrl-g Ctrl-n");
+    assert_eq!(context_selected(&app), Some(1));
+}
+
+#[test]
+fn esc_an_unmatched_key_and_a_closing_step_in_a_menu() {
+    let (mut app, root) = menus("control-family-menu-drop");
+    context_menu(&mut app, &root);
+    strokes(&mut app, "Ctrl-g Esc");
+    assert_eq!(context_selected(&app), Some(0), "Esc did not also cancel");
+    assert_eq!(app.live_pending_display(), None);
+    strokes(&mut app, "Ctrl-g Down");
+    assert_eq!(context_selected(&app), Some(0), "Down did not also move");
+    assert_eq!(message(&app), "Ctrl-g Down is not bound here");
+    stroke(&mut app, "Down");
+    assert_eq!(context_selected(&app), Some(1), "read afresh");
+    // Cancel closes the menu; the `next` after it is dropped.
+    strokes(&mut app, "Ctrl-g Ctrl-c");
+    assert!(app.context_action_menu.is_none());
+    assert_eq!(app.live_pending_display(), None);
+}
+
+#[test]
+fn a_conditional_menu_entry_applies_only_while_it_holds() {
+    let (mut app, root) = menus("control-family-menu-condition");
+    context_menu(&mut app, &root);
+    app.persistent_session = false;
+    stroke(&mut app, "Ctrl-e");
+    assert!(app.context_action_menu.is_some());
+    app.persistent_session = true;
+    stroke(&mut app, "Ctrl-e");
+    assert!(app.context_action_menu.is_none());
+}
+
+#[test]
+fn a_choice_key_neither_starts_nor_continues_a_sequence() {
+    // `1` starts `1 Ctrl-n` in the table, but this menu reads it as the
+    // first action's letter.
+    let (mut app, root) = menus("control-family-menu-choice-start");
+    context_menu(&mut app, &root);
+    stroke(&mut app, "1");
+    assert!(app.context_action_menu.is_none(), "the first action ran");
+    assert!(app.displayed_status_message().starts_with("Tab 1"));
+    assert_eq!(app.pending_control, None);
+    // `2` would complete `Ctrl-g 2`; it chooses instead.
+    let (mut app, root) = menus("control-family-menu-choice-inside");
+    context_menu(&mut app, &root);
+    strokes(&mut app, "Ctrl-g 2");
+    assert!(app.context_action_menu.is_none(), "the second action ran");
+    assert!(app.displayed_status_message().starts_with("Tab 2"));
+    // Where the menu has no such letter, the sequences apply.
+    let (mut app, root) = menus("control-family-menu-choice-none");
+    context_menu(&mut app, &root);
+    let menu = app.context_action_menu.as_mut().unwrap();
+    menu.actions[0].mnemonic = KeyStroke::char('y');
+    menu.actions[1].mnemonic = KeyStroke::char('z');
+    menu.selected = 2;
+    strokes(&mut app, "Ctrl-g 2");
+    assert_eq!(context_selected(&app), Some(1), "previous");
+    strokes(&mut app, "1 Ctrl-n");
+    assert_eq!(context_selected(&app), Some(2), "next");
+    // The path menu's option keys, read with any modifiers, end a prefix
+    // and choose.
+    let (mut app, root) = menus("control-family-path-choice");
+    super::control_router::path_popup(&mut app, &root);
+    stroke(&mut app, "Tab");
+    strokes(&mut app, "Ctrl-g Ctrl-r");
+    assert!(app.path_action_menu.is_none());
+    assert_eq!(app.status, "copied path to register");
+}
+
+#[test]
+fn validation_keeps_static_choice_keys_out_of_menu_sequences() {
+    const CONTEXT_LETTER: &[Decl] = &[Decl::new("Ctrl-g x", Some(Next))];
+    const PATH_OPTION: &[Decl] = &[Decl::new("Ctrl-g Ctrl-s", Some(Next))];
+    const PATH_START: &[Decl] = &[Decl::new("r Ctrl-g", Some(Next))];
+    for (table, entries) in [
+        (TableId::ContextActions, CONTEXT_LETTER),
+        (TableId::PathActions, PATH_OPTION),
+        (TableId::PathActions, PATH_START),
+    ] {
+        assert!(
+            Bindings::with_test_entries(&[], &[(table, entries)], KeyStroke::char(' ')).is_err(),
+            "{table:?}"
+        );
+    }
+    // The shared parent cannot take one while `list-close` inherits it.
+    const MENU: &[Decl] = &[
+        Decl::new("j", Some(Next)),
+        Decl::new("Ctrl-g Ctrl-g", Some(Next)),
+    ];
+    assert!(
+        Bindings::with_test_entries(&[], &[(TableId::Menu, MENU)], KeyStroke::char(' ')).is_err()
+    );
+}
+
+#[test]
+fn a_menu_refilled_or_reopened_is_another_instance() {
+    // Items replaced in place, as a background refresh would.
+    let (mut app, root) = menus("control-family-menu-refilled");
+    context_menu(&mut app, &root);
+    stroke(&mut app, "Ctrl-g");
+    app.context_action_menu.as_mut().unwrap().actions.reverse();
+    assert_eq!(app.live_pending_display(), None);
+    stroke(&mut app, "Ctrl-n");
+    assert_eq!(context_selected(&app), Some(1), "Ctrl-n alone");
+    // Replaced between two steps: the rest are dropped.
+    let (mut app, root) = menus("control-family-menu-refilled-step");
+    context_menu(&mut app, &root);
+    app.after_control_step = Some(|app| {
+        if let Some(menu) = app.context_action_menu.as_mut()
+            && menu.selected == 1
+        {
+            menu.actions.pop();
+        }
+    });
+    strokes(&mut app, "Ctrl-g Ctrl-g");
+    assert_eq!(context_selected(&app), Some(1), "only the first next ran");
+    // Navigating does not make another instance: the selection is no part
+    // of it.
+    let (mut app, root) = menus("control-family-menu-navigated");
+    context_menu(&mut app, &root);
+    stroke(&mut app, "Ctrl-g");
+    app.context_action_menu.as_mut().unwrap().selected = 1;
+    assert!(app.live_pending_display().is_some());
+    // A buffer menu reopened on another buffer, through its setter or not.
+    let (mut app, root) = menus("control-family-menu-reopened");
+    super::control_router::buffer_actions(&mut app, &root);
+    let menu = app.buffer_action_menu.clone().unwrap();
+    stroke(&mut app, "Ctrl-g");
+    app.set_buffer_action_menu(menu.clone());
+    assert_eq!(app.live_pending_display(), None, "opened anew");
+    stroke(&mut app, "Ctrl-g");
+    app.buffer_action_menu.as_mut().unwrap().buffer += 1;
+    assert_eq!(app.live_pending_display(), None, "retargeted in place");
+}
+
+#[test]
+fn a_step_that_opens_the_path_menu_ends_the_popups_binding() {
+    let (mut app, root) = menus("control-family-path-popup");
+    super::control_router::path_popup(&mut app, &root);
+    strokes(&mut app, "Ctrl-g Ctrl-g");
+    assert!(app.path_action_menu.is_some(), "opened");
+    assert!(app.path_popup.is_some(), "the cancel did not reach either");
+    strokes(&mut app, "Ctrl-g Ctrl-n");
+    assert_eq!(app.path_action_menu.as_ref().unwrap().selected, 1);
+    strokes(&mut app, "Ctrl-g Ctrl-g");
+    assert!(app.path_popup.is_none());
+    assert_eq!(app.status, "copied path to system clipboard");
+}
+
+#[test]
+fn navigation_then_accept_in_a_list_menu_matches_single_keys() {
+    let observe = |app: &App| {
+        (
+            app.buffer_action_menu.is_some(),
+            app.buffer_discard_confirmation.is_some(),
+            app.status.clone(),
+        )
+    };
+    let (mut app, root) = menus("control-family-buffer-steps");
+    super::control_router::buffer_actions(&mut app, &root);
+    app.buffer_action_menu.as_mut().unwrap().selected = 0;
+    strokes(&mut app, "Ctrl-g Ctrl-g");
+    let (mut reference, root) = menus("control-family-buffer-reference");
+    super::control_router::buffer_actions(&mut reference, &root);
+    reference.buffer_action_menu.as_mut().unwrap().selected = 0;
+    strokes(&mut reference, "Down Down Enter");
+    assert_eq!(observe(&app), observe(&reference));
+}
+
+fn session_menu(label: &str) -> (App, TestRuntimeRoot) {
+    let (mut app, root) = menus(label);
+    super::control_router::session_actions(&mut app, &root);
+    (app, root)
+}
+
+fn session_armed(app: &App) -> Option<bool> {
+    app.session_action_menu
+        .as_ref()
+        .map(|menu| menu.force_armed)
+}
+
+#[test]
+fn an_accept_that_arms_cannot_be_followed_by_the_accept_it_asks_for() {
+    let (mut app, _root) = session_menu("control-family-session-arm");
+    strokes(&mut app, "Ctrl-g Ctrl-a");
+    assert_eq!(session_armed(&app), Some(true), "the first accept armed");
+    assert_eq!(
+        app.status,
+        "accept approves this choice and must be the binding's first step"
+    );
+    // Unarmed, an accept first runs on: here it arms, and `next` disarms.
+    let (mut app, _root) = session_menu("control-family-session-first-unarmed");
+    let selected = app.session_action_menu.as_ref().unwrap().selected;
+    stroke(&mut app, "F5");
+    let menu = app.session_action_menu.as_ref().unwrap();
+    assert_eq!((menu.selected, menu.force_armed), (selected + 1, false));
+}
+
+#[test]
+fn an_armed_menus_accept_reached_by_a_sequence_meets_the_gates() {
+    let (mut app, _root) = session_menu("control-family-session-armed");
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+    let selected = app.session_action_menu.as_ref().unwrap().selected;
+    let ctrl_y = KeyStroke::ctrl('y');
+    assert!(!app.key_accepts_decision(ctrl_y), "a prefix is no approval");
+    assert!(!app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::ctrl('g'))));
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.key_accepts_decision(ctrl_y));
+    assert!(app.input_requires_presented_approval(&InputEvent::Key(ctrl_y)));
+    // A held key cannot complete it, and the prefix goes with it.
+    app.handle_repeated_input(InputEvent::Key(ctrl_y)).unwrap();
+    assert_eq!(app.live_pending_display(), None);
+    assert_eq!(session_armed(&app), Some(true));
+    // A fresh one does: the force close is attempted.
+    strokes(&mut app, "Ctrl-g Ctrl-y");
+    assert_eq!(app.status, "session service is unavailable");
+    // An approving first step ends the binding: `next` does not run.
+    stroke(&mut app, "F5");
+    assert_eq!(app.session_action_menu.as_ref().unwrap().selected, selected);
+}
+
+#[test]
+fn a_replayed_or_repeated_completing_menu_key() {
+    // A repeated key completes a binding that approves nothing.
+    let (mut app, root) = menus("control-family-menu-repeat");
+    context_menu(&mut app, &root);
+    stroke(&mut app, "Ctrl-g");
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::ctrl('n')))
+        .unwrap();
+    assert_eq!(context_selected(&app), Some(1));
+    // A replayed sequence runs as the keys pressed would.
+    let (mut app, root) = menus("control-family-menu-replay");
+    context_menu(&mut app, &root);
+    app.macros.insert(
+        'a',
+        vec![
+            InputEvent::Key(KeyStroke::ctrl('g')),
+            InputEvent::Key(KeyStroke::ctrl('n')),
+        ],
+    );
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(context_selected(&app), Some(1));
+    // At an armed menu a replayed approval goes where a replayed single
+    // accept goes.
+    let replay = |keys: Vec<KeyStroke>| {
+        let (mut app, _root) = session_menu("control-family-session-replay");
+        app.session_action_menu.as_mut().unwrap().force_armed = true;
+        app.macros
+            .insert('a', keys.into_iter().map(InputEvent::Key).collect());
+        app.replay_macro('a', 1).unwrap();
+        finish_macro_replay(&mut app);
+        (session_armed(&app), app.status.clone())
+    };
+    assert_eq!(
+        replay(vec![KeyStroke::ctrl('g'), KeyStroke::ctrl('y')]),
+        replay(vec![KeyStroke::plain(KeyCode::Enter)])
+    );
+}
+
+#[test]
+fn menu_hints_list_the_same_keys() {
+    let (app, _root) = menus("control-family-menu-hints");
+    let ui = app.keymap.ui();
+    assert_eq!(ui.label(Owner::ContextActions, Next), "Down/Ctrl-n/j");
+    assert_eq!(ui.label(Owner::TerminalActions, Accept), "Enter");
+    assert_eq!(ui.label(Owner::Path, OpenActions), "Tab");
+}

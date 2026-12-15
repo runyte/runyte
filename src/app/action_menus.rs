@@ -86,10 +86,14 @@ impl App {
         });
     }
 
+    /// Runs one action of the session menu.
     #[cfg(any(unix, windows))]
-    pub(super) fn handle_session_action_key(&mut self, key: KeyStroke) -> Result<()> {
+    pub(super) fn session_action_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.control_lookup(Owner::SessionActions, key) {
+        match action {
             Some(Action::Cancel | Action::Back) => {
                 self.session_action_menu = None;
             }
@@ -249,9 +253,13 @@ impl App {
         });
     }
 
-    pub(super) fn handle_terminal_action_key(&mut self, key: KeyStroke) -> Result<()> {
+    /// Runs one action of the terminal menu.
+    pub(super) fn terminal_action_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.control_lookup(Owner::TerminalActions, key) {
+        match action {
             Some(Action::Cancel | Action::Back) => {
                 self.terminal_action_menu = None;
             }
@@ -337,9 +345,13 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn handle_buffer_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.control_lookup(Owner::BufferActions, key) {
+    /// Runs one action of the buffer menu.
+    pub(super) fn buffer_action_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        match action {
             Some(Action::Cancel | Action::Back) => {
                 self.buffer_action_menu = None;
             }
@@ -391,8 +403,36 @@ impl App {
     }
 
     pub(super) fn handle_context_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
+        use crate::keymap::ui::Owner;
         match self.control_lookup(Owner::ContextActions, key) {
+            None => {
+                if let Some(action) = self.context_action_choice(key) {
+                    self.run_context_action(action)?;
+                }
+                Ok(())
+            }
+            action => self.context_action_step(action),
+        }
+    }
+
+    /// The context action whose letter `key` is.
+    fn context_action_choice(&self, key: KeyStroke) -> Option<ContextAction> {
+        let pressed = key.canonical_for_binding();
+        self.context_action_menu.as_ref().and_then(|menu| {
+            menu.actions
+                .iter()
+                .find(|action| action.mnemonic == pressed)
+                .copied()
+        })
+    }
+
+    /// Runs one action of the context menu.
+    pub(super) fn context_action_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        match action {
             Some(Action::Cancel) => {
                 self.context_action_menu = None;
             }
@@ -413,17 +453,7 @@ impl App {
                     self.run_context_action(action)?;
                 }
             }
-            _ => {
-                let pressed = key.canonical_for_binding();
-                if let Some(action) = self.context_action_menu.as_ref().and_then(|menu| {
-                    menu.actions
-                        .iter()
-                        .find(|action| action.mnemonic == pressed)
-                        .copied()
-                }) {
-                    self.run_context_action(action)?;
-                }
-            }
+            _ => {}
         }
         Ok(())
     }
@@ -462,8 +492,15 @@ impl App {
     }
 
     pub(super) fn handle_path_popup_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.control_lookup(Owner::Path, key) {
+        use crate::keymap::ui::Owner;
+        self.path_popup_step(self.control_lookup(Owner::Path, key));
+        Ok(())
+    }
+
+    /// Runs one action of the path popup.
+    pub(super) fn path_popup_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
+        match action {
             Some(Action::OpenActions) => {
                 self.set_path_action_menu(PathActionMenu {
                     actions: vec![PathClipboardTarget::System, PathClipboardTarget::Register],
@@ -475,12 +512,39 @@ impl App {
             }
             _ => {}
         }
-        Ok(())
     }
 
     pub(super) fn handle_path_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
+        use crate::keymap::ui::Owner;
         match self.control_lookup(Owner::PathActions, key) {
+            None => {
+                if let Some(action) = self.path_action_choice(key) {
+                    self.run_path_action(action);
+                }
+            }
+            action => self.path_action_step(action),
+        }
+        Ok(())
+    }
+
+    /// The copy target whose option key `key` is. The menu has read it with
+    /// any modifiers since 0.5.
+    fn path_action_choice(&self, key: KeyStroke) -> Option<PathClipboardTarget> {
+        let KeyCode::Char(character) = key.code else {
+            return None;
+        };
+        self.path_action_menu.as_ref().and_then(|menu| {
+            menu.actions
+                .iter()
+                .find(|action| action.mnemonic() == character)
+                .copied()
+        })
+    }
+
+    /// Runs one action of the path menu.
+    pub(super) fn path_action_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
+        match action {
             Some(Action::Cancel) => {
                 self.path_action_menu = None;
             }
@@ -501,20 +565,40 @@ impl App {
                     self.run_path_action(action);
                 }
             }
-            _ => {
-                if let KeyCode::Char(character) = key.code
-                    && let Some(action) = self.path_action_menu.as_ref().and_then(|menu| {
-                        menu.actions
-                            .iter()
-                            .find(|action| action.mnemonic() == character)
-                            .copied()
-                    })
-                {
-                    self.run_path_action(action);
-                }
-            }
+            _ => {}
         }
-        Ok(())
+    }
+
+    /// Whether the menu of `owner` reads `key` as one of its choices now: a
+    /// context action's letter or a path menu's option key that no entry of
+    /// the menu's table binds. The router never lets such a key start or
+    /// continue a sequence; validation already keeps the letters these
+    /// menus can have out of their sequences (`Owner::structural`).
+    pub(super) fn menu_choice_key(&self, owner: crate::keymap::ui::Owner, key: KeyStroke) -> bool {
+        use crate::keymap::ui::Owner;
+        let choice = match owner {
+            Owner::ContextActions => self.context_action_choice(key).is_some(),
+            Owner::PathActions => self.path_action_choice(key).is_some(),
+            _ => false,
+        };
+        choice && self.control_lookup(owner, key).is_none()
+    }
+
+    /// Whether the menu of `owner` has armed its selected action, so that
+    /// its accept now approves it.
+    pub(super) fn menu_armed(&self, owner: crate::keymap::ui::Owner) -> bool {
+        use crate::keymap::ui::Owner;
+        match owner {
+            Owner::TerminalActions => self
+                .terminal_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.close_armed),
+            Owner::SessionActions => self
+                .session_action_menu
+                .as_ref()
+                .is_some_and(|menu| menu.force_armed),
+            _ => false,
+        }
     }
 
     fn run_path_action(&mut self, target: PathClipboardTarget) {

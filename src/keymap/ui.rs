@@ -386,20 +386,25 @@ impl Owner {
     /// allowed; each later sub-step adds its owners as it splits their
     /// executors. Joined: `program-actions`, `confirmation` and
     /// `stash-confirmation` (5a); `pane-resize`, `pane-move` and
-    /// `pane-merge` (5b). To come:
+    /// `pane-merge` (5b); `context-actions`, `path`, `path-actions`,
+    /// `buffer-actions`, `terminal-actions` and `session-actions` (5c). To
+    /// come:
     ///
-    /// - 5c: the other action menus and `plugin-manager-actions`;
     /// - 5d: `text-confirmation`,
     ///   `filesystem-confirmation`, `tree-destination`, `tree-delete`,
     ///   `list-close`;
     /// - 5e: the prompts, `file-picker`, `finder`, `session-directory`,
     ///   `session-inventory`;
+    /// - 5h: `plugin-manager-actions`, which is not a menu but the return
+    ///   key of a filtered list and goes with the list layer;
     /// - 5f: `provider-reload`, `provider-overwrite`, the plugin owners and
     ///   `context-review`, which the router does not reach yet;
     /// - never: the single-key controls (`single_key`).
     ///
     /// A table's entries reach every owner that inherits it, so validation
-    /// refuses a compound entry in `confirmation` for as long as
+    /// refuses a compound entry in `menu` for as long as `list-close` (5d)
+    /// and `provider-reload` (5f) inherit it through `question`, and one in
+    /// `confirmation` for as long as
     /// `filesystem-confirmation` and `tree-destination` (5d) and
     /// `provider-overwrite` and `plugin-confirmation` (5f) inherit it and
     /// cannot run it. That is the intended safe state: until those owners
@@ -414,6 +419,12 @@ impl Owner {
                 | Self::PaneResize
                 | Self::PaneMove
                 | Self::PaneMerge
+                | Self::ContextActions
+                | Self::Path
+                | Self::PathActions
+                | Self::BufferActions
+                | Self::TerminalActions
+                | Self::SessionActions
         )
     }
     /// Whether keys typed into this control can be text: a key that types a
@@ -444,9 +455,10 @@ impl Owner {
         !self.single_key() && self != Self::ContextReview
     }
     /// Whether this action approves a decision in this control: it commits
-    /// a confirmation, a provider or plugin decision, a context grant, an
-    /// armed menu, or a prompt's physical handoff. Such an action may only be
-    /// a binding's first step, and ends the binding.
+    /// a confirmation, a provider or plugin decision, a context grant, or a
+    /// prompt's physical handoff. Such an action may only be a binding's
+    /// first step, and ends the binding. An armed menu's accept approves
+    /// only while the menu is armed (`approves_when_armed`).
     pub(crate) fn approves(self, action: Action) -> bool {
         matches!(action, Action::Accept | Action::AcceptOrContinue)
             && matches!(
@@ -465,13 +477,20 @@ impl Owner {
                     | Self::FilesystemConfirmation
                     | Self::TreeDelete
                     | Self::ListClose
-                    | Self::TerminalActions
-                    | Self::SessionActions
                     | Self::CommandPrompt
                     | Self::TextPrompt
                     | Self::PathPrompt
                     | Self::ProgramPrompt
             )
+    }
+    /// Whether this action approves a decision once the menu has armed
+    /// it: the terminal and session menus' accept, at a force kill or force
+    /// close asked a second time. Unarmed, it arms or runs a harmless
+    /// action, so validation lets it follow navigation (`next`, `next`,
+    /// `accept`); the router refuses it as a later step while the menu is
+    /// armed, and the binding ends once it has approved.
+    pub(crate) fn approves_when_armed(self, action: Action) -> bool {
+        action == Action::Accept && matches!(self, Self::TerminalActions | Self::SessionActions)
     }
     /// Whether an entry for this action applies to this owner. `pane-move`
     /// shares `pane-preview` with `pane-resize` and resolves every action of
