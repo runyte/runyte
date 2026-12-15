@@ -165,6 +165,10 @@ fn jump(app: &mut App, _: &std::path::Path) {
 
 fn split(app: &mut App) {
     app.split(Axis::Horizontal, None).unwrap();
+    split_geometry(app);
+}
+
+fn split_geometry(app: &mut App) {
     let rect = |y, height| Rect {
         x: 0,
         y,
@@ -187,6 +191,33 @@ fn resize(app: &mut App, _: &std::path::Path) {
 fn placement(app: &mut App, _: &std::path::Path) {
     split(app);
     app.begin_placement_preview(true);
+}
+
+fn merge(app: &mut App, _: &std::path::Path) {
+    split(app);
+    app.begin_merge();
+    assert!(app.pane_resize.is_some());
+}
+
+/// A floating pane over two docked ones.
+fn float(app: &mut App) {
+    split(app);
+    split(app);
+    app.float_active_pane();
+    split_geometry(app);
+    assert!(app.is_floating(app.active_pane));
+}
+
+fn float_resize(app: &mut App, _: &std::path::Path) {
+    float(app);
+    app.begin_resize();
+    assert!(app.placement_preview.is_some());
+}
+
+fn float_move(app: &mut App, _: &std::path::Path) {
+    float(app);
+    app.begin_placement_preview(true);
+    assert!(app.placement_preview.is_some());
 }
 
 fn program_menu(app: &mut App, _: &std::path::Path) {
@@ -313,6 +344,13 @@ fn session_directory(app: &mut App, _: &std::path::Path) {
 }
 
 fn session_inventory(app: &mut App, root: &std::path::Path) {
+    session_manager(app, root, false);
+    app.open_session_inventory();
+    assert!(app.session_inventory_open());
+}
+
+/// The session manager's list, over one session.
+fn session_manager(app: &mut App, root: &std::path::Path, running: bool) {
     app.enable_persistent_session();
     let path = root.to_path_buf();
     app.workspace_rows = vec![WorkspaceRow {
@@ -324,7 +362,7 @@ fn session_inventory(app: &mut App, root: &std::path::Path) {
         number: Some(1),
         last_active_unix_seconds: None,
         project_root: path,
-        running: false,
+        running,
         incompatible_protocol: None,
         unsaved_buffers: None,
         open_buffers: None,
@@ -344,8 +382,67 @@ fn session_inventory(app: &mut App, root: &std::path::Path) {
     picker.primary_action = Some("attach".to_owned());
     app.list = Some(picker);
     app.rebuild_workspace_picker();
-    app.open_session_inventory();
-    assert!(app.session_inventory_open());
+}
+
+/// The session menu over a running session, at force close.
+fn session_actions(app: &mut App, root: &std::path::Path) {
+    session_manager(app, root, true);
+    app.open_session_actions();
+    let menu = app.session_action_menu.as_mut().unwrap();
+    menu.selected = menu
+        .actions
+        .iter()
+        .position(|action| *action == SessionAction::ForceClose)
+        .unwrap();
+}
+
+fn session_actions_armed(app: &mut App, root: &std::path::Path) {
+    session_actions(app, root);
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+}
+
+/// The terminal menu over the terminal list, at force kill of a running
+/// terminal.
+fn terminal_actions(app: &mut App, _: &std::path::Path) {
+    app.config.editor.auto_close_terminal = false;
+    app.open_terminal(Some(terminal_fixture_command()));
+    let id = app.active_terminal().unwrap();
+    app.open_terminal_list();
+    app.open_terminal_actions_for(id);
+    let menu = app.terminal_action_menu.as_mut().unwrap();
+    menu.selected = menu
+        .actions
+        .iter()
+        .position(|action| *action == TerminalAction::ForceKill)
+        .unwrap();
+}
+
+fn terminal_actions_armed(app: &mut App, root: &std::path::Path) {
+    terminal_actions(app, root);
+    app.terminal_action_menu.as_mut().unwrap().close_armed = true;
+}
+
+fn buffer_actions(app: &mut App, _: &std::path::Path) {
+    app.open_buffer_picker();
+    stroke(app, "Tab");
+    let menu = app.buffer_action_menu.as_mut().expect("buffer menu");
+    assert!(menu.actions.len() > 1);
+    menu.selected = 1;
+}
+
+fn path_actions(app: &mut App, root: &std::path::Path) {
+    path_popup(app, root);
+    stroke(app, "Tab");
+    app.path_action_menu.as_mut().expect("path menu").selected = 1;
+}
+
+fn second_item(app: &mut App, _: &std::path::Path) {
+    if let Some(menu) = app.context_action_menu.as_mut() {
+        menu.selected = 1;
+    }
+    if let Some(menu) = app.program_action_menu.as_mut() {
+        menu.selected = 1;
+    }
 }
 
 fn merge_review(app: &mut App, focused: bool) {
@@ -545,6 +642,17 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
             "buffer-list+branch-deletion",
             vec![buffer_list, branch_deletion_typed],
         ),
+        ("merge", vec![merge]),
+        ("float-resize", vec![float_resize]),
+        ("float-move", vec![float_move]),
+        ("context-menu-second", vec![context_menu_open, second_item]),
+        ("program-menu-second", vec![program_menu, second_item]),
+        ("path-actions-second", vec![path_actions]),
+        ("buffer-actions-second", vec![buffer_actions]),
+        ("terminal-actions", vec![terminal_actions]),
+        ("terminal-actions-armed", vec![terminal_actions_armed]),
+        ("session-actions", vec![session_actions]),
+        ("session-actions-armed", vec![session_actions_armed]),
     ]
 }
 
@@ -592,6 +700,7 @@ fn open_controls(app: &App) -> String {
     add(app.picker.is_some(), "picker");
     add(app.buffer_action_menu.is_some(), "buffer-actions");
     add(app.terminal_action_menu.is_some(), "terminal-actions");
+    add(app.session_action_menu.is_some(), "session-actions");
     add(app.list.is_some(), "list");
     add(app.jump.is_some(), "jump");
     add(app.hover.is_some(), "hover");
@@ -636,6 +745,26 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
         app.command,
         app.active().selection.primary(),
     );
+    // What only some states have, so that the others' rows read as before.
+    let mut line = line;
+    if let Some(preview) = &app.pane_resize {
+        line.push_str(&format!(" resize[{}]", preview.describe()));
+    }
+    if let Some(preview) = &app.placement_preview {
+        line.push_str(&format!(" placement[{}]", preview.describe()));
+    }
+    if let Some(menu) = &app.terminal_action_menu {
+        line.push_str(&format!(
+            " terminal-menu={} armed={}",
+            menu.selected, menu.close_armed
+        ));
+    }
+    if let Some(menu) = &app.session_action_menu {
+        line.push_str(&format!(
+            " session-menu={} armed={}",
+            menu.selected, menu.force_armed
+        ));
+    }
     // The temporary root differs from run to run.
     line.replace(&root.display().to_string(), "<root>")
 }

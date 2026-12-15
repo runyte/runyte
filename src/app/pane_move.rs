@@ -23,6 +23,20 @@ pub(super) struct PlacementPreview {
     original_maximized: Option<super::MaximizedPane>,
 }
 
+impl PlacementPreview {
+    /// What the steps of a preview change, for tests.
+    #[cfg(test)]
+    pub(super) fn describe(&self) -> String {
+        format!(
+            "bounds={:?} edge={} drop={:?} undo={}",
+            self.bounds,
+            self.edge,
+            self.selected,
+            self.history.len()
+        )
+    }
+}
+
 impl App {
     pub(super) fn begin_placement_preview(&mut self, moving: bool) {
         let floating = self.is_floating(self.active_pane);

@@ -238,6 +238,19 @@ impl ResizePreview {
         }
         self.feedback = "No valid extension in that direction".into();
     }
+
+    /// What the steps of a preview change, for tests.
+    #[cfg(test)]
+    pub(super) fn describe(&self) -> String {
+        format!(
+            "draft={:?} edge={:?} tree={} undo={} feedback={:?}",
+            self.draft.layout,
+            self.draft.edge,
+            self.draft.tree_width,
+            self.history.len(),
+            self.feedback
+        )
+    }
 }
 
 impl App {
