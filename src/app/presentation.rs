@@ -1812,6 +1812,11 @@ impl App {
     /// catches up; accepting the decision requires its current painted frame.
     pub fn input_requires_presented_approval(&self, input: &crate::input::InputEvent) -> bool {
         use crate::input::{InputEvent, KeyCode};
+        // A pane preview reads every key first; what is beneath decides
+        // nothing until it closes.
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            return false;
+        }
 
         let pending = self.context_overlay_active()
             || self.plugins.input.is_some()
@@ -1892,6 +1897,11 @@ impl App {
     /// repeats accepts none of these, while a macro may. The decisions that
     /// refuse both check that themselves.
     pub(super) fn key_accepts_decision(&self, key: crate::input::KeyStroke) -> bool {
+        // A pane preview reads every key first, and accepting it approves
+        // nothing (`Owner::approves`).
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            return false;
+        }
         self.armed_menu_accepts(key)
             .or_else(|| self.confirmation_accepts(key))
             .unwrap_or_else(|| self.merge_review_key_approves(key) || self.list_key_decides(key))
