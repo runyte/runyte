@@ -207,7 +207,7 @@ pub(super) fn alone(
     }
     let mut config = config.clone();
     config.keys = keys;
-    config.modes = file.document.get("modes").cloned();
+    config.table_properties = file.document.get("modes").cloned();
     config.buffer_types = file.document.get("buffer-types").cloned();
     config.key_sources = file.key_sources.clone();
     config.preset_file = None;
@@ -250,7 +250,7 @@ pub(super) fn combined(
     let mut document = Mapping::new();
     document.insert(
         "modes".into(),
-        layered(section("modes"), kept.modes.as_ref(), 2),
+        layered(section("modes"), kept.table_properties.as_ref(), 2),
     );
     document.insert(
         "buffer-types".into(),
@@ -338,7 +338,11 @@ pub(super) fn layer<'a>(
     };
     let document = &overlay.document;
     let mut merged = config.clone();
-    merged.modes = Some(layered(document.get("modes"), config.modes.as_ref(), 2));
+    merged.table_properties = Some(layered(
+        document.get("modes"),
+        config.table_properties.as_ref(),
+        2,
+    ));
     merged.buffer_types = Some(layered(
         document.get("buffer-types"),
         config.buffer_types.as_ref(),
@@ -1223,7 +1227,7 @@ mod tests {
         let (normalised, split) = super::table_section::normalised(&config);
         assert!(split.is_empty(), "{split:?}");
         let merged = layer(&normalised, base(&config).overlay().as_ref());
-        let modes = merged.modes.as_ref().unwrap();
+        let modes = merged.table_properties.as_ref().unwrap();
         // A mode the person defines keeps the preset's other properties.
         assert_eq!(modes["vim-normal"]["display-name"], Value::from("MINE"));
         assert_eq!(modes["vim-normal"]["inherits"], Value::from("vim-nav"));

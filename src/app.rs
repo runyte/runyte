@@ -5870,7 +5870,10 @@ pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     use crate::keymap::configured::{FlowCheck, has_mistake};
     let marker = match config.verified_keymaps.as_ref() {
-        Some(store) if crate::keymap::configured::may_run_flow(config) => {
+        Some(store)
+            if crate::keymap::configured::may_run_flow(config)
+                && crate::keymap::configured::removed_members(config).is_empty() =>
+        {
             crate::verified_keymaps::Store::key(config).map(|key| (store, key))
         }
         _ => None,
@@ -5923,13 +5926,15 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
-        // A directory that is no longer read rejects no entry of the keys.
+        // A directory or a member that is no longer read rejects no entry of
+        // the keys.
         rejected = crate::keymap::configured::rejected_entry_count(
             normal
                 .errors
                 .iter()
                 .chain(&fast.errors)
                 .filter(|error| !config.fragment_errors.contains(error))
+                .filter(|error| !crate::keymap::table_section::is_removed_member(error))
                 .map(String::as_str),
         );
         [normal.keymap, fast.keymap]

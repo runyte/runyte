@@ -75,6 +75,13 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
         document,
         serde_yaml::from_str::<Value>("keys: {preset: vim}").unwrap()
     );
+    // Through a YAML tag on `keys` as well.
+    let (document, _, removed) = normalised_document(
+        serde_yaml::from_str("keys: !t {preset: vim, bind: {a: {F9: save}}}\ntables: {b: {}}")
+            .unwrap(),
+    );
+    assert_eq!(removed, [REMOVED_BIND]);
+    assert!(document["keys"].get("bind").is_none(), "{document:?}");
 }
 
 #[test]
@@ -84,7 +91,7 @@ fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
     assert!(errors.is_empty(), "{errors:?}");
     assert!(normalised.tables.is_none());
     assert_eq!(
-        normalised.modes,
+        normalised.table_properties,
         Some(serde_yaml::from_str("normal: {display-name: NAV}").unwrap())
     );
     assert_eq!(
@@ -92,7 +99,7 @@ fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
         Some(serde_yaml::from_str("bind: {normal: {F9: save}}").unwrap())
     );
     // What is written back is what the person wrote.
-    assert!(original.tables.is_some() && original.modes.is_none());
+    assert!(original.tables.is_some() && original.table_properties.is_none());
     let written = original.to_yaml().unwrap();
     assert!(written.contains("\ntables:\n  normal:\n"), "{written}");
     assert!(!written.contains("\nmodes:"), "{written}");
@@ -257,8 +264,8 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "tables: {normal: {bind: {F9: save, F9 a: save}}}",
             &[
-                "tables.normal.bind.F9: F9 is executable and prefixes F9 a in mode git-conflict-markdown",
-                "tables.normal.bind.F9 a: F9 is executable and prefixes F9 a in mode git-conflict-markdown",
+                "tables.normal.bind.F9: F9 is executable and prefixes F9 a in table git-conflict-markdown",
+                "tables.normal.bind.F9 a: F9 is executable and prefixes F9 a in table git-conflict-markdown",
             ],
         ),
         // Keys that are no mapping.
@@ -406,6 +413,32 @@ fn what_a_removed_member_holds_is_never_read() {
             &source[..40]
         );
     }
+    // Behind a YAML tag, which `Value::get` reads through, the members are
+    // reported as well, and the keys of `keys.bind` add no table.
+    let starts_help = |source: &str| {
+        let keymap = compiled(source, false).keymap;
+        let graph = keymap.mode_graph().unwrap();
+        assert!(graph.id("mine").is_none(), "{source}");
+        graph
+            .starting_mode("help")
+            .map(|id| graph.get(id).unwrap().name().to_owned())
+    };
+    let source = "keys: !t {bind: {mine: {F8: save}}}\nbuffer-types: {help: mine}\n";
+    assert_eq!(errors(source)[0], REMOVED_BIND);
+    assert_eq!(starts_help(source).as_deref(), Some("help"));
+    assert_eq!(
+        errors("modes: !t {normal: {display-name: X}}"),
+        [REMOVED_MODES]
+    );
+    // A tagged `tables`, or a tagged table, is reported, and nothing of it
+    // is read either.
+    for source in [
+        "tables: !t {mine: {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
+        "tables: {mine: !t {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
+    ] {
+        assert!(!errors(source).is_empty(), "{source}");
+        assert_eq!(starts_help(source).as_deref(), Some("help"), "{source}");
+    }
 }
 
 /// Input of any size costs a bounded amount of work, and is reported.
@@ -469,14 +502,11 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
 /// use it, and is named once.
 #[test]
 fn a_rejected_table_is_named_once_with_its_keys() {
-    let errors = compiled(
-        "tables:\n  \
+    let source = "tables:\n  \
            mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}\n  \
            other: {inherits: settings, display-name: OTHER, bind: {F8: undo}}\n\
-         buffer-types: {help: mine, settings: other}\n",
-        false,
-    )
-    .errors;
+         buffer-types: {help: mine, settings: other}\n";
+    let errors = compiled(source, false).errors;
     assert!(
         errors[0].starts_with("tables.mine rejected: "),
         "{errors:?}"
@@ -484,5 +514,16 @@ fn a_rejected_table_is_named_once_with_its_keys() {
     assert_eq!(
         errors[1..],
         ["buffer-types.help rejected: table \"mine\" was left out"]
+    );
+    // The other table still works, with its keys and its buffer type.
+    assert_eq!(runs(source, "other", "F8").as_deref(), Some("undo"));
+    assert_eq!(runs(source, "mine", "F7"), None);
+    let keymap = compiled(source, false).keymap;
+    let graph = keymap.mode_graph().unwrap();
+    assert_eq!(
+        graph
+            .starting_mode("settings")
+            .map(|id| graph.get(id).unwrap().display_name()),
+        Some("OTHER")
     );
 }

@@ -42,8 +42,8 @@ keys:
       F6: save
 ```
 
-An old `keys.scopes` section reports `keys.scopes was removed in 0.5; use
-keys.bind.<mode> and buffer-types role maps`.
+For an old `keys.scopes` section, 0.5 reported `keys.scopes was removed in
+0.5; use keys.bind.<mode> and buffer-types role maps`.
 
 To use a mode of your own for a buffer type, declare it and map the buffer
 type's roles to it:

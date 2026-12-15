@@ -94,10 +94,12 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub tables: Option<serde_yaml::Value>,
-    /// The mode properties of `tables`, as the keymap compiler reads them
-    /// apart from the keys (see `keymap::table_section`). No file sets it.
+    /// The properties of each table in `tables`, which the keymap compiler
+    /// reads apart from the keys. Only `keymap::table_section::normalised`
+    /// sets it; no file can.
+    #[doc(hidden)]
     #[serde(skip)]
-    pub modes: Option<serde_yaml::Value>,
+    pub table_properties: Option<serde_yaml::Value>,
     /// A top-level `modes`, removed in 0.6: reported, never read, and written
     /// back as it was.
     #[serde(
@@ -1295,7 +1297,7 @@ impl Default for Config {
             plugins: Vec::new(),
             keys: None,
             tables: None,
-            modes: None,
+            table_properties: None,
             removed_modes: None,
             buffer_types: None,
             key_sources: KeySources::default(),

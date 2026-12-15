@@ -217,7 +217,7 @@ pub(super) fn with_input_policy(
                             scope: binding.scope,
                             sequences: vec![prefix.clone(), binding.sequence.clone()],
                             message: format!(
-                                "{prefix} is executable and prefixes {} in mode {}",
+                                "{prefix} is executable and prefixes {} in table {}",
                                 binding.sequence,
                                 mode.name()
                             ),

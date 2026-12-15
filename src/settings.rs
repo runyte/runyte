@@ -1350,7 +1350,7 @@ pub fn write_config(
             .merge_prospective_fragments(path, fragments)
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
-    // Bindings may name modes that only `modes`, `buffer-types` or the
+    // Bindings may name modes that only `tables`, `buffer-types` or the
     // Vim-style preset declare, so they are checked as loading them does.
     if prospective.keys.is_some() || prospective.tables.is_some() {
         for fast in [false, true] {

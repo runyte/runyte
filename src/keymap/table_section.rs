@@ -3,7 +3,7 @@
 //! `bind`.
 //!
 //! `tables` is the format. Inside, the compiler reads a table's properties
-//! and its keys apart, as [`Config::modes`] and as `bind` in the `keys`
+//! and its keys apart, as [`Config::table_properties`] and as `bind` in the `keys`
 //! section: [`normalised`] and [`normalised_document`] split `tables` into
 //! them before anything else reads a configuration or a preset. That split
 //! is an implementation detail. No file writes it, and the paths below name
@@ -35,6 +35,16 @@ pub(crate) const REMOVED_MODES: &str = "modes was removed in 0.6 and is not read
 pub(crate) const REMOVED_BIND: &str = "keys.bind was removed in 0.6 and is not read; \
      write each table's keys under bind in the table under tables \
      (see \"Migrating to 0.6\" in the user guide)";
+
+/// Whether `error` reports a member removed in 0.6, alone or after the name
+/// of a preset file. It leaves out no entry that was read.
+pub(crate) fn is_removed_member(error: &str) -> bool {
+    [REMOVED_MODES, REMOVED_BIND].iter().any(|message| {
+        error
+            .strip_suffix(message)
+            .is_some_and(|before| before.is_empty() || before.ends_with(": "))
+    })
+}
 
 /// The path of the keys of table `name`.
 pub(crate) fn keys_path(name: &str) -> String {
@@ -160,7 +170,9 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
 /// properties and what was wrong with `tables`.
 fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, Vec<String>) {
     let mut errors = Vec::new();
-    if let Some(Value::Mapping(members)) = keys {
+    // Through a YAML tag too, as `Value::get` reads it: what is left must
+    // hold no `bind` that any reader could find.
+    if let Some(members) = keys.as_mut().and_then(Value::as_mapping_mut) {
         members.remove("bind");
     }
     let Some(tables) = tables else {
@@ -186,7 +198,7 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
     (modes, errors)
 }
 
-/// `config` with its `tables` split into [`Config::modes`] and `keys.bind`,
+/// `config` with its `tables` split into [`Config::table_properties`] and `keys.bind`,
 /// and what was wrong with `tables`. Borrowed when it has neither `tables`
 /// nor the removed `keys.bind` to take out.
 pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
@@ -200,7 +212,7 @@ pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let mut normalised = config.clone();
     let (modes, errors) = absorb(config.tables.as_ref(), &mut normalised.keys);
     normalised.tables = None;
-    normalised.modes = modes;
+    normalised.table_properties = modes;
     (Cow::Owned(normalised), errors)
 }
 

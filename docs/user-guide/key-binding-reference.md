@@ -149,10 +149,10 @@ the key it had before stays.
 
 ### Mode properties
 
-Each mode has properties that decide how it behaves. You write them in its
-table, beside `bind`, which holds the table's keys and is the first row below.
-The Runyte preset gives Normal, Select, Insert and Replace the same properties
-you can use. `:help modes` shows this table in the editor. `Space h m` (`:describe-mode`) shows the current mode's values
+Each mode has properties that decide how it behaves. You write them in its table, beside
+`bind`, which holds the table's keys and is the first row below. The Runyte preset gives
+Normal, Select, Insert and Replace the same properties you can use. `:help modes` shows
+this table in the editor. `Space h m` (`:describe-mode`) shows the current mode's values
 and where each comes from, and `Space h k` shows which mode supplied a key.
 
 <!-- mode-schema:start -->

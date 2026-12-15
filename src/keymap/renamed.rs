@@ -38,7 +38,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     // Each old name, with the places that named it, in the order found.
     let mut found = BTreeMap::<&'static str, Vec<String>>::new();
     let mut keys = config.keys.clone();
-    let mut modes = config.modes.clone();
+    let mut modes = config.table_properties.clone();
     if let Some(Value::Mapping(bind)) = keys
         .as_mut()
         .and_then(|keys| keys.as_mapping_mut())
@@ -97,7 +97,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
         .collect();
     let mut config = config.clone();
     config.keys = keys;
-    config.modes = modes;
+    config.table_properties = modes;
     (Cow::Owned(config), messages)
 }
 
@@ -112,9 +112,9 @@ fn names_any(config: &Config) -> bool {
     }
     let bind = config.keys.as_ref().and_then(|keys| keys.get("bind"));
     tables(bind)
-        .chain(tables(config.modes.as_ref()))
+        .chain(tables(config.table_properties.as_ref()))
         .any(|(name, _)| name.as_str().and_then(old).is_some())
-        || tables(config.modes.as_ref()).any(|(_, properties)| {
+        || tables(config.table_properties.as_ref()).any(|(_, properties)| {
             properties
                 .get("inherits")
                 .and_then(Value::as_str)

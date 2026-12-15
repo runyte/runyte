@@ -1183,7 +1183,7 @@ pub(super) fn apply(
             > max_bindings()
     {
         errors.push(format!(
-            "{} rejected: at most 4 tables and {} keys are allowed",
+            "{} rejected: at most {} keys and 4 tables",
             super::table_section::ALL_KEYS,
             max_bindings()
         ));

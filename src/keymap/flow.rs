@@ -1922,8 +1922,8 @@ mod tests {
         let preset = super::super::keymap_for(false);
         let base = super::super::named::configure_graph(
             &preset,
-            config.modes.as_ref(),
-            config.modes.as_ref(),
+            config.table_properties.as_ref(),
+            config.table_properties.as_ref(),
             config.buffer_types.as_ref(),
             section.get("bind"),
             None,

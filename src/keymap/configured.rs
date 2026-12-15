@@ -158,7 +158,7 @@ pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
 
 /// The reports of the members removed in 0.6 that the configuration and its
 /// preset file still have.
-fn removed_members(config: &crate::config::Config) -> Vec<String> {
+pub(crate) fn removed_members(config: &crate::config::Config) -> Vec<String> {
     let mut removed = super::table_section::removed_members(config);
     if let Some(file) = super::presets::file(config) {
         removed.extend(
@@ -407,50 +407,14 @@ fn compile_layers(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> Settled {
-    let mut config = config.clone();
-    let mut errors = remove_unnamed_tables(&mut config);
+    // Every table of `bind` has a name a mode can have: the split of
+    // `tables` checked it.
     let candidate = Candidate {
         person: config.clone(),
         overlay,
         narrowed: false,
     };
-    let mut settled = settle(candidate, &config, built_in, flow);
-    settled.compiled.errors.append(&mut errors);
-    settled
-}
-
-/// Removes the `bind` tables whose names no mode can have, and reports them.
-/// Every other table names a mode, which the mode graph then includes.
-fn remove_unnamed_tables(config: &mut crate::config::Config) -> Vec<String> {
-    let Some(Value::Mapping(bind)) = config.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
-    else {
-        return Vec::new();
-    };
-    let mut errors = Vec::new();
-    let names_path = super::table_section::keys_path;
-    bind.retain(|name, _| {
-        let error = match name {
-            Value::String(name) => super::mode_graph::valid_name(name)
-                .err()
-                .map(|reason| format!("{}: {reason}", names_path(name))),
-            Value::Number(name) => Some(format!(
-                "{}: table names must be strings",
-                names_path(&name.to_string())
-            )),
-            Value::Bool(name) => Some(format!(
-                "{}: table names must be strings",
-                names_path(&name.to_string())
-            )),
-            _ => Some(format!(
-                "{}: table names must be strings",
-                super::table_section::ALL_KEYS
-            )),
-        };
-        let valid = error.is_none();
-        errors.extend(error);
-        valid
-    });
-    errors
+    settle(candidate, config, built_in, flow)
 }
 
 /// `candidate`, or the fullest one after it that gives a usable keymap, with
@@ -576,7 +540,7 @@ impl Candidate {
     }
 
     fn has_modes(&self) -> bool {
-        self.person.modes.is_some() || self.person.buffer_types.is_some()
+        self.person.table_properties.is_some() || self.person.buffer_types.is_some()
     }
 
     fn is_built_in(&self) -> bool {
@@ -595,8 +559,8 @@ impl Candidate {
         let graph = |bind| {
             super::named::configure_graph(
                 built_in,
-                config.modes.as_ref(),
-                person.modes.as_ref(),
+                config.table_properties.as_ref(),
+                person.table_properties.as_ref(),
                 config.buffer_types.as_ref(),
                 bind,
                 Some(&person.key_sources),
@@ -616,7 +580,7 @@ impl Candidate {
             && let Some(tables) = &mut base.overrides.1
         {
             Arc::make_mut(tables).person = Some(Arc::new(super::named::Person {
-                modes: person.modes.clone(),
+                modes: person.table_properties.clone(),
                 buffer_types: person.buffer_types.clone(),
                 bind: person
                     .keys
@@ -667,7 +631,7 @@ impl Candidate {
         let mut removed = Vec::new();
         for entry in mistakes.iter().flat_map(|mistake| &mistake.named) {
             let section = match entry.0 {
-                Section::Modes => &mut person.modes,
+                Section::Modes => &mut person.table_properties,
                 Section::BufferTypes => &mut person.buffer_types,
             };
             if let Some(Value::Mapping(entries)) = section
@@ -711,7 +675,7 @@ impl Candidate {
                 tables.remove(mode.as_str());
             }
         }
-        for section in [&mut person.modes, &mut person.buffer_types] {
+        for section in [&mut person.table_properties, &mut person.buffer_types] {
             if section
                 .as_ref()
                 .and_then(Value::as_mapping)
@@ -769,7 +733,7 @@ impl Candidate {
             narrowed: self.narrowed,
         };
         if blame == Blame::Modes && self.has_modes() {
-            next.person.modes = None;
+            next.person.table_properties = None;
             next.person.buffer_types = None;
             return (next, "table properties".into());
         }
@@ -1229,7 +1193,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     keymap.pointer = super::pointer_actions::compile(section.get("pointer"), &mut errors);
     if section.get("scopes").is_some() {
         errors.push(
-            "keys.scopes was removed in 0.5; use tables.<mode>.bind and buffer-types role maps"
+            "keys.scopes was removed in 0.5; use tables.<table>.bind and buffer-types role maps"
                 .into(),
         );
     }

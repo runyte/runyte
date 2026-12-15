@@ -298,6 +298,30 @@ fn removed_members_are_written_back_and_not_exported() {
     assert_ne!(document["tables"]["normal"]["display-name"], "OLD");
 }
 
+/// A removed member rejects no entry that was read, so a reload counts none,
+/// for the person's own or a preset file's.
+#[test]
+fn removed_members_are_not_counted_as_rejected_entries() {
+    let directory = Directory::new(
+        "keys: {preset: mine, bind: {normal: {F8: save}}}\nmodes: {normal: {}}\n",
+        &[(
+            "mine",
+            "keys: {bind: {normal: {F7: save}}}\nmodes: {normal: {}}\n",
+        )],
+    );
+    let keymaps = crate::app::compile_configured_keymaps(&directory.config());
+    assert_eq!(
+        keymaps.errors,
+        [
+            REMOVED_MODES.to_owned(),
+            REMOVED_BIND.to_owned(),
+            format!("presets.d/mine.yaml: {REMOVED_MODES}"),
+            format!("presets.d/mine.yaml: {REMOVED_BIND}"),
+        ]
+    );
+    assert_eq!(keymaps.rejected, 0);
+}
+
 /// The settings page changes the preset of a file with removed members, and
 /// leaves them as they are.
 #[test]
