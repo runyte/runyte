@@ -510,8 +510,22 @@ fn provider_overwrite(app: &mut App, _: &std::path::Path) {
 }
 
 fn plugin_confirmation(app: &mut App, _: &std::path::Path) {
+    plugin_surface(
+        app,
+        vec![Field::text("choice", "choice".into())],
+        true,
+        None,
+    );
+}
+
+/// A plugin surface over the active pane, as `begin` opens one.
+fn plugin_surface(
+    app: &mut App,
+    fields: Vec<Field>,
+    confirmation: bool,
+    picker: Option<ListPicker>,
+) {
     app.note_plugin_frontend(true);
-    let fields = vec![Field::text("choice", "choice".into())];
     app.plugins.input = Some(crate::app::plugin_interaction::Surface {
         owner: 7,
         handle: "u:test".into(),
@@ -532,10 +546,62 @@ fn plugin_confirmation(app: &mut App, _: &std::path::Path) {
         completion_selected: 0,
         cursor: 0,
         error: None,
-        picker: None,
-        confirmation: true,
+        picker,
+        confirmation,
         validation: Default::default(),
     });
+}
+
+fn plugin_form(app: &mut App, _: &std::path::Path) {
+    plugin_surface(
+        app,
+        vec![
+            Field::text("name", "Name".into()),
+            Field::text("note", "Note".into()),
+        ],
+        false,
+        None,
+    );
+}
+
+fn plugin_choice(app: &mut App, _: &std::path::Path) {
+    let choice = Field {
+        kind: crate::plugin::interaction::Kind::Boolean,
+        ..Field::text("flag", "Flag".into())
+    };
+    plugin_surface(app, vec![choice], false, None);
+}
+
+fn plugin_picker(app: &mut App, _: &std::path::Path) {
+    let items = ["alpha", "beta", "gamma"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| crate::picker::PickerItem::new(label, "", index))
+        .collect();
+    let mut picker = ListPicker::new("Pick", items);
+    picker.selected = 1;
+    plugin_surface(
+        app,
+        vec![Field::text("item", "Item".into())],
+        false,
+        Some(picker),
+    );
+}
+
+/// The reload's choice moved off its default.
+fn provider_reload_first(app: &mut App, root: &std::path::Path) {
+    provider_reload(app, root);
+    app.plugins.provider_reload.as_mut().unwrap().selected = 0;
+}
+
+/// The overwrite's document changed under it, and the host has put a plugin
+/// confirmation in its place: the next key is the stale surface's, and goes
+/// nowhere.
+fn provider_overwrite_replaced(app: &mut App, root: &std::path::Path) {
+    provider_overwrite(app, root);
+    let buffer = app.active().buffer;
+    app.apply_to_buffer(buffer, &Transaction::insert(0, "later "));
+    plugin_confirmation(app, root);
 }
 
 fn context_review(app: &mut App, _: &std::path::Path) {
@@ -653,6 +719,18 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
         ("terminal-actions-armed", vec![terminal_actions_armed]),
         ("session-actions", vec![session_actions]),
         ("session-actions-armed", vec![session_actions_armed]),
+        ("plugin-form", vec![plugin_form]),
+        ("plugin-choice", vec![plugin_choice]),
+        ("plugin-picker", vec![plugin_picker]),
+        ("provider-reload-first", vec![provider_reload_first]),
+        (
+            "provider-overwrite-replaced",
+            vec![provider_overwrite_replaced],
+        ),
+        (
+            "plugin-confirmation+resize",
+            vec![resize, plugin_confirmation],
+        ),
     ]
 }
 
@@ -764,6 +842,36 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
             " session-menu={} armed={}",
             menu.selected, menu.force_armed
         ));
+    }
+    if let Some(surface) = &app.plugins.input {
+        line.push_str(&format!(
+            " plugin[field={} values={:?} picker={:?}]",
+            surface.selected,
+            surface.values,
+            surface
+                .picker
+                .as_ref()
+                .map(|picker| (picker.selected, picker.filter.clone())),
+        ));
+    }
+    if let Some(surface) = &app.plugins.provider_reload {
+        line.push_str(&format!(" reload={}", surface.selected));
+    }
+    if let Some(decision) = &app.plugins.provider_reload_decision {
+        line.push_str(&format!(
+            " reload-decision={:?}/{}",
+            decision.choice,
+            decision.context.is_some()
+        ));
+    }
+    if let Some(decision) = &app.plugins.provider_overwrite_decision {
+        line.push_str(&format!(
+            " overwrite-decision={}",
+            decision.context.is_some()
+        ));
+    }
+    if let Some(finished) = app.plugins.input_finished.last() {
+        line.push_str(&format!(" plugin-finished={:?}", finished.2.accepted));
     }
     // The temporary root differs from run to run.
     line.replace(&root.display().to_string(), "<root>")
