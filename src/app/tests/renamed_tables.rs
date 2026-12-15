@@ -115,3 +115,39 @@ fn a_preset_of_your_own_that_names_an_old_table_is_reported_with_its_file() {
     assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("redo"));
     assert_eq!(runs(&keymap, "normal", "F8").as_deref(), Some("yank"));
 }
+
+#[test]
+fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
+    for (source, expected) in [
+        (
+            "buffer-types: {directory: {normal: modal-keys}}",
+            "mode graph rejected; Runyte preset restored: buffer-types.directory.normal names missing mode \"modal-keys\"; modal-keys was renamed to modal in 0.6",
+        ),
+        (
+            "keys: {bind: {normal: {F6: {action: mode-enter, arg: insert-keys}}}}",
+            "bind.normal.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6",
+        ),
+        (
+            "keys: {bind: {normal: {F6: [{if: {mode: git-browser-keys}, then: [undo], else: [redo]}]}}}",
+            "bind.normal.F6: unknown editor mode condition \"git-browser-keys\"; git-browser-keys was renamed to git-lists in 0.6",
+        ),
+    ] {
+        let (_, errors) = compiled(&configuration(source));
+        assert_eq!(errors, [expected], "{source}");
+    }
+    // A preset file's message gets the new name after its file name.
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[(
+            "mine",
+            "keys: {bind: {normal: {F6: {action: mode-enter, arg: modal-keys}}}}\n",
+        )],
+    );
+    let (_, errors) = compiled(&directory.config());
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("presets.d/mine.yaml: ")
+            && errors[0].ends_with("; modal-keys was renamed to modal in 0.6"),
+        "{errors:?}"
+    );
+}

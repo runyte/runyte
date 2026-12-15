@@ -5,7 +5,9 @@
 //! `git-browser-visual` were renamed. A configuration that names one as a
 //! table under `keys.bind` or `modes`, or in `inherits` or `use-bindings`,
 //! has that part left out, and each old name is reported once with its new
-//! one. The rest of the configuration loads as it would without it.
+//! one. The rest of the configuration loads as it would without it. An old
+//! name anywhere else is an unknown mode like any other, and [`annotate`]
+//! adds the new name to the message that reports it.
 use crate::config::Config;
 use serde_yaml::{Mapping, Value};
 use std::borrow::Cow;
@@ -30,6 +32,9 @@ fn old(name: &str) -> Option<&'static str> {
 /// `config` without the parts that name a renamed table, and one message per
 /// old name it used. Borrowed when it names none.
 pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
+    if !names_any(config) {
+        return (Cow::Borrowed(config), Vec::new());
+    }
     // Each old name, with the places that named it, in the order found.
     let mut found = BTreeMap::<&'static str, Vec<String>>::new();
     let mut keys = config.keys.clone();
@@ -94,6 +99,52 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     config.keys = keys;
     config.modes = modes;
     (Cow::Owned(config), messages)
+}
+
+/// Whether `config` names a renamed table where [`left_out`] looks, so that a
+/// configuration naming none is not copied.
+fn names_any(config: &Config) -> bool {
+    fn tables(section: Option<&Value>) -> impl Iterator<Item = (&Value, &Value)> {
+        section
+            .and_then(Value::as_mapping)
+            .into_iter()
+            .flat_map(Mapping::iter)
+    }
+    let bind = config.keys.as_ref().and_then(|keys| keys.get("bind"));
+    tables(bind)
+        .chain(tables(config.modes.as_ref()))
+        .any(|(name, _)| name.as_str().and_then(old).is_some())
+        || tables(config.modes.as_ref()).any(|(_, properties)| {
+            properties
+                .get("inherits")
+                .and_then(Value::as_str)
+                .and_then(old)
+                .is_some()
+                || properties
+                    .get("use-bindings")
+                    .and_then(Value::as_sequence)
+                    .into_iter()
+                    .flatten()
+                    .any(|import| import.as_str().and_then(old).is_some())
+        })
+}
+
+/// Adds the new name to each error that names an old one in quotes and is
+/// not already a message of [`left_out`]: a `buffer-types` role, a
+/// `mode-enter` argument or a condition that names a renamed table is an
+/// unknown mode, and the person should learn why.
+pub(super) fn annotate(errors: &mut [String]) {
+    for error in errors {
+        if error.contains(" was renamed to ") {
+            continue;
+        }
+        let renamed = RENAMED
+            .iter()
+            .filter(|(old, _)| error.contains(&format!("\"{old}\"")))
+            .map(|(old, new)| format!("; {old} was renamed to {new} in 0.6"))
+            .collect::<String>();
+        error.push_str(&renamed);
+    }
 }
 
 /// Removes the tables of `section` named after a renamed table.

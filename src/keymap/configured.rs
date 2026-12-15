@@ -253,6 +253,7 @@ fn compile_selected(
         None => compile_layers(config, base, built_in, flow).compiled,
     };
     errors.append(&mut compiled.errors);
+    super::renamed::annotate(&mut errors);
     compiled.errors = errors;
     compiled
 }

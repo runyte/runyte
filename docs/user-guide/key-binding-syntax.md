@@ -382,7 +382,7 @@ key in `normal` does not work in a directory listing, or in a commit message.
 | `common` | Every buffer, also while typing |
 
 No buffer uses `common`, `modal`, `typing` or `git-lists` directly. They are
-**shared tables**: they exist so that other modes can inherit their keys.
+shared tables: they exist so that other modes can inherit their keys.
 
 The pages of a Git merge review inherit `common` and not `modal`. Overlay lists,
 such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in

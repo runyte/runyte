@@ -54,9 +54,16 @@ The presets' shared tables have names without `-keys`:
 | `git-browser-visual` (Vim preset) | `git-lists-visual` |
 
 Change the name wherever you wrote it: as a table under `keys.bind` or
-`modes`, in `inherits` and `use-bindings`, and in `mode-enter`. Runyte leaves
-out a table under an old name, and an `inherits` or `use-bindings` that names
-one, and tells you the new name.
+`modes`, in `inherits` and `use-bindings`, in `buffer-types`, in `mode-enter`
+and in an `if: {mode: ...}` condition. Runyte leaves out a table under an old
+name, and an `inherits` or `use-bindings` that names one, and tells you the
+new name. In the other places the old name is a mistake like any unknown
+mode, and the message adds the new name.
+
+`modal`, `typing`, `git-lists` and `git-lists-visual` are now the names of
+built-in tables. If you declared a mode of your own with one of these names,
+rename it first. Otherwise your declaration changes the built-in table, and
+its keys work in every mode that inherits it. Runyte doesn't report this.
 
 ```yaml
 # 0.5
