@@ -438,10 +438,7 @@ fn remove_unnamed_tables(config: &mut crate::config::Config) -> Vec<String> {
                 "{}: mode names must be strings",
                 format.table(&name.to_string())
             )),
-            _ => Some(format!(
-                "{}: mode names must be strings",
-                format.bindings_left_out()
-            )),
+            _ => Some(format!("{}: mode names must be strings", format.bindings())),
         };
         let valid = error.is_none();
         errors.extend(error);
@@ -707,7 +704,12 @@ impl Candidate {
                 person.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
                 && tables.remove(mode.as_str()).is_some()
             {
-                left_out(super::table_section::Format::current().table(mode));
+                // In `tables` the keys are part of the table that was just
+                // named as rejected, so they need no line of their own.
+                let format = super::table_section::Format::current();
+                if format == super::table_section::Format::Sections {
+                    left_out(format.table(mode));
+                }
             }
         }
         for section in [&mut person.modes, &mut person.buffer_types] {

@@ -10,17 +10,48 @@
 //! ([`Format`]).
 //!
 //! Reading `modes` and `keys.bind` beside `tables` is temporary scaffolding
-//! of stage 2 of the key tables plan (#329) and never leaves `dev`. Sub-step
-//! 2g removes [`Format::Sections`], the per-thread format and the
-//! mixed-format rule, and reports `modes` and `keys.bind` as removed members;
-//! the split itself stays as the reader of `tables`.
+//! of stage 2 of the key tables plan (#329) and never leaves `dev`. The split
+//! itself stays as the reader of `tables`; `modes` and `keys.bind` become
+//! removed members, reported once. Sub-step 2g deletes:
+//!
+//! - here: [`Format::Sections`] and every branch for it, which leaves the
+//!   path helpers as plain functions; the thread-local `CURRENT`, `Restore`,
+//!   [`Format::scope`], [`Format::current`], [`Format::of`] and
+//!   [`Format::of_document`]; `leave_out_mixed`, which becomes the report of
+//!   the removed members; and the test rewriter, `table_section/rewrite.rs`,
+//!   with the tests that compare both formats;
+//! - in `keymap/configured.rs`: the `Format::scope` calls in
+//!   `compile_configuration_bindings`, `compile_configuration_checked` and
+//!   `compile_preset` (`compile_preset_alone` folds back in), and the
+//!   old-format half of the dependents' report in `without_named`;
+//! - in `keymap/presets.rs`: the acceptance of `modes` and `keys.bind` in
+//!   `RawPreset` and its `TryFrom` (with the mixed-format refusal),
+//!   `Preset.format`, `format`, `vim_format`, and the test hook
+//!   `with_vim_preset` with `VIM_REPLACED`;
+//! - in `config/fragments.rs` and `config/key_sources.rs`:
+//!   `PresetFile.format`, and the `modes` and `keys.bind` parts of
+//!   `KeySources::merge_sections`;
+//! - in `keymap/export.rs` and `command/discovery.rs`: the old-format
+//!   wrappers `export::yaml` and `binding_yaml` and the old-format arms of
+//!   `yaml_in` and `binding_yaml_as`;
+//! - in `app/action_discovery.rs`: the choice of format for `:describe-key`
+//!   and `:describe-mode`, `origin_format` included;
+//! - `Config.modes` as a member that is read, the `modes` and `keys.bind`
+//!   tests in `keymap/configured.rs` (`may_run_flow`), `app.rs` (the compile
+//!   condition and `KeymapConfiguration`) and `settings.rs`
+//!   (`write_config`).
+//!
+//! The wording of the messages that still say *mode* changes in 2g, not
+//! before: `names missing mode` becomes `names missing table`,
+//! `invalid mode name` becomes `invalid table name`, and a rejected mode
+//! property set becomes `table properties rejected`.
 use crate::config::Config;
 use serde_yaml::{Mapping, Value};
 use std::borrow::Cow;
 use std::cell::Cell;
 
 /// At most this many tables in one document, as there can be modes.
-pub(crate) const MAX_TABLES: usize = super::mode_graph::MAX_MODES;
+const MAX_TABLES: usize = super::mode_graph::MAX_MODES;
 
 /// How a document writes its tables, and so how its messages name them.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -190,7 +221,16 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
     let mut bind = Mapping::new();
     for (name, table) in tables {
         let Some(text) = name.as_str() else {
-            errors.push("tables: table names must be strings".into());
+            let name = match name {
+                Value::Null => "null".to_owned(),
+                Value::Bool(name) => name.to_string(),
+                Value::Number(name) => name.to_string(),
+                _ => {
+                    errors.push("tables: table names must be strings".into());
+                    continue;
+                }
+            };
+            errors.push(format!("tables.{name}: table names must be strings"));
             continue;
         };
         if let Err(reason) = super::mode_graph::valid_name(text) {
@@ -250,10 +290,17 @@ fn absorb(tables: &Value, modes: &mut Option<Value>, keys: &mut Option<Value>) -
     let (split_modes, bind) = split(tables, &mut errors);
     *modes = split_modes;
     if let Some(bind) = bind {
-        // An empty `keys:` has nothing to lose. Any other value that is no
-        // mapping is rejected whole, with the keys it would hold.
-        if keys.as_ref().is_none_or(Value::is_null) {
-            *keys = Some(Mapping::new().into());
+        // The keys of the tables are a section of their own and stay when
+        // `keys` cannot be used. An empty `keys:` has nothing to lose; any
+        // other value that is no mapping is reported, as the compiler would
+        // report it, and replaced.
+        match keys {
+            Some(Value::Mapping(_)) => {}
+            Some(Value::Null) | None => *keys = Some(Mapping::new().into()),
+            Some(_) => {
+                errors.push("keys section rejected: expected a mapping".into());
+                *keys = Some(Mapping::new().into());
+            }
         }
         if let Some(Value::Mapping(keys)) = keys {
             keys.insert("bind".into(), bind);

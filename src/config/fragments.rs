@@ -58,6 +58,10 @@ impl PresetFile {
         preset_path(&self.name)
     }
 
+    /// Reads the preset `name` from `file`, or from `source` where a file is
+    /// about to be written. Its `tables` are split into `modes` and
+    /// `keys.bind` here, once, and what was wrong with them is kept for the
+    /// key errors.
     fn read(name: &str, file: &Path, source: Option<&String>) -> Result<Self> {
         let source = match source {
             Some(source) => source.clone(),
@@ -68,7 +72,7 @@ impl PresetFile {
             document = Value::Mapping(Mapping::new());
         }
         if !document.is_mapping() {
-            bail!("a preset is a mapping with keys, modes and buffer-types");
+            bail!("a preset is a mapping with keys, tables and buffer-types");
         }
         let (document, format, table_errors) =
             crate::keymap::table_section::normalised_document(document);

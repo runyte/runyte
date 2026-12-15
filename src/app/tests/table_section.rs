@@ -277,17 +277,29 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
 }
 
 #[test]
-fn describe_key_in_a_tables_configuration_names_its_file_after_a_reload() {
+fn describe_key_names_the_line_of_a_tables_entry_again_after_a_reload() {
     let directory = Directory::new(
         "editor: {scratch_markdown: false}\ntables: {normal: {bind: {F6: move-right}}}\n",
         &[],
     );
     let mut app = directory.app();
+    let source = |line: usize| {
+        format!(
+            "{}:{line} (tables.normal.bind.F6)",
+            directory.path("config.yaml").display()
+        )
+        .replace('\\', "/")
+    };
     let page = described(&mut app, "F6");
-    let source = format!(
-        "{}:2 (tables.normal.bind.F6)",
-        directory.path("config.yaml").display()
+    assert!(page.contains(&source(2)), "{page}");
+    fs::write(
+        directory.path("config.yaml"),
+        "editor: {scratch_markdown: false}\ntables:\n  normal:\n    bind:\n      F6: move-left\n",
     )
-    .replace('\\', "/");
-    assert!(page.contains(&source), "{page}");
+    .unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert!(app.key_configuration_errors().is_empty());
+    let page = described(&mut app, "F6");
+    assert!(page.contains(&source(5)), "{page}");
+    assert!(page.contains("Binding: move-left"), "{page}");
 }

@@ -24,9 +24,55 @@ fn errors(source: &str) -> Vec<String> {
     plain.errors
 }
 
+/// `error`, from a document in `tables`, as the same document in the old
+/// format words it.
+fn old_spelling(error: &str) -> String {
+    let mut error = error.to_owned();
+    for (new, old) in [
+        ("bindings in tables rejected; ", "keys.bind rejected; "),
+        ("bindings in tables rejected: ", "bind rejected: "),
+        ("no table has ", "bind has no "),
+        (
+            ": table names must be strings",
+            ": bind mode names must be strings",
+        ),
+    ] {
+        error = error.replace(new, old);
+    }
+    // `tables.NAME.bind…` names keys and `tables.NAME…` mode properties.
+    static PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"tables\.([A-Za-z0-9_-]+)(\.bind)?([.: ]|$)").unwrap()
+    });
+    PATH.replace_all(&error, |found: &regex::Captures| {
+        let section = if found.get(2).is_some() {
+            "bind"
+        } else {
+            "modes"
+        };
+        format!("{section}.{}{}", &found[1], &found[3])
+    })
+    .into_owned()
+}
+
+/// The errors of a document in the old format, without the lines that the
+/// same document in `tables` has no need for: a rejected mode's keys are
+/// part of the table already named as rejected.
+fn without_dependent_keys(errors: &[String]) -> Vec<String> {
+    errors
+        .iter()
+        .filter(|error| {
+            !(error.starts_with("bind.")
+                && error.contains(" rejected: mode \"")
+                && error.ends_with("\" was left out"))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Asserts that `source`, in the old format, and its rewrite into `tables`
-/// compile to the same keymap with both fast-pane settings, and returns the
-/// errors of each. The messages differ in how they name the tables.
+/// compile to the same keymap with both fast-pane settings, and to the same
+/// errors once [`old_spelling`] names the tables as the old format does.
+/// Returns the errors of each.
 #[track_caller]
 fn same_keymap(source: &str) -> (Vec<String>, Vec<String>) {
     same_keymap_in(source, &[false, true])
@@ -41,10 +87,12 @@ fn same_keymap_in(source: &str, fast: &[bool]) -> (Vec<String>, Vec<String>) {
         let old = compiled(source, fast);
         let new = compiled(&rewritten, fast);
         assert_eq!(
-            old.errors.len(),
-            new.errors.len(),
-            "{source}\n{rewritten}\n{:#?}\n{:#?}",
-            old.errors,
+            without_dependent_keys(&old.errors),
+            new.errors
+                .iter()
+                .map(|error| old_spelling(error))
+                .collect::<Vec<_>>(),
+            "{source}\n{rewritten}\n{:#?}",
             new.errors
         );
         if old.keymap.mode_graph().is_some() {
@@ -145,90 +193,98 @@ fn the_acceptance_fixtures_in_tables_give_the_same_keymap() {
     }
 }
 
-/// The configurations of the guide and the readable keymap, each with its
-/// rewrite. Blocks that are no configuration, or that need no rewrite, are
-/// left out; blocks with mistakes are kept, and both formats must find as
-/// many.
-fn guide_configurations() -> Vec<(&'static str, String)> {
-    let chapters = [
-        (
-            "custom-key-bindings.md",
-            include_str!("../../../docs/user-guide/custom-key-bindings.md"),
-        ),
-        (
-            "key-binding-basics.md",
-            include_str!("../../../docs/user-guide/key-binding-basics.md"),
-        ),
-        (
-            "key-binding-syntax.md",
-            include_str!("../../../docs/user-guide/key-binding-syntax.md"),
-        ),
-        (
-            "key-binding-advanced.md",
-            include_str!("../../../docs/user-guide/key-binding-advanced.md"),
-        ),
-        (
-            "key-binding-reference.md",
-            include_str!("../../../docs/user-guide/key-binding-reference.md"),
-        ),
-        (
-            "configuration.md",
-            include_str!("../../../docs/user-guide/configuration.md"),
-        ),
-        (
-            "terminals.md",
-            include_str!("../../../docs/user-guide/terminals.md"),
-        ),
-        (
-            "vim-preset.md",
-            include_str!("../../../docs/user-guide/vim-preset.md"),
-        ),
-    ];
-    let mut found = vec![(
-        "docs/keymaps/runyte.yaml",
-        include_str!("../../../docs/keymaps/runyte.yaml").to_owned(),
-    )];
-    for (chapter, text) in chapters {
-        let mut block = None::<String>;
-        for line in text.lines() {
-            match &mut block {
-                None if line.trim_start().starts_with("```yaml") => block = Some(String::new()),
-                Some(source) if line.trim_start().starts_with("```") => {
-                    found.push((chapter, std::mem::take(source)));
-                    block = None;
-                }
-                Some(source) => {
-                    source.push_str(line);
-                    source.push('\n');
-                }
-                None => {}
+/// The YAML blocks of `text`, a chapter of the guide.
+fn yaml_blocks(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut block = None::<String>;
+    for line in text.lines() {
+        match &mut block {
+            None if line.trim_start().starts_with("```yaml") => block = Some(String::new()),
+            Some(source) if line.trim_start().starts_with("```") => {
+                found.push(std::mem::take(source));
+                block = None;
             }
+            Some(source) => {
+                source.push_str(line);
+                source.push('\n');
+            }
+            None => {}
         }
     }
-    found.retain(|(_, source)| {
-        let Ok(document) = serde_yaml::from_str::<Value>(source) else {
-            return false;
-        };
-        serde_yaml::from_str::<Config>(source).is_ok()
-            && (document.get("modes").is_some()
-                || document
-                    .get("keys")
-                    .and_then(|keys| keys.get("bind"))
-                    .is_some())
-            && rewrite::document(&document).is_ok()
-    });
     found
 }
 
-#[test]
-fn every_configuration_of_the_guide_in_tables_gives_the_same_keymap() {
-    let configurations = guide_configurations();
-    assert!(configurations.len() >= 40, "{}", configurations.len());
-    // One fast-pane setting is enough here: the presets are proved with both.
-    for (chapter, source) in configurations {
-        let (old, new) = same_keymap_in(&source, &[false]);
+/// Whether `source` is a configuration that the rewrite changes. Blocks that
+/// are no configuration, or need no rewrite, are left out; blocks with
+/// mistakes are kept, and both formats must find the same ones.
+fn rewritable(source: &str) -> bool {
+    let Ok(document) = serde_yaml::from_str::<Value>(source) else {
+        return false;
+    };
+    serde_yaml::from_str::<Config>(source).is_ok()
+        && (document.get("modes").is_some()
+            || document
+                .get("keys")
+                .and_then(|keys| keys.get("bind"))
+                .is_some())
+        && rewrite::document(&document).is_ok()
+}
+
+/// Every configuration in `text`, of those numbered `part` modulo `parts`,
+/// gives the same keymap and errors in both formats, with one fast-pane
+/// setting: the presets are proved with both. Returns how many there were.
+#[track_caller]
+fn check_chapter(chapter: &str, text: &str, part: usize, parts: usize) -> usize {
+    let configurations = yaml_blocks(text)
+        .into_iter()
+        .filter(|source| rewritable(source))
+        .enumerate()
+        .filter(|(index, _)| index % parts == part)
+        .map(|(_, source)| source)
+        .collect::<Vec<_>>();
+    for source in &configurations {
+        let (old, new) = same_keymap_in(source, &[false]);
         assert_eq!(old.len(), new.len(), "{chapter}: {source}");
     }
+    configurations.len()
+}
+
+/// One test per chapter, or per part of a long one, so that the test
+/// threads share them.
+macro_rules! chapter_tests {
+    ($($test:ident: $chapter:literal, part $part:literal of $parts:literal, at least $least:literal;)*) => {$(
+        #[test]
+        fn $test() {
+            let found = check_chapter(
+                $chapter,
+                include_str!(concat!("../../../docs/user-guide/", $chapter)),
+                $part,
+                $parts,
+            );
+            assert!(found >= $least, "{}: {found}", $chapter);
+        }
+    )*};
+}
+
+chapter_tests! {
+    the_custom_key_bindings_chapter_reads_alike_in_tables: "custom-key-bindings.md", part 0 of 1, at least 1;
+    the_key_binding_basics_read_alike_in_tables_1: "key-binding-basics.md", part 0 of 2, at least 7;
+    the_key_binding_basics_read_alike_in_tables_2: "key-binding-basics.md", part 1 of 2, at least 7;
+    the_key_binding_syntax_reads_alike_in_tables: "key-binding-syntax.md", part 0 of 1, at least 6;
+    the_advanced_key_bindings_read_alike_in_tables_1: "key-binding-advanced.md", part 0 of 4, at least 5;
+    the_advanced_key_bindings_read_alike_in_tables_2: "key-binding-advanced.md", part 1 of 4, at least 5;
+    the_advanced_key_bindings_read_alike_in_tables_3: "key-binding-advanced.md", part 2 of 4, at least 5;
+    the_advanced_key_bindings_read_alike_in_tables_4: "key-binding-advanced.md", part 3 of 4, at least 5;
+    the_key_binding_reference_reads_alike_in_tables: "key-binding-reference.md", part 0 of 1, at least 3;
+    the_terminals_chapter_reads_alike_in_tables: "terminals.md", part 0 of 1, at least 1;
+}
+
+#[test]
+fn the_readable_runyte_keymap_reads_alike_in_tables() {
+    let source = include_str!("../../../docs/keymaps/runyte.yaml");
+    assert!(rewritable(source));
+    let (old, new) = same_keymap_in(source, &[false]);
+    assert!(old.is_empty() && new.is_empty(), "{old:?} {new:?}");
 }
 
 /// A mistake in `tables` is named by its path there; the same mistake in the
@@ -321,7 +377,7 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
             "tables: {'bad name': {}, 5: {}, ok: 7}",
             &[
                 "tables.bad name: invalid mode name \"bad name\": expected 1 through 64 ASCII letters, digits, '-' or '_'",
-                "tables: table names must be strings",
+                "tables.5: table names must be strings",
                 "tables.ok: expected a mapping of mode properties and bind",
             ],
         ),
@@ -458,5 +514,70 @@ fn a_bare_keys_section_becomes_a_whole_document() {
     assert_eq!(
         rewrite::document(&serde_yaml::from_str("keys: {bind: [1]}").unwrap()),
         Err(rewrite::Refusal::NotMapping("keys.bind".into()))
+    );
+}
+
+#[test]
+fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
+    for keys in ["5", "[]", "text"] {
+        let source = format!("keys: {keys}\ntables: {{normal: {{bind: {{F9: save}}}}}}\n");
+        assert_eq!(
+            errors(&source),
+            ["keys section rejected: expected a mapping"],
+            "{source}"
+        );
+        let keymap = compiled(&source, false).keymap;
+        let graph = keymap.mode_graph().unwrap();
+        let normal = graph.id("normal").unwrap();
+        assert!(
+            matches!(
+                keymap.lookup_named(normal, &crate::keymap::KeySequence::parse("F9").unwrap()),
+                crate::keymap::Lookup::Exact(binding) if binding.target.name() == "save"
+            ),
+            "{source}"
+        );
+    }
+    // An empty `keys:` is nothing to report.
+    assert!(errors("keys:\ntables: {normal: {bind: {F9: save}}}\n").is_empty());
+}
+
+#[test]
+fn a_table_name_that_is_no_string_is_named_in_the_old_format_too() {
+    let errors = errors("keys: {bind: {~: {F9: save}}}");
+    assert!(
+        errors.contains(&"bind: mode names must be strings".to_owned()),
+        "{errors:?}"
+    );
+    let errors = super::super::configured::compile_configuration(
+        &config("keys: {bind: {5: {F9: save}}}"),
+        &keymap_for(false),
+    )
+    .errors;
+    assert!(
+        errors.contains(&"bind.5: mode names must be strings".to_owned()),
+        "{errors:?}"
+    );
+}
+
+/// A mode left out for its mistake takes its keys and the buffer types that
+/// use it. In `tables` its keys are part of the table already named.
+#[test]
+fn a_rejected_table_is_named_once_with_its_keys() {
+    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, other: {inherits: settings, display-name: OTHER}}\n\
+        buffer-types: {help: mine, settings: other}\n\
+        keys: {bind: {mine: {F7: move-right}, other: {F8: undo}}}\n";
+    let (old, new) = same_keymap(source);
+    assert!(old[0].starts_with("modes.mine rejected: "), "{old:?}");
+    assert_eq!(
+        old[1..],
+        [
+            "buffer-types.help rejected: mode \"mine\" was left out",
+            "bind.mine rejected: mode \"mine\" was left out",
+        ]
+    );
+    assert!(new[0].starts_with("tables.mine rejected: "), "{new:?}");
+    assert_eq!(
+        new[1..],
+        ["buffer-types.help rejected: mode \"mine\" was left out"]
     );
 }
