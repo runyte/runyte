@@ -118,6 +118,22 @@ fn buffer_discard(app: &mut App, _: &std::path::Path) {
     app.buffer_discard_confirmation = Some(app.active().buffer);
 }
 
+fn git_discard(app: &mut App, root: &std::path::Path) {
+    app.git_discard_confirmation = Some(GitDiscardConfirmation {
+        paths: vec![root.join("tracked.txt")],
+        skipped_untracked: 0,
+    });
+}
+
+fn pull_rebase(app: &mut App, _: &std::path::Path) {
+    app.git_pull_rebase = Some(PullRebaseConfirmation {
+        branch: "topic".into(),
+        upstream: "origin/topic".into(),
+        ahead: 1,
+        behind: 1,
+    });
+}
+
 pub(super) fn stash(app: &mut App, _: &std::path::Path) {
     app.git_stash_confirmation = Some(GitStashConfirmation {
         repository: Repository::new("/example"),
@@ -263,7 +279,7 @@ impl crate::fs_plan::TrashBackend for Trash {
     }
 }
 
-fn filesystem(app: &mut App, root: &std::path::Path) {
+pub(super) fn filesystem(app: &mut App, root: &std::path::Path) {
     let files = root.join("files");
     fs::create_dir_all(&files).unwrap();
     fs::write(files.join("file.txt"), "kept").unwrap();
@@ -731,6 +747,17 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
             "plugin-confirmation+resize",
             vec![resize, plugin_confirmation],
         ),
+        ("discard", vec![git_discard]),
+        ("pull-rebase", vec![pull_rebase]),
+        (
+            "buffer-list+filter+buffer-discard",
+            vec![buffer_list, |app, _| stroke(app, "a"), buffer_discard],
+        ),
+        (
+            "buffer-list+filter+stash",
+            vec![buffer_list, |app, _| stroke(app, "a"), stash],
+        ),
+        ("list-close+filter+stash", vec![list_close_filtered, stash]),
     ]
 }
 
