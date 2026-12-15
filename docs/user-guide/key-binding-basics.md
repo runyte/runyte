@@ -61,9 +61,9 @@ own](key-binding-advanced.md#presets-of-your-own).
 3. Run `:config-reload`.
 4. Press `Ctrl-p`. The Finder opens.
 
-On the left is the key, on the right is what it does. `open-file-picker` is an
-**action** - one thing Runyte can do, with a name. `normal` is the mode the key
-works in.
+`normal` is the **mode** the key binding applies to, here Normal mode. `Ctrl-p` is
+the **key**, and it is bound to `open-file-picker`, which is an **action** - one
+thing Runyte can do, with a name.
 
 #### Finding the name of an action
 
@@ -134,6 +134,29 @@ reference [lists them](actions-reference.md#colon-commands).
 The usual `y` also drops the selection and goes back to Normal mode. `yank` on its own
 does neither, so `F7` keeps the selection.
 
+#### Remove or move one key
+
+To remove a key, give it `null`. `J` joins lines, and now it does nothing:
+
+```yaml
+keys:
+  bind:
+    normal:
+      J: null
+```
+
+To move it, also bind its action to the new key:
+
+```yaml
+keys:
+  bind:
+    normal:
+      J: null
+      Alt-j: join-lines
+```
+
+To move a whole menu at once, see [Rebind](#rebind).
+
 #### Where a key works
 
 Under `bind`, the first name says where the key works. So far that was `normal`.
@@ -144,12 +167,12 @@ These are the ones you need most often:
 | Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
 | Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
 | While typing text | `insert` | `insert` |
-| While typing, in text and in terminals | `insert-keys` | `insert-keys` |
-| While typing in a terminal | `terminal-insert` | `terminal-insert` |
 | Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
-| All the Git lists: status, branches, log and so on | `git-browser-keys` | `git-browser-keys` |
 | One kind of buffer, such as a directory listing | `directory` | `directory` |
-| The buffer list and other lists | `list` | `list` |
+
+The reference has [the complete
+table](key-binding-reference.md#where-a-key-works-in-full), with the names for
+terminals, the Git lists and the buffer list.
 
 This opens the Navigator with `F9` from anywhere, terminals included:
 
@@ -162,16 +185,24 @@ keys:
       F9: open-navigator
 ```
 
+`insert` is for typing text, and `terminal-insert` is for typing in a terminal, where
+a key that isn't bound goes to the program. `insert-keys` holds the keys they share,
+so `F9` there works in both. A name that ends in `-keys` is such a shared table: no
+buffer uses it directly, and other modes inherit its keys.
+
 A key in `normal` works in Select mode too, unless `select` has the same key. With the
 Vim preset this is different: a key in `vim-normal` doesn't work in Visual, so bind it in
-`visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and the reference [lists every
-name](key-binding-reference.md#built-in-buffer-types-and-modes) you can use here.
+`visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and
+[Which keys they inherit](key-binding-syntax.md#which-keys-they-inherit) shows every
+mode with the mode it inherits from.
 
 #### Keys for all the Git lists
 
-Git has nine lists, and each has keys of its own. `git-browser-keys` is one place for
-a key that should work in all of them. This adds `Alt-j` and `Alt-k` for moving, and
-gives `Alt-j` another use in the log:
+The Git status, the branch list, the log and six more are **Git lists**. Each one is a
+buffer in a pane, with a Normal and a Select mode of its own, and the keys of
+`modal-keys` work there too. `git-browser-keys` is one place for a key that should
+work in all of them. This adds `Alt-j` and `Alt-k` for moving, and gives `Alt-j`
+another use in the log:
 
 ```yaml
 keys:
@@ -183,12 +214,17 @@ keys:
       Alt-j: git-log-next-page # only in the log
 ```
 
-The lists are the status, branches, worktrees, log, network, blame, stashes, the
+The Git lists are the status, branches, worktrees, log, network, blame, stashes, the
 comparison of two revisions, and the list of files with conflicts. Diffs, commits,
 files with conflicts, commit messages and the merge review don't get these keys.
 
-A key that a list has itself wins. `Enter` checks out a branch in the branch list and
-opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
+The Git lists don't use the keys of `list`. That table is for the **overlay lists**,
+such as the buffer list, which open in an overlay above the pane. An overlay list has
+no modes, and the letters you type there filter it. A Git list is a buffer like a
+file, so it takes its keys from modes, and `git-browser-keys` is one of them.
+
+A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
+and opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
 they are. Yours works only where there is no other `Enter`, as in the stash list. To
 change it in the log, bind it in `git-log`.
 
@@ -267,28 +303,11 @@ line that came from.
 
 ### Rebind
 
-To remove or move one key, `bind` is enough. `rebind` moves a whole menu at once.
-
-#### Remove or move one key
-
-To remove a key, give it `null`. `J` joins lines, and now it does nothing:
-
-```yaml
-keys:
-  bind:
-    normal:
-      J: null
-```
-
-To move it, also bind its action to the new key:
-
-```yaml
-keys:
-  bind:
-    normal:
-      J: null
-      Alt-j: join-lines
-```
+`rebind` moves the keys of the preset to other keys. It works on the keys that start
+with `Space` or `Ctrl-w`: a whole menu, such as the Git menu under `Space g`, or one
+key in it. It also moves five short keys that repeat a key from those menus, listed
+below. Move every other key, such as those under `g`, `m` or `z`, with `bind`, as in
+[Remove or move one key](#remove-or-move-one-key).
 
 <a id="moving-default-bindings"></a>
 #### Move a whole menu
@@ -311,7 +330,7 @@ Runyte move too.
 | --- | --- | --- |
 | Left side | The key in the preset | The key you want |
 | Right side | The key you want | What it should do |
-| Works on | Mostly keys that start with `Space` or `Ctrl-w` | Every key |
+| Works on | Keys that start with `Space` or `Ctrl-w`, and five short keys | Every key |
 | Good for | Moving a menu, or one key inside it | Everything else |
 
 You can move one key of a menu somewhere else:
@@ -325,14 +344,25 @@ keys:
 
 The order of the lines doesn't matter. Runyte looks up each of its own keys once and
 uses the longest line that matches, so `Space g l` goes to `Space L` and the rest of
-the menu to `Space G`. A key that has moved doesn't move again. Your `bind` keys are
-added afterwards, so write them with the new keys.
+the menu to `Space G`. A key that has moved doesn't move again, so you can swap two
+menus, or move three in a circle. Here the Git menu goes to `Space h`, the help menu
+to `Space m`, and the macro menu to `Space g`:
+
+```yaml
+keys:
+  rebind:
+    Space g: Space h
+    Space h: Space m
+    Space m: Space g
+```
+
+Your `bind` keys are added afterwards, so write them with the new keys.
 
 `Leader` on the right side means your leader key, which is `Space` unless you change
 it. On the left side, always write the key as it is in the preset. The Git menu is
 `Space g` there, even if your leader is `Ctrl-x`.
 
-`rebind` also moves five short keys that repeat a key from a menu:
+These are the five short keys that `rebind` moves too:
 
 | Key | The same as |
 | --- | --- |
@@ -341,9 +371,7 @@ it. On the left side, always write the key as it is in the preset. The Git menu 
 | `Alt-u`, `Alt-U` | `Space s u`, `Space s U`, undo and redo a selection |
 | `Ctrl-x` while typing | `Space l c`, complete |
 
-It doesn't work for any other key, such as those under `g`, `m` or `z`. Move those with
-`bind`. To move `Space` or `Ctrl-w` itself, [set `leader` or
-`window`](#leaders).
+To move `Space` or `Ctrl-w` itself, [set `leader` or `window`](#leaders).
 
 <a id="changing-the-leader-and-window-keys"></a>
 ### Leaders
@@ -370,18 +398,18 @@ something that is built into the editor:
 
 | Prefix | What it does besides opening its menu |
 | --- | --- |
-| The leader, `Space` | Closes lists, menus and simple confirmations |
+| The leader, `Space` | Closes overlay lists, menus and simple confirmations |
 | The window key, `Ctrl-w` | Is taken from the programs in your terminals |
 | `Z` | Stays active after a key, so `Z j j j` scrolls three times |
 
 #### The leader
 
-The leader closes the Finder and other lists while their filter is empty, action
-menus, and confirmations where you don't have to type a name. It does so even if no
+The leader closes the Finder and other overlay lists while their filter is empty,
+action menus, and confirmations where you don't have to type a name. It does so even if no
 key of yours starts with it.
 
-- Binding your keys to another prefix doesn't change what closes a list. Only `leader`
-  does.
+- Binding your keys to another prefix doesn't change what closes an overlay list. Only
+  `leader` does.
 - You can't bind the leader key itself in Normal or Select mode. If you want
   `Space` to run an action, set `leader` to another key first.
 - It is one key. `leader: g l` is an error.
@@ -509,7 +537,7 @@ with spaces and without brackets.
 #### Macro details
 
 A macro starts in the mode and pane you are in. It works in every mode, and in a
-terminal its keys go to the program. Lists and merge reviews can't run macros.
+terminal its keys go to the program. Overlay lists and merge reviews can't run macros.
 
 A count before the key repeats the macro. `Esc` or `Ctrl-c` stops a long one.
 

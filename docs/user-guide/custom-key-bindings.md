@@ -73,7 +73,7 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
   - <a id="how-null-and-inheritance-combine"></a>[How null and inheritance combine](key-binding-advanced.md#how-null-and-inheritance-combine)
   - <a id="merging-and-reloading"></a>[Rules for modes](key-binding-advanced.md#rules-for-modes)
   - <a id="the-presets-modes"></a>[Runyte modes](key-binding-syntax.md#runyte-modes)
-  - <a id="lists"></a>[Lists and merge reviews](key-binding-reference.md#lists-and-merge-reviews)
+  - <a id="lists"></a>[Overlay lists and merge reviews](key-binding-reference.md#overlay-lists-and-merge-reviews)
 - <a id="sharing-binding-tables"></a>[Sharing binding tables](key-binding-advanced.md#sharing-binding-tables)
 - <a id="replacing-a-menu-in-one-mode"></a>[Replacing a menu in one mode](key-binding-basics.md#replacing-a-menu-in-one-mode)
 - <a id="mode-properties"></a>[Mode properties](key-binding-reference.md#mode-properties)
