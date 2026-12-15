@@ -59,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn prefix_and_hint_defaults_preserve_raw_modifier_masks() {
+    fn prefix_and_hint_defaults_preserve_modifier_masks() {
         let bindings = Bindings::default();
         for bits in 0..64 {
             for code in [
@@ -72,9 +72,10 @@ mod tests {
             ] {
                 let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
                 for owner in [Owner::GrammarPrefix, Owner::KeyHints] {
+                    // D25: Shift is ignored on a character key here too.
                     assert_eq!(
                         bindings.lookup(owner, key),
-                        legacy_action(owner, key),
+                        legacy_action(owner, key.canonical_for_binding()),
                         "{owner:?} {key:?}"
                     );
                 }

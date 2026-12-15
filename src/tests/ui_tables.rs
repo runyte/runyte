@@ -69,6 +69,22 @@ fn approved(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Opti
 /// keys and their matching policy (the second table of section A of
 /// `inventory-0a1-control-defaults.md`).
 fn shared_parent(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
+    // D25: Shift is ignored on a character key as on every other key. 0.5
+    // matched these built-in keys against the stroke as pressed, so Shift
+    // with them did nothing.
+    let pressed = |code, modifiers: Modifiers, action| {
+        (key.code == code && key.modifiers == modifiers | Modifiers::SHIFT).then_some(Some(action))
+    };
+    let shift = match owner {
+        Owner::PluginChoice => pressed(KeyCode::Char(' '), Modifiers::NONE, ToggleSelection),
+        Owner::MacroReplay => pressed(KeyCode::Char('c'), Modifiers::CONTROL, Cancel),
+        Owner::KeyHints => pressed(KeyCode::Char('n'), Modifiers::CONTROL, Next)
+            .or_else(|| pressed(KeyCode::Char('p'), Modifiers::CONTROL, Previous)),
+        _ => None,
+    };
+    if shift.is_some() {
+        return shift;
+    }
     let key = control_key(key);
     let control = key.modifiers.contains(Modifiers::CONTROL);
     let plain = key.modifiers.is_empty();
@@ -1187,8 +1203,8 @@ fn entries_keep_their_origin() {
         map.lookup_entry(Owner::KeyHints, key("Ctrl-p")),
         Some((Previous, Origin::BuiltIn))
     );
-    // In raw-default owners a built-in exact character entry rejects Shift;
-    // a person's does not.
+    // D25: Shift is ignored on a character key, in built-in entries as in a
+    // person's.
     let shift = |character| {
         KeyStroke::new(
             KeyCode::Char(character),
@@ -1198,16 +1214,20 @@ fn entries_keep_their_origin() {
     assert_eq!(map.lookup(Owner::KeyHints, shift('n')), Some(Next));
     assert_eq!(map.lookup(Owner::MacroReplay, shift('c')), Some(Cancel));
     let defaults = Bindings::default();
-    assert_eq!(defaults.lookup(Owner::KeyHints, shift('n')), None);
-    assert_eq!(defaults.lookup(Owner::MacroReplay, shift('c')), None);
-    let shifted_space = KeyStroke::new(KeyCode::Char(' '), Modifiers::SHIFT);
-    assert_eq!(defaults.lookup(Owner::PluginChoice, shifted_space), None);
+    assert_eq!(defaults.lookup(Owner::KeyHints, shift('n')), Some(Next));
+    assert_eq!(defaults.lookup(Owner::KeyHints, shift('p')), Some(Previous));
     assert_eq!(
-        defaults.lookup(Owner::PluginChoice, KeyStroke::char(' ')),
+        defaults.lookup(Owner::MacroReplay, shift('c')),
+        Some(Cancel)
+    );
+    let shifted_space = KeyStroke::new(KeyCode::Char(' '), Modifiers::SHIFT);
+    assert_eq!(
+        defaults.lookup(Owner::PluginChoice, shifted_space),
         Some(ToggleSelection)
     );
-    // D25: the provider and the other plugin owners inherit Any- keys, so
-    // Shift no longer matters there.
+    // Exact entries still refuse other modifiers.
+    assert_eq!(defaults.lookup(Owner::MacroReplay, key("Ctrl-Alt-c")), None);
+    // The provider and plugin owners inherit Any- keys.
     assert_eq!(
         defaults.lookup(Owner::ProviderReload, shift('n')),
         Some(Next)

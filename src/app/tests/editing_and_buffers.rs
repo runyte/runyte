@@ -3822,7 +3822,7 @@ fn configured_leader_is_an_inherited_menu_cancel_without_rewriting_other_owners(
 }
 
 #[test]
-fn macro_replay_cancel_preserves_raw_modifiers_and_ignores_other_input() {
+fn macro_replay_cancel_preserves_modifiers_and_ignores_other_input() {
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();
         for code in [KeyCode::Escape, KeyCode::Char('c'), KeyCode::Char(' ')] {
@@ -3834,7 +3834,8 @@ fn macro_replay_cancel_preserves_raw_modifiers_and_ignores_other_input() {
             app.handle_key(key).unwrap();
             assert_eq!(
                 app.macro_replay_pending(),
-                !(code == KeyCode::Escape || key == KeyStroke::ctrl('c')),
+                // D25: Shift is ignored on `Ctrl-c` as on any letter.
+                !(code == KeyCode::Escape || key.canonical_for_binding() == KeyStroke::ctrl('c')),
                 "{key:?}"
             );
         }

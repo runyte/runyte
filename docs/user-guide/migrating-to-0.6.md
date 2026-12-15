@@ -118,6 +118,9 @@ confirmations, share the same keys. These keys changed:
 - In the session list, `Tab` moves to the next session.
 - In the Finder, `Tab` still switches the mode, and `Ctrl-Tab` and the other
   modified forms of `Tab` move to the next row.
+- `Shift` no longer changes a letter key in any control: `Shift-Space` toggles
+  a plugin choice field, `Shift-Ctrl-c` stops a running macro, and
+  `Shift-Ctrl-n` and `Shift-Ctrl-p` scroll the key hints.
 - In the directory tree's delete question, `Enter` and `Esc` cancel whatever
   modifiers you hold. `y`, `Y`, `n` and `N` answer only on their own:
   `Meta-y` and `Hyper-y` no longer delete.

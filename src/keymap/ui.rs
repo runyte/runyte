@@ -51,9 +51,7 @@
 //!   another of the person's keys. A person's key never changes what any
 //!   other key does, so a list cannot widen an approval beyond the keys it
 //!   names. `explicitly_configured` says whether a person replaced an
-//!   action; the resolved entry carries its origin. In the
-//!   owners for which `Owner::raw_defaults` holds, a built-in exact entry on a
-//!   character key does not ignore Shift, as in 0.5.
+//!   action; the resolved entry carries its origin.
 //! - **The leader.** A table may declare a leader placeholder entry with a
 //!   condition (`table::LeaderCondition`); a child inherits it or stops it
 //!   with `null`. Until the leader becomes an ordinary key variable it keeps
@@ -307,20 +305,6 @@ impl Owner {
     fn resolves(self, action: Action) -> bool {
         self.actions().contains(&action)
             || (self == Self::PaneMove && Self::PaneResize.actions().contains(&action))
-    }
-    /// Owners whose built-in exact entries on character keys do not ignore
-    /// Shift, as in 0.5: `Shift-Ctrl-c` does not stop a macro, `Shift-Ctrl-n`
-    /// does not scroll key hints and `Shift-Space` does not toggle a plugin
-    /// choice. A person's entries and the leader ignore Shift there as
-    /// everywhere else. The provider and the other plugin owners had the rule
-    /// too; since their keys are inherited `Any-` entries it would change no
-    /// result there, and `provider-reload` shares `menu`'s `j` and `k` with
-    /// `list-close`, which never had it.
-    fn raw_defaults(self) -> bool {
-        matches!(
-            self,
-            Self::PluginChoice | Self::MacroReplay | Self::KeyHints
-        )
     }
     fn actions(self) -> &'static [Action] {
         use Action::*;
@@ -627,18 +611,6 @@ struct Resolved {
     leader: bool,
 }
 
-impl Resolved {
-    /// Whether this entry decides the stroke as it was pressed, not only its
-    /// control key.
-    fn accepts(self, owner: Owner, key: KeyStroke) -> bool {
-        !(owner.raw_defaults()
-            && self.origin == Origin::BuiltIn
-            && !self.leader
-            && !self.any
-            && key != key.canonical_for_binding())
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 struct OwnerBindings {
     /// Every control key the owner binds, resolved once.
@@ -728,11 +700,10 @@ impl Bindings {
             .map(|resolved| (resolved.action, resolved.origin))
     }
     fn resolve(&self, owner: Owner, key: KeyStroke, leader_active: bool) -> Option<Resolved> {
-        let resolved = *self
-            .owner_bindings(owner, leader_active)
+        self.owner_bindings(owner, leader_active)
             .keys
-            .get(&control_key(key))?;
-        resolved.accepts(owner, key).then_some(resolved)
+            .get(&control_key(key))
+            .copied()
     }
     /// Whether the entry that decides `key` also ignores modifiers it does
     /// not require, so that `key` with Shift added is the same entry.
