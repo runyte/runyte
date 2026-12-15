@@ -44,7 +44,7 @@ fn vim_preset_loads_with_custom_editing_role_exits() {
 #[test]
 fn headless_configuration_and_input_use_live_bindings_and_repeat() {
     let (_root, mut e) = editor(
-        "editor: {scratch_markdown: false}\nkeys:\n  bind:\n    normal: {F6: cut-selection}\n",
+        "editor: {scratch_markdown: false}\ntables:\n  normal: {bind: {F6: cut-selection}}\n",
         "abc",
     );
     press(&mut e, "F6");

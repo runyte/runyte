@@ -11,20 +11,20 @@ use std::fs;
 fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     let root = TestRuntimeRoot::new("discovery-sources").unwrap();
     let main = root.path().join("config.yaml");
-    fs::write(&main, "keys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n    directory: {F6: directory-open-parent}\n").unwrap();
+    fs::write(&main, "keys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory: {bind: {F6: directory-open-parent}}\n").unwrap();
     let (config, _) = Config::load(Some(&main)).unwrap();
     for (path, line) in [
-        (vec!["bind", "normal", "F6"], 5),
-        (vec!["bind", "normal", "F7"], 6),
-        (vec!["bind", "normal", "F9"], 8),
-        (vec!["bind", "directory", "F6"], 10),
+        (vec!["bind", "normal", "F6"], 6),
+        (vec!["bind", "normal", "F7"], 7),
+        (vec!["bind", "normal", "F9"], 9),
+        (vec!["bind", "directory", "F6"], 11),
     ] {
         let path = path.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let location = config.key_sources.location(&path).unwrap();
         assert_eq!(location.file, main);
         assert_eq!(location.line, Some(line), "{path:?}");
     }
-    let compiled = configured::compile(config.keys.as_ref().unwrap(), default_keymap());
+    let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.iter().any(|e| e.contains("F10")));
     let Lookup::Exact(binding) = compiled
         .keymap
@@ -98,10 +98,11 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
 
 #[test]
 fn rejected_scoped_overrides_and_rebinds_never_claim_builtin_provenance() {
-    let section =
-        serde_yaml::from_str("rebind:\n  w: d\nbind:\n  directory:\n    F6: not-an-action\n")
-            .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let section = serde_yaml::from_str(
+        "keys:\n  rebind:\n    w: d\ntables:\n  directory:\n    bind:\n      F6: not-an-action\n",
+    )
+    .unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(!compiled.errors.is_empty());
     let Lookup::Exact(binding) = compiled
         .keymap
@@ -129,10 +130,10 @@ fn generated_guide_contracts_match_the_shared_renderer() {
 fn composed_keys_are_listed_for_every_member_without_claiming_plain_binding() {
     use runyte::command::{CommandId, EditorCommand};
     let section = serde_yaml::from_str(
-        "bind: {normal: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}",
+        "tables: {normal: {bind: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}}",
     )
     .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     for command in [EditorCommand::SelectAll, EditorCommand::Yank] {
         let id = CommandId::Editor(command);

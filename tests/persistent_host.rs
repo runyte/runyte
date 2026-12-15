@@ -1703,7 +1703,7 @@ async fn detach_reattach_keeps_a_binding_waiting_for_its_prompt() {
     let sandbox = TestSandbox::new();
     fs::write(
         sandbox.cache_dir().join("runyte/config.yaml"),
-        "lsp:\n  enable: false\nkeys:\n  bind:\n    normal:\n      F6: [{action: insert-text, arg: '<'}, search, cut-selection, {action: mode-enter, arg: normal}]\n      F7: [search, yank]\n",
+        "lsp:\n  enable: false\ntables:\n  normal:\n    bind:\n      F6: [{action: insert-text, arg: '<'}, search, cut-selection, {action: mode-enter, arg: normal}]\n      F7: [search, yank]\n",
     )
     .unwrap();
     let Some((root, mut child, endpoint)) = serve_note(&sandbox, Some("one two one\n")).await

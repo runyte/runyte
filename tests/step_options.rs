@@ -32,7 +32,7 @@ fn invalid_step_options_roll_back_only_the_bad_binding() {
         "{if: {mode: normal}, then: [yank], else: [], count: 1}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "keys: {{bind: {{normal: {{F6: {step}, F7: yank}}}}}}"
+            "tables: {{normal: {{bind: {{F6: {step}, F7: yank}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -101,9 +101,10 @@ fn mode_flow_uses_fixed_none_and_consumed_count_paths() {
             false,
         ),
     ] {
-        let config: Config =
-            serde_yaml::from_str(&format!("keys:\n  bind:\n    normal:\n      F6: {steps}\n"))
-                .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "tables:\n  normal:\n    bind:\n      F6: {steps}\n"
+        ))
+        .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
         assert_eq!(
             compiled.errors.is_empty(),
@@ -116,7 +117,7 @@ fn mode_flow_uses_fixed_none_and_consumed_count_paths() {
 
 #[test]
 fn inherited_count_presence_stays_correlated_across_mode_conditions() {
-    let config: Config = serde_yaml::from_str("keys:\n  bind:\n    normal:\n      F6:\n        - {action: mode-enter, arg: select, temporary: true}\n        - {action: move-file-end, count: inherit}\n        - if: {mode: normal}\n          then:\n            - {action: mode-enter, arg: select, temporary: true}\n            - {action: move-file-end, count: inherit}\n            - {if: {mode: select}, then: [insert-newline], else: []}\n          else: []\n").unwrap();
+    let config: Config = serde_yaml::from_str("tables:\n  normal:\n    bind:\n      F6:\n        - {action: mode-enter, arg: select, temporary: true}\n        - {action: move-file-end, count: inherit}\n        - if: {mode: normal}\n          then:\n            - {action: mode-enter, arg: select, temporary: true}\n            - {action: move-file-end, count: inherit}\n            - {if: {mode: select}, then: [insert-newline], else: []}\n          else: []\n").unwrap();
     let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 }
@@ -128,7 +129,7 @@ fn tree_motion_options_are_rejected_in_the_reachable_view() {
         "{action: view-page-down-half, extend: false}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "keys:\n  bind:\n    directory-tree:\n      F6: {steps}\n"
+            "tables:\n  directory-tree:\n    bind:\n      F6: {steps}\n"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -162,7 +163,7 @@ fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
 
 #[test]
 fn exclusive_motion_options_round_trip_and_reject_nontext_selections() {
-    let source = "modes: {custom: {inherits: normal}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {F6: [{action: move-right, exclusive: true, extend: true}, {action: move-left, exclusive: false, extend: false}, {action: repeat-find, exclusive: backward}]}}}";
+    let source = "tables: {custom: {inherits: normal, bind: {F6: [{action: move-right, exclusive: true, extend: true}, {action: move-left, exclusive: false, extend: false}, {action: repeat-find, exclusive: backward}]}}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}";
     let config: Config = serde_yaml::from_str(source).unwrap();
     let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -184,7 +185,7 @@ fn exclusive_motion_options_round_trip_and_reject_nontext_selections() {
     assert_eq!(binding.program, copy.program);
     for scope in ["media", "terminal", "directory-tree"] {
         let config: Config = serde_yaml::from_str(&format!(
-            "keys: {{bind: {{{scope}: {{F6: {{action: move-right, exclusive: true}}}}}}}}"
+            "tables: {{{scope}: {{bind: {{F6: {{action: move-right, exclusive: true}}}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -368,7 +369,7 @@ fn exclusive_motion_ranges_counts_words_and_step_lifetime() {
             "abd\n",
         ),
     ] {
-        let config: Config = serde_yaml::from_str(&format!("editor: {{scratch_markdown: false}}\nmodes: {{custom: {{inherits: normal}}}}\nbuffer-types: {{text: {{normal: custom, select: select, insert: insert, replace: replace}}}}\nkeys:\n  bind:\n    custom:\n      F6: {steps}" )).unwrap();
+        let config: Config = serde_yaml::from_str(&format!("editor: {{scratch_markdown: false}}\ntables:\n  custom:\n    inherits: normal\n    bind:\n      F6: {steps}\nbuffer-types: {{text: {{normal: custom, select: select, insert: insert, replace: replace}}}}" )).unwrap();
         let root = OwnedTempDir::new().unwrap();
         let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
         assert!(

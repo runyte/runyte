@@ -248,15 +248,15 @@ fn palette_arguments_and_interactive_operands_remain_separate() {
 fn configuration_rejects_blocking_effects_and_retains_mode_boundaries() {
     use runyte::keymap::{configured, default_keymap};
     for source in [
-        "bind: {normal: {F8: [pane-split-vertical, move-left]}}",
-        "bind: {normal: {F8: [{action: pipe, arg: sort}, move-left]}}",
-        "bind: {normal: {F8: list-next}}",
-        "bind: {normal: {F8: commit-undo-checkpoint}}",
-        "bind: {insert: {F8: git-status}}",
-        "bind: {normal: {F8: {action: surround-replace, arg: abc}}}",
+        "tables: {normal: {bind: {F8: [pane-split-vertical, move-left]}}}",
+        "tables: {normal: {bind: {F8: [{action: pipe, arg: sort}, move-left]}}}",
+        "tables: {normal: {bind: {F8: list-next}}}",
+        "tables: {normal: {bind: {F8: commit-undo-checkpoint}}}",
+        "tables: {insert: {bind: {F8: git-status}}}",
+        "tables: {normal: {bind: {F8: {action: surround-replace, arg: abc}}}}",
     ] {
         let value = serde_yaml::from_str(source).unwrap();
-        let compiled = configured::compile(&value, default_keymap());
+        let compiled = configured::compile_configuration(&value, default_keymap());
         assert!(
             !compiled.errors.is_empty(),
             "unexpected admission: {source}"
