@@ -3,7 +3,7 @@
 //! own rules.
 use super::defaults::{Decl, TableId};
 use super::legacy::{self, GRID};
-use super::table::{Origin, Resolver, Table, Tables, control_key, fold_tab};
+use super::table::{Condition, Origin, Resolution, Resolver, Table, Tables, control_key, fold_tab};
 use super::*;
 use Action::*;
 
@@ -291,9 +291,13 @@ fn built_in_tables_parse_validate_and_cover_every_owner() {
 
 #[test]
 fn leader_entries_record_the_condition_their_callers_evaluate() {
-    use super::table::LeaderCondition::*;
+    use super::table::Condition::*;
     let tables = Tables::built_in().unwrap();
     for owner in Owner::ALL {
+        // `None` inside: the entry has no condition. The confirmations and
+        // the plugin manager's return evaluate `input-empty` as
+        // `App::space_dismisses_input_overlay`, the pickers as their query
+        // being empty.
         let expected = match owner {
             Owner::ContextActions
             | Owner::Path
@@ -304,23 +308,24 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
             | Owner::SessionActions
             | Owner::ListClose
             | Owner::ProviderReload
-            | Owner::ProviderOverwrite => Some(Always),
+            | Owner::ProviderOverwrite => Some(None),
             Owner::Confirmation
             | Owner::StashConfirmation
             | Owner::TextConfirmation
             | Owner::FilesystemConfirmation
             | Owner::TreeDestination
             | Owner::TreeDelete
-            | Owner::PluginManagerActions => Some(InputOverlayDismissible),
-            Owner::FilePicker | Owner::Finder => Some(QueryEmpty),
+            | Owner::PluginManagerActions
+            | Owner::FilePicker
+            | Owner::Finder => Some(Some(InputEmpty)),
             _ => None,
         };
         let entry = tables.leader(owner);
         assert_eq!(entry.map(|entry| entry.condition), expected, "{owner:?}");
         assert!(entry.is_none_or(|entry| entry.action == Cancel));
         assert_eq!(
-            entry.and_then(|entry| entry.yields_to),
-            (owner == Owner::ProviderOverwrite).then_some(Accept)
+            entry.is_some_and(|entry| entry.yields),
+            owner == Owner::ProviderOverwrite
         );
     }
 }
@@ -378,11 +383,7 @@ fn built_in_tables_have_no_tie_on_any_key() {
 
 #[test]
 fn a_tie_between_different_actions_is_refused() {
-    let decl = |spelling, action| Decl {
-        spelling,
-        action,
-        advertised: true,
-    };
+    let decl = Decl::new;
     for entries in [
         vec![
             decl("Any-Ctrl-b", Some(MoveLeft)),
@@ -418,11 +419,7 @@ impl std::fmt::Debug for Decl {
 
 #[test]
 fn resolution_orders_exact_specific_own_and_skips_or_stops() {
-    let decl = |spelling, action| Decl {
-        spelling,
-        action,
-        advertised: true,
-    };
+    let decl = Decl::new;
     let child = Table::declared(
         "child",
         &[],
@@ -763,9 +760,8 @@ fn assert_compiled_alike(source: &str, leader: KeyStroke, extra: Option<KeyStrok
 /// reaches it only through modifiers it ignores, where the person's key now
 /// takes precedence.
 fn takes_precedence(owner: Owner, action: Action, key: KeyStroke) -> bool {
-    Bindings::built_in().owners[&owner]
-        .keys
-        .get(&control_key(key))
+    Bindings::built_in()
+        .resolved(owner, key)
         .is_some_and(|built_in| built_in.action != action && !built_in.written)
 }
 
@@ -822,10 +818,7 @@ fn assert_compiled(source: &str, leader: KeyStroke, spelling: &str) {
                     .as_str()
         })
         .unwrap();
-    let built_in = Bindings::built_in().owners[&owner]
-        .keys
-        .get(&control_key(written))
-        .copied();
+    let built_in = Bindings::built_in().resolved(owner, written);
     let normalised = approved(owner, written, &legacy::Bindings::with_leader(leader)).is_some();
     // A list for the leader entry's action removes the leader.
     let at_leader = Tables::built_in()
@@ -1375,4 +1368,273 @@ fn control_tables_survive_a_preset_less_keymap() {
             assert_eq!(ui.label(owner, action), defaults.label(owner, action));
         }
     }
+}
+
+/// A control with test-only entries: sequences, steps and conditions that no
+/// built-in table has.
+fn tables_with(id: TableId, entries: &'static [Decl]) -> Result<Tables, String> {
+    Tables::built_in().unwrap().with_entries(id, entries)
+}
+
+fn keys(spellings: &str) -> Vec<KeyStroke> {
+    spellings.split_whitespace().map(key).collect()
+}
+
+fn steps(resolution: Resolution<'_>) -> Option<Vec<Action>> {
+    match resolution {
+        Resolution::Bound(candidate) => Some(candidate.steps().collect()),
+        _ => None,
+    }
+}
+
+fn pending(resolution: Resolution<'_>) -> bool {
+    matches!(resolution, Resolution::Pending)
+}
+
+#[test]
+fn sequences_steps_and_conditions_resolve_at_lookup() {
+    const ENTRIES: &[Decl] = &[
+        Decl::new("g g", Some(Next)).then(&[Next]),
+        Decl::new("g Any-k", Some(Previous)),
+        Decl::new("g Ctrl-k", Some(Cancel)),
+        Decl::new("F5", Some(Cancel)).when(Condition::InputEmpty),
+        Decl::new("F6", Some(Next)).when(Condition::PersistentSession),
+        Decl::new("Esc", Some(Next)).when(Condition::InputEmpty),
+    ];
+    let tables = tables_with(TableId::ProgramActions, ENTRIES).unwrap();
+    let map = Bindings::for_tables(&tables, KeyStroke::char(' '));
+    let owner = Owner::ProgramActions;
+    let all = Conditions::ALL;
+    // A prefix is pending and runs nothing on its own.
+    assert!(pending(map.resolve(owner, &keys("g"), all)));
+    assert_eq!(map.lookup(owner, key("g")), None);
+    // Several steps.
+    assert_eq!(
+        steps(map.resolve(owner, &keys("g g"), all)),
+        Some(vec![Next, Next])
+    );
+    // Later keys prefer exact over Any-.
+    assert_eq!(
+        steps(map.resolve(owner, &keys("g Ctrl-k"), all)),
+        Some(vec![Cancel])
+    );
+    assert_eq!(
+        steps(map.resolve(owner, &keys("g Alt-k"), all)),
+        Some(vec![Previous])
+    );
+    // An unmatched later key resolves nothing.
+    assert!(matches!(
+        map.resolve(owner, &keys("g x"), all),
+        Resolution::Unbound
+    ));
+    assert!(matches!(
+        map.resolve(owner, &keys("g g g"), all),
+        Resolution::Unbound
+    ));
+    // Conditions: a false one skips the entry and the search goes on.
+    let none = Conditions::NONE;
+    assert_eq!(
+        steps(map.resolve(owner, &keys("F5"), all)),
+        Some(vec![Cancel])
+    );
+    assert!(matches!(
+        map.resolve(owner, &keys("F5"), none),
+        Resolution::Unbound
+    ));
+    assert_eq!(
+        map.lookup_when(
+            owner,
+            key("F6"),
+            none.with(Condition::PersistentSession, true)
+        ),
+        Some(Next)
+    );
+    assert_eq!(
+        map.lookup_when(
+            owner,
+            key("F6"),
+            all.with(Condition::PersistentSession, false)
+        ),
+        None
+    );
+    assert_eq!(map.lookup_when(owner, key("Esc"), all), Some(Next));
+    assert_eq!(
+        map.lookup_when(owner, key("Esc"), none),
+        Some(Cancel),
+        "menu's Any-Esc"
+    );
+    // Single keys of the parent are untouched.
+    assert_eq!(map.lookup(owner, key("Enter")), Some(Accept));
+    assert!(Conditions::ALL.holds(Condition::InputEmpty));
+    assert!(!Conditions::NONE.holds(Condition::PersistentSession));
+    assert_eq!(Condition::InputEmpty.name(), "input-empty");
+    assert_eq!(Condition::PersistentSession.name(), "persistent-session");
+}
+
+#[test]
+fn a_nearer_entry_shadows_an_inherited_sequence_whole() {
+    const MENU: &[Decl] = &[
+        Decl::new("Ctrl-g Ctrl-g", Some(Next)),
+        Decl::new("Any-Enter", Some(Accept)),
+        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Leader", Some(Cancel)),
+    ];
+    const PROGRAM: &[Decl] = &[Decl::new("Ctrl-g", Some(Cancel))];
+    const PATH: &[Decl] = &[Decl::new("Ctrl-g Ctrl-h", Some(Previous))];
+    let tables = tables_with(TableId::Menu, MENU)
+        .and_then(|tables| tables.with_entries(TableId::ProgramActions, PROGRAM))
+        .and_then(|tables| tables.with_entries(TableId::PathActions, PATH))
+        .unwrap();
+    let map = Bindings::for_tables(&tables, KeyStroke::char(' '));
+    let all = Conditions::ALL;
+    // The menu's own sequence where nothing nearer has `Ctrl-g`.
+    assert!(pending(map.resolve(
+        Owner::ContextActions,
+        &keys("Ctrl-g"),
+        all
+    )));
+    assert_eq!(
+        steps(map.resolve(Owner::ContextActions, &keys("Ctrl-g Ctrl-g"), all)),
+        Some(vec![Next])
+    );
+    // A child's `Ctrl-g` decides the key; the parent's `Ctrl-g Ctrl-g` is unreachable.
+    assert_eq!(
+        map.lookup(Owner::ProgramActions, key("Ctrl-g")),
+        Some(Cancel)
+    );
+    assert!(matches!(
+        map.resolve(Owner::ProgramActions, &keys("Ctrl-g Ctrl-g"), all),
+        Resolution::Unbound
+    ));
+    // A child's `Ctrl-g Ctrl-h` shadows the parent's `Ctrl-g Ctrl-g` too.
+    assert_eq!(
+        steps(map.resolve(Owner::PathActions, &keys("Ctrl-g Ctrl-h"), all)),
+        Some(vec![Previous])
+    );
+    assert!(matches!(
+        map.resolve(Owner::PathActions, &keys("Ctrl-g Ctrl-g"), all),
+        Resolution::Unbound
+    ));
+    // The leader is a variable entry, before every literal one.
+    assert!(matches!(
+        map.resolve(Owner::ContextActions, &keys("Space"), all),
+        Resolution::Bound(candidate) if candidate.variable && candidate.action == Some(Cancel)
+    ));
+}
+
+#[test]
+fn control_entries_are_validated_when_tables_are_built() {
+    let refused = |id, entries: &'static [Decl], reason: &str| {
+        let error = tables_with(id, entries).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    };
+    const PREFIX: &[Decl] = &[Decl::new("g", Some(Next)), Decl::new("g g", Some(Previous))];
+    refused(TableId::ProgramActions, PREFIX, "a binding and a prefix");
+    const TIE: &[Decl] = &[
+        Decl::new("g g", Some(Next)),
+        Decl::new("g g", Some(Previous)),
+    ];
+    refused(TableId::ProgramActions, TIE, "tie for different actions");
+    const STEPS_TIE: &[Decl] = &[
+        Decl::new("g g", Some(Next)),
+        Decl::new("g g", Some(Next)).then(&[Next]),
+    ];
+    refused(
+        TableId::ProgramActions,
+        STEPS_TIE,
+        "tie for different actions",
+    );
+    const SAME: &[Decl] = &[Decl::new("g g", Some(Next)), Decl::new("g g", Some(Next))];
+    assert!(tables_with(TableId::ProgramActions, SAME).is_ok());
+    const DIFFERENT_RANK: &[Decl] = &[
+        Decl::new("g", Some(Next)),
+        Decl::new("Any-Alt-g g", Some(Previous)),
+    ];
+    assert!(tables_with(TableId::ProgramActions, DIFFERENT_RANK).is_ok());
+    const SINGLE_KEY: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Accept))];
+    refused(TableId::Completion, SINGLE_KEY, "reads one key");
+    const SINGLE_STEP: &[Decl] = &[Decl::new("Enter", Some(Accept)).then(&[Accept])];
+    refused(TableId::Hover, SINGLE_STEP, "reads one key");
+    const LATER_APPROVAL: &[Decl] = &[Decl::new("F5", Some(Cancel)).then(&[Accept])];
+    refused(
+        TableId::Confirmation,
+        LATER_APPROVAL,
+        "must be the binding's first step",
+    );
+    const FIRST_APPROVAL: &[Decl] = &[
+        Decl::new("F5", Some(Accept)).then(&[Cancel]),
+        Decl::new("Any-Esc", Some(Cancel)),
+    ];
+    assert!(tables_with(TableId::Confirmation, FIRST_APPROVAL).is_ok());
+    // Typed text stays text: no text key in a sequence of a prompt, except
+    // while nothing is typed.
+    const TEXT: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept))];
+    refused(TableId::Prompt, TEXT, "text or a choice");
+    const OPTION: &[Decl] = &[Decl::new("Ctrl-x P", Some(Accept))];
+    refused(TableId::FilesystemConfirmation, OPTION, "text or a choice");
+    const EMPTY: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept)).when(Condition::InputEmpty)];
+    assert!(tables_with(TableId::Prompt, EMPTY).is_ok());
+    // Limits.
+    const LONG: &[Decl] = &[Decl::new("F1 F2 F3 F4 F5", Some(Next))];
+    refused(TableId::ProgramActions, LONG, "at most 4 keys");
+    const MANY: &[Decl] = &[Decl::new("F1", Some(Next)).then(&[Next; 8])];
+    refused(TableId::ProgramActions, MANY, "at most 8 steps");
+    const NULL_STEPS: &[Decl] = &[Decl::new("F1", None).then(&[Next])];
+    refused(TableId::ProgramActions, NULL_STEPS, "null runs no steps");
+    const VARIABLE_STEPS: &[Decl] = &[Decl::new("Leader", Some(Cancel)).then(&[Next])];
+    refused(TableId::ProgramActions, VARIABLE_STEPS, "runs one action");
+    const TWICE: &[Decl] = &[Decl::new("Leader", Some(Cancel)), Decl::new("Leader", None)];
+    refused(TableId::ProgramActions, TWICE, "declared twice");
+    const YIELD: &[Decl] = &[Decl {
+        yields: true,
+        ..Decl::new("F1", Some(Next))
+    }];
+    refused(
+        TableId::ProgramActions,
+        YIELD,
+        "only an entry spelled with a variable",
+    );
+    const EMPTY_SPELLING: &[Decl] = &[Decl::new(" ", Some(Next))];
+    refused(TableId::ProgramActions, EMPTY_SPELLING, "needs a key");
+}
+
+#[test]
+fn the_leader_is_an_entry_with_its_condition() {
+    let map = Bindings::with_leader(key("F8"));
+    let none = Conditions::NONE;
+    let empty = none.with(Condition::InputEmpty, true);
+    // Unconditional in menus.
+    assert_eq!(
+        map.lookup_when(Owner::ContextActions, key("F8"), none),
+        Some(Cancel)
+    );
+    // input-empty in pickers and confirmations.
+    assert_eq!(map.lookup_when(Owner::FilePicker, key("F8"), none), None);
+    assert_eq!(
+        map.lookup_when(Owner::FilePicker, key("F8"), empty),
+        Some(Cancel)
+    );
+    assert_eq!(
+        map.lookup_when(Owner::Confirmation, key("F8"), empty),
+        Some(Cancel)
+    );
+    // Dropped where 0.5 had none.
+    assert_eq!(
+        map.lookup_when(Owner::SessionInventory, key("F8"), empty),
+        None
+    );
+    assert_eq!(
+        map.lookup_when(Owner::PluginConfirmation, key("F8"), empty),
+        None
+    );
+    // A false condition leaves the key to the literal entries.
+    let map = Bindings::with_leader(key("Down"));
+    assert_eq!(
+        map.lookup_when(Owner::Finder, key("Down"), none),
+        Some(Next)
+    );
+    assert_eq!(
+        map.lookup_when(Owner::Finder, key("Down"), empty),
+        Some(Cancel)
+    );
 }

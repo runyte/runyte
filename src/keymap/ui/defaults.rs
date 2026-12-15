@@ -14,8 +14,10 @@
 //! names in all. A control that inherits a parent takes the parent's keys
 //! and their matching policy (decision D25). Owners that share a table differ
 //! only in which actions they have: an entry for an action an owner lacks is
-//! skipped there. The leader is the one exception: it does not cancel the
-//! session pickers, the plugin picker or the plugin confirmation, as in 0.5.
+//! skipped there. The leader's role is an entry spelled `Leader` in the
+//! tables that had it in 0.5 (see "Variables" in `keymap::ui`). It is the one
+//! exception to D25: `Leader: null` keeps it from cancelling the session
+//! pickers, the plugin picker and the plugin confirmation, as in 0.5.
 //!
 //! Within an action, entries are declared in the order hints list them (see
 //! "Labels" in `keymap::ui`). That couples hint order to declaration order,
@@ -39,55 +41,83 @@
 
 use super::Action::{self, *};
 use super::Owner;
-use super::table::{LeaderCondition, LeaderEntry};
+use super::table::Condition;
 
-/// One declared entry.
+/// One declared entry: a spelling (keys separated by spaces, or a variable
+/// such as `Leader`) and the steps it runs.
 pub(crate) struct Decl {
     pub(crate) spelling: &'static str,
+    /// The first step; `None` is `null`.
     pub(crate) action: Option<Action>,
+    /// The steps after the first.
+    pub(crate) then: &'static [Action],
+    pub(crate) when: Option<Condition>,
+    /// For an entry spelled with a variable: it applies only where no entry
+    /// is written for its key.
+    pub(crate) yields: bool,
     pub(crate) advertised: bool,
 }
 
-const fn bind(spelling: &'static str, action: Action) -> Decl {
-    Decl {
-        spelling,
-        action: Some(action),
-        advertised: true,
+impl Decl {
+    /// `SPELLING: ACTION`, or `SPELLING: null` for `None`.
+    pub(crate) const fn new(spelling: &'static str, action: Option<Action>) -> Self {
+        Self {
+            spelling,
+            action,
+            then: &[],
+            when: None,
+            yields: false,
+            advertised: true,
+        }
     }
+
+    /// The same entry running `then` after its first step.
+    #[cfg(test)]
+    pub(crate) const fn then(mut self, then: &'static [Action]) -> Self {
+        self.then = then;
+        self
+    }
+
+    /// The same entry, applying only while `condition` holds.
+    pub(crate) const fn when(mut self, condition: Condition) -> Self {
+        self.when = Some(condition);
+        self
+    }
+}
+
+const fn bind(spelling: &'static str, action: Action) -> Decl {
+    Decl::new(spelling, Some(action))
 }
 
 /// An entry hints do not show.
 const fn quiet(spelling: &'static str, action: Action) -> Decl {
-    Decl {
-        spelling,
-        action: Some(action),
-        advertised: false,
-    }
+    let mut decl = bind(spelling, action);
+    decl.advertised = false;
+    decl
 }
 
-/// A table's leader placeholder.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LeaderDecl {
-    /// Whatever the parents declare.
-    Inherit,
-    Entry(LeaderEntry),
-    /// `null`: no leader entry here, whatever the parents declare.
-    Null,
-}
+/// `Leader: cancel`.
+const LEADER: Decl = bind("Leader", Cancel);
 
-const fn leader(condition: LeaderCondition) -> LeaderDecl {
-    LeaderDecl::Entry(LeaderEntry {
-        action: Cancel,
-        condition,
-        yields_to: None,
-    })
-}
+/// `Leader: { steps: [cancel], when: input-empty }`.
+const LEADER_WHEN_INPUT_EMPTY: Decl = LEADER.when(Condition::InputEmpty);
+
+/// `Leader: null`: the table drops the `Leader` entry its parents declare.
+const NO_LEADER: Decl = Decl::new("Leader", None);
+
+/// `provider-overwrite`'s `Leader: cancel`, which yields to an entry written
+/// for its key: an `Enter` leader still accepts there, a modified `Enter`
+/// leader cancels.
+const YIELDING_LEADER: Decl = {
+    let mut decl = LEADER;
+    decl.yields = true;
+    decl
+};
 
 pub(crate) struct TableDecl {
     pub(crate) id: TableId,
     pub(crate) parents: &'static [TableId],
     pub(crate) entries: &'static [Decl],
-    pub(crate) leader: LeaderDecl,
 }
 
 macro_rules! tables {
@@ -213,7 +243,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Home", First),
             bind("Any-End", Last),
         ],
-        leader: LeaderDecl::Inherit,
     },
     // The parent of the action menus. The navigation keys are repeated here
     // so that `j` and `k` sit between them in hints.
@@ -232,32 +261,28 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Tab", Cancel),
             bind("Any-Esc", Cancel),
             bind("Any-Ctrl-c", Cancel),
+            LEADER,
         ],
-        leader: leader(LeaderCondition::Always),
     },
     TableDecl {
         id: TableId::ContextActions,
         parents: &[TableId::Menu],
         entries: &[],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PathActions,
         parents: &[TableId::Menu],
         entries: &[],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ProgramActions,
         parents: &[TableId::Menu],
         entries: &[],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ListActions,
         parents: &[TableId::Menu],
         entries: &[bind("Any-Tab", Back)],
-        leader: LeaderDecl::Inherit,
     },
     // `list-close` and `provider-reload`. Tab moves to the next answer here
     // rather than cancelling.
@@ -265,21 +290,22 @@ pub(crate) const TABLES: &[TableDecl] = &[
         id: TableId::Question,
         parents: &[TableId::Menu],
         entries: &[bind("Any-Down", Next), bind("Any-Tab", Next)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::Path,
         parents: &[TableId::Menu],
         entries: &[bind("Any-Tab", OpenActions)],
-        leader: LeaderDecl::Inherit,
     },
     // Only `cancel` is read; every other key belongs to the list, so this
     // table has no parent.
     TableDecl {
         id: TableId::PluginManagerActions,
         parents: NONE,
-        entries: &[bind("Any-Esc", Cancel), bind("Any-Ctrl-c", Cancel)],
-        leader: leader(LeaderCondition::InputOverlayDismissible),
+        entries: &[
+            bind("Any-Esc", Cancel),
+            bind("Any-Ctrl-c", Cancel),
+            LEADER_WHEN_INPUT_EMPTY,
+        ],
     },
     // `text-prompt` and `path-prompt`, and the parent of the other prompts.
     TableDecl {
@@ -312,37 +338,31 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-BackTab", Previous),
             bind("Any-Tab", Complete),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::CommandPrompt,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Home", First), bind("Any-End", Last)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ProgramPrompt,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Tab", OpenActions)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::TextConfirmation,
         parents: &[TableId::Prompt],
-        entries: &[],
-        leader: leader(LeaderCondition::InputOverlayDismissible),
+        entries: &[LEADER_WHEN_INPUT_EMPTY],
     },
     TableDecl {
         id: TableId::PluginForm,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Tab", Next)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PluginChoice,
         parents: &[TableId::PluginForm],
         entries: &[bind("Space", ToggleSelection)],
-        leader: LeaderDecl::Inherit,
     },
     // `file-picker` and `finder`, and the parent of the other pickers.
     // Navigation is searched before the prompt, so `Ctrl-u`, `Ctrl-d`, `Home`
@@ -361,8 +381,8 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Tab", Next),
             bind("Any-Up", Previous),
             bind("Any-BackTab", Previous),
+            LEADER_WHEN_INPUT_EMPTY,
         ],
-        leader: leader(LeaderCondition::QueryEmpty),
     },
     // `session-directory` and `session-inventory`. Only the directory
     // chooser has `enter-directory`; in the inventory Tab reaches `picker`'s
@@ -375,14 +395,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Ctrl-p", Previous),
             bind("Any-BackTab", Previous),
             bind("Any-Tab", EnterDirectory),
+            NO_LEADER,
         ],
-        leader: LeaderDecl::Null,
     },
     TableDecl {
         id: TableId::PluginPicker,
         parents: &[TableId::Picker],
-        entries: &[],
-        leader: LeaderDecl::Null,
+        entries: &[NO_LEADER],
     },
     // `confirmation` and `stash-confirmation`, and the parent of the other
     // confirmations.
@@ -393,44 +412,39 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Enter", Accept),
             bind("Any-Esc", Cancel),
             bind("Any-Ctrl-c", Cancel),
+            LEADER_WHEN_INPUT_EMPTY,
         ],
-        leader: leader(LeaderCondition::InputOverlayDismissible),
     },
     TableDecl {
         id: TableId::FilesystemConfirmation,
         parents: &[TableId::Confirmation, TableId::Navigation],
         entries: &[],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::TreeDestination,
         parents: &[TableId::Confirmation],
         entries: &[bind("Any-Backspace", Backspace)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ProviderOverwrite,
         parents: &[TableId::Confirmation],
-        entries: &[],
-        leader: LeaderDecl::Entry(LeaderEntry {
-            action: Cancel,
-            condition: LeaderCondition::Always,
-            yields_to: Some(Accept),
-        }),
+        entries: &[YIELDING_LEADER],
     },
     TableDecl {
         id: TableId::PluginConfirmation,
         parents: &[TableId::Confirmation],
-        entries: &[],
-        leader: LeaderDecl::Null,
+        entries: &[NO_LEADER],
     },
     // Enter cancels here, the opposite of `confirmation`, so this table
     // inherits nothing: no removed entry can let Enter reach an `accept`.
     TableDecl {
         id: TableId::TreeDelete,
         parents: NONE,
-        entries: &[bind("Any-Enter", Cancel), bind("Any-Esc", Cancel)],
-        leader: leader(LeaderCondition::InputOverlayDismissible),
+        entries: &[
+            bind("Any-Enter", Cancel),
+            bind("Any-Esc", Cancel),
+            LEADER_WHEN_INPUT_EMPTY,
+        ],
     },
     // `pane-resize` and `pane-move`.
     TableDecl {
@@ -459,7 +473,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("J", ExtendDown),
             bind("Shift-Down", ExtendDown),
         ],
-        leader: LeaderDecl::Inherit,
     },
     // A plain direction absorbs the neighbour; the inherited shifted forms
     // do the same and are not shown.
@@ -486,7 +499,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             quiet("J", ExtendDown),
             quiet("Shift-Down", ExtendDown),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::Completion,
@@ -501,7 +513,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Enter", DismissAndContinue),
             bind("Any-Ctrl-c", Cancel),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PluginPathCompletion,
@@ -512,7 +523,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Up", Previous),
             bind("Down", Next),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ContextReview,
@@ -528,7 +538,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Home", First),
             bind("End", Last),
         ],
-        leader: LeaderDecl::Inherit,
     },
     // `grammar-prefix` and `key-hints`: both act on the editor's pending
     // sequence, and one table keeps them from sharing a key.
@@ -543,31 +552,26 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Ctrl-p", Previous),
             bind("Up", Previous),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::CharacterInput,
         parents: NONE,
         entries: &[bind("Any-Esc", Cancel)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::MacroRunning,
         parents: NONE,
         entries: &[bind("Any-Esc", Cancel), bind("Ctrl-c", Cancel)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::Hover,
         parents: NONE,
         entries: &[bind("Enter", Accept)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ContextLauncher,
         parents: NONE,
         entries: &[bind("Tab", OpenActions)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::MergeAcknowledgment,
@@ -578,13 +582,11 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Left", MoveLeft),
             bind("Any-Right", MoveRight),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::MergePrefix,
         parents: NONE,
         entries: &[bind("Any-Esc", ResetAndContinue)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::NativeWindow,
@@ -597,7 +599,6 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Ctrl--", FontDecrease),
             bind("Ctrl-V", PasteText),
         ],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::NativePreview,
@@ -620,6 +621,5 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-:", KeepOpenAndContinue),
             bind("Any-Ctrl-w", KeepOpenAndContinue),
         ],
-        leader: LeaderDecl::Inherit,
     },
 ];

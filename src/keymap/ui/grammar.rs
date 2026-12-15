@@ -21,11 +21,9 @@ impl Bindings {
     }
 
     pub(crate) fn input_policy_conflict(&self) -> Option<String> {
-        self.owners[&Owner::GrammarPrefix]
-            .keys
-            .keys()
-            .filter_map(|key| {
-                self.lookup(Owner::KeyHints, *key).map(|_| {
+        self.keys(Owner::GrammarPrefix)
+            .filter_map(|(key, _)| {
+                self.lookup(Owner::KeyHints, key).map(|_| {
                     format!(
                         "{} is owned by both hint scrolling and prefix control",
                         key.label()
