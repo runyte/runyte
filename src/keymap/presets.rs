@@ -14,30 +14,26 @@ pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
 /// The Vim-style preset is ordinary configuration over the Runyte preset:
 /// modes, buffer-type roles and bindings, layered under the person's own.
 pub const VIM: &str = include_str!("presets/vim.yaml");
-static VIM_OVERLAY: LazyLock<(Overlay, super::table_section::Format)> =
-    LazyLock::new(|| vim_overlay(VIM));
+static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| vim_overlay(VIM));
 
-/// The Vim-style preset from its text, with its `tables` split into `modes`
-/// and `keys.bind`, and the format it is written in.
-fn vim_overlay(source: &str) -> (Overlay, super::table_section::Format) {
+/// The Vim-style preset from its text, with its `tables` split as the
+/// compiler reads them.
+fn vim_overlay(source: &str) -> Overlay {
     let document = serde_yaml::from_str(source).expect("embedded Vim-style preset YAML");
-    let (document, format, errors) = super::table_section::normalised_document(document);
-    assert!(errors.is_empty(), "embedded Vim-style preset: {errors:?}");
-    assert_eq!(
-        format,
-        super::table_section::Format::Tables,
-        "the embedded Vim-style preset writes its keys in tables"
+    let (document, errors, removed) = super::table_section::normalised_document(document);
+    assert!(
+        errors.is_empty() && removed.is_empty(),
+        "embedded Vim-style preset: {errors:?} {removed:?}"
     );
-    let overlay = Overlay {
+    Overlay {
         name: "Vim".into(),
         document: std::sync::Arc::new(document),
         file_keys: None,
-    };
-    (overlay, format)
+    }
 }
 
 fn vim_overlay_in_use() -> Overlay {
-    VIM_OVERLAY.0.clone()
+    VIM_OVERLAY.clone()
 }
 
 /// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
@@ -136,21 +132,6 @@ pub(super) fn is_unknown(config: &crate::config::Config) -> bool {
             .is_some_and(|name| !NAMES.contains(&name))
 }
 
-/// How the preset the configuration is built on writes its tables: a file's
-/// own format, or that of the embedded preset it names.
-pub(crate) fn format(config: &crate::config::Config) -> super::table_section::Format {
-    match file(config) {
-        Some(file) => file.format,
-        None if base(config) == Base::Vim => VIM_OVERLAY.1,
-        None => super::table_section::Format::Tables,
-    }
-}
-
-/// How the Vim-style preset writes its tables.
-pub(crate) fn vim_format() -> super::table_section::Format {
-    VIM_OVERLAY.1
-}
-
 /// What is wrong with the choice of a preset itself.
 pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
     let mut errors = config.preset_errors.clone();
@@ -178,7 +159,7 @@ pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
                 errors.push(format!(
                     "{}: {name} is ignored; a preset has {}",
                     file.path(),
-                    file.format.preset_members()
+                    super::table_section::PRESET_MEMBERS
                 ));
             }
         }
@@ -393,7 +374,7 @@ pub(super) fn layer<'a>(
 /// The `keys` section of the Vim-style preset.
 pub(crate) fn vim_keys() -> Option<&'static Value> {
     static KEYS: LazyLock<Option<Value>> =
-        LazyLock::new(|| VIM_OVERLAY.0.document.get("keys").cloned());
+        LazyLock::new(|| VIM_OVERLAY.document.get("keys").cloned());
     KEYS.as_ref()
 }
 
@@ -522,7 +503,7 @@ impl<'de> Deserialize<'de> for EmbeddedTable {
         impl<'de> Visitor<'de> for Members {
             type Value = EmbeddedTable;
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("mode properties and bind")
+                f.write_str("table properties and bind")
             }
             fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
                 Ok(EmbeddedTable {

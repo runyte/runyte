@@ -42,14 +42,14 @@ pub struct PresetFile {
     pub file: PathBuf,
     /// The text of the file, which `:write-config` writes back unchanged.
     pub source: String,
-    /// Its `keys`, `modes` and `buffer-types`, with what `tables` holds
-    /// already split into `modes` and `keys.bind`.
+    /// Its `keys`, `tables` and `buffer-types`, with `tables` split as the
+    /// keymap compiler reads it (see `keymap::table_section`).
     pub document: Value,
     pub key_sources: super::KeySources,
-    /// How the file writes its tables, which its messages follow.
-    pub(crate) format: crate::keymap::table_section::Format,
     /// What was wrong with its `tables`, reported with the key errors.
     pub(crate) table_errors: Vec<String>,
+    /// The members removed in 0.6 that it has, which were not read.
+    pub(crate) removed: Vec<String>,
 }
 
 impl PresetFile {
@@ -59,9 +59,8 @@ impl PresetFile {
     }
 
     /// Reads the preset `name` from `file`, or from `source` where a file is
-    /// about to be written. Its `tables` are split into `modes` and
-    /// `keys.bind` here, once, and what was wrong with them is kept for the
-    /// key errors.
+    /// about to be written. Its `tables` are split here, once, and what was
+    /// wrong with them is kept for the key errors.
     fn read(name: &str, file: &Path, source: Option<&String>) -> Result<Self> {
         let source = match source {
             Some(source) => source.clone(),
@@ -74,7 +73,7 @@ impl PresetFile {
         if !document.is_mapping() {
             bail!("a preset is a mapping with keys, tables and buffer-types");
         }
-        let (document, format, table_errors) =
+        let (document, table_errors, removed) =
             crate::keymap::table_section::normalised_document(document);
         let mut key_sources = super::KeySources::default();
         key_sources.merge(&source, file);
@@ -84,8 +83,8 @@ impl PresetFile {
             source,
             document,
             key_sources,
-            format,
             table_errors,
+            removed,
         })
     }
 }

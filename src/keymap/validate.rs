@@ -194,7 +194,7 @@ pub(super) fn with_input_policy(
                     mode: Mode::Normal,
                     scope: binding.scope,
                     sequences: vec![binding.sequence.clone()],
-                    message: format!("duplicate {} in mode {owner}", binding.sequence),
+                    message: format!("duplicate {} in table {owner}", binding.sequence),
                 });
             }
         }

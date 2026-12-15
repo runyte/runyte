@@ -145,18 +145,29 @@ impl FlowCheck {
     }
 }
 
+/// Whether the configuration as written changes the mode graph or the keys
+/// of its tables, so that flow analysis has something to check.
 pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
     // The Vim-style preset brings its own modes, so it always runs flow
     // analysis and may record a verified marker.
     super::presets::base(config) == super::presets::Base::Vim
         || super::presets::file(config).is_some()
         || config.tables.is_some()
-        || config.modes.is_some()
         || config.buffer_types.is_some()
-        || config
-            .keys
-            .as_ref()
-            .is_some_and(|keys| keys.get("bind").is_some())
+}
+
+/// The reports of the members removed in 0.6 that the configuration and its
+/// preset file still have.
+fn removed_members(config: &crate::config::Config) -> Vec<String> {
+    let mut removed = super::table_section::removed_members(config);
+    if let Some(file) = super::presets::file(config) {
+        removed.extend(
+            file.removed
+                .iter()
+                .map(|message| format!("{}: {message}", file.path())),
+        );
+    }
+    removed
 }
 
 /// Compile the root mode schema together with the keys section.
@@ -171,8 +182,7 @@ pub(crate) fn compile_configuration_bindings(
     config: &crate::config::Config,
     built_in: &Keymap,
 ) -> CompiledKeymap {
-    super::table_section::Format::of(config)
-        .scope(|| compile_bindings(config, built_in, &mut FlowCheck::verifying()))
+    compile_bindings(config, built_in, &mut FlowCheck::verifying())
 }
 
 pub(crate) fn compile_configuration_checked(
@@ -180,11 +190,16 @@ pub(crate) fn compile_configuration_checked(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    super::table_section::Format::of(config).scope(|| {
-        let mut result = compile_bindings(config, built_in, flow);
-        report_configuration(config, &mut result);
-        result
-    })
+    let mut result = compile_bindings(config, built_in, flow);
+    // A removed member was not read, so what was verified is not what the
+    // file says.
+    let removed = removed_members(config);
+    if !removed.is_empty() {
+        flow.rejected();
+    }
+    result.errors.splice(0..0, removed);
+    report_configuration(config, &mut result);
+    result
 }
 
 /// Adds what load reports beside the bindings and the mode graph.
@@ -223,6 +238,7 @@ fn compile_selected(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
+    let flows = may_run_flow(config);
     let (config, mut errors) = super::table_section::normalised(config);
     let (config, renamed) = super::renamed::left_out(config.as_ref());
     let config = config.as_ref();
@@ -240,10 +256,9 @@ fn compile_selected(
             // What is wrong outside `bind` is still in what the person's keys
             // go over, and was reported with the name of the file. The file's
             // wrong keys are gone, so the same error there is the person's.
-            let format = super::table_section::Format::current();
             compiled
                 .errors
-                .retain(|error| format.is_binding_error(error) || !own.contains(error));
+                .retain(|error| super::table_section::is_key_error(error) || !own.contains(error));
             errors.extend(
                 own.into_iter()
                     .map(|error| format!("{}: {error}", file.path())),
@@ -257,7 +272,7 @@ fn compile_selected(
         }
         // The embedded graph and its programs are validated as a fixture. An
         // unchanged graph needs only the authored-rule validation in compile().
-        None if base.is_none() && !may_run_flow(config) => {
+        None if base.is_none() && !flows => {
             let empty = Value::Mapping(Mapping::new());
             compile_checked(config.keys.as_ref().unwrap_or(&empty), built_in, flow)
         }
@@ -277,18 +292,6 @@ const WHOLE_SECTION: &str = "keys section rejected: ";
 /// would. Returns what is left of it, to go under the person's keys, and what
 /// was wrong with it.
 fn compile_preset(
-    config: &crate::config::Config,
-    file: &crate::config::PresetFile,
-    base: Option<super::presets::Overlay>,
-    built_in: &Keymap,
-    flow: &mut FlowCheck,
-) -> (super::presets::Overlay, Vec<String>) {
-    file.format
-        .scope(|| compile_preset_alone(config, file, base, built_in, flow))
-}
-
-/// [`compile_preset`] in the format of the file, which its messages follow.
-fn compile_preset_alone(
     config: &crate::config::Config,
     file: &crate::config::PresetFile,
     base: Option<super::presets::Overlay>,
@@ -345,7 +348,7 @@ pub(crate) fn motion_shorthand_diagnostic(
             (motions != shorthand).then(|| {
                 format!(
                     "{} ({})",
-                    super::table_section::Format::current().property(name, "motions"),
+                    super::table_section::property_path(name, "motions"),
                     motions.name()
                 )
             })
@@ -424,21 +427,24 @@ fn remove_unnamed_tables(config: &mut crate::config::Config) -> Vec<String> {
         return Vec::new();
     };
     let mut errors = Vec::new();
-    let format = super::table_section::Format::current();
+    let names_path = super::table_section::keys_path;
     bind.retain(|name, _| {
         let error = match name {
             Value::String(name) => super::mode_graph::valid_name(name)
                 .err()
-                .map(|reason| format!("{}: {reason}", format.table(name))),
+                .map(|reason| format!("{}: {reason}", names_path(name))),
             Value::Number(name) => Some(format!(
-                "{}: mode names must be strings",
-                format.table(&name.to_string())
+                "{}: table names must be strings",
+                names_path(&name.to_string())
             )),
             Value::Bool(name) => Some(format!(
-                "{}: mode names must be strings",
-                format.table(&name.to_string())
+                "{}: table names must be strings",
+                names_path(&name.to_string())
             )),
-            _ => Some(format!("{}: mode names must be strings", format.bindings())),
+            _ => Some(format!(
+                "{}: table names must be strings",
+                super::table_section::ALL_KEYS
+            )),
         };
         let valid = error.is_none();
         errors.extend(error);
@@ -635,10 +641,7 @@ impl Candidate {
                 .any(|binding| binding.configured_actions);
             // A preset from a file may bind no keys, or so few that the person
             // removed them all, so there it takes an error as well.
-            let all_bindings = format!(
-                "{} rejected: ",
-                super::table_section::Format::current().bindings()
-            );
+            let all_bindings = format!("{} rejected: ", super::table_section::ALL_KEYS);
             if starts(WHOLE_SECTION)
                 || (binds_none && (overlay.file_keys.is_none() || starts(&all_bindings)))
             {
@@ -683,7 +686,7 @@ impl Candidate {
             *section == Section::Modes && !self.presets_mode(mode, built_in)
         }) {
             let mut left_out = |entry: String| {
-                dependents.push(format!("{entry} rejected: mode {mode:?} was left out"));
+                dependents.push(format!("{entry} rejected: table {mode:?} was left out"));
             };
             if let Some(Value::Mapping(types)) = &mut person.buffer_types {
                 types.retain(|kind, roles| {
@@ -700,16 +703,12 @@ impl Candidate {
                     !uses
                 });
             }
+            // The keys are part of the table that was just named as rejected,
+            // so they go with it and need no line of their own.
             if let Some(Value::Mapping(tables)) =
                 person.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
-                && tables.remove(mode.as_str()).is_some()
             {
-                // In `tables` the keys are part of the table that was just
-                // named as rejected, so they need no line of their own.
-                let format = super::table_section::Format::current();
-                if format == super::table_section::Format::Sections {
-                    left_out(format.table(mode));
-                }
+                tables.remove(mode.as_str());
             }
         }
         for section in [&mut person.modes, &mut person.buffer_types] {
@@ -772,14 +771,13 @@ impl Candidate {
         if blame == Blame::Modes && self.has_modes() {
             next.person.modes = None;
             next.person.buffer_types = None;
-            return (next, "mode graph".into());
+            return (next, "table properties".into());
         }
         if blame != Blame::Keys
             && let Some(Value::Mapping(keys)) = &mut next.person.keys
             && keys.remove("bind").is_some()
         {
-            let left_out = super::table_section::Format::current().bindings_left_out();
-            return (next, left_out.into());
+            return (next, super::table_section::ALL_KEYS.into());
         }
         if next.person.keys.take().is_some() {
             return (next, "keys section".into());
@@ -798,9 +796,8 @@ fn lost_preset(mut errors: Vec<String>) -> Rejection {
         if let Some(reason) = error.strip_prefix(WHOLE_SECTION) {
             return Some((index, Blame::Keys, reason.to_owned()));
         }
-        let all_bindings = super::table_section::Format::current().bindings();
         let reason = error
-            .strip_prefix(all_bindings)
+            .strip_prefix(super::table_section::ALL_KEYS)
             .and_then(|rest| rest.strip_prefix(" rejected: "))?;
         // Any other reason is a conflict, which the modes can cause as well.
         let whole = reason.starts_with("expected ") || reason.starts_with("at most ");
@@ -904,9 +901,26 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// Compiles a section for one built-in keymap variant. Invalid entries are
-/// rejected independently and the returned keymap is always usable.
+/// Compiles a `keys` section for one built-in keymap variant. Invalid entries
+/// are rejected independently and the returned keymap is always usable. Its
+/// `bind`, removed in 0.6, is reported and not read: keys go in `tables`,
+/// which [`compile_configuration`] reads.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
+    if section.get("bind").is_none() {
+        return compile_section(section, built_in);
+    }
+    let mut members = section.as_mapping().cloned().unwrap_or_default();
+    members.remove("bind");
+    let mut compiled = compile_section(&Value::Mapping(members), built_in);
+    compiled
+        .errors
+        .insert(0, super::table_section::REMOVED_BIND.into());
+    compiled
+}
+
+/// [`compile`] for a `keys` section in the compiler's shape, with the keys of
+/// each table under `bind` (see `keymap::table_section`).
+pub(crate) fn compile_section(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     let mut flow = FlowCheck::verifying();
     // A configured keymap has its own sections and preset in it already. They
     // are no part of this section.
@@ -934,7 +948,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     ) {
         Ok(map) => map,
         Err(reason) => {
-            errors.push(format!("mode graph rejected: {reason}"));
+            errors.push(format!("table properties rejected: {reason}"));
             built_in.clone()
         }
     };
@@ -1194,8 +1208,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // What went wrong without the defaults often explains what is
         // missing, as when the entry meant to reach the palette was rejected.
         let mut reported = vec![format!(
-            "preset: null rejected: {}; the built-in bindings were kept",
-            super::table_section::Format::current().none_has(&missing)
+            "preset: null rejected: no table has {missing}; the built-in bindings were kept"
         )];
         reported.extend(
             errors
@@ -2624,7 +2637,7 @@ mod tests {
             assert_eq!(
                 compiled.errors.first().map(String::as_str),
                 Some(
-                    "mode graph rejected; Runyte preset restored: the text buffer type's Normal-role mode has no open-command-palette"
+                    "table properties rejected; Runyte preset restored: the text buffer type's Normal-role mode has no open-command-palette"
                 ),
                 "{bind}: {:?}",
                 compiled.errors
@@ -2774,7 +2787,8 @@ mod tests {
         let compiled = compile_configuration(&config, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
-            compiled.errors[0].starts_with("mode graph rejected; the rest of your keys kept: "),
+            compiled.errors[0]
+                .starts_with("table properties rejected; the rest of your keys kept: "),
             "{:?}",
             compiled.errors
         );

@@ -375,7 +375,7 @@ pub struct Binding {
     /// Nonempty semantic program shared by built-in and configured bindings.
     pub program: program::Program,
     pub macro_binding: Option<macros::Binding>,
-    /// Assigned through keys.bind (distinct from remapping or scoped assignments).
+    /// Assigned under `bind` in a table (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
     /// A built-in key a specialized buffer type's mode inherited from a shared
     /// table, kept in that mode's own table when `keys.preset: null` empties

@@ -1164,14 +1164,13 @@ pub(super) fn apply(
     errors: &mut Vec<String>,
     defer_policy: bool,
 ) -> Keymap {
-    let format = super::table_section::Format::current();
     let Some(section) = section else {
         return base;
     };
     let Some(modes) = section.as_mapping() else {
         errors.push(format!(
-            "{} rejected: expected mode mappings",
-            format.bindings()
+            "{} rejected: expected a mapping of table names",
+            super::table_section::ALL_KEYS
         ));
         return base;
     };
@@ -1184,8 +1183,8 @@ pub(super) fn apply(
             > max_bindings()
     {
         errors.push(format!(
-            "{} rejected: at most 4 modes and {} assignments are allowed",
-            format.bindings(),
+            "{} rejected: at most 4 tables and {} keys are allowed",
+            super::table_section::ALL_KEYS,
             max_bindings()
         ));
         return base;
@@ -1200,8 +1199,8 @@ pub(super) fn apply(
             Some("replace") => Mode::Replace,
             _ => {
                 errors.push(format!(
-                    "{} rejected: unknown mode {name:?}",
-                    format.bindings()
+                    "{} rejected: unknown table {name:?}",
+                    super::table_section::ALL_KEYS
                 ));
                 continue;
             }
@@ -1209,7 +1208,7 @@ pub(super) fn apply(
         let Some(mapping) = mapping.as_mapping() else {
             errors.push(format!(
                 "{} rejected: expected a mapping",
-                format.table(mode_name(mode))
+                super::table_section::keys_path(mode_name(mode))
             ));
             continue;
         };
@@ -1220,7 +1219,7 @@ pub(super) fn apply(
                 None => {
                     errors.push(format!(
                         "{} rejected: keys must be strings",
-                        format.bindings()
+                        super::table_section::ALL_KEYS
                     ));
                     None
                 }
@@ -1231,11 +1230,11 @@ pub(super) fn apply(
                 Ok(rule) if seen.insert((mode, rule.sequence.clone())) => rules.push(rule),
                 Ok(_) => errors.push(format!(
                     "{} {source:?} rejected: duplicate normalized key",
-                    format.table(mode_name(mode))
+                    super::table_section::keys_path(mode_name(mode))
                 )),
                 Err(reason) => errors.push(format!(
                     "{} {source:?} rejected: {reason}",
-                    format.table(mode_name(mode))
+                    super::table_section::keys_path(mode_name(mode))
                 )),
             }
         }
@@ -1333,7 +1332,7 @@ pub(super) fn apply(
                 rejected = true;
                 errors.push(format!(
                     "{} {:?} rejected: {}",
-                    format.table(mode_name(rule.mode)),
+                    super::table_section::keys_path(mode_name(rule.mode)),
                     rule.source,
                     violation.message
                 ));
@@ -1342,14 +1341,14 @@ pub(super) fn apply(
         if !rejected {
             errors.push(format!(
                 "{} rejected: unable to validate effective keymap",
-                format.bindings()
+                super::table_section::ALL_KEYS
             ));
             return base;
         }
     }
 }
 
-/// The modes `keys.bind` accepts, in the order they are written.
+/// The tables the flat keymap's `bind` accepts, in the order they are written.
 const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
 
 /// The sequence a `bind` key names, as [`parse_rule`] reads it.
@@ -1592,7 +1591,7 @@ mod tests {
             assert!(
                 errors
                     .iter()
-                    .any(|error| error.contains(&format!("{limit} assignments"))),
+                    .any(|error| error.contains(&format!("{limit} keys"))),
                 "{errors:?}"
             );
         });

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
-//! `tables` read beside `modes` and `keys.bind`: the split, the equivalence
-//! of both formats, and the messages a `tables` document gets.
-use super::{Format, normalised, normalised_document, rewrite};
+//! `tables`: the split the compiler reads, the messages a `tables` document
+//! gets, and the members removed in 0.6.
+use super::{REMOVED_BIND, REMOVED_MODES, normalised, normalised_document};
 use crate::config::Config;
 use crate::keymap::{
     configured::{CompiledKeymap, compile_configuration},
-    export, keymap_for,
-    presets::reference_dump::sections,
+    keymap_for,
 };
 use serde_yaml::Value;
 
@@ -24,97 +23,22 @@ fn errors(source: &str) -> Vec<String> {
     plain.errors
 }
 
-/// `error`, from a document in `tables`, as the same document in the old
-/// format words it.
-fn old_spelling(error: &str) -> String {
-    let mut error = error.to_owned();
-    for (new, old) in [
-        ("bindings in tables rejected; ", "keys.bind rejected; "),
-        ("bindings in tables rejected: ", "bind rejected: "),
-        ("no table has ", "bind has no "),
-        (
-            ": table names must be strings",
-            ": bind mode names must be strings",
-        ),
-    ] {
-        error = error.replace(new, old);
+/// What key `keys` runs in table `table`, if anything.
+fn runs(source: &str, table: &str, keys: &str) -> Option<String> {
+    let keymap = compiled(source, false).keymap;
+    let graph = keymap.mode_graph().unwrap();
+    match keymap.lookup_named(
+        graph.id(table)?,
+        &crate::keymap::KeySequence::parse(keys).unwrap(),
+    ) {
+        crate::keymap::Lookup::Exact(binding) => Some(binding.target.name().to_owned()),
+        _ => None,
     }
-    // `tables.NAME.bind…` names keys and `tables.NAME…` mode properties.
-    static PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"tables\.([A-Za-z0-9_-]+)(\.bind)?([.: ]|$)").unwrap()
-    });
-    PATH.replace_all(&error, |found: &regex::Captures| {
-        let section = if found.get(2).is_some() {
-            "bind"
-        } else {
-            "modes"
-        };
-        format!("{section}.{}{}", &found[1], &found[3])
-    })
-    .into_owned()
-}
-
-/// The errors of a document in the old format, without the lines that the
-/// same document in `tables` has no need for: a rejected mode's keys are
-/// part of the table already named as rejected.
-fn without_dependent_keys(errors: &[String]) -> Vec<String> {
-    errors
-        .iter()
-        .filter(|error| {
-            !(error.starts_with("bind.")
-                && error.contains(" rejected: mode \"")
-                && error.ends_with("\" was left out"))
-        })
-        .cloned()
-        .collect()
-}
-
-/// Asserts that `source`, in the old format, and its rewrite into `tables`
-/// compile to the same keymap with both fast-pane settings, and to the same
-/// errors once [`old_spelling`] names the tables as the old format does.
-/// Returns the errors of each.
-#[track_caller]
-fn same_keymap(source: &str) -> (Vec<String>, Vec<String>) {
-    same_keymap_in(source, &[false, true])
-}
-
-/// [`same_keymap`] with the fast-pane settings `fast`.
-#[track_caller]
-fn same_keymap_in(source: &str, fast: &[bool]) -> (Vec<String>, Vec<String>) {
-    let rewritten = rewrite::text(source).unwrap_or_else(|refusal| panic!("{refusal:?}: {source}"));
-    let mut result = None;
-    for &fast in fast {
-        let old = compiled(source, fast);
-        let new = compiled(&rewritten, fast);
-        assert_eq!(
-            without_dependent_keys(&old.errors),
-            new.errors
-                .iter()
-                .map(|error| old_spelling(error))
-                .collect::<Vec<_>>(),
-            "{source}\n{rewritten}\n{:#?}",
-            new.errors
-        );
-        if old.keymap.mode_graph().is_some() {
-            assert_eq!(
-                sections(&old.keymap),
-                sections(&new.keymap),
-                "{source}\n{rewritten}"
-            );
-        }
-        assert_eq!(
-            export::yaml(&old.keymap),
-            export::yaml(&new.keymap),
-            "{source}\n{rewritten}"
-        );
-        result.get_or_insert((old.errors, new.errors));
-    }
-    result.unwrap()
 }
 
 #[test]
 fn a_table_splits_into_its_mode_properties_and_its_keys() {
-    let (document, format, errors) = normalised_document(
+    let (document, errors, removed) = normalised_document(
         serde_yaml::from_str(
             "keys: {preset: vim}\n\
              tables:\n  \
@@ -126,8 +50,10 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
         )
         .unwrap(),
     );
-    assert_eq!(format, Format::Tables);
-    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        errors.is_empty() && removed.is_empty(),
+        "{errors:?} {removed:?}"
+    );
     let expected: Value = serde_yaml::from_str(
         "keys:\n  preset: vim\n  bind: {both: {F9: save}, keys-only: {F8: save}}\n\
          modes:\n  \
@@ -138,11 +64,16 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
     )
     .unwrap();
     assert_eq!(document, expected);
-    // A document without tables is left as it is.
-    let old: Value = serde_yaml::from_str("modes: {a: {}}\nkeys: {bind: {a: {F9: save}}}").unwrap();
+    // A preset's own `modes` and `keys.bind` are reported and taken out, and
+    // what they hold is not read.
+    let (document, errors, removed) = normalised_document(
+        serde_yaml::from_str("modes: {a: {}}\nkeys: {preset: vim, bind: {a: {F9: save}}}").unwrap(),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(removed, [REMOVED_MODES, REMOVED_BIND]);
     assert_eq!(
-        normalised_document(old.clone()),
-        (old, Format::Sections, Vec::new())
+        document,
+        serde_yaml::from_str::<Value>("keys: {preset: vim}").unwrap()
     );
 }
 
@@ -169,19 +100,24 @@ fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
 
 #[test]
 fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
-    let source = "keys:\n  bind:\n    normal:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
-    let rewritten = rewrite::text(source).unwrap();
-    let document: Value = serde_yaml::from_str(&rewritten).unwrap();
-    let keys = document["tables"]["normal"]["bind"].as_mapping().unwrap();
-    for key in ["y", "n", "Y", "N"] {
-        assert!(keys.contains_key(key), "{key}: {rewritten}");
+    let source = "tables:\n  normal:\n    bind:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
+    assert!(errors(source).is_empty(), "{:?}", errors(source));
+    for (key, action) in [
+        ("y", "yank"),
+        ("n", "search-next"),
+        ("Y", "yank"),
+        ("N", "search-previous"),
+    ] {
+        assert_eq!(
+            runs(source, "normal", key).as_deref(),
+            Some(action),
+            "{key}"
+        );
     }
-    let (old, new) = same_keymap(source);
-    assert!(old.is_empty() && new.is_empty(), "{old:?} {new:?}");
 }
 
 /// The acceptance fixtures are written in `tables`, and load cleanly with
-/// both fast-pane settings. Sub-step 2e proved them equal to their 0.5 form.
+/// both fast-pane settings.
 #[test]
 fn the_acceptance_fixtures_are_written_in_tables() {
     for source in [
@@ -190,10 +126,6 @@ fn the_acceptance_fixtures_are_written_in_tables() {
     ] {
         let document: Value = serde_yaml::from_str(source).unwrap();
         assert!(document.get("tables").is_some() && document.get("modes").is_none());
-        assert_eq!(
-            rewrite::document(&document),
-            Err(rewrite::Refusal::HasTables)
-        );
         assert!(errors(source).is_empty(), "{:?}", errors(source));
     }
 }
@@ -230,8 +162,7 @@ fn in_tables_alone(document: &Value) -> bool {
 }
 
 /// The presets the editor embeds, the keymap the guide shows and the
-/// configurations in the guide are written in `tables`. Sub-step 2f proved
-/// each equal to its 0.5 form as the rewriter writes it.
+/// configurations in the guide are written in `tables`.
 #[test]
 fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     for (name, source) in [
@@ -300,11 +231,10 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     assert!(checked > 40, "only {checked} configurations in tables");
 }
 
-/// A mistake in `tables` is named by its path there; the same mistake in the
-/// old format keeps its old message.
+/// A mistake in `tables` is named by its path there.
 #[test]
 fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
-    let restored = "mode graph rejected; Runyte preset restored: ";
+    let restored = "table properties rejected; Runyte preset restored: ";
     let cases: &[(&str, &[&str])] = &[
         // An unknown action, and a key that cannot be read.
         (
@@ -340,25 +270,25 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "tables: {mine: {inherits: missing}}",
             &[
-                "mode graph rejected; Runyte preset restored: tables.mine.inherits names missing mode \"missing\"",
+                "table properties rejected; Runyte preset restored: tables.mine.inherits names missing table \"missing\"",
             ],
         ),
         (
             "keys: {preset: vim}\ntables: {vim-normal: {inherits: missing}}",
             &[
-                "mode graph rejected; Vim preset restored: tables.vim-normal.inherits names missing mode \"missing\"",
+                "table properties rejected; Vim preset restored: tables.vim-normal.inherits names missing table \"missing\"",
             ],
         ),
         (
             "tables: {one: {inherits: two, bind: {F9: save}}, two: {inherits: one}}",
             &[
-                "mode graph rejected; Runyte preset restored: mode inheritance cycle from \"one\" through \"one\"",
+                "table properties rejected; Runyte preset restored: inheritance cycle from table \"one\" through \"one\"",
             ],
         ),
         (
             "tables: {normal: {display-name: ''}}",
             &[
-                "mode graph rejected; Runyte preset restored: tables.normal.display-name must be 1 through 64 bytes without control characters",
+                "table properties rejected; Runyte preset restored: tables.normal.display-name must be 1 through 64 bytes without control characters",
             ],
         ),
         (
@@ -367,7 +297,7 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
                 "tables.normal.motions (extend) overrides the conflicting editor.selecting_motions shorthand (move)",
             ],
         ),
-        // A key removed that nothing binds is no mistake, in either format.
+        // A key removed that nothing binds is no mistake.
         ("tables: {normal: {bind: {F12: null}}}", &[]),
         // The way out that `keys.preset: null` needs.
         (
@@ -389,9 +319,9 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "tables: {'bad name': {}, 5: {}, ok: 7}",
             &[
-                "tables.bad name: invalid mode name \"bad name\": expected 1 through 64 ASCII letters, digits, '-' or '_'",
+                "tables.bad name: invalid table name \"bad name\": expected 1 through 64 ASCII letters, digits, '-' or '_'",
                 "tables.5: table names must be strings",
-                "tables.ok: expected a mapping of mode properties and bind",
+                "tables.ok: expected a mapping of table properties and bind",
             ],
         ),
         (
@@ -409,74 +339,71 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
             .starts_with(&format!("{restored}tables.normal: unknown field `colour`")),
         "{unknown_property:?}"
     );
-    // The old format says what it said.
-    for (source, expected) in [
-        (
-            "keys: {bind: {normal: {F9: no-such-action}}}",
-            "bind.normal.F9: unknown command: no-such-action",
-        ),
-        (
-            "modes: {mine: {inherits: missing}}",
-            "mode graph rejected; Runyte preset restored: modes.mine.inherits names missing mode \"missing\"",
-        ),
-        (
-            "keys: {preset: null, bind: {normal: {F9: save}}}",
-            "preset: null rejected: bind has no open-command-palette in normal; the built-in bindings were kept",
-        ),
-    ] {
-        assert_eq!(errors(source), [expected], "{source}");
-    }
 }
 
-/// Two mistakes only the old format can make. Sub-step 2g removes them with
-/// it.
+/// `modes` and `keys.bind` were removed in 0.6. Each is reported once, what
+/// it holds is not read, and the rest of the file loads.
 #[test]
-fn the_old_format_reports_sections_that_are_no_mappings() {
-    assert_eq!(
-        errors("modes: oops"),
-        ["mode graph rejected; Runyte preset restored: modes must be a mapping"]
-    );
-    assert_eq!(
-        errors("keys: {bind: oops}"),
-        ["bind rejected: expected named-mode mappings"]
-    );
-}
-
-#[test]
-fn a_file_that_mixes_the_formats_keeps_its_tables() {
-    let source = "tables: {normal: {bind: {F9: save}}}\nmodes: {normal: {display-name: X}}\nkeys: {bind: {normal: {F8: save}}}";
-    assert_eq!(
-        errors(source),
-        [
-            "modes and keys.bind left out: tables replaces modes and keys.bind, and a file has one or the other; move them into tables (see \"Migrating to 0.6\" in the user guide)"
-        ]
-    );
+fn each_removed_member_is_reported_once_and_not_read() {
+    let source = "modes: {normal: {display-name: X}}";
+    assert_eq!(errors(source), [REMOVED_MODES]);
     let keymap = compiled(source, false).keymap;
     let graph = keymap.mode_graph().unwrap();
-    let normal = graph.id("normal").unwrap();
-    assert_ne!(graph.get(normal).unwrap().display_name(), "X");
-    let runs = |keys: &str| match keymap
-        .lookup_named(normal, &crate::keymap::KeySequence::parse(keys).unwrap())
-    {
-        crate::keymap::Lookup::Exact(binding) => Some(binding.target.name().to_owned()),
-        _ => None,
-    };
-    assert_eq!(runs("F9").as_deref(), Some("save"));
-    assert_eq!(runs("F8"), None);
-    for (source, left_out) in [
-        (
-            "tables: {}\nmodes: {normal: {display-name: X}}",
-            "modes left out: ",
-        ),
-        (
-            "tables: {}\nkeys: {bind: {normal: {F8: save}}}",
-            "keys.bind left out: ",
-        ),
-    ] {
-        let errors = errors(source);
-        assert!(
-            errors.len() == 1 && errors[0].starts_with(left_out),
-            "{errors:?}"
+    assert_eq!(
+        graph
+            .get(graph.id("normal").unwrap())
+            .unwrap()
+            .display_name(),
+        "NOR"
+    );
+    let source = "keys: {bind: {normal: {F8: save}}}";
+    assert_eq!(errors(source), [REMOVED_BIND]);
+    assert_eq!(runs(source, "normal", "F8"), None);
+    // Beside `tables` and every other member that still applies.
+    let source = "keys: {leader: Ctrl-x, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
+                  modes: {normal: {display-name: X}}\n\
+                  tables: {normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help}}\n\
+                  buffer-types: {help: mine}\n";
+    assert_eq!(errors(source), [REMOVED_MODES, REMOVED_BIND]);
+    assert_eq!(runs(source, "normal", "F9").as_deref(), Some("save"));
+    assert!(runs(source, "normal", "F7").is_some());
+    assert_eq!(runs(source, "normal", "F8"), None);
+    let keymap = compiled(source, false).keymap;
+    assert_eq!(keymap.leader().to_string(), "Ctrl-x");
+    let graph = keymap.mode_graph().unwrap();
+    assert_eq!(
+        graph
+            .starting_mode("help")
+            .map(|id| graph.get(id).unwrap().name()),
+        Some("mine")
+    );
+    // With the Vim preset.
+    let source = "keys: {preset: vim, bind: {vim-normal: {F8: save}}}\nmodes: {vim-normal: {display-name: X}}\ntables: {vim-normal: {bind: {F9: save}}}";
+    assert_eq!(errors(source), [REMOVED_MODES, REMOVED_BIND]);
+    assert_eq!(runs(source, "vim-normal", "F9").as_deref(), Some("save"));
+    assert_eq!(runs(source, "vim-normal", "F8"), None);
+    assert_eq!(
+        runs(source, "vim-normal", "x").as_deref(),
+        Some("cut-characters")
+    );
+}
+
+/// What a removed member holds is not looked at: any amount of it, however
+/// deep or wrong, costs no more than its presence, and is reported the same.
+#[test]
+fn what_a_removed_member_holds_is_never_read() {
+    let deep = |depth: usize| "[".repeat(depth) + &"]".repeat(depth);
+    let wide = (0..20_000)
+        .map(|i| format!("t{i}: {{inherits: t{}, F{i}: [{{if: x}}]}}", i + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    for content in [deep(100), format!("{{{wide}}}"), "7".into(), "~".into()] {
+        let source = format!("modes: {content}\nkeys: {{bind: {content}}}\n");
+        assert_eq!(
+            errors(&source),
+            [REMOVED_MODES, REMOVED_BIND],
+            "{}",
+            &source[..40]
         );
     }
 }
@@ -494,11 +421,7 @@ fn too_many_tables_or_keys_are_rejected_whole() {
     crate::keymap::actions::with_max_bindings(2, || {
         assert_eq!(
             errors("tables: {normal: {bind: {F7: save, F8: save, F9: save}}}"),
-            ["bindings in tables rejected: at most 2 assignments and 256 modes"]
-        );
-        assert_eq!(
-            errors("keys: {bind: {normal: {F7: save, F8: save, F9: save}}}"),
-            ["bind rejected: at most 2 assignments and 256 modes"]
+            ["bindings in tables rejected: at most 2 keys and 256 tables"]
         );
     });
 }
@@ -515,32 +438,6 @@ fn a_list_table_cannot_become_an_editing_mode() {
             .iter()
             .all(|error| error.starts_with("tables.list rejected: buffer type ")),
         "{errors:?}"
-    );
-}
-
-#[test]
-fn a_bare_keys_section_becomes_a_whole_document() {
-    let section: Value =
-        serde_yaml::from_str("preset: vim\nbind: {vim-normal: {F6: yank}}\nleader: Ctrl-x\n")
-            .unwrap();
-    let document = rewrite::keys_section(&section).unwrap();
-    let expected: Value = serde_yaml::from_str(
-        "tables: {vim-normal: {bind: {F6: yank}}}\nkeys: {preset: vim, leader: Ctrl-x}\n",
-    )
-    .unwrap();
-    assert_eq!(document, expected);
-    // What the rewriter does not decide for a person.
-    assert_eq!(
-        rewrite::document(&serde_yaml::from_str("tables: {}\nmodes: {}").unwrap()),
-        Err(rewrite::Refusal::HasTables)
-    );
-    assert_eq!(
-        rewrite::document(&serde_yaml::from_str("modes: {a: 5}").unwrap()),
-        Err(rewrite::Refusal::NotMapping("modes.a".into()))
-    );
-    assert_eq!(
-        rewrite::document(&serde_yaml::from_str("keys: {bind: [1]}").unwrap()),
-        Err(rewrite::Refusal::NotMapping("keys.bind".into()))
     );
 }
 
@@ -568,43 +465,24 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
     assert!(errors("keys:\ntables: {normal: {bind: {F9: save}}}\n").is_empty());
 }
 
+/// A table left out for its mistake takes its keys and the buffer types that
+/// use it, and is named once.
 #[test]
-fn a_table_name_that_is_no_string_is_named_in_the_old_format_too() {
-    let errors = errors("keys: {bind: {~: {F9: save}}}");
-    assert!(
-        errors.contains(&"bind: mode names must be strings".to_owned()),
-        "{errors:?}"
-    );
-    let errors = super::super::configured::compile_configuration(
-        &config("keys: {bind: {5: {F9: save}}}"),
-        &keymap_for(false),
+fn a_rejected_table_is_named_once_with_its_keys() {
+    let errors = compiled(
+        "tables:\n  \
+           mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}\n  \
+           other: {inherits: settings, display-name: OTHER, bind: {F8: undo}}\n\
+         buffer-types: {help: mine, settings: other}\n",
+        false,
     )
     .errors;
     assert!(
-        errors.contains(&"bind.5: mode names must be strings".to_owned()),
+        errors[0].starts_with("tables.mine rejected: "),
         "{errors:?}"
     );
-}
-
-/// A mode left out for its mistake takes its keys and the buffer types that
-/// use it. In `tables` its keys are part of the table already named.
-#[test]
-fn a_rejected_table_is_named_once_with_its_keys() {
-    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, other: {inherits: settings, display-name: OTHER}}\n\
-        buffer-types: {help: mine, settings: other}\n\
-        keys: {bind: {mine: {F7: move-right}, other: {F8: undo}}}\n";
-    let (old, new) = same_keymap(source);
-    assert!(old[0].starts_with("modes.mine rejected: "), "{old:?}");
     assert_eq!(
-        old[1..],
-        [
-            "buffer-types.help rejected: mode \"mine\" was left out",
-            "bind.mine rejected: mode \"mine\" was left out",
-        ]
-    );
-    assert!(new[0].starts_with("tables.mine rejected: "), "{new:?}");
-    assert_eq!(
-        new[1..],
-        ["buffer-types.help rejected: mode \"mine\" was left out"]
+        errors[1..],
+        ["buffer-types.help rejected: table \"mine\" was left out"]
     );
 }

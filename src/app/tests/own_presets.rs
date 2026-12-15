@@ -281,7 +281,7 @@ fn mistakes_in_a_preset_name_its_file_and_leave_out_only_themselves() {
     );
     for expected in [
         "editor is ignored; a preset has keys, tables and buffer-types",
-        "mode graph rejected; Vim preset restored: ",
+        "table properties rejected; Vim preset restored: ",
         "tables.vim-normal.bind.F7: ",
         "tables.vim-normal.bind.d: ",
     ] {
@@ -315,7 +315,7 @@ fn the_persons_mistakes_leave_the_preset_as_it_is() {
     let (keymap, errors) = directory.compiled();
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(
-        errors[0].starts_with("mode graph rejected; mine preset restored: "),
+        errors[0].starts_with("table properties rejected; mine preset restored: "),
         "{errors:?}"
     );
     assert!(

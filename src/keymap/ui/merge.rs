@@ -191,7 +191,7 @@ mod tests {
                 reset: true
             }
         );
-        let result = crate::keymap::configured::compile(&serde_yaml::from_str("leader: Left\nui:\n  merge-acknowledgment:\n    move-left: []\nbind:\n  git-merge-input:\n    Left: git-review-next\n").unwrap(), &crate::keymap::Keymap::named_fixture(vec![]));
+        let result = crate::keymap::configured::compile_section(&serde_yaml::from_str("leader: Left\nui:\n  merge-acknowledgment:\n    move-left: []\nbind:\n  git-merge-input:\n    Left: git-review-next\n").unwrap(), &crate::keymap::Keymap::named_fixture(vec![]));
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert!(matches!(
             result.keymap.ui().merge_input(

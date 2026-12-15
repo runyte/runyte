@@ -437,7 +437,7 @@ fn over_limit_assignments_refuse_forced_export_without_touching_files() {
         crate::settings::write_config(&root.config(), &config, true).unwrap_err()
     });
     assert!(
-        error.to_string().contains(&format!("{limit} assignments")),
+        error.to_string().contains(&format!("{limit} keys")),
         "{error}"
     );
     assert_eq!(fs::read_to_string(root.config()).unwrap(), "# keep main\n");

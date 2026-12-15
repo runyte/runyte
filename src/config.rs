@@ -87,20 +87,26 @@ pub struct Config {
     )]
     pub keys: Option<serde_yaml::Value>,
     /// Each table's mode properties and its keys under `bind`. Raw for the
-    /// same reason as `keys`; the keymap compiler splits it into `modes` and
-    /// `keys.bind` (see `keymap::table_section`).
+    /// same reason as `keys`.
     #[serde(
         default,
         deserialize_with = "deserialize_present_yaml_value",
         skip_serializing_if = "Option::is_none"
     )]
     pub tables: Option<serde_yaml::Value>,
+    /// The mode properties of `tables`, as the keymap compiler reads them
+    /// apart from the keys (see `keymap::table_section`). No file sets it.
+    #[serde(skip)]
+    pub modes: Option<serde_yaml::Value>,
+    /// A top-level `modes`, removed in 0.6: reported, never read, and written
+    /// back as it was.
     #[serde(
         default,
+        rename = "modes",
         deserialize_with = "deserialize_present_yaml_value",
         skip_serializing_if = "Option::is_none"
     )]
-    pub modes: Option<serde_yaml::Value>,
+    pub removed_modes: Option<serde_yaml::Value>,
     #[serde(
         default,
         rename = "buffer-types",
@@ -1290,6 +1296,7 @@ impl Default for Config {
             keys: None,
             tables: None,
             modes: None,
+            removed_modes: None,
             buffer_types: None,
             key_sources: KeySources::default(),
             preset_file: None,

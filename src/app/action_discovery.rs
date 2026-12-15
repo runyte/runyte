@@ -48,10 +48,6 @@ impl App {
             .collect::<Vec<_>>()
             .join(" → ");
         let mut text = format!("Describe mode: {}\n\nInheritance: {chain}\n\n", mode.name());
-        // The person's properties are named as their file writes them, and
-        // the preset's as the preset does.
-        let configured = crate::keymap::table_section::Format::of(&self.config);
-        let preset = crate::keymap::presets::format(&self.config);
         let authored = mode.authored();
         let values = [
             (
@@ -97,23 +93,19 @@ impl App {
                 } else {
                     format!(
                         "configuration {}",
-                        configured.property(mode.name(), property)
+                        crate::keymap::table_section::property_path(mode.name(), property)
                     )
                 }
             } else if declared {
-                format!("preset {}", preset.property(mode.name(), property))
+                format!(
+                    "preset {}",
+                    crate::keymap::table_section::property_path(mode.name(), property)
+                )
             } else {
                 "schema default".into()
             };
             text.push_str(&format!("{property}: {value}\n  Source: {source}\n"));
         }
-        let origin_format = |origin: &str| {
-            if origin == "configuration" {
-                configured
-            } else {
-                preset
-            }
-        };
         let motion_source = graph.chain(id).find(|&candidate| {
             let mode = graph.get(candidate).unwrap();
             mode.authored().motions.is_some() || graph.motion_shorthand_applies(mode.name())
@@ -124,7 +116,7 @@ impl App {
                 if graph.motion_shorthand_applies(owner.name()) {
                     format!(
                         "editor.selecting_motions shorthand for {}",
-                        configured.property(owner.name(), "motions")
+                        crate::keymap::table_section::property_path(owner.name(), "motions")
                     )
                 } else if graph.property_is_configured(owner.name(), "motions") {
                     match graph.property_source(owner.name(), "motions") {
@@ -132,21 +124,30 @@ impl App {
                             Some(line) => format!(
                                 "{}:{line} ({})",
                                 location.file.display(),
-                                configured.property(owner.name(), "motions")
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "motions"
+                                )
                             ),
                             None => format!(
                                 "{} ({})",
                                 location.file.display(),
-                                configured.property(owner.name(), "motions")
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "motions"
+                                )
                             ),
                         },
                         None => format!(
                             "configuration {}",
-                            configured.property(owner.name(), "motions")
+                            crate::keymap::table_section::property_path(owner.name(), "motions")
                         ),
                     }
                 } else {
-                    format!("preset {}", preset.property(owner.name(), "motions"))
+                    format!(
+                        "preset {}",
+                        crate::keymap::table_section::property_path(owner.name(), "motions")
+                    )
                 }
             })
             .unwrap_or_else(|| "schema default".into());
@@ -164,23 +165,35 @@ impl App {
                             Some(line) => format!(
                                 "{}:{line} ({})",
                                 location.file.display(),
-                                configured.property(owner.name(), "selection-extent")
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "selection-extent"
+                                )
                             ),
                             None => format!(
                                 "{} ({})",
                                 location.file.display(),
-                                configured.property(owner.name(), "selection-extent")
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "selection-extent"
+                                )
                             ),
                         },
                         None => format!(
                             "configuration {}",
-                            configured.property(owner.name(), "selection-extent")
+                            crate::keymap::table_section::property_path(
+                                owner.name(),
+                                "selection-extent"
+                            )
                         ),
                     }
                 } else {
                     format!(
                         "preset {}",
-                        preset.property(owner.name(), "selection-extent")
+                        crate::keymap::table_section::property_path(
+                            owner.name(),
+                            "selection-extent"
+                        )
                     )
                 }
             })
@@ -207,7 +220,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "leave-on-failure")
+                    crate::keymap::table_section::property_path(name, "leave-on-failure")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -233,7 +246,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "insert-exit-previous")
+                    crate::keymap::table_section::property_path(name, "insert-exit-previous")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -259,7 +272,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "include-empty-row-break")
+                    crate::keymap::table_section::property_path(name, "include-empty-row-break")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -285,7 +298,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "stop-at-final-line-break")
+                    crate::keymap::table_section::property_path(name, "stop-at-final-line-break")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -311,7 +324,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "collapse-on-prompt-cancel")
+                    crate::keymap::table_section::property_path(name, "collapse-on-prompt-cancel")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -337,7 +350,7 @@ impl App {
                     .unwrap_or_default();
                 format!(
                     "{location}{origin} {}",
-                    origin_format(origin).property(name, "escape-runs-after-count")
+                    crate::keymap::table_section::property_path(name, "escape-runs-after-count")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -370,7 +383,7 @@ impl App {
                 };
                 format!(
                     "{origin} {}",
-                    origin_format(origin).property(name, "after-each")
+                    crate::keymap::table_section::property_path(name, "after-each")
                 )
             })
             .unwrap_or_else(|| "schema default".into());
@@ -477,27 +490,20 @@ impl App {
                         discovery::display::binding_availability(binding.availability)
                     ));
                     // The keys section that supplies the binding, with the
-                    // keys of `tables` under `bind`, and how its document
-                    // writes them.
+                    // keys of `tables` under `bind`.
                     let preset_file = binding
                         .from_preset_file
                         .then(|| crate::keymap::presets::file(&self.config))
                         .flatten();
-                    let (keys, format) = if let Some(file) = preset_file {
-                        (file.document.get("keys").cloned(), file.format)
+                    let keys = if let Some(file) = preset_file {
+                        file.document.get("keys").cloned()
                     } else if binding.from_preset {
-                        (
-                            crate::keymap::presets::vim_keys().cloned(),
-                            crate::keymap::presets::vim_format(),
-                        )
+                        crate::keymap::presets::vim_keys().cloned()
                     } else {
-                        (
-                            crate::keymap::table_section::normalised(&self.config)
-                                .0
-                                .keys
-                                .clone(),
-                            crate::keymap::table_section::Format::of(&self.config),
-                        )
+                        crate::keymap::table_section::normalised(&self.config)
+                            .0
+                            .keys
+                            .clone()
                     };
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
@@ -508,7 +514,7 @@ impl App {
                             if binding.from_preset && preset_file.is_none() {
                                 text.push_str(&format!(
                                     "Source: Vim-style preset ({})\n",
-                                    format.source_path(path)
+                                    crate::keymap::table_section::source_path(path)
                                 ));
                                 continue;
                             }
@@ -522,11 +528,11 @@ impl App {
                                         .line
                                         .map(|line| format!(":{line}"))
                                         .unwrap_or_else(|| " (line unavailable)".into()),
-                                    format.source_path(path)
+                                    crate::keymap::table_section::source_path(path)
                                 )),
                                 None => text.push_str(&format!(
                                     "Source: configuration {} (file/line unavailable)\n",
-                                    format.source_path(path)
+                                    crate::keymap::table_section::source_path(path)
                                 )),
                             }
                         }

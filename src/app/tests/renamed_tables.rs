@@ -25,23 +25,15 @@ fn message(old: &str, new: &str, places: &str) -> String {
 
 #[test]
 fn a_table_with_an_old_name_is_left_out_and_reported_with_the_new_one() {
-    // The old format names the place as it spelled it, until sub-step 2g of
-    // #329 removes that format.
-    for (source, place) in [
-        (
-            "tables: {modal-keys: {bind: {F6: undo}}, normal: {bind: {F7: redo}}}",
-            "tables.modal-keys",
-        ),
-        (
-            "keys: {bind: {modal-keys: {F6: undo}, normal: {F7: redo}}}",
-            "keys.bind.modal-keys",
-        ),
-    ] {
-        let (keymap, errors) = compiled(&configuration(source));
-        assert_eq!(errors, [message("modal-keys", "modal", place)]);
-        assert_eq!(runs(&keymap, "normal", "F6"), None);
-        assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("redo"));
-    }
+    let (keymap, errors) = compiled(&configuration(
+        "tables: {modal-keys: {bind: {F6: undo}}, normal: {bind: {F7: redo}}}",
+    ));
+    assert_eq!(
+        errors,
+        [message("modal-keys", "modal", "tables.modal-keys")]
+    );
+    assert_eq!(runs(&keymap, "normal", "F6"), None);
+    assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("redo"));
 
     // The new name is the table the old one was.
     let (keymap, errors) = compiled(&configuration("tables: {modal: {bind: {F6: undo}}}"));
@@ -133,7 +125,7 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
     for (source, expected) in [
         (
             "buffer-types: {directory: {normal: modal-keys}}",
-            "mode graph rejected; Runyte preset restored: buffer-types.directory.normal names missing mode \"modal-keys\"; modal-keys was renamed to modal in 0.6",
+            "table properties rejected; Runyte preset restored: buffer-types.directory.normal names missing table \"modal-keys\"; modal-keys was renamed to modal in 0.6",
         ),
         (
             "tables: {normal: {bind: {F6: {action: mode-enter, arg: insert-keys}}}}",

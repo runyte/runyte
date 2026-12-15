@@ -1929,7 +1929,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let compiled = super::super::configured::compile(&section, &base);
+        let compiled = super::super::configured::compile_section(&section, &base);
         let analysed = compiled
             .keymap
             .analysed

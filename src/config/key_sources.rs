@@ -22,8 +22,9 @@ impl KeySources {
     /// The members of `tables` are recorded under the paths the compiler
     /// reads them by: `tables.NAME.bind.KEY` as `bind.NAME.KEY` and
     /// `tables.NAME.PROPERTY` as `modes.NAME.PROPERTY`, with the line of the
-    /// entry in `tables`. [`crate::keymap::table_section::Format`] spells them
-    /// for people again.
+    /// entry in `tables`. [`crate::keymap::table_section::source_path`]
+    /// spells them as `tables` does again. `bind` under `keys`, removed in
+    /// 0.6, is not recorded.
     pub(crate) fn merge(&mut self, source: &str, file: &Path) {
         let Ok(document) = serde_yaml::from_str::<Value>(source) else {
             return;
@@ -33,7 +34,7 @@ impl KeySources {
         self.merge_tables(&document, &positions, file);
     }
 
-    /// The members of `tables`, after the `keys.bind` and `modes` they replace.
+    /// The members of `tables`.
     fn merge_tables(
         &mut self,
         document: &Value,
@@ -100,31 +101,6 @@ impl KeySources {
         file: &Path,
     ) {
         let value = document.get("keys").unwrap_or(&Value::Null);
-        if let Some(modes) = document.get("modes").and_then(Value::as_mapping) {
-            for (name, properties) in modes {
-                let (Some(name), Some(properties)) = (name.as_str(), properties.as_mapping())
-                else {
-                    continue;
-                };
-                for (property, _) in properties {
-                    let Some(property) = property.as_str() else {
-                        continue;
-                    };
-                    let path = vec!["modes".into(), name.into(), property.into()];
-                    let line = positions
-                        .get(&path)
-                        .copied()
-                        .or_else(|| positions.get(&path[..2]).copied());
-                    self.0.insert(
-                        path,
-                        Location {
-                            file: file.to_owned(),
-                            line,
-                        },
-                    );
-                }
-            }
-        }
         if value.is_null() {
             return;
         }
@@ -174,9 +150,13 @@ impl KeySources {
         if let Some(mapping) = value.as_mapping() {
             for (k, v) in mapping {
                 if let Some(k) = k.as_str() {
+                    // Removed in 0.6; `tables` takes its place.
+                    if k == "bind" {
+                        continue;
+                    }
                     let levels = match k {
                         "scopes" => 3,
-                        "bind" | "ui" => 2,
+                        "ui" => 2,
                         "rebind" | "pointer" | "macros" => 1,
                         _ => 0,
                     };

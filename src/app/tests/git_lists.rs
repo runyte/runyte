@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Keys that every Git browser shares: `keys.bind.git-lists`.
+//! Keys that every Git list shares: `tables.git-lists.bind`.
 
 use super::git_merges::MergeFixture;
 use super::late_answers::git_app;
@@ -503,7 +503,7 @@ fn help_hints_and_discovery_show_the_shared_keys() {
                 text.contains("Supplying mode: git-lists\n"),
                 "{preset} {keys:?}: {text}"
             );
-            assert!(text.contains("keys.bind.git-lists.F6"), "{text}");
+            assert!(text.contains("tables.git-lists.bind.F6"), "{text}");
 
             let text = in_branches(|app| app.open_help());
             assert!(

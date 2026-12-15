@@ -81,7 +81,7 @@ fn a_rejected_mode_keeps_the_vim_preset() {
     ] {
         let errors = assert_vim(
             config(&sections, ""),
-            "mode graph rejected; Vim preset restored: ",
+            "table properties rejected; Vim preset restored: ",
         );
         assert!(errors[0].contains(reason), "{errors:?}");
         // The key that enters a mode which is gone is reported too.
@@ -95,7 +95,7 @@ fn a_rejected_mode_keeps_the_vim_preset() {
     // A table that is no mapping is left out alone, with the key that enters it.
     let errors = assert_vim(
         config(&format!("tables:\n{keys}  pending: oops\n"), ""),
-        "tables.pending: expected a mapping of mode properties and bind",
+        "tables.pending: expected a mapping of table properties and bind",
     );
     assert_eq!(
         errors[1..],
@@ -209,7 +209,7 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
                 "{errors:?}"
             );
             for expected in [
-                format!("buffer-types.{kind} rejected: mode \"mine\" was left out"),
+                format!("buffer-types.{kind} rejected: table \"mine\" was left out"),
                 "tables.modal.bind.F6: unknown editor mode \"mine\"".into(),
             ] {
                 assert!(errors.contains(&expected), "{expected}: {errors:?}");
@@ -233,7 +233,7 @@ fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
         );
         assert_eq!(
             errors[1..],
-            ["buffer-types.help rejected: mode \"mine\" was left out"]
+            ["buffer-types.help rejected: table \"mine\" was left out"]
         );
         // The other mode keeps its keys and its buffer type.
         let (_, bound) = bound_in(preset, source, BindingScope::Settings, &[":", "j", "F8"]);
@@ -256,7 +256,7 @@ fn a_mode_that_inherits_from_a_rejected_one_is_not_left_without_its_keys() {
         );
         assert!(
             errors.iter().any(|error| error
-                .contains("preset restored: tables.child.inherits names missing mode \"mine\"")),
+                .contains("preset restored: tables.child.inherits names missing table \"mine\"")),
             "{errors:?}"
         );
     }
@@ -396,7 +396,7 @@ fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
 fn an_invalid_mode_name_in_bind_loses_only_its_own_table() {
     for preset in ["vim", "runyte"] {
         for (name, expected) in [
-            ("my mode", "tables.my mode: invalid mode name \"my mode\""),
+            ("my mode", "tables.my mode: invalid table name \"my mode\""),
             ("1", "tables.1: table names must be strings"),
         ] {
             let name = if name == "1" {
@@ -441,7 +441,7 @@ fn a_normal_mode_without_the_palette_is_rejected_even_if_the_presets_has_none() 
     .unwrap();
     let errors = assert_vim(
         config.clone(),
-        "mode graph rejected; Vim preset restored: the text buffer type's Normal-role mode has no open-command-palette",
+        "table properties rejected; Vim preset restored: the text buffer type's Normal-role mode has no open-command-palette",
     );
     assert_eq!(errors.len(), 1, "{errors:?}");
     config.verified_keymaps = Some(store.clone());
@@ -481,13 +481,14 @@ fn reloading_a_rejected_mode_keeps_the_vim_preset() {
     app.note_loaded_config(&path);
     std::fs::write(
         &path,
-        format!("{clean}modes:\n  pending: {{inherits: operator-pending, motion: extend}}\n"),
+        format!("{clean}tables:\n  pending: {{inherits: operator-pending, motion: extend}}\n"),
     )
     .unwrap();
     app.execute(crate::command::parse_colon_command("config-reload").unwrap())
         .unwrap();
     assert!(
-        app.key_configuration_errors()[0].starts_with("mode graph rejected; Vim preset restored: "),
+        app.key_configuration_errors()[0]
+            .starts_with("table properties rejected; Vim preset restored: "),
         "{:?}",
         app.key_configuration_errors()
     );

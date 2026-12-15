@@ -197,7 +197,7 @@ pub(crate) fn valid_name(name: &str) -> Result<(), String> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
     {
         return Err(format!(
-            "invalid mode name {name:?}: expected 1 through {MAX_NAME_BYTES} ASCII letters, digits, '-' or '_'"
+            "invalid table name {name:?}: expected 1 through {MAX_NAME_BYTES} ASCII letters, digits, '-' or '_'"
         ));
     }
     Ok(())
@@ -377,15 +377,14 @@ impl ModeGraph {
         required_buffer_types: &[&str],
     ) -> Result<Self, String> {
         if declarations.len() > MAX_MODES || binding_modes.len() > MAX_MODES {
-            return Err(format!("mode graph exceeds {MAX_MODES} modes"));
+            return Err(format!("at most {MAX_MODES} tables"));
         }
-        let format = super::table_section::Format::current();
         let mut definitions = declarations.clone();
         for &name in binding_modes {
             valid_name(name)?;
             definitions.entry(name.to_owned()).or_default();
             if definitions.len() > MAX_MODES {
-                return Err(format!("mode graph exceeds {MAX_MODES} modes"));
+                return Err(format!("at most {MAX_MODES} tables"));
             }
         }
         let mut graph = Self {
@@ -405,7 +404,7 @@ impl ModeGraph {
             }) {
                 return Err(format!(
                     "{} must be 1 through {MAX_NAME_BYTES} bytes without control characters",
-                    format.property(name, "display-name")
+                    super::table_section::property_path(name, "display-name")
                 ));
             }
             let id = ModeId {
@@ -425,7 +424,10 @@ impl ModeGraph {
                     .map(|value| {
                         let steps: Vec<super::step::StepDef> =
                             serde_yaml::from_value(value.clone()).map_err(|e| {
-                                format!("{}: {e}", format.property(name, "after-each"))
+                                format!(
+                                    "{}: {e}",
+                                    super::table_section::property_path(name, "after-each")
+                                )
                             })?;
                         let program = super::step::compile(&steps, 0, false)?;
                         program.validate_structure().map_err(str::to_owned)?;
@@ -441,8 +443,8 @@ impl ModeGraph {
             if let Some(parent) = &properties.inherits {
                 let parent_id = graph.id(parent).ok_or_else(|| {
                     format!(
-                        "{} names missing mode {parent:?}",
-                        format.property(name, "inherits")
+                        "{} names missing table {parent:?}",
+                        super::table_section::property_path(name, "inherits")
                     )
                 })?;
                 graph.modes[id.index].parent = Some(parent_id);
@@ -458,13 +460,13 @@ impl ModeGraph {
             while let Some(id) = next {
                 if seen.contains(&id) {
                     return Err(format!(
-                        "mode inheritance cycle from {:?} through {:?}",
+                        "inheritance cycle from table {:?} through {:?}",
                         graph.modes[start].name, graph.modes[id.index].name
                     ));
                 }
                 if seen.len() == MAX_INHERITANCE_DEPTH {
                     return Err(format!(
-                        "mode {:?} exceeds inheritance depth {MAX_INHERITANCE_DEPTH}",
+                        "table {:?} exceeds inheritance depth {MAX_INHERITANCE_DEPTH}",
                         graph.modes[start].name
                     ));
                 }
@@ -479,14 +481,14 @@ impl ModeGraph {
             if imports.len() > MAX_BINDING_IMPORTS {
                 return Err(format!(
                     "{} exceeds {MAX_BINDING_IMPORTS} tables",
-                    format.property(name, "use-bindings")
+                    super::table_section::property_path(name, "use-bindings")
                 ));
             }
             for imported in imports {
                 if graph.id(imported).is_none() {
                     return Err(format!(
-                        "{} names missing mode {imported:?}",
-                        format.property(name, "use-bindings")
+                        "{} names missing table {imported:?}",
+                        super::table_section::property_path(name, "use-bindings")
                     ));
                 }
             }
@@ -530,16 +532,14 @@ impl ModeGraph {
                 })
             {
                 return Err(format!(
-                    "editor mode {:?} cannot inherit UI-owned list modes",
+                    "table {:?} cannot inherit the tables of overlay lists",
                     mode.name()
                 ));
             }
         }
         for &name in entered_modes {
             if graph.id(name).is_none() {
-                return Err(format!(
-                    "entered mode {name:?} has neither a declaration nor bindings"
-                ));
+                return Err(format!("entered mode {name:?} has no table"));
             }
         }
         for &name in required_buffer_types {
@@ -576,18 +576,18 @@ impl ModeGraph {
             for (role, name) in names {
                 let id = graph.id(&name).ok_or_else(|| {
                     format!(
-                        "buffer-types.{kind}.{} names missing mode {name:?}",
+                        "buffer-types.{kind}.{} names missing table {name:?}",
                         role.name()
                     )
                 })?;
                 if matches!(name.as_str(), "list" | "session-manager") {
                     return Err(format!(
-                        "buffer-types.{kind} cannot use UI-owned mode {name:?}"
+                        "buffer-types.{kind} cannot use the overlay list table {name:?}"
                     ));
                 }
                 if roles.values().any(|prior| *prior == id) {
                     return Err(format!(
-                        "buffer-types.{kind} assigns mode {name:?} to multiple editing roles"
+                        "buffer-types.{kind} assigns table {name:?} to multiple editing roles"
                     ));
                 }
                 roles.insert(role, id);
@@ -802,13 +802,13 @@ mod tests {
                 "normal: {inherits: typo}",
                 vec![],
                 "text: normal\nterminal: normal",
-                "missing mode",
+                "missing table",
             ),
             (
                 "normal: {}",
                 vec!["typo"],
                 "text: normal\nterminal: normal",
-                "neither a declaration nor bindings",
+                "has no table",
             ),
             (
                 "normal: {}",
@@ -820,7 +820,7 @@ mod tests {
                 "normal: {}",
                 vec![],
                 "text: typo\nterminal: normal",
-                "missing mode",
+                "missing table",
             ),
             (
                 "normal: {}",
@@ -859,7 +859,7 @@ mod tests {
                 "{}"
             )
             .unwrap_err()
-            .contains("exceeds")
+            .contains("at most")
         );
         let chain = (0..MAX_INHERITANCE_DEPTH)
             .map(|n| format!("mode-{n}: {{inherits: mode-{}}}\n", n + 1))
@@ -877,7 +877,7 @@ mod tests {
         assert!(
             compile("{}", &[&"a".repeat(MAX_NAME_BYTES + 1)], &[], "{}")
                 .unwrap_err()
-                .contains("invalid mode name")
+                .contains("invalid table name")
         );
     }
     #[test]
@@ -926,7 +926,7 @@ mod tests {
                 "text: normal\nterminal: {normal: normal, insert: typo}"
             )
             .unwrap_err()
-            .contains("missing mode")
+            .contains("missing table")
         );
         assert!(
             compile(

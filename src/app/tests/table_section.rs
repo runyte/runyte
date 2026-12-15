@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 //! What a person sees of a configuration or preset written with `tables`:
 //! source locations, `:describe-key`, `:describe-mode`, the copy of a key,
-//! `:keymap-export` and `:write-config`, and either format on the other.
+//! `:keymap-export` and `:write-config`, and the members removed in 0.6.
 use super::own_presets::{Directory, runs};
 use super::*;
+use crate::keymap::table_section::{REMOVED_BIND, REMOVED_MODES};
 
 /// The page `:describe-key` shows for `keys`.
 fn described(app: &mut App, keys: &str) -> String {
@@ -136,36 +137,42 @@ fn a_preset_file_in_tables_names_its_own_lines() {
     );
 }
 
+/// A preset file's own `modes` and `keys.bind` are reported with its name
+/// and not read. Its `tables` and the person's keys still apply.
 #[test]
-fn either_format_works_on_a_preset_file_in_the_other() {
-    let old_preset = "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: yank\nmodes:\n  vim-normal: {display-name: OLD}\n";
-    let new_preset = "keys:\n  preset: vim\ntables:\n  vim-normal:\n    display-name: OLD\n    bind:\n      F6: yank\n";
-    let old_person = "keys:\n  preset: mine\n  bind:\n    vim-normal:\n      F7: undo\n";
-    let new_person = "keys: {preset: mine}\ntables: {vim-normal: {bind: {F7: undo}}}\n";
-    let mut exports = Vec::new();
-    for person in [old_person, new_person] {
-        for preset in [old_preset, new_preset] {
-            let directory = Directory::new(person, &[("mine", preset)]);
-            let keymap = directory.clean();
-            assert_eq!(runs(&keymap, "vim-normal", "F6").as_deref(), Some("yank"));
-            assert_eq!(runs(&keymap, "vim-normal", "F7").as_deref(), Some("undo"));
-            assert_eq!(
-                keymap
-                    .mode_graph()
-                    .unwrap()
-                    .get(keymap.mode_graph().unwrap().id("vim-normal").unwrap())
-                    .unwrap()
-                    .display_name(),
-                "OLD"
-            );
-            exports.push(crate::keymap::export::yaml(&keymap).unwrap());
-        }
-    }
-    assert!(exports.windows(2).all(|pair| pair[0] == pair[1]));
-
-    // Each file's mistakes are named as that file writes them.
+fn a_preset_file_with_removed_members_keeps_its_tables() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    vim-normal:\n      F7: no-such-action\n",
+        "keys: {preset: mine}\ntables: {vim-normal: {bind: {F7: undo}}}\n",
+        &[(
+            "mine",
+            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F8: undo\nmodes:\n  vim-normal: {display-name: OLD}\ntables:\n  vim-normal:\n    bind:\n      F6: yank\nfoo: 1\n",
+        )],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(
+        errors,
+        [
+            format!("presets.d/mine.yaml: {REMOVED_MODES}"),
+            format!("presets.d/mine.yaml: {REMOVED_BIND}"),
+            "presets.d/mine.yaml: foo is ignored; a preset has keys, tables and buffer-types"
+                .to_owned(),
+        ],
+    );
+    assert_eq!(runs(&keymap, "vim-normal", "F6").as_deref(), Some("yank"));
+    assert_eq!(runs(&keymap, "vim-normal", "F7").as_deref(), Some("undo"));
+    assert_ne!(runs(&keymap, "vim-normal", "F8").as_deref(), Some("undo"));
+    let graph = keymap.mode_graph().unwrap();
+    assert_eq!(
+        graph
+            .get(graph.id("vim-normal").unwrap())
+            .unwrap()
+            .display_name(),
+        "NORMAL"
+    );
+
+    // Each file's mistakes are named with it.
+    let directory = Directory::new(
+        "keys: {preset: mine}\ntables:\n  vim-normal:\n    bind:\n      F7: no-such-action\n",
         &[(
             "mine",
             "keys:\n  preset: vim\ntables:\n  vim-normal:\n    bind:\n      F6: no-such-action\n",
@@ -181,50 +188,9 @@ fn either_format_works_on_a_preset_file_in_the_other() {
     assert!(
         errors
             .iter()
-            .any(|error| error.starts_with("bind.vim-normal.F7: ")),
-        "{errors:?}"
-    );
-    let directory = Directory::new(
-        "keys: {preset: mine}\ntables:\n  vim-normal:\n    bind:\n      F7: no-such-action\n",
-        &[(
-            "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: no-such-action\n",
-        )],
-    );
-    let (_, errors) = directory.compiled();
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.starts_with("presets.d/mine.yaml: bind.vim-normal.F6: ")),
-        "{errors:?}"
-    );
-    assert!(
-        errors
-            .iter()
             .any(|error| error.starts_with("tables.vim-normal.bind.F7: ")),
         "{errors:?}"
     );
-}
-
-#[test]
-fn a_preset_file_that_mixes_the_formats_keeps_its_tables() {
-    let directory = Directory::new(
-        "keys: {preset: mine}\n",
-        &[(
-            "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F7: undo\ntables:\n  vim-normal:\n    bind:\n      F6: yank\nfoo: 1\n",
-        )],
-    );
-    let (keymap, errors) = directory.compiled();
-    assert_eq!(
-        errors,
-        [
-            "presets.d/mine.yaml: keys.bind left out: tables replaces modes and keys.bind, and a file has one or the other; move them into tables (see \"Migrating to 0.6\" in the user guide)",
-            "presets.d/mine.yaml: foo is ignored; a preset has keys, tables and buffer-types",
-        ],
-    );
-    assert_eq!(runs(&keymap, "vim-normal", "F6").as_deref(), Some("yank"));
-    assert_ne!(runs(&keymap, "vim-normal", "F7").as_deref(), Some("undo"));
 }
 
 #[test]
@@ -279,25 +245,106 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     assert_eq!(fs::read_to_string(&again).unwrap(), text);
 }
 
-/// Until sub-step 2g removes the old format, a configuration written in it
-/// exports `tables` too.
+/// The members removed in 0.6 are reported and not read, but `:write-config`
+/// writes them back as the person wrote them, and refuses nothing for them.
+/// `:keymap-export` leaves them out, as the keymap has none of them.
 #[test]
-fn an_old_format_configuration_exports_tables() {
-    let config: Config = serde_yaml::from_str(
-        "keys:\n  bind:\n    normal:\n      F5: save\nmodes:\n  normal: {display-name: Edit}\n",
-    )
-    .unwrap();
-    let text = exported(&config);
+fn removed_members_are_written_back_and_not_exported() {
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\ntables:\n  normal:\n    bind:\n      F5: save\n";
+    let directory = Directory::new(source, &[]);
+    let mut app = directory.app();
+    assert_eq!(
+        app.key_configuration_errors(),
+        [REMOVED_MODES, REMOVED_BIND]
+    );
+    assert_eq!(runs(&app.keymap, "normal", "F5").as_deref(), Some("save"));
+    assert_eq!(runs(&app.keymap, "normal", "F8"), None);
+
+    let target = directory.path("written.yaml");
+    app.execute_command(&format!("write-config {}", target.display()))
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    let text = fs::read_to_string(&target).unwrap();
+    assert!(
+        text.contains("\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nmodes:\n  normal:\n    display-name: OLD\n"),
+        "{text}"
+    );
+    let (written, _) = Config::load(Some(&target)).unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &written,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(compiled.errors, [REMOVED_MODES, REMOVED_BIND]);
+
+    let export = directory.path("keymap.yaml");
+    app.execute_command(&format!("keymap-export {}", export.display()))
+        .unwrap();
+    let text = fs::read_to_string(&export).unwrap();
     let document: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
     assert!(document.get("modes").is_none(), "{text}");
     assert!(document["keys"].get("bind").is_none(), "{text}");
-    assert_eq!(document["tables"]["normal"]["display-name"], "Edit");
     assert_eq!(
         document["tables"]["normal"]["bind"]["F5"]["steps"][0],
         "save"
     );
-    let reloaded: Config = serde_yaml::from_str(&text).unwrap();
-    assert_eq!(exported(&reloaded), text);
+    assert!(
+        document["tables"]["normal"]["bind"].get("F8").is_none(),
+        "{text}"
+    );
+    assert_ne!(document["tables"]["normal"]["display-name"], "OLD");
+}
+
+/// The settings page changes the preset of a file with removed members, and
+/// leaves them as they are.
+#[test]
+fn the_settings_page_keeps_the_removed_members_of_a_file() {
+    use crate::settings::{KeyPreset, SettingId, SettingValue};
+    let directory = Directory::new(
+        "editor: {scratch_markdown: false}\nkeys:\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\n",
+        &[],
+    );
+    let mut app = directory.app();
+    let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+    assert!(app.persist_selected_setting(SettingId::KeysPreset, vim));
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+    assert_eq!(
+        app.key_configuration_errors(),
+        [REMOVED_MODES, REMOVED_BIND]
+    );
+    let text = fs::read_to_string(directory.path("config.yaml")).unwrap();
+    assert!(text.contains("preset: vim"), "{text}");
+    assert!(
+        text.contains("  bind:\n    normal:\n      F8: save\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nmodes:\n  normal: {display-name: OLD}\n"),
+        "{text}"
+    );
+}
+
+/// A configuration with a removed member records no verified keymap, as
+/// what was verified is not what the file says.
+#[test]
+fn a_removed_member_leaves_nothing_to_record_as_verified() {
+    use crate::keymap::configured::{FlowCheck, compile_configuration_checked};
+    let checked = |source: &str| {
+        let config: Config = serde_yaml::from_str(source).unwrap();
+        let mut flow = FlowCheck::verifying();
+        compile_configuration_checked(&config, &crate::keymap::keymap_for(false), &mut flow);
+        flow.recordable()
+    };
+    let tables = "tables: {normal: {bind: {F9: save}}}\n";
+    assert!(checked(tables));
+    assert!(!checked(&format!("{tables}modes: {{normal: {{}}}}\n")));
+    assert!(!checked(&format!(
+        "{tables}keys: {{bind: {{normal: {{F8: save}}}}}}\n"
+    )));
 }
 
 #[test]

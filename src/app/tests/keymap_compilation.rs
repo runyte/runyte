@@ -173,7 +173,7 @@ fn memo_key_tracks_compiler_inputs_and_diagnostic_locations() {
         |c| c.keys = Some(serde_yaml::from_str("preset: vim").unwrap()),
         |c| c.tables = Some(serde_yaml::from_str("normal: {bind: {F6: move-left}}").unwrap()),
         |c| c.tables = Some(serde_yaml::from_str("custom: {inherits: normal}").unwrap()),
-        |c| c.modes = Some(serde_yaml::from_str("custom: {inherits: normal}").unwrap()),
+        |c| c.removed_modes = Some(serde_yaml::from_str("custom: {inherits: normal}").unwrap()),
         |c| c.buffer_types = Some(serde_yaml::from_str("text: {normal: custom}").unwrap()),
         |c| {
             c.key_sources.0.insert(

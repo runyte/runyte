@@ -3,7 +3,7 @@
 //!
 //! `modal-keys`, `insert-keys`, `git-browser-keys` and the Vim preset's
 //! `git-browser-visual` were renamed. A configuration that names one as a
-//! table under `keys.bind` or `modes`, or in `inherits` or `use-bindings`,
+//! table under `tables`, or in `inherits` or `use-bindings`,
 //! has that part left out, and each old name is reported once with its new
 //! one. The rest of the configuration loads as it would without it. An old
 //! name anywhere else is an unknown mode like any other, and [`annotate`]
@@ -39,19 +39,15 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let mut found = BTreeMap::<&'static str, Vec<String>>::new();
     let mut keys = config.keys.clone();
     let mut modes = config.modes.clone();
-    let format = super::table_section::Format::current();
     if let Some(Value::Mapping(bind)) = keys
         .as_mut()
         .and_then(|keys| keys.as_mapping_mut())
         .and_then(|keys| keys.get_mut("bind"))
     {
-        take_tables(bind, &mut found, |name| match format {
-            super::table_section::Format::Sections => format!("keys.bind.{name}"),
-            super::table_section::Format::Tables => format.mode(name),
-        });
+        take_tables(bind, &mut found, super::table_section::table_path);
     }
     if let Some(Value::Mapping(modes)) = &mut modes {
-        take_tables(modes, &mut found, |name| format.mode(name));
+        take_tables(modes, &mut found, super::table_section::table_path);
         for (name, properties) in modes.iter_mut() {
             let (Some(name), Value::Mapping(properties)) = (name.as_str(), properties) else {
                 continue;
@@ -64,7 +60,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
                 found
                     .entry(parent)
                     .or_default()
-                    .push(format.property(name, "inherits"));
+                    .push(super::table_section::property_path(name, "inherits"));
                 properties.remove("inherits");
             }
             if let Some(Value::Sequence(imports)) = properties.get_mut("use-bindings") {
@@ -74,7 +70,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
                         found
                             .entry(import)
                             .or_default()
-                            .push(format.property(name, "use-bindings"));
+                            .push(super::table_section::property_path(name, "use-bindings"));
                         false
                     }
                     None => true,

@@ -39,7 +39,7 @@ pub(super) enum Section {
 impl Section {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Modes => "modes",
+            Self::Modes => "tables",
             Self::BufferTypes => "buffer-types",
         }
     }
@@ -47,7 +47,7 @@ impl Section {
     /// The path of entry `name`, as the document being compiled spells it.
     pub fn path(self, name: &str) -> String {
         match self {
-            Self::Modes => super::table_section::Format::current().mode(name),
+            Self::Modes => super::table_section::table_path(name),
             Self::BufferTypes => format!("{}.{name}", self.name()),
         }
     }
@@ -342,25 +342,24 @@ pub(super) fn configure_graph(
     let Some(tables) = &base.overrides.1 else {
         return Ok(base.clone());
     };
-    let format = super::table_section::Format::current();
     let mut definitions = tables.definitions.clone();
     let mut starts = tables.buffer_types.clone();
     if let Some(modes) = modes {
-        let mapping = modes.as_mapping().ok_or("modes must be a mapping")?;
+        let mapping = modes.as_mapping().ok_or("tables must be a mapping")?;
         if mapping.len() > super::mode_graph::MAX_MODES {
-            return Err("too many mode declarations".into());
+            return Err("too many tables".into());
         }
         for (name, properties) in mapping {
-            let name = name.as_str().ok_or("mode names must be strings")?;
+            let name = name.as_str().ok_or("table names must be strings")?;
             let properties = properties
                 .as_mapping()
-                .ok_or("mode properties must be a mapping")?;
+                .ok_or("table properties must be a mapping")?;
             let mut merged =
                 serde_yaml::to_value(definitions.get(name).cloned().unwrap_or_default())
                     .expect("mode schema");
             merged.as_mapping_mut().unwrap().extend(properties.clone());
             let properties = serde_yaml::from_value(merged)
-                .map_err(|e| format!("{}: {e}", format.mode(name)))?;
+                .map_err(|e| format!("{}: {e}", super::table_section::table_path(name)))?;
             definitions.insert(name.into(), properties);
         }
     }
@@ -376,10 +375,7 @@ pub(super) fn configure_graph(
         .collect::<Vec<_>>();
     if let Some(bind) = bind.and_then(serde_yaml::Value::as_mapping) {
         for name in bind.keys() {
-            let name = name.as_str().ok_or(match format {
-                super::table_section::Format::Sections => "bind mode names must be strings",
-                super::table_section::Format::Tables => "table names must be strings",
-            })?;
+            let name = name.as_str().ok_or("table names must be strings")?;
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -459,7 +455,7 @@ pub(super) fn configure_graph(
         }) {
             return Err(format!(
                 "{}: {APPROVE_FIRST}",
-                format.property(mode.name(), "after-each")
+                super::table_section::property_path(mode.name(), "after-each")
             ));
         }
     }
@@ -567,7 +563,7 @@ pub(super) fn apply(
             if let Some(violation) = violation {
                 let message = format!(
                     "{}: {}",
-                    super::table_section::Format::current().binding(&owner, &source),
+                    super::table_section::key_path(&owner, &source),
                     violation.message
                 );
                 if from_preset {
@@ -597,7 +593,7 @@ pub(super) fn apply(
         if !rejected {
             errors.push(format!(
                 "{} rejected: {}",
-                super::table_section::Format::current().bindings(),
+                super::table_section::ALL_KEYS,
                 violations[0].message
             ));
             return base;
@@ -626,14 +622,13 @@ fn apply_candidate(
     flow: &mut super::configured::FlowCheck,
 ) -> Result<super::Keymap, Box<(super::Keymap, Vec<super::validate::Violation>)>> {
     use super::{BindingTarget, actions};
-    let format = super::table_section::Format::current();
     let Some(section) = section else {
         return Ok(base);
     };
     let Some(modes) = section.as_mapping() else {
         errors.push(format!(
-            "{} rejected: expected named-mode mappings",
-            format.bindings()
+            "{} rejected: expected a mapping of table names",
+            super::table_section::ALL_KEYS
         ));
         return Ok(base);
     };
@@ -646,8 +641,8 @@ fn apply_candidate(
             > actions::max_bindings()
     {
         errors.push(format!(
-            "{} rejected: at most {} assignments and {} modes",
-            format.bindings(),
+            "{} rejected: at most {} keys and {} tables",
+            super::table_section::ALL_KEYS,
             actions::max_bindings(),
             super::mode_graph::MAX_MODES
         ));
@@ -661,7 +656,10 @@ fn apply_candidate(
             continue;
         };
         let Some(id) = tables.graph.id(name) else {
-            errors.push(format!("{}: unknown mode", format.table(name)));
+            errors.push(format!(
+                "{}: unknown table",
+                super::table_section::keys_path(name)
+            ));
             continue;
         };
         // A layered preset's keys go under those of the person's that are
@@ -681,7 +679,10 @@ fn apply_candidate(
         });
         let entries = entries.as_mapping().filter(|_| authored);
         if authored && entries.is_none() {
-            errors.push(format!("{}: expected key mappings", format.table(name)));
+            errors.push(format!(
+                "{}: expected key mappings",
+                super::table_section::keys_path(name)
+            ));
         }
         let mut contexts = tables.contexts(id);
         let owners = tables
@@ -730,7 +731,7 @@ fn apply_candidate(
             let Some(source) = source.as_str().filter(|s| s.len() <= 512) else {
                 errors.push(format!(
                     "{}: key must be a string of at most 512 bytes",
-                    format.table(name)
+                    super::table_section::keys_path(name)
                 ));
                 continue;
             };
@@ -756,7 +757,10 @@ fn apply_candidate(
                         actions::validate_owner_binding(value, mode, scope).err()
                     })
             {
-                errors.push(format!("{}: {reason}", format.binding(name, source)));
+                errors.push(format!(
+                    "{}: {reason}",
+                    super::table_section::key_path(name, source)
+                ));
                 continue;
             }
             // Parse without assuming the entry mode remains active. Completed
@@ -773,7 +777,10 @@ fn apply_candidate(
             let rule = match parsed {
                 Ok(rule) => rule,
                 Err(error) => {
-                    errors.push(format!("{}: {error}", format.binding(name, source)));
+                    errors.push(format!(
+                        "{}: {error}",
+                        super::table_section::key_path(name, source)
+                    ));
                     continue;
                 }
             };
@@ -783,13 +790,16 @@ fn apply_candidate(
                     .program
                     .runs_after_another(EditorCommand::MergeReviewApprove)
             {
-                errors.push(format!("{}: {APPROVE_FIRST}", format.binding(name, source)));
+                errors.push(format!(
+                    "{}: {APPROVE_FIRST}",
+                    super::table_section::key_path(name, source)
+                ));
                 continue;
             }
             if !seen.insert(rule.sequence.clone()) {
                 errors.push(format!(
                     "{}: duplicate normalized key",
-                    format.binding(name, source)
+                    super::table_section::key_path(name, source)
                 ));
                 continue;
             }
@@ -1697,7 +1707,9 @@ buffer-types:
             let map = compile(source);
             assert!(!map.errors.is_empty(), "{source}");
             assert!(
-                map.errors.iter().any(|error| error.contains("UI-owned")),
+                map.errors
+                    .iter()
+                    .any(|error| error.contains("overlay list")),
                 "{:?}",
                 map.errors
             );

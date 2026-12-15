@@ -393,8 +393,7 @@ pub(crate) fn binding_yaml_from(
     );
     let mut section = Mapping::new();
     section.insert(Value::String("bind".into()), Value::Mapping(modes.clone()));
-    let compiled = crate::keymap::table_section::Format::Tables
-        .scope(|| crate::keymap::configured::compile(&Value::Mapping(section), map));
+    let compiled = crate::keymap::configured::compile_section(&Value::Mapping(section), map);
     if !compiled.errors.is_empty() {
         return Err(format!(
             "This binding cannot be copied in the current configuration format: {}",

@@ -114,7 +114,7 @@ pub enum BufferMutation {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ActionPolicy {
-    /// Only `keys.bind` admission. Empty for scope-only/internal actions.
+    /// Only admission under `bind` in a table. Empty for scope-only/internal actions.
     /// Never combine this with the views as a Cartesian admission table.
     pub global_binding_modes: &'static [Mode],
     /// Possible semantic effects across supported views, including bundled

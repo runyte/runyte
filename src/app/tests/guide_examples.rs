@@ -657,7 +657,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
         (vim.to_string(), "tables.pending rejected: "),
         (
             vim.replace("[yank, {", "[does-not-exist, {"),
-            "mode graph rejected; Vim preset restored: ",
+            "table properties rejected; Vim preset restored: ",
         ),
     ] {
         let errors = compile(&source);
