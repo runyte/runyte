@@ -166,10 +166,48 @@ impl Tables {
             }
         }
         let tables = Self { tables };
-        for table in &tables.tables {
-            table.validate()?;
-        }
+        tables.check()?;
         Ok(tables)
+    }
+
+    /// Refuse a table with entries that tie, and a table whose parents
+    /// reach another table, or itself, by two paths. No built-in table has
+    /// such a diamond; depth-first search would put the shared table after
+    /// the first path only, which nobody would guess from the declaration.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        fn visit(
+            tables: &Tables,
+            root: TableId,
+            id: TableId,
+            seen: &mut Vec<TableId>,
+        ) -> Result<(), String> {
+            if seen.contains(&id) {
+                return Err(format!(
+                    "{} reaches {} by two paths",
+                    root.name(),
+                    id.name()
+                ));
+            }
+            seen.push(id);
+            for &parent in tables.table(id).parents {
+                visit(tables, root, parent, seen)?;
+            }
+            Ok(())
+        }
+        for (index, table) in self.tables.iter().enumerate() {
+            table.validate()?;
+            let id = defaults::TABLES[index].id;
+            visit(self, id, id, &mut Vec::new())?;
+        }
+        Ok(())
+    }
+
+    /// The same tables with one table's parents replaced, for tests of the
+    /// inheritance checks.
+    #[cfg(test)]
+    pub(crate) fn with_parents(mut self, id: TableId, parents: &'static [TableId]) -> Self {
+        self.tables[id as usize].parents = parents;
+        self
     }
 
     pub(crate) fn table(&self, id: TableId) -> &Table {
@@ -177,7 +215,8 @@ impl Tables {
     }
 
     /// The tables searched for an owner: its own table, then each parent
-    /// depth first in declaration order, every table once.
+    /// depth first in declaration order. `check` has refused any table that
+    /// would appear twice.
     pub(crate) fn chain(&self, owner: Owner) -> Vec<TableId> {
         fn visit(tables: &Tables, id: TableId, chain: &mut Vec<TableId>) {
             if chain.contains(&id) {

@@ -41,9 +41,12 @@ fn simultaneous_swaps_replace_all_default_aliases_and_match_exact_modifiers() {
 
 #[test]
 fn overlaps_with_legacy_modifier_policies_roll_back_the_owner() {
+    // A person's key overlaps a built-in exact key or the written form of an
+    // Any- key; `Ctrl-Tab` and `Ctrl-Alt-c` now take precedence over
+    // `Any-Tab` and `Any-Ctrl-c` (see `ui_tables`).
     for source in [
-        "completion: {next: [Ctrl-Tab]}",
-        "completion: {next: [Ctrl-Alt-c]}",
+        "completion: {next: [Tab]}",
+        "completion: {next: [Ctrl-c]}",
         "completion: {next: [F9], previous: [F9]}",
         "completion: {next: [Ctrl-n, Ctrl-Shift-n]}",
         "completion: {next: null}",
@@ -174,7 +177,7 @@ fn structural_choices_and_owner_conflicts_roll_back_only_that_owner() {
         "path-actions: {next: [Ctrl-r]}",
         "path-actions: {next: [Alt-s]}",
         "context-actions: {next: [Space]}",
-        "path-actions: {next: [Ctrl-Tab]}",
+        "path-actions: {next: [Tab]}",
         "path: {next: [F7]}",
     ] {
         let (map, errors) = configured(&format!("{invalid}\ncompletion: {{accept: [F9]}}"));
@@ -224,7 +227,7 @@ fn leader_masking_a_default_spelling_still_teaches_a_surviving_modifier_alias() 
 }
 
 #[test]
-fn backward_tab_hint_keeps_its_distinct_key_identity() {
+fn shift_tab_is_back_tab_and_its_hint_keeps_the_back_tab_spelling() {
     let map = Bindings::default();
     for owner in [Owner::ContextActions, Owner::PathActions] {
         assert!(

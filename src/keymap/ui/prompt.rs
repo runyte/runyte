@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Prompt-specific defaults, including the original modifier precedence.
+//! The actions each prompt has. Their keys are declared in `defaults.rs`.
 use super::{Action, Owner};
 
 pub(super) fn actions(owner: Owner) -> &'static [Action] {

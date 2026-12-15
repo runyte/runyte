@@ -18,9 +18,33 @@
 //! `session-directory` and `stash-confirmation` are leaves of their own for
 //! the same reason; the proposal merged them into their parent.
 //!
-//! Within an action, entries are declared in the order hints list them.
-//! Entries re-declared from a parent with the same action only fix that
-//! order or hide an inherited spelling from hints.
+//! Within an action, entries are declared in the order hints list them (see
+//! "Labels" in `keymap::ui`). That couples hint order to declaration order,
+//! and these entries exist only because of it; none changes what a key does:
+//!
+//! - Restated from a parent with the same action, to place them in hints:
+//!   - `menu`: `Any-Down`, `Any-Ctrl-n`, `Any-Up`, `Any-Ctrl-p`, `Any-BackTab`
+//!     (from `navigation`, so that `j` and `k` sit between them);
+//!   - `question`: `Any-BackTab`, `Any-Esc` (from `menu`);
+//!   - `plugin-form`: `Any-Esc` (from `prompt`);
+//!   - `picker`: `Any-Down`, `Any-Up`, `Any-BackTab` (from `navigation`);
+//!   - `session-picker`: `Any-Up`, `Any-Ctrl-p`, `Any-BackTab` (from
+//!     `picker` and `navigation`);
+//!   - `plugin-picker`: `Any-Esc`, `Any-Down`, `Any-Up`, `Any-BackTab` (from
+//!     `picker`, `navigation` and `prompt`);
+//!   - `provider-overwrite`, `plugin-confirmation`: `Any-Esc` (from
+//!     `confirmation`);
+//!   - `pane-merge`: `u` (from `pane-preview`).
+//! - `quiet`, to keep a spelling out of hints:
+//!   - `pane-merge`: `H`, `Shift-Left`, `L`, `Shift-Right`, `K`, `Shift-Up`,
+//!     `J`, `Shift-Down` (restated from `pane-preview` to hide them);
+//!   - `native-preview`: `Any-Ctrl-C`, `Any-Super-C`.
+//! - `context-review` writes `Shift-Tab` beside `Any-BackTab`, the same key,
+//!   so that its hint keeps both spellings.
+//!
+//! `finder`'s `Tab: toggle-mode` is not in this list: its own `Any-Tab: null`
+//! would otherwise stop `picker`'s exact entry, because a table's entries are
+//! all tried before its parents'.
 
 use super::Action::{self, *};
 use super::Owner;

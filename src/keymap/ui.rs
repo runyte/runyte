@@ -14,25 +14,44 @@
 //!   character keys. `Shift-Tab` and `BackTab` are one key: frontends report
 //!   Shift-Tab as `BackTab` with Shift, and both spellings and every input are
 //!   folded to that.
-//! - **Resolution.** A table's own entries come before the entries it
-//!   inherits. Within one table an exact entry wins over an `Any-` entry for
-//!   the same key, and among `Any-` entries the one with more required
-//!   modifiers wins. Two entries of one table that would still tie for
-//!   different actions make the table invalid; the built-in tables are
-//!   checked when they are built and by a test.
+//! - **Resolution.** Depth comes before rank: every entry of a table that
+//!   matches the key is tried before any entry of its parents. Within one
+//!   table an exact entry wins over an `Any-` entry for the same key, and
+//!   among `Any-` entries the one with more required modifiers wins. So a
+//!   child's `Any-` entry, or its `null` on an `Any-` spelling, stops a
+//!   parent's exact entry for the same key: `finder`'s `Any-Tab: null`
+//!   would stop `picker`'s exact `Tab: toggle-mode`, which is why `finder`
+//!   restates `Tab: toggle-mode` beside it. The order keeps a table's
+//!   meaning in the table: whatever a leaf says about a key is final, and a
+//!   parent cannot reach past it with a more specific spelling. It is also
+//!   the order editing tables use. Two entries of one
+//!   table that would still tie for different actions make the table
+//!   invalid; the built-in tables are checked when they are built and by a
+//!   test.
 //! - **Inheritance.** A table lists parent tables, searched after its own
-//!   entries, depth first and in order, each table once. The shared parents
-//!   are `navigation`, `menu`, `prompt`, `picker`, `confirmation` and
-//!   `pane-preview`. Several owners may share one table. An entry whose action
-//!   the owner does not have is skipped and the search continues; a `null`
-//!   entry matches and stops it, so the key does nothing there.
+//!   entries, depth first and in order. A table that reaches another by two
+//!   paths, or itself, is refused: no built-in table has a diamond, and depth
+//!   first order would make such a table's position surprising. The task
+//!   that adds a person's control tables must keep that check or define an
+//!   order. The shared parents are `navigation`, `menu`, `prompt`, `picker`,
+//!   `confirmation` and `pane-preview`. Several owners may share one table.
+//!   An entry whose action the owner does not have is skipped and the search
+//!   continues; a `null` entry matches and stops it, so the key does nothing
+//!   there.
 //! - **Origin.** Every entry is built in or a person's. Built-in entries are
 //!   declared in `defaults.rs`, belong to the editor and exist under
 //!   `keys.preset: null`. A person's entries come from `keys.ui`: a listed
 //!   action replaces that action's built-in entries for that owner (`[]`
 //!   removes them), and the keys those entries resolved stay unbound rather
-//!   than uncovering what they shadowed. `explicitly_configured` says whether a
-//!   person replaced an action; the resolved entry carries its origin. In the
+//!   than uncovering what they shadowed. A person's key is exact. It takes
+//!   precedence over a built-in `Any-` entry that reaches the key only
+//!   through modifiers it ignores (`Ctrl-Enter` against `Any-Enter`), and
+//!   overlaps, rejecting that owner's lists, where it equals a built-in exact
+//!   entry, the written form of an `Any-` entry (`Enter`), the leader or
+//!   another of the person's keys. A person's key never changes what any
+//!   other key does, so a list cannot widen an approval beyond the keys it
+//!   names. `explicitly_configured` says whether a person replaced an
+//!   action; the resolved entry carries its origin. In the
 //!   owners for which `Owner::raw_defaults` holds, a built-in exact entry on a
 //!   character key does not ignore Shift, as in 0.5.
 //! - **The leader.** A table may declare a leader placeholder entry with a
@@ -43,8 +62,14 @@
 //!   (`provider-overwrite` keeps `accept`). A person's list for the leader
 //!   entry's action removes it. The caller evaluates the condition and passes
 //!   it to `lookup_with_leader`.
-//! - **Labels.** Hints list, per action, the spellings of the advertised
-//!   entries that decide their own key, in search order, without `Any-`.
+//! - **Labels.** Hints list, per action, the spellings of the entries in
+//!   search order (the owner's table, then its parents), each table's entries
+//!   in declaration order, without `Any-`. An entry is listed when it is
+//!   advertised and the key it is written for resolves to an advertised entry
+//!   with the same action. Hint order is therefore coupled to declaration
+//!   order: some tables restate a parent's entry only to place it, and
+//!   `quiet` entries hide a spelling. `defaults.rs` lists every such entry in
+//!   one comment so that a later stage can replace the coupling.
 //!
 //! # Cost
 //!
@@ -586,6 +611,10 @@ struct Resolved {
     origin: Origin,
     /// The entry ignores modifiers beyond the ones it requires.
     any: bool,
+    /// The key is the one the entry is written for: an exact entry's key,
+    /// or an `Any-` entry with only its required modifiers. A person's key
+    /// takes precedence over a built-in entry everywhere else.
+    written: bool,
     /// The entry is the leader placeholder.
     leader: bool,
 }
@@ -875,6 +904,7 @@ impl OwnerBindings {
                     action: entry.action.expect("a resolved entry has an action"),
                     origin: Origin::BuiltIn,
                     any: entry.any,
+                    written: key == entry.key,
                     leader: false,
                 };
                 (key, resolved)
@@ -939,12 +969,16 @@ impl OwnerBindings {
                     action,
                     origin: Origin::Person,
                     any: false,
+                    written: true,
                     leader: false,
                 };
-                // `Shift-Tab` and `BackTab` in one list are one key.
+                // A person's key is exact, and an exact entry wins over an
+                // `Any-` entry that reaches the key only through modifiers
+                // it ignores. It overlaps a built-in exact entry, the written
+                // form of an `Any-` entry, and another of the person's keys.
                 if Arc::make_mut(&mut candidate.keys)
                     .insert(control_key(key), entry)
-                    .is_some_and(|previous| previous != entry)
+                    .is_some_and(|previous| previous.origin == Origin::Person || previous.written)
                 {
                     return Err("overlapping action bindings".into());
                 }
@@ -972,6 +1006,7 @@ impl OwnerBindings {
                 action: entry.action,
                 origin: Origin::BuiltIn,
                 any: false,
+                written: true,
                 leader: true,
             },
         );
@@ -1072,7 +1107,11 @@ pub(super) fn compile(
                     if owner.structural(key) {
                         return Err("key belongs to structural text or a menu choice".into());
                     }
-                    if parsed.contains(&key) {
+                    // `Shift-Tab` and `BackTab` are one key.
+                    if parsed
+                        .iter()
+                        .any(|parsed| control_key(*parsed) == control_key(key))
+                    {
                         return Err("duplicate normalized key".into());
                     }
                     parsed.push(key);
