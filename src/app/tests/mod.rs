@@ -465,6 +465,8 @@ mod list_close;
 mod ui_list_menus;
 
 mod confirmation_repeat;
+#[cfg(target_os = "linux")]
+mod control_router;
 mod ui_confirmations;
 
 #[test]

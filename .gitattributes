@@ -4,3 +4,4 @@ benchmarks/*-milestones.patch whitespace=-blank-at-eol,-blank-at-eof
 # Byte-compared text fixtures must keep LF on Windows checkouts.
 tests/fixtures/*.tsv text eol=lf
 tests/fixtures/keymap/reference/*.txt text eol=lf
+tests/fixtures/control-router.txt text eol=lf
