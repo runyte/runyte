@@ -2,41 +2,12 @@
 use super::{Action, Bindings, Owner};
 use crate::input::{KeyCode, KeyStroke};
 
-pub(super) fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
-    if owner == Owner::GrammarPrefix {
-        return match key.code {
-            KeyCode::Escape => Some(Action::Cancel),
-            KeyCode::Backspace => Some(Action::Back),
-            _ => None,
-        };
-    }
-    if key == KeyStroke::ctrl('n') || key == KeyStroke::plain(KeyCode::Down) {
-        Some(Action::Next)
-    } else if key == KeyStroke::ctrl('p') || key == KeyStroke::plain(KeyCode::Up) {
-        Some(Action::Previous)
-    } else {
-        None
-    }
-}
-
-pub(super) fn labels(owner: Owner, action: Action) -> &'static [&'static str] {
-    match (owner, action) {
-        (Owner::GrammarPrefix, Action::Cancel) => &["Esc"],
-        (Owner::GrammarPrefix, Action::Back) => &["Backspace"],
-        (Owner::KeyHints, Action::Next) => &["Ctrl-n", "Down"],
-        (Owner::KeyHints, Action::Previous) => &["Ctrl-p", "Up"],
-        _ => &[],
-    }
-}
-
 impl Bindings {
     /// Factory arrows yield to registered continuations. Authored aliases,
     /// including authored arrows, own input whenever hint discovery is pending.
     pub(crate) fn unconditional_hint_action(&self, key: KeyStroke) -> Option<Action> {
-        let action = self.lookup(Owner::KeyHints, key)?;
-        if !self.explicitly_configured(Owner::KeyHints, action)
-            && matches!(key.code, KeyCode::Up | KeyCode::Down)
-        {
+        let (action, origin) = self.lookup_entry(Owner::KeyHints, key)?;
+        if origin == super::Origin::BuiltIn && matches!(key.code, KeyCode::Up | KeyCode::Down) {
             None
         } else {
             Some(action)
@@ -68,6 +39,7 @@ impl Bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::ui::legacy::grammar_action as legacy_action;
     use crate::{
         command::{EditorCommand, Mode},
         input::{InputEvent, Modifiers},

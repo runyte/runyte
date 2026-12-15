@@ -1,28 +1,88 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Shared semantic UI actions. Owners execute actions without rewriting input;
-//! literal input and structural option identifiers retain their own meaning.
+//! Shared semantic UI actions and the control tables that bind keys to them.
+//! Owners execute actions without rewriting input; literal input and
+//! structural option identifiers retain their own meaning.
+//!
+//! # The model
+//!
+//! Every control (an `Owner`: a prompt, a menu, a confirmation, a preview)
+//! reads its keys from a **table** of **entries**, each `KEY -> ACTION`.
+//!
+//! - **Spelling.** An entry's key is exact (`Ctrl-c`: those modifiers and no
+//!   others) or `Any-` (`Any-Esc`: the written modifiers are required, any
+//!   others are ignored). As everywhere in bindings, Shift is ignored on
+//!   character keys. `Shift-Tab` and `BackTab` are one key: frontends report
+//!   Shift-Tab as `BackTab` with Shift, and both spellings and every input are
+//!   folded to that.
+//! - **Resolution.** A table's own entries come before the entries it
+//!   inherits. Within one table an exact entry wins over an `Any-` entry for
+//!   the same key, and among `Any-` entries the one with more required
+//!   modifiers wins. Two entries of one table that would still tie for
+//!   different actions make the table invalid; the built-in tables are
+//!   checked when they are built and by a test.
+//! - **Inheritance.** A table lists parent tables, searched after its own
+//!   entries, depth first and in order, each table once. The shared parents
+//!   are `navigation`, `menu`, `prompt`, `picker`, `confirmation` and
+//!   `pane-preview`. Several owners may share one table. An entry whose action
+//!   the owner does not have is skipped and the search continues; a `null`
+//!   entry matches and stops it, so the key does nothing there.
+//! - **Origin.** Every entry is built in or a person's. Built-in entries are
+//!   declared in `defaults.rs`, belong to the editor and exist under
+//!   `keys.preset: null`. A person's entries come from `keys.ui`: a listed
+//!   action replaces that action's built-in entries for that owner (`[]`
+//!   removes them), and the keys those entries resolved stay unbound rather
+//!   than uncovering what they shadowed. `explicitly_configured` says whether a
+//!   person replaced an action; the resolved entry carries its origin. In the
+//!   owners for which `Owner::raw_defaults` holds, a built-in exact entry on a
+//!   character key does not ignore Shift, as in 0.5.
+//! - **The leader.** A table may declare a leader placeholder entry with a
+//!   condition (`table::LeaderCondition`); a child inherits it or stops it
+//!   with `null`. Until the leader becomes an ordinary key variable it keeps
+//!   its 0.5 precedence: at the leader key it overrides every other entry,
+//!   except where it yields to an action already bound there
+//!   (`provider-overwrite` keeps `accept`). A person's list for the leader
+//!   entry's action removes it. The caller evaluates the condition and passes
+//!   it to `lookup_with_leader`.
+//! - **Labels.** Hints list, per action, the spellings of the advertised
+//!   entries that decide their own key, in search order, without `Any-`.
+//!
+//! # Cost
+//!
+//! The tables are resolved once per owner over every modifier combination of
+//! every key code they name, into one map from control key to resolved entry,
+//! as the 0.5 defaults were. A lookup canonicalises the key and probes that
+//! map once.
 
 mod confirmation;
 mod context_review;
+mod defaults;
 mod grammar;
-mod plugin_input;
-mod provider;
-mod resize;
+mod table;
 pub(crate) use context_review::Route as ContextReviewRoute;
 mod merge;
 mod picker;
 pub(crate) use merge::Input as MergeInput;
+#[cfg(test)]
+pub(crate) mod legacy;
 mod prompt;
 mod session_navigation;
 
 use crate::input::{KeyCode, KeyStroke, Modifiers};
 use serde_yaml::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, OnceLock};
+pub(crate) use table::Origin;
+use table::{LeaderEntry, Tables, control_key};
 
+#[cfg(test)]
+#[path = "../tests/ui_tables.rs"]
+mod table_tests;
 #[cfg(test)]
 #[path = "../tests/ui_bindings.rs"]
 mod tests;
+
+static TABLES: LazyLock<Tables> =
+    LazyLock::new(|| Tables::built_in().expect("valid built-in control tables"));
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Owner {
@@ -212,27 +272,20 @@ impl Owner {
                 | Self::PluginPathCompletion
         )
     }
-    fn inherits_leader(self) -> bool {
-        !matches!(
-            self,
-            Self::PaneResize
-                | Self::PaneMove
-                | Self::PaneMerge
-                | Self::Completion
-                | Self::ContextReview
-                | Self::MergeAcknowledgment
-                | Self::MergePrefix
-                | Self::MacroReplay
-                | Self::Hover
-                | Self::CharacterInput
-                | Self::ContextLauncher
-                | Self::NativeWindow
-                | Self::NativePreview
-                | Self::GrammarPrefix
-                | Self::KeyHints
-        ) && !self.is_plugin_input()
-            && !self.is_prompt()
-            && !self.is_session_navigation()
+    /// Whether an entry for this action applies to this owner. `pane-move`
+    /// shares `pane-preview` with `pane-resize` and resolves every action of
+    /// that table, as in 0.5; its executor ignores the ones it does not use.
+    fn resolves(self, action: Action) -> bool {
+        self.actions().contains(&action)
+            || (self == Self::PaneMove && Self::PaneResize.actions().contains(&action))
+    }
+    /// Owners whose built-in exact entries on character keys do not ignore
+    /// Shift: `Shift-Ctrl-c` does not cancel where `Ctrl-c` does. A person's
+    /// entries and the leader ignore Shift there as everywhere else.
+    fn raw_defaults(self) -> bool {
+        self.is_provider()
+            || self.is_plugin_input()
+            || matches!(self, Self::MacroReplay | Self::KeyHints)
     }
     fn actions(self) -> &'static [Action] {
         use Action::*;
@@ -526,13 +579,37 @@ impl Action {
     }
 }
 
+/// What a control key resolves to for one owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Resolved {
+    action: Action,
+    origin: Origin,
+    /// The entry ignores modifiers beyond the ones it requires.
+    any: bool,
+    /// The entry is the leader placeholder.
+    leader: bool,
+}
+
+impl Resolved {
+    /// Whether this entry decides the stroke as it was pressed, not only its
+    /// control key.
+    fn accepts(self, owner: Owner, key: KeyStroke) -> bool {
+        !(owner.raw_defaults()
+            && self.origin == Origin::BuiltIn
+            && !self.leader
+            && !self.any
+            && key != key.canonical_for_binding())
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct OwnerBindings {
-    keys: Arc<HashMap<KeyStroke, Action>>,
+    /// Every control key the owner binds, resolved once.
+    keys: Arc<HashMap<KeyStroke, Resolved>>,
     labels: Arc<HashMap<Action, Vec<String>>>,
-    configured: std::collections::HashSet<Action>,
+    /// Actions whose built-in entries a person's list replaced.
+    configured: HashSet<Action>,
     without_leader: Option<Box<OwnerBindings>>,
-    inherited_leader: Option<KeyStroke>,
 }
 
 #[derive(Clone, Debug)]
@@ -549,106 +626,32 @@ impl Default for Bindings {
     }
 }
 
+/// A person's `keys.ui` lists for one owner, as canonical keys.
+type Assignments = HashMap<Action, Vec<KeyStroke>>;
+
 impl Bindings {
-    fn legacy() -> &'static Self {
-        static DEFAULTS: LazyLock<Bindings> = LazyLock::new(|| {
-            let owners = Owner::ALL
+    /// The built-in tables resolved for every owner, without the leader.
+    fn built_in() -> &'static Self {
+        static DEFAULTS: LazyLock<Bindings> = LazyLock::new(|| Bindings {
+            owners: Owner::ALL
                 .into_iter()
-                .map(|owner| {
-                    let mut keys = HashMap::new();
-                    for bits in 0..64 {
-                        let modifiers = Modifiers::from_bits(bits).expect("six-bit modifiers");
-                        for code in [
-                            KeyCode::Escape,
-                            KeyCode::Down,
-                            KeyCode::Up,
-                            KeyCode::Tab,
-                            KeyCode::BackTab,
-                            KeyCode::Enter,
-                            KeyCode::Char('c'),
-                            KeyCode::Char('n'),
-                            KeyCode::Char('p'),
-                            KeyCode::Char('j'),
-                            KeyCode::Char('k'),
-                            KeyCode::PageUp,
-                            KeyCode::PageDown,
-                            KeyCode::Char('v'),
-                            KeyCode::Char('V'),
-                            KeyCode::Char('C'),
-                            KeyCode::Char('l'),
-                            KeyCode::Char(':'),
-                            KeyCode::Char('+'),
-                            KeyCode::Char('='),
-                            KeyCode::Char('-'),
-                            KeyCode::Char('t'),
-                            KeyCode::Backspace,
-                            KeyCode::Delete,
-                            KeyCode::Home,
-                            KeyCode::End,
-                            KeyCode::Left,
-                            KeyCode::Right,
-                            KeyCode::Char('s'),
-                            KeyCode::Char('b'),
-                            KeyCode::Char('f'),
-                            KeyCode::Char('a'),
-                            KeyCode::Char('e'),
-                            KeyCode::Char('w'),
-                            KeyCode::Char('u'),
-                            KeyCode::Char('h'),
-                            KeyCode::Char('H'),
-                            KeyCode::Char('J'),
-                            KeyCode::Char('K'),
-                            KeyCode::Char('L'),
-                            KeyCode::Char('d'),
-                            KeyCode::Char(' '),
-                        ] {
-                            let key = KeyStroke::new(code, modifiers);
-                            if let Some(action) = legacy_action(owner, key) {
-                                keys.insert(key.canonical_for_binding(), action);
-                            }
-                        }
-                    }
-                    let labels = owner
-                        .actions()
-                        .iter()
-                        .map(|&action| {
-                            (
-                                action,
-                                legacy_labels(owner, action)
-                                    .iter()
-                                    .map(|s| (*s).to_owned())
-                                    .collect(),
-                            )
-                        })
-                        .collect();
-                    (
-                        owner,
-                        OwnerBindings {
-                            keys: Arc::new(keys),
-                            labels: Arc::new(labels),
-                            configured: Default::default(),
-                            without_leader: None,
-                            inherited_leader: None,
-                        },
-                    )
-                })
-                .collect();
-            Bindings {
-                owners,
-                window: OnceLock::new(),
-            }
+                .map(|owner| (owner, OwnerBindings::built_in(&TABLES, owner)))
+                .collect(),
+            window: OnceLock::new(),
         });
         &DEFAULTS
     }
+
     fn with_leader(leader: KeyStroke) -> Self {
-        let mut defaults = Self::legacy().clone();
+        let mut defaults = Self::built_in().clone();
         for (&owner, bindings) in &mut defaults.owners {
-            if owner.inherits_leader() {
-                bindings.add_owner_leader(owner, leader);
+            if let Some(entry) = TABLES.leader(owner) {
+                bindings.add_leader(entry, leader);
             }
         }
         defaults
     }
+
     pub(super) fn export(&self) -> Value {
         let mut owners = std::collections::BTreeMap::new();
         for (&owner, bindings) in &self.owners {
@@ -665,6 +668,8 @@ impl Bindings {
         serde_yaml::to_value(owners).expect("string mappings")
     }
 
+    /// Whether a person's `keys.ui` list replaced this action's built-in
+    /// entries, including with an empty list.
     pub fn explicitly_configured(&self, owner: Owner, action: Action) -> bool {
         self.owners[&owner].configured.contains(&action)
     }
@@ -677,25 +682,35 @@ impl Bindings {
         key: KeyStroke,
         leader_active: bool,
     ) -> Option<Action> {
-        let bindings = self.owner_bindings(owner, leader_active);
-        let canonical = key.canonical_for_binding();
-        let action = bindings.keys.get(&canonical).copied()?;
-        if (owner.is_provider()
-            || owner.is_plugin_input()
-            || matches!(owner, Owner::MacroReplay | Owner::KeyHints))
-            && !bindings.configured.contains(&action)
-            && bindings.inherited_leader != Some(canonical)
-        {
-            return bindings.keys.get(&key).copied();
-        }
-        Some(action)
+        self.resolve(owner, key, leader_active)
+            .map(|resolved| resolved.action)
+    }
+    /// The action and the origin of the entry that decides `key`.
+    pub(crate) fn lookup_entry(&self, owner: Owner, key: KeyStroke) -> Option<(Action, Origin)> {
+        self.resolve(owner, key, true)
+            .map(|resolved| (resolved.action, resolved.origin))
+    }
+    fn resolve(&self, owner: Owner, key: KeyStroke, leader_active: bool) -> Option<Resolved> {
+        let resolved = *self
+            .owner_bindings(owner, leader_active)
+            .keys
+            .get(&control_key(key))?;
+        resolved.accepts(owner, key).then_some(resolved)
+    }
+    /// Whether the entry that decides `key` also ignores modifiers it does
+    /// not require, so that `key` with Shift added is the same entry.
+    pub(crate) fn ignores_extra_modifiers(&self, owner: Owner, key: KeyStroke) -> bool {
+        self.owners[&owner]
+            .keys
+            .get(&control_key(key))
+            .is_some_and(|resolved| resolved.any)
     }
     pub(crate) fn keys(&self, owner: Owner) -> impl Iterator<Item = (KeyStroke, Action)> + '_ {
         self.owners[&owner]
             .keys
             .iter()
-            .filter_map(move |(&key, &action)| {
-                (self.lookup(owner, key) == Some(action)).then_some((key, action))
+            .filter_map(move |(&key, resolved)| {
+                (self.lookup(owner, key) == Some(resolved.action)).then_some((key, resolved.action))
             })
     }
     pub fn native_window(&self) -> &super::native_window::Bindings {
@@ -703,10 +718,10 @@ impl Bindings {
             let mut entries = self.owners[&Owner::NativeWindow]
                 .keys
                 .iter()
-                .map(|(key, action)| {
+                .map(|(key, resolved)| {
                     (
                         *key,
-                        match action {
+                        match resolved.action {
                             Action::FontIncrease => super::native_window::Action::FontSize(1),
                             Action::FontDecrease => super::native_window::Action::FontSize(-1),
                             Action::PasteText => super::native_window::Action::PasteText,
@@ -810,7 +825,7 @@ impl Bindings {
         let mut aliases = bindings
             .keys
             .iter()
-            .filter(|(_, found)| **found == action)
+            .filter(|(_, found)| found.action == action)
             .map(|(key, _)| *key)
             .filter(|key| valid(*key))
             .map(|key| key.label())
@@ -849,269 +864,152 @@ impl Bindings {
 }
 
 impl OwnerBindings {
-    fn add_owner_leader(&mut self, owner: Owner, leader: KeyStroke) {
-        // Overwrite historically accepts Enter before checking cancellation.
-        if owner == Owner::ProviderOverwrite
-            && self.keys.get(&leader.canonical_for_binding()) == Some(&Action::Accept)
+    /// Resolve the owner's built-in table over every modifier combination of
+    /// every key code its entries name, and derive its labels.
+    fn built_in(tables: &Tables, owner: Owner) -> Self {
+        let resolver = tables.resolver(owner);
+        let keys = resolver
+            .expand()
+            .map(|(key, entry)| {
+                let resolved = Resolved {
+                    action: entry.action.expect("a resolved entry has an action"),
+                    origin: Origin::BuiltIn,
+                    any: entry.any,
+                    leader: false,
+                };
+                (key, resolved)
+            })
+            .collect::<HashMap<_, _>>();
+        let mut labels: HashMap<Action, Vec<String>> = owner
+            .actions()
+            .iter()
+            .map(|&action| (action, Vec::new()))
+            .collect();
+        for entry in resolver.entries_in_label_order() {
+            let Some(action) = entry.action.filter(|_| entry.advertised) else {
+                continue;
+            };
+            // An entry is shown when it decides the key it is written for, or
+            // shares that key's action with an advertised entry that does.
+            let shown = resolver
+                .resolve(entry.key)
+                .is_some_and(|decides| decides.action == Some(action) && decides.advertised);
+            if let Some(labels) = labels.get_mut(&action).filter(|_| shown)
+                && !labels.iter().any(|label| label == entry.label())
+            {
+                labels.push(entry.label().to_owned());
+            }
+        }
+        Self {
+            keys: Arc::new(keys),
+            labels: Arc::new(labels),
+            configured: HashSet::new(),
+            without_leader: None,
+        }
+    }
+
+    /// The owner's bindings with a person's lists and the leader applied.
+    fn compile(
+        owner: Owner,
+        assignments: &Assignments,
+        leader: KeyStroke,
+    ) -> Result<OwnerBindings, String> {
+        let mut candidate = Bindings::built_in().owners[&owner].clone();
+        Arc::make_mut(&mut candidate.keys)
+            .retain(|_, resolved| !assignments.contains_key(&resolved.action));
+        let leader_entry = TABLES
+            .leader(owner)
+            .filter(|entry| !assignments.contains_key(&entry.action));
+        if let Some(entry) = leader_entry
+            && assignments.iter().any(|(action, keys)| {
+                entry.yields_to != Some(*action)
+                    && keys
+                        .iter()
+                        .any(|key| control_key(*key) == control_key(leader))
+            })
+        {
+            return Err("overlapping action bindings".into());
+        }
+        candidate.configured = assignments.keys().copied().collect();
+        for (&action, keys) in assignments {
+            Arc::make_mut(&mut candidate.labels)
+                .insert(action, keys.iter().map(|key| key.label()).collect());
+            for &key in keys {
+                let entry = Resolved {
+                    action,
+                    origin: Origin::Person,
+                    any: false,
+                    leader: false,
+                };
+                // `Shift-Tab` and `BackTab` in one list are one key.
+                if Arc::make_mut(&mut candidate.keys)
+                    .insert(control_key(key), entry)
+                    .is_some_and(|previous| previous != entry)
+                {
+                    return Err("overlapping action bindings".into());
+                }
+            }
+        }
+        if let Some(entry) = leader_entry {
+            candidate.add_leader(entry, leader);
+        }
+        Ok(candidate)
+    }
+
+    fn add_leader(&mut self, entry: LeaderEntry, leader: KeyStroke) {
+        let leader_key = control_key(leader);
+        if entry.yields_to.is_some()
+            && self.keys.get(&leader_key).map(|resolved| resolved.action) == entry.yields_to
         {
             return;
         }
-        self.add_leader(leader);
-    }
-    fn add_leader(&mut self, leader: KeyStroke) {
         self.without_leader = Some(Box::new(self.clone()));
-        let leader = leader.canonical_for_binding();
-        self.inherited_leader = Some(leader);
         // The old frontend rewrote the effective leader to Escape before
         // owner dispatch. Preserve that precedence for inherited cancel only.
-        Arc::make_mut(&mut self.keys).insert(leader, Action::Cancel);
+        Arc::make_mut(&mut self.keys).insert(
+            leader_key,
+            Resolved {
+                action: entry.action,
+                origin: Origin::BuiltIn,
+                any: false,
+                leader: true,
+            },
+        );
+        let resolves_to = |keys: &HashMap<KeyStroke, Resolved>, source: &str, action| {
+            KeyStroke::parse(source).is_ok_and(|key| {
+                keys.get(&control_key(key))
+                    .is_some_and(|resolved| resolved.action == action)
+            })
+        };
         let labels = Arc::make_mut(&mut self.labels);
-        for (&action, keys) in labels.iter_mut() {
-            keys.retain(|source| {
-                KeyStroke::parse(source)
-                    .is_ok_and(|key| self.keys.get(&key.canonical_for_binding()) == Some(&action))
-            });
+        for (&action, sources) in labels.iter_mut() {
+            sources.retain(|source| resolves_to(&self.keys, source, action));
         }
         // A default spelling can stand for a legacy modifier family. If
         // leader masks its usual spelling, advertise a surviving exact key
         // rather than claiming that the entire action is unbound.
-        for (&action, labels) in labels.iter_mut() {
-            if labels.is_empty() {
+        for (&action, sources) in labels.iter_mut() {
+            if sources.is_empty() {
                 let mut alternatives = self
                     .keys
                     .iter()
-                    .filter(|(_, found)| **found == action)
+                    .filter(|(_, found)| found.action == action)
                     .map(|(key, _)| key.label())
-                    .filter(|label| {
-                        KeyStroke::parse(label).is_ok_and(|key| {
-                            self.keys.get(&key.canonical_for_binding()) == Some(&action)
-                        })
-                    })
+                    .filter(|label| resolves_to(&self.keys, label, action))
                     .collect::<Vec<_>>();
                 alternatives.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
                 if let Some(label) = alternatives.into_iter().next() {
-                    labels.push(label);
+                    sources.push(label);
                 }
             }
         }
-        let cancel = labels.entry(Action::Cancel).or_default();
-        if !cancel.iter().any(|source| {
-            KeyStroke::parse(source).is_ok_and(|key| key.canonical_for_binding() == leader)
-        }) {
-            cancel.push(leader.label());
+        let sources = labels.entry(entry.action).or_default();
+        if !sources
+            .iter()
+            .any(|source| KeyStroke::parse(source).is_ok_and(|key| control_key(key) == leader_key))
+        {
+            sources.push(leader.canonical_for_binding().label());
         }
-    }
-}
-
-fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
-    use Action::*;
-    if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
-        return resize::action(key);
-    }
-    if owner == Owner::PaneMerge {
-        return resize::merge_action(key);
-    }
-    if matches!(owner, Owner::GrammarPrefix | Owner::KeyHints) {
-        return grammar::legacy_action(owner, key);
-    }
-    if owner == Owner::NativePreview {
-        return super::native_preview::legacy_ui(key);
-    }
-    if owner == Owner::NativeWindow {
-        return super::native_window::lookup(key).map(|binding| match binding.action {
-            super::native_window::Action::FontSize(1) => FontIncrease,
-            super::native_window::Action::FontSize(-1) => FontDecrease,
-            super::native_window::Action::PasteText => PasteText,
-            _ => unreachable!("factory window action"),
-        });
-    }
-    if owner == Owner::ContextLauncher {
-        return (key == KeyStroke::plain(KeyCode::Tab)).then_some(OpenActions);
-    }
-    if owner == Owner::CharacterInput {
-        return (key.code == KeyCode::Escape).then_some(Cancel);
-    }
-    if owner == Owner::Hover {
-        return (key == KeyStroke::plain(KeyCode::Enter)).then_some(Accept);
-    }
-    if owner == Owner::MacroReplay {
-        return (key.code == KeyCode::Escape || key == KeyStroke::ctrl('c')).then_some(Cancel);
-    }
-    if matches!(owner, Owner::MergeAcknowledgment | Owner::MergePrefix) {
-        return merge::legacy_action(owner, key);
-    }
-    if owner.is_plugin_input() {
-        return plugin_input::legacy_action(owner, key);
-    }
-    if owner.is_provider() || owner == Owner::ListClose {
-        return provider::legacy_action(owner, key);
-    }
-    if owner == Owner::ContextReview {
-        return context_review::legacy_action(key);
-    }
-    if owner.is_confirmation() {
-        return confirmation::legacy_action(owner, key);
-    }
-    if owner.is_session_navigation() {
-        return session_navigation::legacy_action(owner, key);
-    }
-    if owner.is_prompt() {
-        return prompt::legacy_action(owner, key);
-    }
-    if owner.is_picker() {
-        return picker::legacy_action(owner, key);
-    }
-    let control = key.modifiers.contains(Modifiers::CONTROL);
-    if owner == Owner::Completion {
-        return match (key.code, control) {
-            (KeyCode::Escape, _) => Some(CancelOrContinue),
-            (KeyCode::Down, _) | (KeyCode::Char('n'), true) => Some(Next),
-            (KeyCode::Up, _) | (KeyCode::Char('p'), true) => Some(Previous),
-            (KeyCode::Tab, _) => Some(Accept),
-            (KeyCode::Enter, _) => Some(DismissAndContinue),
-            (KeyCode::Char('c'), true) => Some(Cancel),
-            _ => None,
-        };
-    }
-    if owner.is_list_menu() && key.code == KeyCode::Tab {
-        return Some(Back);
-    }
-    if owner == Owner::ProgramActions || owner.is_list_menu() {
-        return match (key.code, control) {
-            (KeyCode::Escape | KeyCode::Tab, _) | (KeyCode::Char('c'), true) => Some(Cancel),
-            (KeyCode::Down, _) | (KeyCode::Char('n'), true) => Some(Next),
-            (KeyCode::Up | KeyCode::BackTab, _) | (KeyCode::Char('p'), true) => Some(Previous),
-            (KeyCode::Enter, _) => Some(Accept),
-            _ => None,
-        };
-    }
-    if owner == Owner::PluginManagerActions {
-        return match (key.code, control) {
-            (KeyCode::Escape, _) | (KeyCode::Char('c'), true) => Some(Cancel),
-            _ => None,
-        };
-    }
-    if owner == Owner::Path {
-        return match (key.code, control) {
-            (KeyCode::Tab, _) => Some(OpenActions),
-            (KeyCode::Escape, _) | (KeyCode::Char('c'), true) => Some(Cancel),
-            _ => None,
-        };
-    }
-    match (key.code, control) {
-        (KeyCode::Escape | KeyCode::Tab, _) | (KeyCode::Char('c'), true) => Some(Cancel),
-        (KeyCode::Down | KeyCode::Char('j'), false) => Some(Next),
-        (KeyCode::Up | KeyCode::Char('k'), false) | (KeyCode::BackTab, _) => Some(Previous),
-        (KeyCode::Enter, false) => Some(Accept),
-        _ => None,
-    }
-}
-
-fn legacy_labels(owner: Owner, action: Action) -> &'static [&'static str] {
-    if matches!(owner, Owner::PaneResize | Owner::PaneMove) {
-        return resize::labels(action);
-    }
-    if owner == Owner::PaneMerge {
-        return resize::merge_labels(action);
-    }
-    if owner == Owner::NativePreview {
-        return match action {
-            Action::Back => &["Esc"],
-            Action::Copy => &["Ctrl-c", "Super-c"],
-            Action::KeepOpenAndContinue => &["Space", ":", "Ctrl-w"],
-            Action::ForwardPane => &[
-                "Ctrl-Left",
-                "Ctrl-Right",
-                "Ctrl-Up",
-                "Ctrl-Down",
-                "Ctrl-h",
-                "Ctrl-j",
-                "Ctrl-k",
-                "Ctrl-l",
-            ],
-            _ => &[],
-        };
-    }
-    if owner == Owner::NativeWindow {
-        return match action {
-            Action::FontIncrease => &["Ctrl-+", "Ctrl-="],
-            Action::FontDecrease => &["Ctrl--"],
-            Action::PasteText => {
-                if cfg!(target_os = "macos") {
-                    &["Super-v", "Ctrl-V"]
-                } else {
-                    &["Ctrl-V"]
-                }
-            }
-            _ => &[],
-        };
-    }
-    if owner == Owner::ContextLauncher {
-        return &["Tab"];
-    }
-    if matches!(owner, Owner::GrammarPrefix | Owner::KeyHints) {
-        return grammar::labels(owner, action);
-    }
-    if owner == Owner::CharacterInput {
-        return &["Esc"];
-    }
-    if owner == Owner::Hover {
-        return &["Enter"];
-    }
-    if owner == Owner::MacroReplay {
-        return &["Esc", "Ctrl-c"];
-    }
-    if matches!(owner, Owner::MergeAcknowledgment | Owner::MergePrefix) {
-        return merge::labels(action);
-    }
-    if owner.is_plugin_input() {
-        return plugin_input::labels(owner, action);
-    }
-    if owner.is_provider() || owner == Owner::ListClose {
-        return provider::labels(action);
-    }
-    if owner == Owner::ContextReview {
-        return context_review::labels(action);
-    }
-    if owner.is_confirmation() {
-        return confirmation::labels(owner, action);
-    }
-    if owner.is_session_navigation() {
-        return session_navigation::labels(action);
-    }
-    if owner.is_prompt() {
-        return prompt::labels(owner, action);
-    }
-    if owner.is_picker() {
-        return picker::labels(owner, action);
-    }
-    use Action::*;
-    if owner.is_list_menu() {
-        return match action {
-            Next => &["Down", "Ctrl-n"],
-            Previous => &["Up", "Ctrl-p", "BackTab"],
-            Accept => &["Enter"],
-            Back => &["Tab"],
-            Cancel => &["Esc", "Ctrl-c"],
-            _ => &[],
-        };
-    }
-    match (owner, action) {
-        (Owner::Completion, Next) => &["Down", "Ctrl-n"],
-        (Owner::Completion, Previous) => &["Up", "Ctrl-p"],
-        (Owner::Completion, Accept) => &["Tab"],
-        (Owner::Completion, Cancel) => &["Ctrl-c"],
-        (Owner::Completion, CancelOrContinue) => &["Esc"],
-        (Owner::Completion, DismissAndContinue) => &["Enter"],
-        (Owner::ProgramActions, Next) => &["Down", "Ctrl-n"],
-        (Owner::ProgramActions, Previous) => &["Up", "Ctrl-p", "BackTab"],
-        (_, Next) => &["Down", "j"],
-        (_, Previous) => &["Up", "k", "BackTab"],
-        (_, Accept) => &["Enter"],
-        (Owner::Path | Owner::PluginManagerActions, Cancel) => &["Esc", "Ctrl-c"],
-        (_, Cancel) => &["Tab", "Esc", "Ctrl-c"],
-        (_, OpenActions) => &["Tab"],
-        _ => &[],
     }
 }
 
@@ -1181,40 +1079,7 @@ pub(super) fn compile(
                 }
                 assignments.insert(action, parsed);
             }
-            // Start without the leader overlay: removing/reassigning cancel
-            // restores any legacy movement/choice that leader used to cover.
-            let mut candidate = Bindings::legacy().owners[&owner].clone();
-            Arc::make_mut(&mut candidate.keys)
-                .retain(|_, action| !assignments.contains_key(action));
-            let inherited_leader =
-                owner.inherits_leader() && !assignments.contains_key(&Action::Cancel);
-            if inherited_leader
-                && assignments.iter().any(|(action, keys)| {
-                    !(owner == Owner::ProviderOverwrite && *action == Action::Accept)
-                        && keys
-                            .iter()
-                            .any(|key| *key == leader.canonical_for_binding())
-                })
-            {
-                return Err("overlapping action bindings".into());
-            }
-            candidate.configured = assignments.keys().copied().collect();
-            for (action, keys) in assignments {
-                Arc::make_mut(&mut candidate.labels)
-                    .insert(action, keys.iter().map(|key| key.label()).collect());
-                for key in keys {
-                    if Arc::make_mut(&mut candidate.keys)
-                        .insert(key, action)
-                        .is_some()
-                    {
-                        return Err("overlapping action bindings".into());
-                    }
-                }
-            }
-            if inherited_leader {
-                candidate.add_owner_leader(owner, leader);
-            }
-            Ok(candidate)
+            OwnerBindings::compile(owner, &assignments, leader)
         })();
         match parsed {
             Ok(candidate) => {

@@ -132,35 +132,6 @@ fn pane(binding: &Binding) -> bool {
         && binding.availability == BindingAvailability::Implemented
         && binding.target.id().category() == crate::command::CommandCategory::Window
 }
-pub(super) fn legacy_ui(key: KeyStroke) -> Option<ui::Action> {
-    use ui::Action::*;
-    if (key.modifiers == Modifiers::CONTROL
-        && matches!(
-            key.code,
-            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
-        ))
-        || super::is_fast_pane_key(key)
-    {
-        return Some(ForwardPane);
-    }
-    if key.code == KeyCode::Escape {
-        return Some(Back);
-    }
-    if matches!(key.code, KeyCode::Char('c' | 'C'))
-        && key
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::SUPER)
-    {
-        return Some(Copy);
-    }
-    if matches!(key.code, KeyCode::Char(':' | ' '))
-        || key.code == KeyCode::Char('w') && key.modifiers.contains(Modifiers::CONTROL)
-    {
-        return Some(KeepOpenAndContinue);
-    }
-    None
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Bindings {
     entries: Arc<[(KeySequence, Action)]>,
@@ -579,7 +550,7 @@ fn project(
             fallback.push((key, projected));
             if matches!(key.code, KeyCode::Char(_)) {
                 let shifted = KeyStroke::new(key.code, key.modifiers | Modifiers::SHIFT);
-                if shifted != key && legacy_ui(shifted) == Some(action) {
+                if shifted != key && map.ui().ignores_extra_modifiers(Owner::NativePreview, key) {
                     fallback.push((shifted, projected));
                 }
             }
@@ -926,7 +897,7 @@ mod policy_tests {
                 KeyCode::Left,
             ] {
                 let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
-                let expected = match legacy_ui(key) {
+                let expected = match ui::legacy::native_preview_action(key) {
                     Some(ui::Action::Back) => Some(Action::Back),
                     Some(ui::Action::Copy) => Some(Action::Copy),
                     Some(ui::Action::KeepOpenAndContinue) => Some(Action::Forward),

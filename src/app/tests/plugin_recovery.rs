@@ -589,7 +589,9 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
             if code == KeyCode::Char('c') && control {
                 assert!(app.plugins.provider_reload.is_none());
             } else {
+                // A Tab with Shift is Shift-Tab, which is BackTab.
                 let expected = if code == KeyCode::BackTab
+                    || (code == KeyCode::Tab && modifiers.contains(Modifiers::SHIFT))
                     || (code == KeyCode::Up && modifiers.is_empty())
                     || (code == KeyCode::Char('p') && control)
                 {

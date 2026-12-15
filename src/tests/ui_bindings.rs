@@ -93,15 +93,23 @@ fn menu_defaults_preserve_every_legacy_modifier_combination() {
     for owner in [Owner::ContextActions, Owner::PathActions, Owner::Path] {
         for bits in 0..64 {
             let modifiers = Modifiers::from_bits(bits).unwrap();
+            // D5: Down, Up and Enter take any modifiers; j and k are exact.
+            // A Tab with Shift is Shift-Tab.
+            let plain = modifiers.without(Modifiers::SHIFT).is_empty();
+            let shift_tab = modifiers.contains(Modifiers::SHIFT);
             for (code, without_control, with_control) in [
                 (KeyCode::Escape, Some(Cancel), Some(Cancel)),
-                (KeyCode::Tab, Some(Cancel), Some(Cancel)),
+                (
+                    KeyCode::Tab,
+                    Some(if shift_tab { Previous } else { Cancel }),
+                    Some(if shift_tab { Previous } else { Cancel }),
+                ),
                 (KeyCode::BackTab, Some(Previous), Some(Previous)),
-                (KeyCode::Down, Some(Next), None),
-                (KeyCode::Up, Some(Previous), None),
-                (KeyCode::Char('j'), Some(Next), None),
-                (KeyCode::Char('k'), Some(Previous), None),
-                (KeyCode::Enter, Some(Accept), None),
+                (KeyCode::Down, Some(Next), Some(Next)),
+                (KeyCode::Up, Some(Previous), Some(Previous)),
+                (KeyCode::Char('j'), plain.then_some(Next), None),
+                (KeyCode::Char('k'), plain.then_some(Previous), None),
+                (KeyCode::Enter, Some(Accept), Some(Accept)),
                 (KeyCode::Char('c'), None, Some(Cancel)),
                 (KeyCode::Char('n'), None, None),
             ] {
@@ -112,7 +120,7 @@ fn menu_defaults_preserve_every_legacy_modifier_combination() {
                 };
                 if owner == Owner::Path {
                     expected = match code {
-                        KeyCode::Tab => Some(OpenActions),
+                        KeyCode::Tab if !shift_tab => Some(OpenActions),
                         KeyCode::Escape | KeyCode::Char('c') => expected,
                         _ => None,
                     };
@@ -228,9 +236,10 @@ fn backward_tab_hint_keeps_its_distinct_key_identity() {
             map.lookup(owner, KeyStroke::plain(KeyCode::BackTab)),
             Some(Action::Previous)
         );
+        // Shift-Tab and BackTab are one key in control tables.
         assert_eq!(
             map.lookup(owner, KeyStroke::new(KeyCode::Tab, Modifiers::SHIFT)),
-            Some(Action::Cancel)
+            Some(Action::Previous)
         );
     }
     let mut errors = Vec::new();
@@ -255,7 +264,15 @@ fn program_menu_defaults_preserve_wildcard_modifiers_and_replacements_remove_ali
             (KeyCode::Down, Some(Action::Next)),
             (KeyCode::Up, Some(Action::Previous)),
             (KeyCode::Enter, Some(Action::Accept)),
-            (KeyCode::Tab, Some(Action::Cancel)),
+            // A Tab with Shift is Shift-Tab.
+            (
+                KeyCode::Tab,
+                Some(if modifiers.contains(Modifiers::SHIFT) {
+                    Action::Previous
+                } else {
+                    Action::Cancel
+                }),
+            ),
             (KeyCode::Escape, Some(Action::Cancel)),
             (KeyCode::BackTab, Some(Action::Previous)),
             (
@@ -371,6 +388,8 @@ fn prompt_defaults_preserve_modifier_precedence_and_owner_specific_keys() {
                     KeyCode::Tab,
                     match owner {
                         Owner::TextPrompt => None,
+                        // A Tab with Shift is Shift-Tab.
+                        _ if m.contains(Modifiers::SHIFT) => Some(Previous),
                         Owner::ProgramPrompt => Some(OpenActions),
                         _ => Some(Complete),
                     },
@@ -379,10 +398,16 @@ fn prompt_defaults_preserve_modifier_precedence_and_owner_specific_keys() {
                 ),
                 (KeyCode::Char(' '), None, None, None),
             ] {
-                let expected = if m.contains(Modifiers::CONTROL) {
+                // D5: named keys take any modifiers; Alt-b and Alt-f are
+                // exact.
+                let expected = if !matches!(code, KeyCode::Char(_)) {
+                    ordinary
+                } else if m.contains(Modifiers::CONTROL) {
                     control
-                } else if m.contains(Modifiers::ALT) {
+                } else if m.without(Modifiers::SHIFT) == Modifiers::ALT {
                     alt
+                } else if m.contains(Modifiers::ALT) {
+                    None
                 } else {
                     ordinary
                 };
@@ -462,7 +487,10 @@ fn picker_default_named_keys_and_control_aliases_preserve_modifier_rules() {
                 ),
                 (
                     KeyCode::Tab,
-                    if owner == Owner::FilePicker {
+                    // A Tab with Shift is Shift-Tab.
+                    if m.contains(Modifiers::SHIFT) {
+                        Some(Previous)
+                    } else if owner == Owner::FilePicker {
                         Some(Next)
                     } else {
                         m.is_empty().then_some(ToggleMode)
@@ -536,7 +564,15 @@ fn list_menu_defaults_keep_back_cancel_and_all_modifier_aliases_distinct() {
         for bits in 0..64 {
             let m = Modifiers::from_bits(bits).unwrap();
             for (code, action) in [
-                (KeyCode::Tab, Some(Back)),
+                // A Tab with Shift is Shift-Tab.
+                (
+                    KeyCode::Tab,
+                    Some(if m.contains(Modifiers::SHIFT) {
+                        Previous
+                    } else {
+                        Back
+                    }),
+                ),
                 (KeyCode::Escape, Some(Cancel)),
                 (KeyCode::Enter, Some(Accept)),
                 (KeyCode::Down, Some(Next)),
@@ -674,7 +710,12 @@ fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
                 (KeyCode::Escape, Some(Cancel)),
                 (
                     KeyCode::Tab,
-                    (owner == Owner::SessionDirectory).then_some(EnterDirectory),
+                    // A Tab with Shift is Shift-Tab.
+                    if m.contains(Modifiers::SHIFT) {
+                        Some(Previous)
+                    } else {
+                        (owner == Owner::SessionDirectory).then_some(EnterDirectory)
+                    },
                 ),
                 (KeyCode::Backspace, Some(Backspace)),
                 (KeyCode::Down, Some(Next)),
@@ -920,13 +961,11 @@ fn filesystem_and_tree_defaults_preserve_named_modifier_policies_and_structural_
                 expected
             );
         }
+        // D5: Enter and Esc cancel with any modifiers.
         for code in [KeyCode::Enter, KeyCode::Escape] {
-            let expected = (!modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER))
-            .then_some(Action::Cancel);
             assert_eq!(
                 bindings.lookup(Owner::TreeDelete, KeyStroke::new(code, modifiers)),
-                expected
+                Some(Action::Cancel)
             );
         }
     }

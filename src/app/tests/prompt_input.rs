@@ -389,7 +389,7 @@ fn prompt_editing_actions_preserve_reset_and_modifier_differences_when_remapped(
             ("Backspace", 6, 0, "one tw"),
             ("Ctrl-Alt-b", 6, 3, "one two"),
             ("Alt-b", 4, 3, "one two"),
-            ("Ctrl-Up", 7, 3, "one two"),
+            ("Super-Alt-b", 7, 3, "one two"),
             ("Ctrl-n", 7, 3, "one two"),
             ("Space", 8, 0, "one two "),
         ] {
@@ -407,6 +407,23 @@ fn prompt_editing_actions_preserve_reset_and_modifier_differences_when_remapped(
                 "{kind:?} {key}"
             );
         }
+        // Named keys take any modifiers: Ctrl-Up is Up.
+        let state = |app: &App| {
+            (
+                app.command_cursor,
+                app.command_selection,
+                app.command.clone(),
+            )
+        };
+        let mut plain = configured_prompt("{}", kind, "one two");
+        let mut modified = configured_prompt("{}", kind, "one two");
+        for (app, key) in [(&mut plain, "Up"), (&mut modified, "Ctrl-Up")] {
+            app.command = "one two".into();
+            app.command_cursor = 7;
+            app.command_selection = 3;
+            prompt_key(app, key);
+        }
+        assert_eq!(state(&modified), state(&plain), "{kind:?}");
     }
     let mut app = configured_prompt(
         "ui: {text-prompt: {delete-backward: [F6], backspace: [F7], word-left: [F8]}}",

@@ -55,29 +55,6 @@ impl Bindings {
     }
 }
 
-pub(super) fn legacy_action(owner: Owner, key: KeyStroke) -> Option<Action> {
-    if owner == Owner::MergePrefix {
-        return (key.code == KeyCode::Escape).then_some(Action::ResetAndContinue);
-    }
-    match key.code {
-        KeyCode::Backspace => Some(Action::Backspace),
-        KeyCode::Delete => Some(Action::Delete),
-        KeyCode::Left => Some(Action::MoveLeft),
-        KeyCode::Right => Some(Action::MoveRight),
-        _ => None,
-    }
-}
-pub(super) fn labels(action: Action) -> &'static [&'static str] {
-    match action {
-        Action::Backspace => &["Backspace"],
-        Action::Delete => &["Delete"],
-        Action::MoveLeft => &["Left"],
-        Action::MoveRight => &["Right"],
-        Action::ResetAndContinue => &["Esc"],
-        _ => &[],
-    }
-}
-
 impl crate::keymap::Keymap {
     /// What these keys mean in a part of a merge review, which inherits nothing.
     pub(crate) fn merge_lookup(&self, scope: BindingScope, keys: &KeySequence) -> Lookup<'_> {
@@ -124,6 +101,7 @@ impl crate::keymap::Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::ui::legacy::merge_action as legacy_action;
     #[test]
     fn merge_ui_defaults_preserve_all_named_key_modifier_aliases() {
         let bindings = Bindings::default();
