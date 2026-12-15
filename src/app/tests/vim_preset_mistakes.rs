@@ -351,6 +351,21 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
 }
 
 #[test]
+fn tables_that_are_no_mapping_are_the_only_section_left_out() {
+    let config = config("tables: oops\n", "  leader: F12\n");
+    let errors = assert_vim(config.clone(), "tables rejected: ");
+    assert_eq!(
+        errors,
+        ["tables rejected: expected a mapping of table names"]
+    );
+    let app = App::new(config, None).unwrap();
+    assert_eq!(
+        app.keymap.leader(),
+        KeySequence::parse("F12").unwrap().as_slice()[0]
+    );
+}
+
+#[test]
 fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
     // The layouts differ in how many keys of Normal there are to fail.
     for (preset, mode) in [("vim", "vim-normal"), ("runyte", "normal")] {

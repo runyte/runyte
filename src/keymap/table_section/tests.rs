@@ -420,6 +420,20 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
     }
 }
 
+/// Two mistakes only the old format can make. Sub-step 2g removes them with
+/// it.
+#[test]
+fn the_old_format_reports_sections_that_are_no_mappings() {
+    assert_eq!(
+        errors("modes: oops"),
+        ["mode graph rejected; Runyte preset restored: modes must be a mapping"]
+    );
+    assert_eq!(
+        errors("keys: {bind: oops}"),
+        ["bind rejected: expected named-mode mappings"]
+    );
+}
+
 #[test]
 fn a_file_that_mixes_the_formats_keeps_its_tables() {
     let source = "tables: {normal: {bind: {F9: save}}}\nmodes: {normal: {display-name: X}}\nkeys: {bind: {normal: {F8: save}}}";

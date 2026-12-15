@@ -198,7 +198,7 @@ fn scratch_buffer_preserves_the_editing_role() {
 #[test]
 fn unreachable_named_entry_does_not_activate_its_table() {
     let result = compile(
-        "tables:\n  normal:\n    bind:\n      F6: {if: {mode: insert}, then: [{action: mode-enter, arg: unreachable}], else: []}\n  unreachable:\n    bind:\n      F7: insert-newline\n",
+        "tables:\n  normal:\n    bind:\n      F6: {if: {mode: insert}, then: [{action: mode-enter, arg: unreachable}], else: []}\n  unreachable:\n    display-name: UNREACHABLE\n    bind:\n      F7: insert-newline\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
