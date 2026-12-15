@@ -208,10 +208,16 @@ configuration can change or remove:
 | The leader cancels 19 controls | A `Leader: cancel` entry in those control tables, with a condition where the role has one |
 | The leader is read as `Esc` in lists and merge reviews | Entries in `list` and the merge tables |
 | The leader cannot be bound alone in Normal or Select | An ordinary conflict between a key and a prefix |
-| The window key is withheld from the program in a terminal | A general rule for which bound keys a terminal's typing table takes from the program, designed in stage 4 |
+| The window key is withheld from the program in a terminal | An explicit mechanism that any key or prefix can use, written in the configuration |
 | Only the window key has key hints while typing | Hints for any prefix in a typing table |
 | Both must be one key | A sequence, like any variable |
 | Both exist under `keys.preset: null` | No. The way-out checks decide what a preset-less keymap needs |
+
+What the window key does today must be available to any key: a person can
+give a key or a prefix of their choice the same reach while typing and in a
+terminal. The preset uses that mechanism for `Window` and nothing else
+distinguishes it. The design favours a coherent mechanism over reproducing
+0.5 behaviour exactly; every difference is listed in the migration chapter.
 
 ### Menu titles
 
@@ -467,6 +473,13 @@ Follows stage 4.
   under `static/images/guide/`, each with alternative text in the guide. That
   repository is changed and published separately.
 - The migration chapter.
+- A section that states the limits of control tables and why each exists:
+  the nine controls that take one key and one action per entry, with the
+  reason for each; that the steps of a control binding are that control's own
+  actions; which keys stay input (typed text, counts, operands, jump labels);
+  and which option letters belong to a preset's `context-actions` or to a
+  plugin. The same limits are reported at load with a message that names the
+  control and the reason.
 - `configuration.md`; the Vim preset chapter.
 - `context/reference/helix-keymap-v1.md` and `ui-vocabulary.md`; `AGENTS.md`
   terminology.
@@ -566,11 +579,16 @@ Made on 2026-12-15.
 - **D19.** Both formats are read on `dev` only while stage 2 converts
   fixtures.
 
+- **D20.** Nine controls keep one key and one action per entry, and the
+  steps of a control binding are that control's own actions. Both limits are
+  documented in the guide with their reasons. Editor actions after a control
+  closes are a possible follow-up.
+- **D21.** What the window key does is offered to any key through an explicit
+  mechanism. A solid design takes precedence over compatibility with 0.5.
+
 Chosen by the orchestrator from the inventories' recommendations, open to
 correction:
 
-- Steps of a control binding are that control's actions; editor actions after
-  a control closes are a possible follow-up.
 - The context review declares its scrolling keys and stops borrowing the
   Normal table, which changes behaviour for anyone who rebound those motions.
 - Lists gain sequences.
