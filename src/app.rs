@@ -278,6 +278,7 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod confirmations;
 mod counted_insert;
 mod cursor_search;
 mod directory_tree;
