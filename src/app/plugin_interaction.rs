@@ -299,8 +299,13 @@ impl App {
         partial: bool,
     ) -> String {
         use crate::keymap::ui::{Action, Owner};
-        let preferred = (hints && owner == Owner::PluginForm && action == Action::Next)
-            .then_some(crate::input::KeyStroke::new(KeyCode::Tab, Modifiers::SHIFT));
+        // While path hints show, plain Tab, Up and Down belong to the hints.
+        // Shift-Down still reaches the form's `next` through `Any-Down` and
+        // is delivered by terminals and the desktop window alike, where
+        // Ctrl-Down is taken by macOS and Alt-Tab by window managers.
+        let preferred = (hints && owner == Owner::PluginForm && action == Action::Next).then_some(
+            crate::input::KeyStroke::new(KeyCode::Down, Modifiers::SHIFT),
+        );
         self.keymap
             .ui()
             .reachable_label(owner, action, preferred, |key| {

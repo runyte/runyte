@@ -107,6 +107,33 @@ fn local_path_completion_preserves_literal_paths_and_form_submission() {
 }
 
 #[test]
+fn the_next_field_hint_names_a_key_that_reaches_the_next_field_while_path_hints_show() {
+    let root = crate::test_support::TestRuntimeRoot::new("plugin-path-next-hint").unwrap();
+    std::fs::create_dir(root.path().join("data")).unwrap();
+    let mut path = field("path", Kind::Text, false);
+    path.completion = Some(crate::plugin::interaction::Completion::LocalPath);
+    let mut app = fixture(vec![path, field("name", Kind::Text, false)]);
+    app.project_root = root.path().to_owned();
+    type_text(&mut app, "da");
+    assert!(!app.plugin_path_hints().is_empty());
+    let hint = form_snapshot(&app)
+        .actions
+        .into_iter()
+        .find(|action| action.label == "field")
+        .unwrap()
+        .key_hint;
+    assert_eq!(hint, "Shift-Down");
+    // Plain Down moves through the hints, not the fields.
+    key(&mut app, KeyCode::Down, Modifiers::NONE);
+    assert_eq!(app.plugins.input.as_ref().unwrap().selected, 0);
+    // The key the hint names moves to the next field and keeps the text.
+    key(&mut app, KeyCode::Down, Modifiers::SHIFT);
+    let surface = app.plugins.input.as_ref().unwrap();
+    assert_eq!(surface.selected, 1);
+    assert_eq!(surface.values[0], Value::Text("da".into()));
+}
+
+#[test]
 fn local_path_enter_completes_a_prefix_before_submitting_an_existing_file() {
     let root = crate::test_support::TestRuntimeRoot::new("plugin-path-enter").unwrap();
     std::fs::create_dir(root.path().join("resources")).unwrap();
