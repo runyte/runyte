@@ -279,6 +279,7 @@ mod completion_support;
 mod config_reload;
 mod config_write;
 mod confirmations;
+mod control_input;
 mod counted_insert;
 mod cursor_search;
 mod directory_tree;
@@ -3360,6 +3361,8 @@ pub struct App {
     /// The last input was a repeat that would have accepted something, and the
     /// interaction line says so until the next one.
     refused_repeat: bool,
+    /// The keys of a control binding typed so far (`control_input`).
+    pending_control: Option<control_input::PendingControl>,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -4242,6 +4245,7 @@ impl App {
             action_feedback: None,
             reason_after_prompt: None,
             refused_repeat: false,
+            pending_control: None,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,

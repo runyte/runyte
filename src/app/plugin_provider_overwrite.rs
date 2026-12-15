@@ -54,7 +54,8 @@ impl App {
 
     pub(super) fn provider_accept_key(&self, key: KeyStroke) -> bool {
         self.provider_ui_owner().is_some_and(|owner| {
-            self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept)
+            self.control_action(owner, key, || self.keymap.ui().lookup(owner, key))
+                == Some(crate::keymap::ui::Action::Accept)
         })
     }
 

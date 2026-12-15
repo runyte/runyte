@@ -568,8 +568,15 @@ impl App {
     }
 
     pub(super) fn handle_program_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::ProgramActions, key) {
+        use crate::keymap::ui::Owner;
+        self.program_action_step(self.keymap.ui().lookup(Owner::ProgramActions, key));
+        Ok(())
+    }
+
+    /// Runs one action of the program menu.
+    pub(super) fn program_action_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
+        match action {
             Some(Action::Cancel) => {
                 self.program_action_menu = None;
             }
@@ -596,7 +603,6 @@ impl App {
             }
             _ => {}
         }
-        Ok(())
     }
 
     fn run_program_action(&mut self, choice: &ProgramChoice, action: ProgramAction) {

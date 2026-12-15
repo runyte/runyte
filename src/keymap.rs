@@ -887,6 +887,13 @@ impl Keymap {
     pub fn ui(&self) -> &ui::Bindings {
         &self.ui
     }
+    /// The same keymap with other control tables: the seam through which
+    /// tests give controls sequences, steps and conditions.
+    #[cfg(test)]
+    pub(crate) fn with_ui(mut self, ui: ui::Bindings) -> Self {
+        self.ui = ui;
+        self
+    }
     pub(crate) fn fast_pane_keys(&self) -> bool {
         self.fast_pane_keys
     }

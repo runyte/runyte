@@ -144,6 +144,8 @@ mod prompt;
 mod session_navigation;
 
 use crate::input::{KeyCode, KeyStroke, Modifiers};
+#[cfg(test)]
+pub(crate) use defaults::{Decl, TableId};
 use serde_yaml::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -775,6 +777,20 @@ impl Bindings {
         Self::from_tables(tables, Some(leader))
     }
 
+    /// The built-in tables with some tables' entries replaced, checked as
+    /// the built-in ones are.
+    #[cfg(test)]
+    pub(crate) fn with_test_entries(
+        entries: &[(TableId, &'static [Decl])],
+        leader: KeyStroke,
+    ) -> Result<Self, String> {
+        let mut tables = Tables::built_in()?;
+        for &(id, entries) in entries {
+            tables = tables.with_entries(id, entries)?;
+        }
+        Ok(Self::for_tables(&tables, leader))
+    }
+
     pub(super) fn export(&self) -> Value {
         let mut owners = std::collections::BTreeMap::new();
         for (&owner, bindings) in &self.owners {
@@ -844,7 +860,6 @@ impl Bindings {
     }
 
     /// What `keys`, typed in order, resolve to for `owner`.
-    #[allow(dead_code, reason = "the input router reads it")]
     pub(crate) fn resolve(
         &self,
         owner: Owner,
@@ -865,7 +880,6 @@ impl Bindings {
 
     /// Whether some binding of `owner` is a sequence or runs several steps:
     /// only then does the input router resolve its keys itself.
-    #[allow(dead_code, reason = "the input router reads it")]
     pub(crate) fn has_compound(&self, owner: Owner) -> bool {
         self.owners[&owner].candidates.compound()
     }

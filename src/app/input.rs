@@ -3,6 +3,7 @@
 //! Input ownership, key dispatch, command execution, prompts, and confirmations.
 
 // Application-module dependencies:
+use super::control_input::Surface;
 use super::{
     ActiveGrammar, App, AppCapabilitySnapshot, ApplyReport, ArgumentKind, Axis, BTreeMap,
     BufferKind, COMMAND_PATH_HINT_LIMIT, COMMANDS, Capabilities, ColonCommand, CommandArguments,
@@ -735,32 +736,9 @@ impl App {
 
     /// Whether the next key, typed or replayed, reaches the list layer.
     pub(super) fn list_layer_reads_keys(&self) -> bool {
-        self.list.is_some()
-            && !self.context_overlay_active()
+        !self.context_overlay_active()
             && self.plugins.input.is_none()
-            && self.plugins.provider_reload.is_none()
-            && self.plugins.provider_overwrite.is_none()
-            && !self.session_inventory_open()
-            && !self.session_directory_chooser_open()
-            && self.merge_ui.review.is_none()
-            && self.directory_tree_delete.is_none()
-            && self.directory_tree_destination.is_none()
-            && self.fs_confirmation.is_none()
-            && self.directory_reload_confirmation.is_none()
-            && self.file_reload_confirmation.is_none()
-            && self.git_discard_confirmation.is_none()
-            && self.git_stash_confirmation.is_none()
-            && self.git_branch_switch.is_none()
-            && self.git_branch_deletion.is_none()
-            && self.git_pull_rebase.is_none()
-            && self.git_worktree_removal.is_none()
-            && self.list_close.is_none()
-            && self.buffer_discard_confirmation.is_none()
-            && self.context_action_menu.is_none()
-            && self.program_action_menu.is_none()
-            && self.path_action_menu.is_none()
-            && self.path_popup.is_none()
-            && self.picker.is_none()
+            && self.key_surface() == Some(Surface::List)
     }
 
     pub(super) fn fresh_physical_approval_key(&self, input: &InputEvent) -> bool {
@@ -793,7 +771,8 @@ impl App {
         {
             use crate::keymap::ui::Action;
             let owner = self.prompt_ui_owner();
-            self.keymap.ui().lookup(owner, *key) == Some(Action::Accept)
+            self.control_action(owner, *key, || self.keymap.ui().lookup(owner, *key))
+                == Some(Action::Accept)
                 && (plain_enter
                     || self
                         .keymap
@@ -882,6 +861,8 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.refused_repeat = false;
         }
+        // Text, a paste or a pointer event ends a pending control sequence.
+        self.drop_pending_control_for(&input);
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
             return self.handle_input_inner(input, false);
         }
@@ -946,6 +927,9 @@ impl App {
         if !fresh && matches!(&input, InputEvent::Key(key) if self.key_accepts_decision(*key)) {
             // The tree asks its question on the interaction line.
             self.refused_repeat = self.tree_interaction().is_none();
+            // A held key cannot complete an approval, and the prefix it
+            // would have completed goes with it.
+            self.drop_pending_control();
             return Ok(());
         }
         self.handle_input_inner(input, false)
@@ -957,6 +941,7 @@ impl App {
         }
         self.prompt_input_error = None;
         self.refused_repeat = false;
+        self.drop_pending_control_for(&input);
         if self.plugins.provider_reload.is_some()
             || self.plugins.provider_overwrite.is_some()
             || self.plugins.input.is_some()
@@ -1203,6 +1188,7 @@ impl App {
             return Ok(PointerOutcome::Unchanged);
         }
         self.plugins.foreground_generation += 1;
+        self.drop_pending_control();
         if !self.pointer_drag_matches(event) {
             self.pointer_autoscroll = None;
         }
@@ -2296,14 +2282,16 @@ impl App {
         {
             return self.handle_text(&character.to_string());
         }
-        if self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some() {
-            return Ok(());
-        }
-        if self.session_inventory_open() {
-            return self.handle_session_inventory_key(key);
-        }
-        if self.session_directory_chooser_open() {
-            return self.handle_session_directory_key(key);
+        // The second layer of the owner stack (`control_input`): the first
+        // three surfaces read keys before the navigator is refreshed.
+        if let Some(
+            surface @ (Surface::Provider | Surface::SessionInventory | Surface::SessionDirectory),
+        ) = self.key_surface()
+        {
+            if self.route_control_key(surface, key)? {
+                return Ok(());
+            }
+            return self.dispatch_surface_key(surface, key);
         }
         self.refresh_navigator();
         // The effective leader opens most application surfaces, so the same
@@ -2319,66 +2307,11 @@ impl App {
         } else {
             key
         };
-        if self.merge_review_reads_keys() {
-            return self.handle_merge_review_key(key);
-        }
-        if self.directory_tree_delete.is_some() {
-            self.handle_tree_delete_key(key);
-            return Ok(());
-        }
-        if self.directory_tree_destination.is_some() {
-            return self.handle_tree_destination_key(key);
-        }
-        if self.fs_confirmation.is_some() {
-            return self.handle_fs_confirmation(key);
-        }
-        if self.directory_reload_confirmation.is_some() {
-            return self.handle_directory_reload_confirmation(key);
-        }
-        if self.file_reload_confirmation.is_some() {
-            return self.handle_file_reload_confirmation(key);
-        }
-        if self.git_discard_confirmation.is_some() {
-            return self.handle_git_discard_confirmation(key);
-        }
-        if self.git_stash_confirmation.is_some() {
-            return self.handle_git_stash_confirmation(key);
-        }
-        if self.git_branch_switch.is_some() {
-            return self.handle_branch_switch_confirmation(key);
-        }
-        if self.git_branch_deletion.is_some() {
-            return self.handle_branch_deletion_confirmation(key);
-        }
-        if self.git_pull_rebase.is_some() {
-            return self.handle_pull_rebase_confirmation(key);
-        }
-        if self.git_worktree_removal.is_some() {
-            return self.handle_worktree_removal_confirmation(key);
-        }
-        if self.list_close.is_some() {
-            return self.handle_list_close_key(key);
-        }
-        if self.buffer_discard_confirmation.is_some() {
-            return self.handle_buffer_discard_confirmation(key);
-        }
-        if self.context_action_menu.is_some() {
-            return self.handle_context_action_key(key);
-        }
-        if self.program_action_menu.is_some() {
-            return self.handle_program_action_key(key);
-        }
-        if self.path_action_menu.is_some() {
-            return self.handle_path_action_key(key);
-        }
-        if self.path_popup.is_some() {
-            return self.handle_path_popup_key(key);
-        }
-        if self.picker.is_some() {
-            return self.handle_picker(key);
-        }
-        if self.list.is_some() {
-            return self.handle_list_key(key);
+        if let Some(surface) = self.key_surface() {
+            if self.route_control_key(surface, key)? {
+                return Ok(());
+            }
+            return self.dispatch_surface_key(surface, key);
         }
         key = legacy_key;
         // Live jump labels own the keyboard: every key either names a label or
@@ -3520,58 +3453,25 @@ impl App {
         })
     }
 
+    /// The confirmation that reads the next key, if one does: a
+    /// confirmation surface of the owner stack (`control_input`).
     pub(super) fn confirmation_ui_owner(&self) -> Option<crate::keymap::ui::Owner> {
-        use crate::keymap::ui::Owner;
-        if self.context_overlay_active()
-            || self.plugins.input.is_some()
-            || self.plugins.provider_reload.is_some()
-            || self.plugins.provider_overwrite.is_some()
-            || self.session_inventory_open()
-            || self.session_directory_chooser_open()
-            || self.merge_ui.review.is_some()
-        {
+        if self.context_overlay_active() || self.plugins.input.is_some() {
             return None;
         }
-        if self.directory_tree_delete.is_some() {
-            return Some(Owner::TreeDelete);
-        }
-        if self.directory_tree_destination.is_some() {
-            return Some(Owner::TreeDestination);
-        }
-        if self.fs_confirmation.is_some() {
-            return Some(Owner::FilesystemConfirmation);
-        }
-        if self.directory_reload_confirmation.is_some()
-            || self.file_reload_confirmation.is_some()
-            || self.git_discard_confirmation.is_some()
-        {
-            return Some(Owner::Confirmation);
-        }
-        if self.git_stash_confirmation.is_some() {
-            return Some(Owner::StashConfirmation);
-        }
-        if self.git_branch_switch.is_some() || self.git_branch_deletion.is_some() {
-            return Some(Owner::TextConfirmation);
-        }
-        if self.git_pull_rebase.is_some() {
-            return Some(Owner::Confirmation);
-        }
-        if self.git_worktree_removal.is_some() {
-            return Some(Owner::TextConfirmation);
-        }
-        if self.list_close.is_some() {
-            return Some(Owner::ListClose);
-        }
-        self.buffer_discard_confirmation
-            .map(|_| Owner::Confirmation)
+        let surface = self
+            .key_surface()
+            .filter(|surface| surface.is_confirmation())?;
+        self.surface_owner(surface)
     }
 
     pub(super) fn confirmation_action(&self, key: KeyStroke) -> Option<crate::keymap::ui::Action> {
-        self.keymap.ui().lookup_with_leader(
-            self.confirmation_ui_owner()?,
-            key,
-            self.space_dismisses_input_overlay(),
-        )
+        let owner = self.confirmation_ui_owner()?;
+        self.control_action(owner, key, || {
+            self.keymap
+                .ui()
+                .lookup_with_leader(owner, key, self.space_dismisses_input_overlay())
+        })
     }
 
     pub(super) fn filesystem_permanent_choice(&self, key: KeyStroke) -> bool {

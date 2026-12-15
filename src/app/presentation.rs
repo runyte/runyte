@@ -1901,7 +1901,9 @@ impl App {
         Some(match self.confirmation_ui_owner()? {
             Owner::TreeDestination => false,
             Owner::ListClose => {
-                self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Accept)
+                self.control_action(Owner::ListClose, key, || {
+                    self.keymap.ui().lookup(Owner::ListClose, key)
+                }) == Some(Action::Accept)
             }
             Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
             Owner::FilesystemConfirmation => {
@@ -1916,7 +1918,10 @@ impl App {
     /// second press.
     fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
         let owner = self.armed_menu_owner()?;
-        Some(self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept))
+        Some(
+            self.control_action(owner, key, || self.keymap.ui().lookup(owner, key))
+                == Some(crate::keymap::ui::Action::Accept),
+        )
     }
 
     /// The menu reading keys, if its action has asked for a second press.

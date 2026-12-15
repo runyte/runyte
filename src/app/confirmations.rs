@@ -260,7 +260,15 @@ impl App {
     }
 
     pub(super) fn handle_buffer_discard_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
+        self.buffer_discard_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of the buffer discard confirmation.
+    pub(super) fn buffer_discard_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.buffer_discard_confirmation = None;
                 self.status("discard cancelled");

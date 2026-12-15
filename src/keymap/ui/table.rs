@@ -651,7 +651,6 @@ impl Candidate {
     }
 
     /// Every step, in order.
-    #[allow(dead_code, reason = "the input router reads it")]
     pub(crate) fn steps(&self) -> impl Iterator<Item = Action> + '_ {
         self.action.into_iter().chain(self.then.iter().copied())
     }
@@ -668,7 +667,6 @@ impl Candidate {
 
 /// What a sequence of keys resolves to for one owner.
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code, reason = "the input router reads it")]
 pub(crate) enum Resolution<'a> {
     /// No entry: the executor's own fallback decides (typed text, operands),
     /// or, when a prefix was pending, the prefix is dropped.
@@ -692,7 +690,6 @@ pub(crate) struct PersonKey {
 pub(crate) struct Candidates {
     by_code: HashMap<KeyCode, Box<[Candidate]>>,
     /// Some entry is a sequence or runs several steps.
-    #[allow(dead_code, reason = "the input router reads it")]
     compound: bool,
 }
 
@@ -792,7 +789,6 @@ impl Candidates {
 
     /// Whether some entry is a sequence or runs several steps. Without one,
     /// every key is a whole binding of one step and nothing is ever pending.
-    #[allow(dead_code, reason = "the input router reads it")]
     pub(crate) fn compound(&self) -> bool {
         self.compound
     }
@@ -842,7 +838,6 @@ impl Candidates {
     /// is decided as a single key is; the entries of the same group (the
     /// same table, tier and rank) that start with it are the only ones the
     /// later keys are matched against, each key preferring the better rank.
-    #[allow(dead_code, reason = "the input router reads it")]
     pub(crate) fn resolve(&self, keys: &[KeyStroke], when: When) -> Resolution<'_> {
         let Some((&first, later)) = keys.split_first() else {
             return Resolution::Unbound;

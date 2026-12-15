@@ -45,48 +45,44 @@ impl App {
         if let Some(owner) = self.plugin_input_ui_owner() {
             return owner.structural(key);
         }
-        if let Some(owner) = self.session_navigation_ui_owner() {
-            return owner.structural(key);
-        }
-        if let Some(review) = &self.merge_ui.review {
-            return review.input_focused() && Owner::MergeAcknowledgment.structural(key);
-        }
-        if let Some(owner) = self.confirmation_ui_owner() {
-            let typed = if self.git_branch_switch.is_some() {
-                true
-            } else if let Some(value) = &self.git_branch_deletion {
-                value.typed()
-            } else {
-                self.git_worktree_removal
-                    .as_ref()
-                    .is_some_and(|value| value.typed())
+        // The surfaces of the owner stack (`control_input`), in its order.
+        if let Some(surface) = self.key_surface() {
+            use super::control_input::Surface;
+            return match surface {
+                Surface::Provider => false,
+                Surface::MergeReview => self.merge_ui.review.as_ref().is_some_and(|review| {
+                    review.input_focused() && Owner::MergeAcknowledgment.structural(key)
+                }),
+                Surface::BranchSwitch => Owner::TextConfirmation.structural(key),
+                Surface::BranchDeletion | Surface::WorktreeRemoval => {
+                    let typed = match surface {
+                        Surface::BranchDeletion => self
+                            .git_branch_deletion
+                            .as_ref()
+                            .is_some_and(|value| value.typed()),
+                        _ => self
+                            .git_worktree_removal
+                            .as_ref()
+                            .is_some_and(|value| value.typed()),
+                    };
+                    typed && Owner::TextConfirmation.structural(key)
+                }
+                Surface::List => {
+                    if let Some(owner) = self.list_menu_ui_owner() {
+                        return owner.structural(key);
+                    }
+                    self.list
+                        .as_ref()
+                        .is_some_and(|list| list.accepts_filter_input())
+                        && self.list_binding_for(key).is_none()
+                        && !key
+                            .modifiers
+                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+                }
+                surface => self
+                    .surface_owner(surface)
+                    .is_some_and(|owner| owner.structural(key)),
             };
-            return (owner != Owner::TextConfirmation || typed) && owner.structural(key);
-        }
-        if self.context_action_menu.is_some() {
-            return Owner::ContextActions.structural(key);
-        }
-        if self.program_action_menu.is_some() {
-            return Owner::ProgramActions.structural(key);
-        }
-        if self.path_action_menu.is_some() {
-            return Owner::PathActions.structural(key);
-        }
-        if self.path_popup.is_some() {
-            return Owner::Path.structural(key);
-        }
-        if self.picker.is_some() {
-            return self.picker_ui_owner().structural(key);
-        }
-        if let Some(list) = &self.list {
-            if let Some(owner) = self.list_menu_ui_owner() {
-                return owner.structural(key);
-            }
-            return list.accepts_filter_input()
-                && self.list_binding_for(key).is_none()
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
         }
         if self.jump.is_some() {
             return !key

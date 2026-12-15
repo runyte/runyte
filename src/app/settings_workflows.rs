@@ -1423,6 +1423,9 @@ impl App {
     /// [`Self::displayed_status_message`]'s completed-action text can show
     /// through instead.
     pub(crate) fn live_pending_display(&self) -> Option<String> {
+        if let Some(pending) = self.pending_control_display() {
+            return Some(pending);
+        }
         if let Some(command) = self.grammar.awaiting_character() {
             let Some((sequence, second)) = self.grammar.character_input_progress() else {
                 return Some(format!("{} …", command.metadata().description));
