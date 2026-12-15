@@ -16,20 +16,42 @@ impl App {
         // Authored window characters require Control, Alt or Super. Among
         // these admitted chords, structural owners accept all characters,
         // Super text, or the path menu's exact r/s choices.
+        let choices = self.window_guard_choices();
         let guard = if self.native_window_structural_key(KeyStroke::ctrl('x')) {
             Window::GUARD_CHARACTER
         } else if self
             .native_window_structural_key(KeyStroke::new(KeyCode::Char('x'), Modifiers::SUPER))
         {
             Window::GUARD_TEXT
-        } else if self.native_window_structural_key(KeyStroke::ctrl('r')) {
+        } else if !choices.is_empty() {
             Window::GUARD_PATH_CHOICE
         } else {
             Window::GUARD_NONE
         };
         base.clone()
             .with_policy(base.authored(), guard)
+            .and_then(|bindings| bindings.with_choices(choices))
             .expect("window input policy")
+    }
+
+    /// The option keys the control reading keys reads raw with any
+    /// modifiers: the open path menu's copy targets, the same letters its
+    /// executor matches (`path_action_choice`), while that menu reads keys.
+    fn window_guard_choices(&self) -> Vec<char> {
+        let Some(menu) = self.path_action_menu.as_ref() else {
+            return Vec::new();
+        };
+        menu.actions
+            .iter()
+            .map(|action| action.mnemonic())
+            .filter(|choice| {
+                self.native_window_structural_key(KeyStroke::new(
+                    KeyCode::Char(*choice),
+                    Modifiers::CONTROL,
+                ))
+            })
+            .take(native_window::Bindings::MAX_CHOICES)
+            .collect()
     }
 
     fn native_window_structural_key(&self, key: KeyStroke) -> bool {
@@ -136,7 +158,8 @@ mod tests {
                     )])
                     .unwrap()
                     .with_policy(1, policy.guard())
-                    .unwrap();
+                    .unwrap()
+                    .with_current_guard(&policy);
                     assert_eq!(
                         map.lookup(key).is_none(),
                         app.native_window_structural_key(key),

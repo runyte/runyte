@@ -124,6 +124,9 @@ pub struct Bindings {
     entries: std::sync::Arc<[(KeyStroke, Action)]>,
     authored: u8,
     guard: u8,
+    /// The option keys the open control reads raw under `GUARD_PATH_CHOICE`,
+    /// as the host's own lookup reports them (`App::native_window_bindings`).
+    choices: std::sync::Arc<[char]>,
 }
 impl Default for Bindings {
     fn default() -> Self {
@@ -141,7 +144,9 @@ impl Bindings {
     pub const GUARD_NONE: u8 = 0;
     pub const GUARD_CHARACTER: u8 = 1;
     pub const GUARD_TEXT: u8 = 2;
+    /// The control reads the characters in `choices` with any modifiers.
     pub const GUARD_PATH_CHOICE: u8 = 3;
+    pub const MAX_CHOICES: usize = 8;
     pub fn from_entries(mut entries: Vec<(KeyStroke, Action)>) -> Result<Self, String> {
         if entries.len() > Self::MAX_ENTRIES {
             return Err("too many window bindings".into());
@@ -164,6 +169,7 @@ impl Bindings {
             entries: entries.into(),
             authored: 0,
             guard: 0,
+            choices: std::sync::Arc::from([]),
         })
     }
     /// Provenance belongs to the captured configuration; eligibility belongs to
@@ -175,6 +181,18 @@ impl Bindings {
         self.authored = authored;
         self.guard = guard;
         Ok(self)
+    }
+    /// The option keys the open control reads raw: at most `MAX_CHOICES`
+    /// ASCII letters or digits.
+    pub fn with_choices(mut self, choices: Vec<char>) -> Result<Self, String> {
+        if choices.len() > Self::MAX_CHOICES || !choices.iter().all(char::is_ascii_alphanumeric) {
+            return Err("invalid window guard choices".into());
+        }
+        self.choices = choices.into();
+        Ok(self)
+    }
+    pub fn choices(&self) -> &[char] {
+        &self.choices
     }
     pub fn has_authored_characters(&self) -> bool {
         self.entries.iter().any(|(key, action)| {
@@ -196,6 +214,7 @@ impl Bindings {
     pub fn with_current_guard(&self, current: &Self) -> Self {
         let mut bindings = self.clone();
         bindings.guard = current.guard;
+        bindings.choices = current.choices.clone();
         bindings
     }
     fn eligible(&self, key: KeyStroke, action: Action) -> bool {
@@ -210,7 +229,7 @@ impl Bindings {
             || !matches!(key.code, KeyCode::Char(c) if match self.guard {
                 Self::GUARD_CHARACTER => true,
                 Self::GUARD_TEXT => !key.modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT),
-                Self::GUARD_PATH_CHOICE => matches!(c, 'r' | 's'),
+                Self::GUARD_PATH_CHOICE => self.choices.contains(&c),
                 _ => false,
             })
     }

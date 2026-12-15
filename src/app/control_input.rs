@@ -62,6 +62,17 @@
 //! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the
 //! context review (row 2) do not take sequences (`Owner::runs_compound`).
 //!
+//! The single-key controls (`Owner::single_key`) read one key and one
+//! action per entry, from their own tables, through the same lookups
+//! (`control_lookup`, or `Bindings::lookup_unconditional` where no condition
+//! can be evaluated): macro replay (row 3), hover (19), character input
+//! (20), the context launcher (22), completion (24), the grammar prefix and
+//! key hints (25), and the merge review's two adjuncts (13). The native
+//! window and the native preview resolve their keys in the frontend from
+//! projections of their tables carried in the frame; what the window must
+//! leave to a control, its guard and the option keys of the path menu, the
+//! host computes from this stack (`App::native_window_bindings`).
+//!
 //! `handle_text` takes the confirmations and action menus that swallow
 //! pasted text from the same order (`text_swallowed_by_a_control`, #332),
 //! after the typed confirmations, which take it; it still asks the session
