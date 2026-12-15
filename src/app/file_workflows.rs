@@ -545,6 +545,7 @@ impl App {
                 destination: None,
                 focus_entry: None,
             };
+            self.note_control_opened();
             self.directory_reload_confirmation = Some(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
@@ -894,6 +895,7 @@ impl App {
                 destination: Some(path.to_path_buf()),
                 focus_entry: None,
             };
+            self.note_control_opened();
             self.directory_reload_confirmation = Some(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
@@ -1942,6 +1944,7 @@ impl App {
                 }
                 Ok(plan) => {
                     let count = plan.operations().len();
+                    self.note_control_opened();
                     self.fs_confirmation = Some(FsConfirmation {
                         origin: super::FsConfirmationOrigin::Explorer { buffer: buffer_id },
                         plan,
@@ -2265,6 +2268,7 @@ impl App {
             generation: observation.generation,
             observation: observation.observation,
         };
+        self.note_control_opened();
         self.file_reload_confirmation = Some(confirmation);
         self.status_confirmation();
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);

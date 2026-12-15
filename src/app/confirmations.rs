@@ -46,7 +46,15 @@ impl App {
     }
 
     pub(super) fn handle_directory_reload_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
+        self.directory_reload_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of this confirmation.
+    pub(super) fn directory_reload_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.directory_reload_confirmation = None;
                 self.status("directory refresh cancelled");
@@ -75,7 +83,15 @@ impl App {
     }
 
     pub(super) fn handle_git_discard_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
+        self.git_discard_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of this confirmation.
+    pub(super) fn git_discard_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.git_discard_confirmation = None;
                 self.status("discard cancelled; nothing was changed");
@@ -179,7 +195,15 @@ impl App {
     }
 
     pub(super) fn handle_pull_rebase_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let cancelled = match self.confirmation_action(key) {
+        self.pull_rebase_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of the pull-rebase confirmation.
+    pub(super) fn pull_rebase_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        let cancelled = match action {
             Some(crate::keymap::ui::Action::Cancel) => true,
             Some(crate::keymap::ui::Action::Accept) => {
                 if self.git_pull_rebase.take().is_some() {
@@ -285,7 +309,15 @@ impl App {
     }
 
     pub(super) fn handle_file_reload_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
+        self.file_reload_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of this confirmation.
+    pub(super) fn file_reload_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.file_reload_confirmation = None;
                 self.status("reload cancelled");
@@ -322,6 +354,7 @@ impl App {
                             .is_stale()
                     {
                         confirmation.observation = current.observation;
+                        self.note_control_opened();
                         self.file_reload_confirmation = Some(confirmation);
                     }
                     self.action_failed("the file changed again on disk; review reload again");
@@ -335,7 +368,15 @@ impl App {
     }
 
     pub(super) fn handle_git_stash_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
+        self.git_stash_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of the stash confirmation.
+    pub(super) fn git_stash_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.git_stash_confirmation = None;
                 self.status("stash action cancelled");

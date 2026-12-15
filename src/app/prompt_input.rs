@@ -31,7 +31,7 @@ impl App {
             return self.handle_search_prompt(key);
         }
         use crate::keymap::ui::Action;
-        let action = self.keymap.ui().lookup(self.prompt_ui_owner(), key);
+        let action = self.control_lookup(self.prompt_ui_owner(), key);
         if let Some(action) = action
             && self.handle_prompt_action(action)?
         {
@@ -202,14 +202,7 @@ impl App {
     pub(super) fn handle_picker(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::Action;
         let owner = self.picker_ui_owner();
-        let leader_active = self
-            .picker
-            .as_ref()
-            .is_some_and(|picker| picker.query.is_empty());
-        let action = self
-            .keymap
-            .ui()
-            .lookup_with_leader(owner, key, leader_active);
+        let action = self.control_lookup(owner, key);
         if action == Some(Action::Cancel) {
             self.close_file_picker();
             return Ok(());
@@ -552,7 +545,7 @@ impl App {
 
     fn handle_search_prompt(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::Action;
-        let action = self.keymap.ui().lookup(self.prompt_ui_owner(), key);
+        let action = self.control_lookup(self.prompt_ui_owner(), key);
         if let Some(action) = action
             && self.handle_prompt_action(action)?
         {

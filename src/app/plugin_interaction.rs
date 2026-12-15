@@ -255,14 +255,12 @@ impl App {
         let owner = self.plugin_input_ui_owner()?;
         if owner == Owner::PluginForm
             && hints
-            && let Some(action) = self.keymap.ui().lookup(Owner::PluginPathCompletion, key)
+            && let Some(action) = self.control_lookup(Owner::PluginPathCompletion, key)
             && (action != Action::AcceptOrContinue || partial)
         {
             return Some((Owner::PluginPathCompletion, action));
         }
-        self.keymap
-            .ui()
-            .lookup(owner, key)
+        self.control_lookup(owner, key)
             .map(|action| (owner, action))
     }
 
@@ -283,7 +281,7 @@ impl App {
         // Filesystem completion can disappear between host admission and input
         // dispatch. A masked submission key still requires a presented frame.
         self.plugin_input_ui_owner()
-            .is_some_and(|owner| self.keymap.ui().lookup(owner, key) == Some(Action::Accept))
+            .is_some_and(|owner| self.control_lookup(owner, key) == Some(Action::Accept))
             || self
                 .plugin_effective_input_route(key)
                 .is_some_and(|(owner, action)| {

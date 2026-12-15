@@ -223,13 +223,13 @@ pub(super) fn validate_keys(
         || sequence.as_slice().iter().skip(1).any(|key| {
             if scope.is_merge_review() {
                 base.ui()
-                    .lookup(super::ui::Owner::MergePrefix, *key)
+                    .lookup_unconditional(super::ui::Owner::MergePrefix, *key)
                     .is_some()
             } else {
                 !value.is_null()
                     && if matches!(mode, Mode::Normal | Mode::Select) {
                         base.ui()
-                            .lookup(super::ui::Owner::GrammarPrefix, *key)
+                            .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
                             .is_some()
                     } else {
                         matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
@@ -250,10 +250,10 @@ pub(super) fn validate_keys(
                         && scope != BindingScope::DirectoryTree
                         && first.code == KeyCode::Tab
                         && first.modifiers.is_empty()
-                        && base.ui().lookup(super::ui::Owner::ContextLauncher, first).is_some())
+                        && base.ui().lookup_unconditional(super::ui::Owner::ContextLauncher, first).is_some())
                     || (scope == BindingScope::GitMergeInput
                         && sequence.as_slice().iter().any(|key| {
-                            base.ui().lookup(super::ui::Owner::MergeAcknowledgment, *key).is_some()
+                            base.ui().lookup_unconditional(super::ui::Owner::MergeAcknowledgment, *key).is_some()
                                 || matches!(key.code, KeyCode::Char(c) if c.is_control() || key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT)
                         }))
                 {

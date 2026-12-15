@@ -771,8 +771,7 @@ impl App {
         {
             use crate::keymap::ui::Action;
             let owner = self.prompt_ui_owner();
-            self.control_action(owner, *key, || self.keymap.ui().lookup(owner, *key))
-                == Some(Action::Accept)
+            self.control_action(owner, *key) == Some(Action::Accept)
                 && (plain_enter
                     || self
                         .keymap
@@ -864,9 +863,11 @@ impl App {
         // Text, a paste or a pointer event ends a pending control sequence.
         self.drop_pending_control_for(&input);
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            self.drop_pending_control();
             return self.handle_input_inner(input, false);
         }
         if self.context_overlay_active() {
+            self.drop_pending_control();
             self.handle_context_input(input, approval);
             return Ok(());
         }
@@ -882,7 +883,8 @@ impl App {
             self.cancel_pointer_drag_preserving_pane_release();
         }
         if self.macro_replay.is_some() {
-            if matches!(&input, InputEvent::Key(key) if self.keymap.ui().lookup(
+            self.drop_pending_control();
+            if matches!(&input, InputEvent::Key(key) if self.control_lookup(
                 crate::keymap::ui::Owner::MacroReplay, *key,
             ) == Some(crate::keymap::ui::Action::Cancel))
             {
@@ -893,6 +895,7 @@ impl App {
             return Ok(());
         }
         if reload_owned_input && self.plugins.provider_reload.is_some() {
+            self.drop_pending_control();
             self.last_interaction = Instant::now();
             if approval {
                 self.handle_provider_reload_input(input);
@@ -900,6 +903,7 @@ impl App {
             return Ok(());
         }
         if overwrite_owned_input && self.plugins.provider_overwrite.is_some() {
+            self.drop_pending_control();
             self.last_interaction = Instant::now();
             if approval {
                 self.handle_provider_overwrite_input(input);
@@ -910,10 +914,12 @@ impl App {
         // original ownership latched so the same event cannot approve another
         // surface that replaced it (or enter a newly started macro).
         if (reload_owned_input || overwrite_owned_input) && self.plugin_has_input_surface() {
+            self.drop_pending_control();
             self.last_interaction = Instant::now();
             return Ok(());
         }
         if self.plugins.input.is_some() {
+            self.drop_pending_control();
             self.last_interaction = Instant::now();
             let previous = self.plugin_physical_input;
             self.handle_plugin_input(input, fresh);
@@ -921,6 +927,7 @@ impl App {
             return Ok(());
         }
         if self.list_close.is_some() && !fresh {
+            self.drop_pending_control();
             return Ok(());
         }
         // Dropped here, a repeat is not recorded either, for a macro to accept.
@@ -937,6 +944,7 @@ impl App {
 
     pub(super) fn handle_replayed_input(&mut self, input: InputEvent) -> Result<()> {
         if self.context_overlay_active() || self.list_close.is_some() {
+            self.drop_pending_control();
             return Ok(());
         }
         self.prompt_input_error = None;
@@ -946,6 +954,7 @@ impl App {
             || self.plugins.provider_overwrite.is_some()
             || self.plugins.input.is_some()
         {
+            self.drop_pending_control();
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
@@ -2264,6 +2273,10 @@ impl App {
     }
 
     fn handle_key_stroke(&mut self, mut key: KeyStroke) -> Result<()> {
+        // A key no control reads ends a control's prefix.
+        if self.key_surface().is_none() {
+            self.drop_pending_control();
+        }
         if self.grammar.awaiting_character().is_some()
             && self
                 .active()
@@ -2353,10 +2366,7 @@ impl App {
             return self.handle_terminal_key(id, key);
         }
 
-        if self
-            .keymap
-            .ui()
-            .lookup(crate::keymap::ui::Owner::ContextLauncher, key)
+        if self.control_lookup(crate::keymap::ui::Owner::ContextLauncher, key)
             == Some(crate::keymap::ui::Action::OpenActions)
             && !self.directory_tree.focused
             && self.uses_modal_input()
@@ -2435,7 +2445,7 @@ impl App {
 
     pub(crate) fn hover_accepts_key(&self, key: KeyStroke) -> bool {
         use crate::keymap::ui::{Action, Owner};
-        self.keymap.ui().lookup(Owner::Hover, key) == Some(Action::Accept)
+        self.control_lookup(Owner::Hover, key) == Some(Action::Accept)
             && !self.has_input_overlay()
             && self.jump.is_none()
             && self.mode != Mode::Command
@@ -3467,11 +3477,7 @@ impl App {
 
     pub(super) fn confirmation_action(&self, key: KeyStroke) -> Option<crate::keymap::ui::Action> {
         let owner = self.confirmation_ui_owner()?;
-        self.control_action(owner, key, || {
-            self.keymap
-                .ui()
-                .lookup_with_leader(owner, key, self.space_dismisses_input_overlay())
-        })
+        self.control_action(owner, key)
     }
 
     pub(super) fn filesystem_permanent_choice(&self, key: KeyStroke) -> bool {

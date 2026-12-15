@@ -369,7 +369,7 @@ impl App {
         } else {
             Owner::PaneResize
         };
-        let Some(action) = self.keymap.ui().lookup(owner, key) else {
+        let Some(action) = self.control_lookup(owner, key) else {
             return;
         };
         let mut preview = self.pane_resize.take().expect("validated preview");

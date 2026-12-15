@@ -236,7 +236,7 @@ impl App {
         let mut finish = None;
         if let InputEvent::Key(key) = input {
             use crate::keymap::ui::{Action, Owner};
-            match self.keymap.ui().lookup(Owner::ProviderReload, key) {
+            match self.control_lookup(Owner::ProviderReload, key) {
                 Some(Action::Cancel) => finish = Some(None),
                 Some(Action::Accept) => {
                     finish = Some(match surface.selected {

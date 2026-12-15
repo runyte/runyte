@@ -154,6 +154,7 @@ impl App {
         }
     }
     fn show_list_close(&mut self, target: Target, message: String) {
+        self.note_control_opened();
         self.list_close = Some(CloseTarget {
             target,
             selected: 0,
@@ -171,13 +172,13 @@ impl App {
         {
             return Ok(());
         }
-        match self.keymap.ui().lookup(Owner::ListClose, key) {
+        match self.control_lookup(Owner::ListClose, key) {
             Some(Action::Cancel) => {
                 self.list_close = None;
             }
             Some(Action::Next | Action::Previous) => {
                 let backwards =
-                    self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Previous);
+                    self.control_lookup(Owner::ListClose, key) == Some(Action::Previous);
                 let close = self.list_close.as_mut().unwrap();
                 let count = close.labels().len();
                 close.selected = (close.selected + if backwards { count - 1 } else { 1 }) % count;

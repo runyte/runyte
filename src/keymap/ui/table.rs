@@ -169,6 +169,17 @@ impl KeyMatch {
         self.key == key
     }
 
+    /// Whether some key matches both.
+    fn overlaps(&self, other: &Self) -> bool {
+        self.key.code == other.key.code
+            && match (self.any, other.any) {
+                (false, false) => self.key == other.key,
+                (false, true) => self.key.modifiers.contains(other.key.modifiers),
+                (true, false) => other.key.modifiers.contains(self.key.modifiers),
+                (true, true) => true,
+            }
+    }
+
     /// Whether some key matches both at the same rank.
     fn ties(&self, other: &Self) -> bool {
         self.key.code == other.key.code
@@ -422,6 +433,19 @@ impl Tables {
     /// built-in table has. The result is checked as the built-in tables are.
     #[cfg(test)]
     pub(crate) fn with_entries(
+        self,
+        id: TableId,
+        entries: &'static [Decl],
+    ) -> Result<Self, String> {
+        let tables = self.with_entries_unchecked(id, entries)?;
+        tables.check()?;
+        Ok(tables)
+    }
+
+    /// `with_entries` without the checks of every owner, for tests of
+    /// resolution itself.
+    #[cfg(test)]
+    pub(crate) fn with_entries_unchecked(
         mut self,
         id: TableId,
         entries: &'static [Decl],
@@ -429,8 +453,18 @@ impl Tables {
         let hints = self.table(id).hints;
         self.tables[id as usize] = Table::declared(id.name(), self.table(id).parents, entries)?;
         self.tables[id as usize].hints = hints;
-        self.check()?;
         Ok(self)
+    }
+
+    /// The owner checks with `leader` as the key of `Leader`.
+    #[cfg(test)]
+    pub(crate) fn check_with_leader(&self, leader: KeyStroke) -> Result<(), String> {
+        for owner in Owner::ALL {
+            Candidates::build(self, owner, Some(leader), &[], &HashSet::new())
+                .check(owner)
+                .map_err(|error| format!("{}: {error}", owner.name()))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn table(&self, id: TableId) -> &Table {
@@ -543,10 +577,22 @@ impl Table {
 
     /// Two entries of one table that match a common key sequence at the same
     /// rank, key by key, must agree; and one may not be complete where the
-    /// other goes on. Otherwise the table is refused.
+    /// other goes on. Where a sequence's first key and another entry's first
+    /// key can be the same key at different ranks, the better rank would hide
+    /// the other entry for that key; that is refused too, rather than
+    /// shadowed. Otherwise the table is refused.
     pub(super) fn validate(&self) -> Result<(), String> {
         for (index, first) in self.entries.iter().enumerate() {
             for second in &self.entries[index + 1..] {
+                if (!first.rest.is_empty() || !second.rest.is_empty())
+                    && !first.first().ties(&second.first())
+                    && first.first().overlaps(&second.first())
+                {
+                    return Err(format!(
+                        "{}: {} and {} start with the same key at different ranks",
+                        self.name, first.spelling, second.spelling
+                    ));
+                }
                 if let Some(error) = conflict(
                     first.first(),
                     &first.rest,
@@ -931,27 +977,63 @@ impl Candidates {
     ///   single key is.
     /// - A control that reads one key at a time takes neither sequences nor
     ///   several steps.
-    /// - In a control that takes text, no key of a sequence is a text or
-    ///   option key there, except in an entry that holds only while the
-    ///   input is empty.
+    /// - Only the owners the input router runs compound bindings for
+    ///   (`Owner::runs_compound`) take them; owners read outside the input
+    ///   path take no conditions (`Owner::takes_conditions`).
+    /// - In a control that takes text, no literal entry uses a key that
+    ///   types a character there, at any position; the leader's own entry is
+    ///   the one exception. Elsewhere no key of a sequence is a choice key.
+    /// - No sequence starts with the key of a variable entry, which would
+    ///   hide it.
     /// - Only a first step may approve.
     pub(crate) fn check(&self, owner: Owner) -> Result<(), String> {
+        let variables = self
+            .all()
+            .filter(|candidate| candidate.variable)
+            .map(|candidate| candidate.first)
+            .collect::<Vec<_>>();
         for candidates in self.by_code.values() {
             for (index, first) in candidates.iter().enumerate() {
-                if owner.single_key() && (!first.rest.is_empty() || !first.then.is_empty()) {
+                let compound = !first.rest.is_empty() || !first.then.is_empty();
+                if owner.single_key() && compound {
                     return Err(format!(
                         "{} reads one key and runs one action per entry",
                         first.label()
                     ));
                 }
-                if !first.rest.is_empty()
-                    && first.condition != Some(Condition::InputEmpty)
-                    && std::iter::once(&first.first)
-                        .chain(first.rest.iter())
-                        .any(|key| owner.structural(key.key))
+                if first.condition.is_some() && !owner.takes_conditions() {
+                    return Err(format!(
+                        "{}: this control takes no conditions",
+                        first.label()
+                    ));
+                }
+                // Typed text stays text: where a key types a character, no
+                // literal entry uses one, at any position; elsewhere no key of
+                // a sequence is a choice key. Only the leader's own entry may
+                // sit on a text key, under its condition.
+                let keys = || std::iter::once(&first.first).chain(first.rest.iter());
+                if !first.variable
+                    && (owner.takes_text() || !first.rest.is_empty())
+                    && keys().any(|key| owner.structural(key.key))
                 {
                     return Err(format!(
-                        "{}: a key of a sequence is text or a choice here",
+                        "{}: a key of this entry is text or a choice here",
+                        first.label()
+                    ));
+                }
+                if compound && !owner.runs_compound() {
+                    return Err(format!(
+                        "{}: this control does not take sequences or several steps yet",
+                        first.label()
+                    ));
+                }
+                if !first.rest.is_empty()
+                    && variables
+                        .iter()
+                        .any(|variable| first.first.matches(variable.key))
+                {
+                    return Err(format!(
+                        "{}: starts with the key of a variable entry",
                         first.label()
                     ));
                 }

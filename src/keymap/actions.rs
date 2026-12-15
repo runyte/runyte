@@ -1007,13 +1007,13 @@ pub(super) fn parse_rule_in(
                     || (key.code == KeyCode::Tab
                         && base
                             .ui()
-                            .lookup(super::ui::Owner::ContextLauncher, *key)
+                            .lookup_unconditional(super::ui::Owner::ContextLauncher, *key)
                             .is_some())))
                 || (!value.is_null()
                     && index > 0
                     && if matches!(mode, Mode::Normal | Mode::Select) {
                         base.ui()
-                            .lookup(super::ui::Owner::GrammarPrefix, *key)
+                            .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
                             .is_some()
                     } else {
                         matches!(key.code, KeyCode::Escape | KeyCode::Backspace)

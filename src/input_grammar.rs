@@ -1148,7 +1148,7 @@ impl RunyteGrammar {
             if context
                 .keymap
                 .ui()
-                .lookup(crate::keymap::ui::Owner::CharacterInput, key)
+                .lookup_unconditional(crate::keymap::ui::Owner::CharacterInput, key)
                 == Some(crate::keymap::ui::Action::Cancel)
             {
                 self.reset();
@@ -1200,7 +1200,7 @@ impl RunyteGrammar {
         let prefix_action = context
             .keymap
             .ui()
-            .lookup(crate::keymap::ui::Owner::GrammarPrefix, key);
+            .lookup_unconditional(crate::keymap::ui::Owner::GrammarPrefix, key);
         if prefix_action == Some(crate::keymap::ui::Action::Cancel) {
             self.drop_prefixes();
         }

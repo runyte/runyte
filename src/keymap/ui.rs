@@ -58,8 +58,12 @@
 //!   (`Condition`): `input-empty` and `persistent-session`. The executor that
 //!   reads the control's keys says which conditions hold (`Conditions`); the
 //!   model knows nothing of the state behind them. An entry whose condition
-//!   is false is skipped and the search continues, so the key keeps the
-//!   meaning the rest of the tables give it.
+//!   is false is skipped and the search falls back to the entries after it,
+//!   inherited ones included, so the key keeps the meaning the rest of the
+//!   tables give it (decided for 5a; the leader design's "no fall back" is
+//!   not adopted). The editor looks keys up with the conditions that hold
+//!   (`App::control_lookup`); `lookup_unconditional` serves the owners that
+//!   take no conditions.
 //! - **Variables.** An entry may be spelled with a key variable. `Leader` is
 //!   the only one; its key is supplied when an owner's candidates are built
 //!   (`keymap.leader()`). The tables that had the 0.5 leader role declare
@@ -103,12 +107,27 @@
 //!   changes what any other key does, so a list cannot widen an approval
 //!   beyond the keys it names. `explicitly_configured` says whether a person
 //!   replaced an action; the resolved entry carries its origin.
-//! - **Validation.** Besides ties and prefixes, an owner's candidates are
-//!   checked when they are built: the single-key controls (`Owner::single_key`)
-//!   take neither sequences nor several steps; in a control that takes text no
-//!   key of a sequence is a text or option key there (`Owner::structural`)
-//!   unless the entry holds only under `input-empty`; and an approving action
-//!   (`Owner::approves`) may only be a first step.
+//! - **Validation.** Within one table, two entries that tie for different
+//!   steps, one complete where another goes on, or a sequence whose first
+//!   key another entry can also match at a different rank (`Ctrl-x a` beside
+//!   `Any-Ctrl-x b`, `Esc Esc` beside `Any-Esc`) are refused rather than
+//!   shadowed; a child's entry shadowing a parent's stays ordinary. An
+//!   owner's candidates are checked when they are built:
+//!   - the single-key controls (`Owner::single_key`) take neither sequences
+//!     nor several steps, and no other control does until the input router
+//!     runs its bindings (`Owner::runs_compound`, which lists the sub-step
+//!     that lifts each);
+//!   - the owners looked up outside the input path take no conditions
+//!     (`Owner::takes_conditions`);
+//!   - typed text stays text: in a control that takes text
+//!     (`Owner::takes_text`) no literal entry uses a key that types a
+//!     character there (`Owner::structural`), at any position; the only
+//!     character-key entry allowed is a single-key entry spelled with a
+//!     variable, the leader under `input-empty`. Elsewhere no key of a
+//!     sequence is a choice key;
+//!   - no sequence starts with the key of a variable entry, which would hide
+//!     it;
+//!   - an approving action (`Owner::approves`) may only be a first step.
 //! - **Labels.** Hints list, per action, the spellings of the single-key,
 //!   single-step entries without `Any-`, in the order of the first table in
 //!   the owner's chain that declares a hint order for that action, and
@@ -359,6 +378,56 @@ impl Owner {
                 | Self::NativeWindow
                 | Self::NativePreview
         )
+    }
+    /// Whether this control's bindings may be sequences or run several
+    /// steps: the input router resolves its keys and runs every action of
+    /// every surface it reads keys at (`src/app/control_input.rs`,
+    /// `run_control_step`). The one list of where compound bindings are
+    /// allowed; each later sub-step adds its owners as it splits their
+    /// executors:
+    ///
+    /// - 5b: `pane-resize`, `pane-move`, `pane-merge`;
+    /// - 5c: the other action menus and `plugin-manager-actions`;
+    /// - 5d: `text-confirmation`,
+    ///   `filesystem-confirmation`, `tree-destination`, `tree-delete`,
+    ///   `list-close`;
+    /// - 5e: the prompts, `file-picker`, `finder`, `session-directory`,
+    ///   `session-inventory`;
+    /// - 5f: `provider-reload`, `provider-overwrite`, the plugin owners and
+    ///   `context-review`, which the router does not reach yet;
+    /// - never: the single-key controls (`single_key`).
+    pub(crate) fn runs_compound(self) -> bool {
+        matches!(
+            self,
+            Self::ProgramActions | Self::Confirmation | Self::StashConfirmation
+        )
+    }
+    /// Whether keys typed into this control can be text: a key that types a
+    /// character there types it, so no literal entry may use one.
+    pub(crate) fn takes_text(self) -> bool {
+        matches!(
+            self,
+            Self::CommandPrompt
+                | Self::TextPrompt
+                | Self::PathPrompt
+                | Self::ProgramPrompt
+                | Self::SessionDirectory
+                | Self::SessionInventory
+                | Self::TextConfirmation
+                | Self::FilePicker
+                | Self::Finder
+                | Self::PluginManagerActions
+                | Self::PluginPicker
+                | Self::PluginForm
+                | Self::PluginPathCompletion
+                | Self::MergeAcknowledgment
+        )
+    }
+    /// Whether this control's entries may carry a condition. The owners
+    /// that do not are looked up outside the editor's input path, where no
+    /// condition can be evaluated (`Bindings::lookup_unconditional`).
+    pub(crate) fn takes_conditions(self) -> bool {
+        !self.single_key() && self != Self::ContextReview
     }
     /// Whether this action approves a decision in this control: it commits
     /// a confirmation, a provider or plugin decision, a context grant, an
@@ -777,17 +846,23 @@ impl Bindings {
         Self::from_tables(tables, Some(leader))
     }
 
-    /// The built-in tables with some tables' entries replaced, checked as
-    /// the built-in ones are.
+    /// The built-in tables with some tables' parents and then entries
+    /// replaced, checked as the built-in ones are, also with `leader`.
     #[cfg(test)]
     pub(crate) fn with_test_entries(
+        parents: &[(TableId, &'static [TableId])],
         entries: &[(TableId, &'static [Decl])],
         leader: KeyStroke,
     ) -> Result<Self, String> {
         let mut tables = Tables::built_in()?;
-        for &(id, entries) in entries {
-            tables = tables.with_entries(id, entries)?;
+        for &(id, parents) in parents {
+            tables = tables.with_parents(id, parents);
         }
+        for &(id, entries) in entries {
+            tables = tables.with_entries_unchecked(id, entries)?;
+        }
+        tables.check()?;
+        tables.check_with_leader(leader)?;
         Ok(Self::for_tables(&tables, leader))
     }
 
@@ -815,8 +890,23 @@ impl Bindings {
 
     /// The first step of the single-key binding `key` runs, with every
     /// condition holding. A key that starts a longer binding runs nothing
-    /// on its own.
+    /// on its own. Tests only: the editor looks keys up with the conditions
+    /// that hold (`App::control_lookup`), or, for the owners that take no
+    /// conditions, with `lookup_unconditional`.
+    #[cfg(test)]
     pub fn lookup(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
+        self.single(owner, key, When::ALL)
+            .and_then(|candidate| candidate.action)
+    }
+
+    /// `lookup` for an owner whose entries carry no condition
+    /// (`Owner::takes_conditions`), read where none could be evaluated.
+    pub fn lookup_unconditional(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
+        debug_assert!(
+            !owner.takes_conditions(),
+            "{} takes conditions",
+            owner.name()
+        );
         self.single(owner, key, When::ALL)
             .and_then(|candidate| candidate.action)
     }
@@ -853,8 +943,26 @@ impl Bindings {
         }
     }
 
-    /// The action and the origin of the entry that decides `key`.
+    /// The action and the origin of the entry that decides `key`, with
+    /// every condition holding. Tests only, as `lookup` is.
+    #[cfg(test)]
     pub(crate) fn lookup_entry(&self, owner: Owner, key: KeyStroke) -> Option<(Action, Origin)> {
+        self.single(owner, key, When::ALL)
+            .and_then(|candidate| Some((candidate.action?, candidate.origin)))
+    }
+
+    /// The action and the origin of the entry that decides `key`, for an
+    /// owner whose entries carry no condition.
+    pub(crate) fn lookup_entry_unconditional(
+        &self,
+        owner: Owner,
+        key: KeyStroke,
+    ) -> Option<(Action, Origin)> {
+        debug_assert!(
+            !owner.takes_conditions(),
+            "{} takes conditions",
+            owner.name()
+        );
         self.single(owner, key, When::ALL)
             .and_then(|candidate| Some((candidate.action?, candidate.origin)))
     }
@@ -1010,7 +1118,11 @@ impl Bindings {
         preferred: Option<KeyStroke>,
         reachable: impl Fn(KeyStroke) -> bool,
     ) -> String {
-        let valid = |key| self.lookup(owner, key) == Some(action) && reachable(key);
+        let valid = |key| {
+            self.single(owner, key, When::ALL)
+                .is_some_and(|found| found.action == Some(action))
+                && reachable(key)
+        };
         if let Some(key) = preferred.filter(|key| valid(*key)) {
             return key.label();
         }

@@ -25,6 +25,14 @@ impl App {
 
     /// Ends a pointer gesture when keyboard input or attachment loss takes over.
     /// Returns whether Runyte owned a gesture, rather than the terminal child.
+    /// What the frontends do when the window loses focus and while no
+    /// frontend is attached: a pointer drag and a control's pending prefix
+    /// both end.
+    pub fn cancel_frontend_input(&mut self) -> bool {
+        self.drop_pending_control();
+        self.cancel_pointer_drag()
+    }
+
     pub fn cancel_pointer_drag(&mut self) -> bool {
         let floating_owned = self.floating.drag.take().is_some();
         self.finish_selection_drag();

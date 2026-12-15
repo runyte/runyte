@@ -6,7 +6,7 @@ impl Bindings {
     /// Factory arrows yield to registered continuations. Authored aliases,
     /// including authored arrows, own input whenever hint discovery is pending.
     pub(crate) fn unconditional_hint_action(&self, key: KeyStroke) -> Option<Action> {
-        let (action, origin) = self.lookup_entry(Owner::KeyHints, key)?;
+        let (action, origin) = self.lookup_entry_unconditional(Owner::KeyHints, key)?;
         if origin == super::Origin::BuiltIn && matches!(key.code, KeyCode::Up | KeyCode::Down) {
             None
         } else {
@@ -23,7 +23,7 @@ impl Bindings {
     pub(crate) fn input_policy_conflict(&self) -> Option<String> {
         self.keys(Owner::GrammarPrefix)
             .filter_map(|(key, _)| {
-                self.lookup(Owner::KeyHints, key).map(|_| {
+                self.lookup_unconditional(Owner::KeyHints, key).map(|_| {
                     format!(
                         "{} is owned by both hint scrolling and prefix control",
                         key.label()

@@ -1949,6 +1949,7 @@ impl App {
             self.action_failed("opening a persistent session needs mux mode");
             return;
         }
+        self.note_control_opened();
         self.session_navigation.directory = Some(SessionDirectoryChooser {
             root: self.working_directory.clone(),
             query: String::new(),
@@ -2147,7 +2148,7 @@ impl App {
     ) -> super::Result<()> {
         use super::{KeyCode, Modifiers};
         use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::SessionDirectory, key);
+        let action = self.control_lookup(Owner::SessionDirectory, key);
         match (action, key.code) {
             (Some(Action::Cancel), _) => {
                 let chooser = self.session_navigation.directory.take().unwrap();
@@ -2628,6 +2629,7 @@ impl App {
         };
         self.session_navigation.generation = self.session_navigation.generation.wrapping_add(1);
         let generation = self.session_navigation.generation;
+        self.note_control_opened();
         self.session_navigation.inventory = Some(SessionInventory {
             path: row.project_root.clone(),
             selection: row.selection(),
@@ -2676,7 +2678,7 @@ impl App {
     ) -> super::Result<()> {
         use super::{KeyCode, Modifiers};
         use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::SessionInventory, key);
+        let action = self.control_lookup(Owner::SessionInventory, key);
         match (action, key.code) {
             (Some(Action::Cancel), _) => {
                 let inventory = self.session_navigation.inventory.take().unwrap();

@@ -54,8 +54,7 @@ impl App {
 
     pub(super) fn provider_accept_key(&self, key: KeyStroke) -> bool {
         self.provider_ui_owner().is_some_and(|owner| {
-            self.control_action(owner, key, || self.keymap.ui().lookup(owner, key))
-                == Some(crate::keymap::ui::Action::Accept)
+            self.control_action(owner, key) == Some(crate::keymap::ui::Action::Accept)
         })
     }
 
@@ -195,10 +194,9 @@ impl App {
             return;
         };
         let action = match input {
-            InputEvent::Key(key) => self
-                .keymap
-                .ui()
-                .lookup(crate::keymap::ui::Owner::ProviderOverwrite, key),
+            InputEvent::Key(key) => {
+                self.control_lookup(crate::keymap::ui::Owner::ProviderOverwrite, key)
+            }
             _ => None,
         };
         let accepted = action == Some(crate::keymap::ui::Action::Accept);

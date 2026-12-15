@@ -958,7 +958,7 @@ impl Clients {
                 false
             }
             ClientRequest::CancelPointer if interactive => {
-                self.publish_requested |= host.cancel_pointer_drag();
+                self.publish_requested |= host.cancel_frontend_input();
                 false
             }
             ClientRequest::Resize { geometry } if interactive => {

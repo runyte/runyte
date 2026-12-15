@@ -1900,11 +1900,7 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         Some(match self.confirmation_ui_owner()? {
             Owner::TreeDestination => false,
-            Owner::ListClose => {
-                self.control_action(Owner::ListClose, key, || {
-                    self.keymap.ui().lookup(Owner::ListClose, key)
-                }) == Some(Action::Accept)
-            }
+            Owner::ListClose => self.control_action(Owner::ListClose, key) == Some(Action::Accept),
             Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
             Owner::FilesystemConfirmation => {
                 self.confirmation_action(key) == Some(Action::Accept)
@@ -1918,10 +1914,7 @@ impl App {
     /// second press.
     fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
         let owner = self.armed_menu_owner()?;
-        Some(
-            self.control_action(owner, key, || self.keymap.ui().lookup(owner, key))
-                == Some(crate::keymap::ui::Action::Accept),
-        )
+        Some(self.control_action(owner, key) == Some(crate::keymap::ui::Action::Accept))
     }
 
     /// The menu reading keys, if its action has asked for a second press.
@@ -2996,11 +2989,10 @@ impl App {
                 OverlayKind::BufferActions,
                 format!("Actions · {}", self.active_buffer().display_name()),
                 "",
-                context_action_rows(
-                    &menu.actions,
-                    &self.command_capabilities(),
-                    self.keymap.ui(),
-                ),
+                context_action_rows(&menu.actions, &self.command_capabilities(), |key| {
+                    self.control_lookup(crate::keymap::ui::Owner::ContextActions, key)
+                        .is_some()
+                }),
                 Some(menu.selected),
                 None,
             );
@@ -3022,9 +3014,7 @@ impl App {
                             row(
                                 action.mnemonic().to_string(),
                                 if self
-                                    .keymap
-                                    .ui()
-                                    .lookup(
+                                    .control_lookup(
                                         crate::keymap::ui::Owner::PathActions,
                                         crate::input::KeyStroke::char(action.mnemonic()),
                                     )
@@ -3963,7 +3953,7 @@ fn file_overlay_preview(
 fn context_action_rows(
     actions: &[ContextAction],
     capabilities: &crate::service_health::AppCapabilitySnapshot,
-    bindings: &crate::keymap::ui::Bindings,
+    bound: impl Fn(crate::input::KeyStroke) -> bool,
 ) -> Vec<crate::snapshot::OverlayRow> {
     use crate::snapshot::OverlayRow;
 
@@ -4000,10 +3990,7 @@ fn context_action_rows(
             OverlayRow {
                 heading: false,
                 identity: action.mnemonic.label().into(),
-                label: if bindings
-                    .lookup(crate::keymap::ui::Owner::ContextActions, action.mnemonic)
-                    .is_some()
-                {
+                label: if bound(action.mnemonic) {
                     String::new()
                 } else {
                     action.mnemonic.label()

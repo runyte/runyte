@@ -619,7 +619,7 @@ impl KeyHintState {
         if let Some(action) = keymap.ui().unconditional_hint_action(key) {
             return Some(action);
         }
-        let action = keymap.ui().lookup(Owner::KeyHints, key)?;
+        let action = keymap.ui().lookup_unconditional(Owner::KeyHints, key)?;
         (key.modifiers.is_empty() && self.scrolls_with_arrow_in(key.code, mode, scope, keymap))
             .then_some(action)
     }
@@ -784,7 +784,7 @@ impl KeyHintState {
                 .then(|| {
                     keymap
                         .ui()
-                        .lookup(crate::keymap::ui::Owner::GrammarPrefix, key)
+                        .lookup_unconditional(crate::keymap::ui::Owner::GrammarPrefix, key)
                 })
                 .flatten()
         } else {

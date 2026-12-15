@@ -3363,6 +3363,14 @@ pub struct App {
     refused_repeat: bool,
     /// The keys of a control binding typed so far (`control_input`).
     pending_control: Option<control_input::PendingControl>,
+    /// Bumped whenever a control that reads keys is opened, so that a
+    /// pending prefix never carries over to a new instance of the same kind
+    /// (`control_input`).
+    control_epoch: u64,
+    /// Runs after each step of a control binding, for tests of what a step
+    /// may open.
+    #[cfg(test)]
+    after_control_step: Option<fn(&mut App)>,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -4246,6 +4254,9 @@ impl App {
             reason_after_prompt: None,
             refused_repeat: false,
             pending_control: None,
+            control_epoch: 0,
+            #[cfg(test)]
+            after_control_step: None,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,

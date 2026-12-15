@@ -2573,7 +2573,7 @@ impl App {
     /// was typed.
     pub(super) fn handle_completion_key(&mut self, key: KeyStroke) -> bool {
         use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::Completion, key);
+        let action = self.control_lookup(Owner::Completion, key);
         let directory_buffer = self.active_buffer().is_directory();
         let Some(state) = self.completion.as_mut() else {
             return false;
@@ -2722,7 +2722,7 @@ impl App {
         let bound = resolved.and_then(ListInputAction::binding).cloned();
         let activating = if let Some(owner) = self.list_menu_ui_owner() {
             matches!(
-                self.keymap.ui().lookup(owner, key),
+                self.control_lookup(owner, key),
                 Some(crate::keymap::ui::Action::Accept | crate::keymap::ui::Action::Back)
             )
         } else {
@@ -2935,13 +2935,7 @@ impl App {
     pub(super) fn list_input_action(&self, key: KeyStroke) -> Option<ListInputAction<'_>> {
         use crate::keymap::ui::{Action, Owner};
         let manager = self.plugin_manager_actions_open();
-        let leader_active = self.space_dismisses_input_overlay();
-        if manager
-            && self
-                .keymap
-                .ui()
-                .lookup_with_leader(Owner::PluginManagerActions, key, leader_active)
-                == Some(Action::Cancel)
+        if manager && self.control_lookup(Owner::PluginManagerActions, key) == Some(Action::Cancel)
         {
             return Some(ListInputAction::ReturnToManager);
         }
@@ -3201,6 +3195,7 @@ impl App {
             }
             BufferAction::Discard => {
                 self.buffer_action_menu = None;
+                self.note_control_opened();
                 self.buffer_discard_confirmation = Some(buffer);
                 self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
                 self.status_confirmation();

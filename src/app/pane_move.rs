@@ -126,7 +126,7 @@ impl App {
             self.placement_preview = Some(preview);
             return;
         };
-        let action = self.keymap.ui().lookup(
+        let action = self.control_lookup(
             if preview.moving {
                 Owner::PaneMove
             } else {

@@ -77,6 +77,7 @@ impl App {
             actions.push(SessionAction::Destinations);
         }
         actions.push(SessionAction::Worktrees);
+        self.note_control_opened();
         self.session_action_menu = Some(SessionActionMenu {
             selection,
             actions,
@@ -89,7 +90,7 @@ impl App {
     #[cfg(any(unix, windows))]
     pub(super) fn handle_session_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::SessionActions, key) {
+        match self.control_lookup(Owner::SessionActions, key) {
             Some(Action::Cancel | Action::Back) => {
                 self.session_action_menu = None;
             }
@@ -215,6 +216,7 @@ impl App {
         let id = match self.selected_list_action() {
             Some(ListAction::Destination(super::OpenDestination::Terminal(id))) => id,
             _ => {
+                self.note_control_opened();
                 self.terminal_action_menu = Some(TerminalActionMenu {
                     id: super::TerminalId::from_raw(0),
                     actions: vec![TerminalAction::Create, TerminalAction::CloseExited],
@@ -232,6 +234,7 @@ impl App {
             self.action_failed("that terminal is gone");
             return;
         }
+        self.note_control_opened();
         self.terminal_action_menu = Some(TerminalActionMenu {
             id,
             actions: vec![
@@ -251,7 +254,7 @@ impl App {
 
     pub(super) fn handle_terminal_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::TerminalActions, key) {
+        match self.control_lookup(Owner::TerminalActions, key) {
             Some(Action::Cancel | Action::Back) => {
                 self.terminal_action_menu = None;
             }
@@ -339,7 +342,7 @@ impl App {
 
     pub(super) fn handle_buffer_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::BufferActions, key) {
+        match self.control_lookup(Owner::BufferActions, key) {
             Some(Action::Cancel | Action::Back) => {
                 self.buffer_action_menu = None;
             }
@@ -382,6 +385,7 @@ impl App {
         if actions.is_empty() {
             return false;
         }
+        self.note_control_opened();
         self.context_action_menu = Some(ContextActionMenu {
             actions,
             selected: 0,
@@ -392,7 +396,7 @@ impl App {
 
     pub(super) fn handle_context_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::ContextActions, key) {
+        match self.control_lookup(Owner::ContextActions, key) {
             Some(Action::Cancel) => {
                 self.context_action_menu = None;
             }
@@ -448,11 +452,15 @@ impl App {
     /// absolute path. File and directory buffers both keep it in `path`,
     /// the latter kept in step as the explorer navigates.
     pub(super) fn open_path_popup(&mut self) {
-        match self.active_buffer().path.as_deref() {
+        match self
+            .active_buffer()
+            .path
+            .as_deref()
+            .map(|path| path.display().to_string())
+        {
             Some(path) => {
-                self.path_popup = Some(PathPopup {
-                    path: path.display().to_string(),
-                });
+                self.note_control_opened();
+                self.path_popup = Some(PathPopup { path });
             }
             None => self.action_failed("buffer has no path"),
         }
@@ -460,8 +468,9 @@ impl App {
 
     pub(super) fn handle_path_popup_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::Path, key) {
+        match self.control_lookup(Owner::Path, key) {
             Some(Action::OpenActions) => {
+                self.note_control_opened();
                 self.path_action_menu = Some(PathActionMenu {
                     actions: vec![PathClipboardTarget::System, PathClipboardTarget::Register],
                     selected: 0,
@@ -477,7 +486,7 @@ impl App {
 
     pub(super) fn handle_path_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::PathActions, key) {
+        match self.control_lookup(Owner::PathActions, key) {
             Some(Action::Cancel) => {
                 self.path_action_menu = None;
             }
@@ -560,6 +569,7 @@ impl App {
             self.status("the system opener is already the default");
             return;
         }
+        self.note_control_opened();
         self.program_action_menu = Some(ProgramActionMenu {
             choice,
             actions,
@@ -569,7 +579,7 @@ impl App {
 
     pub(super) fn handle_program_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::Owner;
-        self.program_action_step(self.keymap.ui().lookup(Owner::ProgramActions, key));
+        self.program_action_step(self.control_lookup(Owner::ProgramActions, key));
         Ok(())
     }
 

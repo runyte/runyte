@@ -1007,7 +1007,10 @@ impl Keymap {
                                     .modes
                                     .iter()
                                     .any(|mode| matches!(mode, Mode::Normal | Mode::Select))
-                                && self.ui().lookup(ui::Owner::GrammarPrefix, *key).is_some())
+                                && self
+                                    .ui()
+                                    .lookup_unconditional(ui::Owner::GrammarPrefix, *key)
+                                    .is_some())
                     }),
                 "plugin binding {} uses a grammar-reserved count or cancellation key",
                 binding.sequence

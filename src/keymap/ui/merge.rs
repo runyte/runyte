@@ -31,14 +31,16 @@ impl Bindings {
             {
                 return Input::Literal(c);
             }
-            if let Some(action) = self.lookup(Owner::MergeAcknowledgment, key) {
+            if let Some(action) = self.lookup_unconditional(Owner::MergeAcknowledgment, key) {
                 return Input::Edit(action);
             }
         }
         Input::Scoped {
             key,
-            reset: self.lookup(Owner::MergePrefix, physical_key) == Some(Action::ResetAndContinue)
-                || self.lookup(Owner::MergePrefix, key) == Some(Action::ResetAndContinue),
+            reset: self.lookup_unconditional(Owner::MergePrefix, physical_key)
+                == Some(Action::ResetAndContinue)
+                || self.lookup_unconditional(Owner::MergePrefix, key)
+                    == Some(Action::ResetAndContinue),
         }
     }
     pub(crate) fn merge_reset_label(
@@ -131,7 +133,7 @@ mod tests {
             invalid
                 .keymap
                 .ui()
-                .lookup(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
+                .lookup_unconditional(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
             Some(Action::MoveLeft)
         );
         let valid = crate::keymap::configured::compile(&serde_yaml::from_str("ui:\n  merge-acknowledgment:\n    move-left: []\n  merge-prefix:\n    reset-and-continue: []\nbind:\n  git-merge-input:\n    Left: git-review-next\n    F6 Esc: git-review-cancel\n").unwrap(), base);
@@ -140,7 +142,7 @@ mod tests {
             valid
                 .keymap
                 .ui()
-                .lookup(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
+                .lookup_unconditional(Owner::MergeAcknowledgment, KeyStroke::plain(KeyCode::Left)),
             None
         );
         let invalid_suffix = crate::keymap::configured::compile(&serde_yaml::from_str("ui:\n  merge-prefix:\n    reset-and-continue:\n    - F8\nbind:\n  git-merge-review:\n    F6 F8: git-review-cancel\n").unwrap(), base);

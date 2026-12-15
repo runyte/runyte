@@ -206,6 +206,7 @@ impl App {
         }
         let scan_id = self.next_file_scan_id;
         self.next_file_scan_id = self.next_file_scan_id.wrapping_add(1).max(1);
+        self.note_control_opened();
         self.picker = Some(match kind {
             FilePickerKind::Files => FilePicker::new(scan_id, root.clone(), scope.clone()),
             FilePickerKind::Contents => FilePicker::grep(scan_id, root.clone(), scope.clone()),

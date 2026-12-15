@@ -283,7 +283,8 @@ pub(super) fn with_input_policy(
                         .any(|(index, key)| {
                             (index > 0
                                 && policy.is_some_and(|ui| {
-                                    ui.lookup(super::ui::Owner::GrammarPrefix, *key).is_some()
+                                    ui.lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
+                                        .is_some()
                                 }))
                                 || (index == 0
                                     && scope != BindingScope::DirectoryTree

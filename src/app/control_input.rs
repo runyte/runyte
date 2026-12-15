@@ -26,6 +26,8 @@
 //! | 8 | `list_close` and a repeated key | nothing: repeats are dropped | blocks |
 //! | 9 | a repeated key that would accept a decision | nothing (`key_accepts_decision`) | blocks |
 //! | 10 | `describe_key` | `:describe-key` capture | blocks |
+//! | 10a | a character operand of a binding whose view changed meanwhile (`handle_key_stroke`, first check) | nothing: the binding is cancelled | blocks |
+//! | 10b | a control character while `has_single_line_text_input` holds (`handle_key_stroke`, second check) | `handle_text`, with its own order (below) | — |
 //! | 11 | `Surface::Provider` | nothing | blocks |
 //! | 12 | `Surface::SessionInventory`, `Surface::SessionDirectory` | `session-inventory`, `session-directory` | blocks; text is typed |
 //! | 13 | `Surface::MergeReview` | the merge review's editing tables, `merge-acknowledgment`, `merge-prefix` | blocks |
@@ -68,24 +70,48 @@
 //!   executor as before, unless the control runs its actions through
 //!   `run_control_step`, which then runs it, so that a condition that does
 //!   not hold leaves the key unbound. A longer binding, or one with several
-//!   steps, runs its steps through `run_control_step`. A step runs only while the same
-//!   control still reads keys; the rest are dropped once it closes or is
-//!   covered. An approving step (`Owner::approves`) is refused anywhere but
+//!   steps, runs its steps through `run_control_step`. A step runs only
+//!   while the same control instance reads keys; the rest are dropped once
+//!   it closes, is covered or is replaced, by the step before or otherwise. An approving step (`Owner::approves`) is refused anywhere but
 //!   first (validation refuses it as well) and ends the binding, and steps
 //!   after the first carry no physical-input authority.
 //! - A key that matches nothing while a prefix is pending drops the prefix
 //!   only; `Esc` is such a key unless the table continues the prefix with
 //!   it. A text or option key of the control drops the prefix and is then
-//!   read as usual, so typed text stays text.
-//! - The prefix belongs to the control that read it. It is dropped when
-//!   another control reads the next key (the control closed or is covered),
-//!   on input that is not a key (text, paste, a pointer press), and when a
-//!   frontend attaches.
+//!   read as usual. Validation keeps text keys out of every literal entry of
+//!   a control that takes text, so a prefix never swallows typed text.
+//! - The prefix belongs to the control instance that read it
+//!   (`ControlInstance`): its surface and table, `control_epoch` and the
+//!   stack's signature. The epoch is bumped by every opening of a routed
+//!   control (`note_control_opened`), so the next confirmation of a queue or
+//!   a menu reopened is a new instance; the signature hashes which controls
+//!   are open, the focused pane and mode, `confirmation_revision`, the
+//!   session chooser's generation and the list's identity and length, so
+//!   closing, covering, uncovering, a pane change or content replaced under
+//!   an open control makes another instance. A prefix is read only through
+//!   `live_pending`, by the router, the approval gates and the message line
+//!   alike, and only while the instance it was typed at reads keys.
+//! - It is also dropped outright: by a key no control reads
+//!   (`handle_key_stroke`), in every first-layer branch of
+//!   `handle_frontend_input_owned` and `handle_replayed_input` (pane
+//!   geometry, context review, macro replay, the provider surfaces and
+//!   their stale latch, plugin input, the list-close repeat drop), on input
+//!   that is not a key (text, paste, a pointer press), when the window
+//!   loses focus or no frontend is attached (`cancel_frontend_input`, which
+//!   the frontends and the host call then), and when a frontend attaches.
+//! - The message line shows the prefix through `live_pending_display`. The
+//!   status snapshot shows the tree's interaction line before it
+//!   (`tree_interaction`), so a prefix typed at the tree's questions would
+//!   be hidden there; 5d must show it.
 //!
 //! # Approval
 //!
 //! The gates classify a key by the first step of the binding it completes,
-//! with the pending prefix (`App::control_action`). A key that only extends
+//! with the prefix pending at the instance that reads keys
+//! (`App::control_action`), through the one conditions-aware lookup
+//! (`App::control_lookup`) every executor uses too. A binding acts only if
+//! its whole sequence was typed at the one control instance that reads keys,
+//! and its later steps run only on that instance. A key that only extends
 //! a prefix approves nothing and needs no presented frame. The key that
 //! completes a binding is classified as a single key is, so it meets the
 //! same gates: a repeated completing key is dropped with its prefix, an
@@ -155,11 +181,22 @@ impl Surface {
     }
 }
 
-/// The keys of a control binding typed so far.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct PendingControl {
+/// One instance of a control: which surface, which table, and the epoch
+/// and signature that tell it from an earlier or later instance of the same
+/// kind.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ControlInstance {
     surface: Surface,
     owner: Owner,
+    epoch: u64,
+    signature: u64,
+}
+
+/// The keys of a control binding typed so far, and the control instance
+/// they were typed at.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PendingControl {
+    instance: ControlInstance,
     keys: Vec<KeyStroke>,
 }
 
@@ -303,20 +340,108 @@ impl App {
             .with(Condition::PersistentSession, self.persistent_session)
     }
 
-    /// The first step of the binding `key` completes for `owner`, with the
-    /// prefix pending there: what every approval gate classifies a key by.
-    /// Without a prefix this is `single`, the executor's own lookup of one
-    /// key, which resolves nothing for a key that only starts a sequence.
-    pub(super) fn control_action(
-        &self,
-        owner: Owner,
-        key: KeyStroke,
-        single: impl FnOnce() -> Option<Action>,
-    ) -> Option<Action> {
-        match self
-            .pending_control
+    /// The identity of what reads keys now: which controls are open, the
+    /// focused pane and mode, and the revisions that change when a control's
+    /// content is replaced (a confirmation, a list, a session chooser).
+    /// Together with `control_epoch`, which the opening of every routed
+    /// control bumps, it tells one control instance from another of the same
+    /// kind.
+    fn control_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        [
+            self.pane_resize.is_some(),
+            self.placement_preview.is_some(),
+            self.context_overlay_active(),
+            self.macro_replay.is_some(),
+            self.plugins.provider_reload.is_some(),
+            self.plugins.provider_overwrite.is_some(),
+            self.plugins.input.is_some(),
+            self.describe_key.is_some(),
+            self.session_inventory_open(),
+            self.session_directory_chooser_open(),
+            self.merge_ui.review.is_some(),
+            self.directory_tree_delete.is_some(),
+            self.directory_tree_destination.is_some(),
+            self.fs_confirmation.is_some(),
+            self.directory_reload_confirmation.is_some(),
+            self.file_reload_confirmation.is_some(),
+            self.git_discard_confirmation.is_some(),
+            self.git_stash_confirmation.is_some(),
+            self.git_branch_switch.is_some(),
+            self.git_branch_deletion.is_some(),
+            self.git_pull_rebase.is_some(),
+            self.git_worktree_removal.is_some(),
+            self.list_close.is_some(),
+            self.buffer_discard_confirmation.is_some(),
+            self.context_action_menu.is_some(),
+            self.program_action_menu.is_some(),
+            self.path_action_menu.is_some(),
+            self.path_popup.is_some(),
+            self.picker.is_some(),
+            self.finder.is_some(),
+            self.list.is_some(),
+            self.buffer_action_menu.is_some(),
+            self.terminal_action_menu.is_some(),
+            self.session_action_menu.is_some(),
+            self.jump.is_some(),
+            self.hover.is_some(),
+        ]
+        .hash(&mut hasher);
+        std::mem::discriminant(&self.mode).hash(&mut hasher);
+        self.active_pane.hash(&mut hasher);
+        self.confirmation_revision.hash(&mut hasher);
+        self.session_navigation.generation.hash(&mut hasher);
+        self.list
             .as_ref()
-            .filter(|pending| pending.owner == owner)
+            .map(|list| (list.id(), list.items.len()))
+            .hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// The instance of `surface` reading keys now.
+    fn control_instance(&self, surface: Surface, owner: Owner) -> ControlInstance {
+        ControlInstance {
+            surface,
+            owner,
+            epoch: self.control_epoch,
+            signature: self.control_signature(),
+        }
+    }
+
+    /// Notes that a control that reads keys was opened, so that no prefix
+    /// typed at an earlier one applies to it.
+    pub(super) fn note_control_opened(&mut self) {
+        self.control_epoch = self.control_epoch.wrapping_add(1);
+    }
+
+    /// The pending prefix, if it was typed at the control instance that
+    /// reads keys now. Every reader of the prefix goes through this: the
+    /// router, the approval gates and the message line.
+    fn live_pending(&self) -> Option<&PendingControl> {
+        let pending = self.pending_control.as_ref()?;
+        let surface = self.key_surface()?;
+        let owner = self.surface_owner(surface)?;
+        (pending.instance == self.control_instance(surface, owner)).then_some(pending)
+    }
+
+    /// `lookup_when` with the conditions that hold for `owner` now: the one
+    /// lookup every executor and classifier of a control uses.
+    pub(super) fn control_lookup(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
+        self.keymap
+            .ui()
+            .lookup_when(owner, key, self.control_conditions(owner))
+    }
+
+    /// The first step of the binding `key` completes for `owner`, with the
+    /// prefix pending at the control instance reading keys: what every
+    /// approval gate classifies a key by. Without a live prefix this is the
+    /// single-key lookup, which resolves nothing for a key that only starts a
+    /// sequence.
+    pub(super) fn control_action(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
+        match self
+            .live_pending()
+            .filter(|pending| pending.instance.owner == owner)
         {
             Some(pending) => {
                 let mut keys = pending.keys.clone();
@@ -330,7 +455,7 @@ impl App {
                     Resolution::Pending | Resolution::Unbound => None,
                 }
             }
-            None => single(),
+            None => self.control_lookup(owner, key),
         }
     }
 
@@ -347,45 +472,37 @@ impl App {
         }
     }
 
-    /// The pending keys, for the message line, while their control still
-    /// reads keys.
+    /// The pending keys, for the message line, while the control instance
+    /// they were typed at reads keys.
     pub(crate) fn pending_control_display(&self) -> Option<String> {
-        let pending = self.pending_control.as_ref()?;
-        (self.key_surface() == Some(pending.surface)).then(|| {
-            format!(
-                "{} … ({}; Esc drops the keys)",
-                spell(&pending.keys),
-                pending.owner.name()
-            )
-        })
+        let pending = self.live_pending()?;
+        Some(format!(
+            "{} … ({}; Esc drops the keys)",
+            spell(&pending.keys),
+            pending.instance.owner.name()
+        ))
     }
 
     /// Resolves `key` for the control of `surface` when that control has
     /// sequences or steps, or a prefix is pending. Returns whether the key
     /// was consumed; otherwise the executor reads it as before.
     pub(super) fn route_control_key(&mut self, surface: Surface, key: KeyStroke) -> Result<bool> {
-        let owner = self.surface_owner(surface);
-        let pending = self
-            .pending_control
-            .take()
-            .filter(|pending| Some(pending.owner) == owner && pending.surface == surface);
-        let Some(owner) = owner else {
+        let live = self.live_pending().is_some();
+        let pending = self.pending_control.take().filter(|_| live);
+        let Some(owner) = self.surface_owner(surface) else {
             return Ok(false);
         };
         if pending.is_none() && !self.keymap.ui().has_compound(owner) {
             return Ok(false);
         }
+        let instance = self.control_instance(surface, owner);
         let mut keys = pending.map(|pending| pending.keys).unwrap_or_default();
         keys.push(key);
         let conditions = self.control_conditions(owner);
         let resolution = self.keymap.ui().resolve(owner, &keys, conditions);
         match resolution {
             Resolution::Pending => {
-                self.pending_control = Some(PendingControl {
-                    surface,
-                    owner,
-                    keys,
-                });
+                self.pending_control = Some(PendingControl { instance, keys });
                 Ok(true)
             }
             Resolution::Bound(binding)
@@ -395,7 +512,7 @@ impl App {
             }
             Resolution::Bound(binding) => {
                 let steps = binding.steps().collect::<Vec<_>>();
-                self.run_control_steps(surface, owner, &steps)?;
+                self.run_control_steps(instance, &steps)?;
                 Ok(true)
             }
             Resolution::Unbound if keys.len() > 1 => {
@@ -405,23 +522,26 @@ impl App {
                 Ok(!owner.structural(key.canonical_for_binding()))
             }
             // An entry whose condition does not hold leaves the key unbound,
-            // where the executor's own lookup would still find it.
-            Resolution::Unbound => {
-                Ok(runs_steps(surface) && self.keymap.ui().lookup(owner, key).is_some())
-            }
+            // where an executor's lookup without conditions would find it.
+            Resolution::Unbound => Ok(runs_steps(surface)
+                && self
+                    .keymap
+                    .ui()
+                    .lookup_when(owner, key, Conditions::ALL)
+                    .is_some()),
         }
     }
 
-    fn run_control_steps(
-        &mut self,
-        surface: Surface,
-        owner: Owner,
-        steps: &[Action],
-    ) -> Result<()> {
+    /// Runs the steps of a binding typed at `instance`, each only while that
+    /// same instance reads keys.
+    fn run_control_steps(&mut self, instance: ControlInstance, steps: &[Action]) -> Result<()> {
+        let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
             if index > 0 {
-                // A step runs only while the same control reads keys.
-                if self.key_surface() != Some(surface) || self.surface_owner(surface) != Some(owner)
+                // The step before may have closed, covered or replaced it.
+                if self.key_surface() != Some(surface)
+                    || self.surface_owner(surface) != Some(owner)
+                    || self.control_instance(surface, owner) != instance
                 {
                     break;
                 }
@@ -445,6 +565,10 @@ impl App {
                     break;
                 }
             }
+            #[cfg(test)]
+            if let Some(hook) = self.after_control_step {
+                hook(self);
+            }
             if owner.approves(action) {
                 break;
             }
@@ -453,11 +577,18 @@ impl App {
     }
 
     /// Runs one action of the control of `surface`. Each control family
-    /// joins here as its executor is split into a lookup and its actions.
+    /// joins here as its executor is split into a lookup and its actions;
+    /// `Owner::runs_compound` names the owners all of whose surfaces do.
     fn run_control_step(&mut self, surface: Surface, action: Action) -> Result<Step> {
+        let action = Some(action);
         match surface {
-            Surface::ProgramActions => self.program_action_step(Some(action)),
-            Surface::BufferDiscard => self.buffer_discard_step(Some(action))?,
+            Surface::ProgramActions => self.program_action_step(action),
+            Surface::DirectoryReload => self.directory_reload_step(action)?,
+            Surface::FileReload => self.file_reload_step(action)?,
+            Surface::GitDiscard => self.git_discard_step(action)?,
+            Surface::GitStash => self.git_stash_step(action)?,
+            Surface::PullRebase => self.pull_rebase_step(action)?,
+            Surface::BufferDiscard => self.buffer_discard_step(action)?,
             _ => return Ok(Step::Unsupported),
         }
         Ok(Step::Ran)
@@ -467,7 +598,16 @@ impl App {
 /// Whether the router runs the actions of `surface` itself; see
 /// `run_control_step`.
 fn runs_steps(surface: Surface) -> bool {
-    matches!(surface, Surface::ProgramActions | Surface::BufferDiscard)
+    matches!(
+        surface,
+        Surface::ProgramActions
+            | Surface::DirectoryReload
+            | Surface::FileReload
+            | Surface::GitDiscard
+            | Surface::GitStash
+            | Surface::PullRebase
+            | Surface::BufferDiscard
+    )
 }
 
 /// Keys as hints spell them, separated by spaces.

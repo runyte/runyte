@@ -1481,9 +1481,13 @@ fn a_nearer_entry_shadows_an_inherited_sequence_whole() {
     ];
     const PROGRAM: &[Decl] = &[Decl::new("Ctrl-g", Some(Cancel))];
     const PATH: &[Decl] = &[Decl::new("Ctrl-g Ctrl-h", Some(Previous))];
-    let tables = tables_with(TableId::Menu, MENU)
-        .and_then(|tables| tables.with_entries(TableId::ProgramActions, PROGRAM))
-        .and_then(|tables| tables.with_entries(TableId::PathActions, PATH))
+    // Resolution only: the menus other than the program menu do not take
+    // sequences yet, which the owner checks would refuse.
+    let tables = Tables::built_in()
+        .unwrap()
+        .with_entries_unchecked(TableId::Menu, MENU)
+        .and_then(|tables| tables.with_entries_unchecked(TableId::ProgramActions, PROGRAM))
+        .and_then(|tables| tables.with_entries_unchecked(TableId::PathActions, PATH))
         .unwrap();
     let map = Bindings::for_tables(&tables, KeyStroke::char(' '));
     let all = Conditions::ALL;
@@ -1561,19 +1565,76 @@ fn control_entries_are_validated_when_tables_are_built() {
         LATER_APPROVAL,
         "must be the binding's first step",
     );
+    // The confirmations that inherit `confirmation` do not take sequences or
+    // steps yet: detached, an approving first step with more steps loads.
     const FIRST_APPROVAL: &[Decl] = &[
         Decl::new("F5", Some(Accept)).then(&[Cancel]),
         Decl::new("Any-Esc", Some(Cancel)),
     ];
-    assert!(tables_with(TableId::Confirmation, FIRST_APPROVAL).is_ok());
-    // Typed text stays text: no text key in a sequence of a prompt, except
-    // while nothing is typed.
+    refused(
+        TableId::Confirmation,
+        FIRST_APPROVAL,
+        "does not take sequences",
+    );
+    let detached = Tables::built_in()
+        .unwrap()
+        .with_parents(TableId::FilesystemConfirmation, &[TableId::Navigation])
+        .with_parents(TableId::TreeDestination, &[])
+        .with_parents(TableId::ProviderOverwrite, &[])
+        .with_parents(TableId::PluginConfirmation, &[]);
+    assert!(
+        detached
+            .with_entries(TableId::Confirmation, FIRST_APPROVAL)
+            .is_ok()
+    );
+    // Only the controls the router runs take compound bindings.
+    const MENU_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
+    refused(
+        TableId::ContextActions,
+        MENU_SEQUENCE,
+        "does not take sequences",
+    );
+    // Typed text stays text: no literal entry of a control that takes text
+    // uses a key that types a character, at any position, under any
+    // condition; elsewhere no key of a sequence is a choice key.
     const TEXT: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept))];
     refused(TableId::Prompt, TEXT, "text or a choice");
+    const SINGLE_TEXT: &[Decl] = &[Decl::new("a", Some(Accept))];
+    refused(TableId::Prompt, SINGLE_TEXT, "text or a choice");
+    const PICKER_TEXT: &[Decl] = &[Decl::new("a b", Some(Next))];
+    refused(TableId::Picker, PICKER_TEXT, "text or a choice");
+    const EMPTY: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept)).when(Condition::InputEmpty)];
+    refused(TableId::Prompt, EMPTY, "text or a choice");
+    const EMPTY_SINGLE: &[Decl] = &[Decl::new("a", Some(Accept)).when(Condition::InputEmpty)];
+    refused(TableId::Prompt, EMPTY_SINGLE, "text or a choice");
     const OPTION: &[Decl] = &[Decl::new("Ctrl-x P", Some(Accept))];
     refused(TableId::FilesystemConfirmation, OPTION, "text or a choice");
-    const EMPTY: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept)).when(Condition::InputEmpty)];
-    assert!(tables_with(TableId::Prompt, EMPTY).is_ok());
+    // The leader's own entry is the one character-key entry a text control
+    // may have.
+    const LEADER_TEXT: &[Decl] = &[Decl::new("Leader", Some(Cancel)).when(Condition::InputEmpty)];
+    assert!(tables_with(TableId::Prompt, LEADER_TEXT).is_ok());
+    // Shadowing within one table is refused.
+    const RANKS: &[Decl] = &[
+        Decl::new("Ctrl-x Ctrl-a", Some(Next)),
+        Decl::new("Any-Ctrl-x Ctrl-b", Some(Previous)),
+    ];
+    refused(TableId::ProgramActions, RANKS, "at different ranks");
+    const ESCAPE: &[Decl] = &[
+        Decl::new("Esc Esc", Some(Next)),
+        Decl::new("Any-Esc", Some(Cancel)),
+    ];
+    refused(TableId::ProgramActions, ESCAPE, "at different ranks");
+    // A variable entry may not hide a sequence: the menus' leader is Space.
+    const UNDER_LEADER: &[Decl] = &[Decl::new("Space x", Some(Next))];
+    refused(
+        TableId::ProgramActions,
+        UNDER_LEADER,
+        "key of a variable entry",
+    );
+    // Owners read outside the input path take no conditions.
+    const CONDITIONAL_HOVER: &[Decl] =
+        &[Decl::new("Enter", Some(Accept)).when(Condition::InputEmpty)];
+    refused(TableId::Hover, CONDITIONAL_HOVER, "takes no conditions");
     // Limits.
     const LONG: &[Decl] = &[Decl::new("F1 F2 F3 F4 F5", Some(Next))];
     refused(TableId::ProgramActions, LONG, "at most 4 keys");

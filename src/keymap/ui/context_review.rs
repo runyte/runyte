@@ -14,7 +14,7 @@ pub(crate) enum Route {
 impl Bindings {
     pub(crate) fn context_review_route(&self, key: KeyStroke) -> Route {
         let key = key.canonical_for_binding();
-        let entry = self.lookup_entry(Owner::ContextReview, key);
+        let entry = self.lookup_entry_unconditional(Owner::ContextReview, key);
         let action = entry.map(|(action, _)| action);
         if entry.is_some_and(|(_, origin)| origin == super::Origin::Person)
             || matches!(
