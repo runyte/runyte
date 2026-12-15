@@ -387,8 +387,10 @@ impl Owner {
     /// executors. Joined: `program-actions`, `confirmation` and
     /// `stash-confirmation` (5a); `pane-resize`, `pane-move` and
     /// `pane-merge` (5b); `context-actions`, `path`, `path-actions`,
-    /// `buffer-actions`, `terminal-actions` and `session-actions` (5c). To
-    /// come:
+    /// `buffer-actions`, `terminal-actions` and `session-actions` (5c);
+    /// `provider-reload` and `provider-overwrite` (5f), whose every key of a
+    /// sequence must be physical, fresh and presented
+    /// (`App::handle_provider_input`). To come:
     ///
     /// - 5d: `text-confirmation`,
     ///   `filesystem-confirmation`, `tree-destination`, `tree-delete`,
@@ -397,19 +399,22 @@ impl Owner {
     ///   `session-inventory`;
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
-    /// - 5f: `provider-reload`, `provider-overwrite`, the plugin owners and
-    ///   `context-review`, which the router does not reach yet;
+    /// - not yet, by decision in 5f: the five plugin owners, whose one
+    ///   executor layers path completion over the form, reads typed text and
+    ///   computes the physical-submission flag and validation from the single
+    ///   key; and `context-review`, which borrows editing motions with a
+    ///   prefix of its own and literal option keys (maintainer decision M5);
     /// - never: the single-key controls (`single_key`).
     ///
     /// A table's entries reach every owner that inherits it, so validation
-    /// refuses a compound entry in `menu` for as long as `list-close` (5d)
-    /// and `provider-reload` (5f) inherit it through `question`, and one in
-    /// `confirmation` for as long as
-    /// `filesystem-confirmation` and `tree-destination` (5d) and
-    /// `provider-overwrite` and `plugin-confirmation` (5f) inherit it and
-    /// cannot run it. That is the intended safe state: until those owners
-    /// join this list, only a test that detaches them can give
-    /// `confirmation` a sequence.
+    /// refuses a compound entry in `menu` and in `question` for as long as
+    /// `list-close` (5d) inherits or shares them, and one in `confirmation`
+    /// for as long as `filesystem-confirmation` and `tree-destination` (5d)
+    /// and `plugin-confirmation` (refused above) inherit it and cannot run
+    /// it. That is the intended safe state: until those owners join this
+    /// list, only a test that detaches them can give `confirmation` a
+    /// sequence, and `provider-reload`, which shares `question` with
+    /// `list-close`, can take one only from a test.
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
@@ -425,6 +430,8 @@ impl Owner {
                 | Self::BufferActions
                 | Self::TerminalActions
                 | Self::SessionActions
+                | Self::ProviderReload
+                | Self::ProviderOverwrite
         )
     }
     /// Whether keys typed into this control can be text: a key that types a

@@ -459,7 +459,7 @@ fn merge_review_input(app: &mut App, _: &std::path::Path) {
     merge_review(app, true);
 }
 
-fn provider_document(app: &mut App) -> usize {
+pub(super) fn provider_document(app: &mut App) -> usize {
     app.note_plugin_frontend(true);
     app.install_provider_document(
         Buffer::provider_document(
@@ -483,7 +483,7 @@ fn provider_document(app: &mut App) -> usize {
     )
 }
 
-fn provider_reload(app: &mut App, _: &std::path::Path) {
+pub(super) fn provider_reload(app: &mut App, _: &std::path::Path) {
     let buffer = provider_document(app);
     app.apply_to_buffer(buffer, &Transaction::insert(0, "local "));
     app.execute_command("reload").unwrap();
@@ -493,7 +493,7 @@ fn provider_reload(app: &mut App, _: &std::path::Path) {
     assert!(app.plugins.provider_reload.is_some());
 }
 
-fn provider_overwrite(app: &mut App, _: &std::path::Path) {
+pub(super) fn provider_overwrite(app: &mut App, _: &std::path::Path) {
     provider_document(app);
     app.execute_command("write").unwrap();
     let intent = app.take_provider_save_intents().pop_front().unwrap();

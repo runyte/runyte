@@ -1844,8 +1844,10 @@ impl App {
         if self.context_overlay_active() {
             return self.context_input_requires_presented_approval(*key);
         }
-        if self.provider_ui_owner().is_some() {
-            return self.provider_accept_key(*key);
+        if let Some(owner) = self.provider_ui_owner() {
+            // Only physical input approves these, so every key of a sequence
+            // waits for its frame, a prefix's included.
+            return self.provider_accept_key(*key) || self.control_key_in_sequence(owner, *key);
         }
         if self.plugins.input.is_some() {
             return self.macro_replay.is_none()

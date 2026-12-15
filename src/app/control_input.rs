@@ -47,17 +47,20 @@
 //! The native window and the native preview resolve their keys in the
 //! frontend, ahead of this stack.
 //!
-//! The router resolves keys for row 1 (`Surface::PaneGeometry`) and rows 11
-//! to 17 (`Surface::ALL`); the other rows of the first layer drop a pending
-//! prefix before they read a key, and the rows below 17 are not controls of
-//! the router. Of the routed rows, these run their actions through
-//! `run_control_step` (`runs_steps`), so that sequences, steps and
-//! conditions apply to them: pane geometry (row 1), the directory reload,
-//! file reload, discard, stash, pull-rebase and buffer discard
-//! confirmations (row 14), the action menus (row 15), and the buffer,
-//! terminal and session menus over the list (row 17). A menu's choice keys
-//! (the context actions' letters, the path menu's `r` and `s`) are read raw
-//! and never start or continue a sequence (`menu_choice_key`).
+//! The router resolves keys for row 1 (`Surface::PaneGeometry`), rows 4 and
+//! 5 (`Surface::Provider`, physical fresh keys only:
+//! `handle_provider_input`) and rows 11 to 17 (`Surface::ALL`); the other
+//! rows of the first layer drop a pending prefix before they read a key, and
+//! the rows below 17 are not controls of the router. Of the routed rows,
+//! these run their actions through `run_control_step` (`runs_steps`), so
+//! that sequences, steps and conditions apply to them: pane geometry (row
+//! 1), the provider decisions (rows 4 and 5), the directory reload, file
+//! reload, discard, stash, pull-rebase and buffer discard confirmations (row
+//! 14), the action menus (row 15), and the buffer, terminal and session
+//! menus over the list (row 17). A menu's choice keys (the context actions'
+//! letters, the path menu's `r` and `s`) are read raw and never start or
+//! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the
+//! context review (row 2) do not take sequences (`Owner::runs_compound`).
 //!
 //! `handle_text` takes the confirmations and action menus that swallow
 //! pasted text from the same order (`text_swallowed_by_a_control`, #332),
@@ -105,23 +108,28 @@
 //!   stack's signature. The epoch is bumped by every opening of a routed
 //!   control (`note_control_opened`), so the next confirmation of a queue or
 //!   a menu reopened is a new instance; the signature hashes which controls
-//!   are open, the focused pane and mode, `confirmation_revision`, the
-//!   session chooser's generation and the list's identity and length, so
+//!   are open, the focused pane and mode, the session chooser's generation
+//!   and the list's identity and length, so
 //!   closing, covering, uncovering, a pane change or content replaced under
 //!   an open control makes another instance. It also hashes what each
 //!   routed control acts on, but not what its steps change: a pane
 //!   preview's pane and the layout it was opened over, not its draft; a
 //!   menu's items and the item, terminal or session it was opened for, not
-//!   its selection or arming. Navigation steps and a growing preview stay
-//!   one instance; a menu refilled or retargeted in place is another. A
-//!   prefix is read only through
+//!   its selection or arming; a provider or plugin decision's request (job,
+//!   document, revision and captured context), not its selection or the
+//!   context's renewal by each key. Navigation steps and a growing preview
+//!   stay one instance; a menu refilled or retargeted in place, or a
+//!   decision the host replaced for another request, is another. A prefix
+//!   is read only through
 //!   `live_pending`, by the router, the approval gates and the message line
 //!   alike, and only while the instance it was typed at reads keys.
 //! - It is also dropped outright: by a key no control reads
 //!   (`handle_key_stroke`), in every first-layer branch of
 //!   `handle_frontend_input_owned` and `handle_replayed_input` below pane
-//!   geometry (context review, macro replay, the provider surfaces and
-//!   their stale latch, plugin input, the list-close repeat drop), on input
+//!   geometry, but for the provider surfaces' physical keys (context review,
+//!   macro replay, a repeated provider acceptance, the provider surfaces'
+//!   stale latch, plugin input, the list-close repeat drop, and every
+//!   replayed key at a provider surface), on input
 //!   that is not a key (text, paste, a pointer press, which the pane
 //!   previews otherwise ignore), when the window
 //!   loses focus or no frontend is attached (`cancel_frontend_input`, which
@@ -144,6 +152,14 @@
 //! same gates: a repeated completing key is dropped with its prefix, an
 //! unpainted frame refuses it, and a replayed one is refused where a
 //! replayed single key is. No key before it carries any authority.
+//!
+//! The provider decisions, which only the physical frontend may approve,
+//! ask more of a sequence: every key of it must come from the frontend
+//! (`handle_frontend_input_owned`; a replay never reaches them and a macro
+//! cannot run while one is open), fresh (a repeat drops the prefix and
+//! starts none) and presented (`control_key_in_sequence` holds a prefix's
+//! keys to the presented-frame gate as well). Plugins, the context
+//! protocol and MCP have no path to editor keys at all.
 //!
 //! Macro recording stores every key event, a prefix's included, so a
 //! replay resolves the same sequence; a replayed completing key meets the
@@ -398,7 +414,8 @@ impl App {
         use Surface::*;
         Some(match surface {
             PaneGeometry => return self.pane_geometry_owner(),
-            Provider | MergeReview => return None,
+            Provider => return self.provider_ui_owner(),
+            MergeReview => return None,
             SessionInventory => Owner::SessionInventory,
             SessionDirectory => Owner::SessionDirectory,
             TreeDelete => Owner::TreeDelete,
@@ -473,8 +490,10 @@ impl App {
 
     /// The identity of what reads keys now: which controls are open, the
     /// focused pane and mode, the revisions that change when a control's
-    /// content is replaced (a confirmation, a list, a session chooser), and
-    /// the target of each control that runs compound bindings.
+    /// content is replaced (a list, a session chooser), and the target or
+    /// request of each control that runs compound bindings or decides for a
+    /// plugin. `confirmation_revision` is not part of it: a control that
+    /// joins `Owner::runs_compound` must hash its own identity here.
     ///
     /// What it does not see, for the controls that cannot take a compound
     /// binding yet: list rows replaced at the same length and a picker's
@@ -527,12 +546,49 @@ impl App {
         .hash(&mut hasher);
         std::mem::discriminant(&self.mode).hash(&mut hasher);
         self.active_pane.hash(&mut hasher);
-        self.confirmation_revision.hash(&mut hasher);
+        // Not `confirmation_revision`: a provider reload's selection step
+        // redraws through it, and every routed control's request is hashed
+        // below, with the epoch its opening bumps.
         self.session_navigation.generation.hash(&mut hasher);
         self.list
             .as_ref()
             .map(|list| (list.id(), list.items.len()))
             .hash(&mut hasher);
+        // The request a decision surface was opened for: a provider's job
+        // and document, a plugin surface's owner, handle, fields and captured
+        // context, a grant's identity and attachment; not what its steps or
+        // a key's renewal of its context change.
+        [
+            self.plugins
+                .provider_reload
+                .as_ref()
+                .map(|surface| surface.identity()),
+            self.plugins
+                .provider_overwrite
+                .as_ref()
+                .map(|surface| surface.identity()),
+            self.plugins.input.as_ref().map(|surface| {
+                format!(
+                    "{} {} {} {} {:?}",
+                    surface.owner,
+                    surface.handle,
+                    captured_identity(&surface.context),
+                    surface.title,
+                    surface
+                        .fields
+                        .iter()
+                        .map(|field| &field.id)
+                        .collect::<Vec<_>>()
+                )
+            }),
+            self.context_ui.surface.as_ref().map(|surface| {
+                format!(
+                    "{} {} {}",
+                    surface.grant.identity, surface.title, surface.attachment
+                )
+            }),
+        ]
+        .hash(&mut hasher);
         // The pane or tree a preview resizes, moves or merges, and the
         // layout it was opened over; not its draft, which every step changes.
         [
@@ -641,6 +697,46 @@ impl App {
             }
             None => self.control_lookup(owner, key),
         }
+    }
+
+    /// Whether `key` would start, extend or complete a sequence of `owner`
+    /// now. A decision that only physical input may approve holds every
+    /// such key to the presented-frame gate, a prefix's included.
+    pub(super) fn control_key_in_sequence(&self, owner: Owner, key: KeyStroke) -> bool {
+        self.live_pending()
+            .is_some_and(|pending| pending.instance.owner == owner)
+            || matches!(
+                self.keymap
+                    .ui()
+                    .resolve(owner, &[key], self.control_conditions(owner)),
+                Resolution::Pending
+            )
+    }
+
+    /// The provider surfaces read only the physical frontend's keys
+    /// (`handle_frontend_input_owned`; a replay never reaches them, and a
+    /// macro cannot run while one is open), and take a sequence only from
+    /// fresh ones: a key the system repeats drops a prefix, starts none and
+    /// is read alone, as before. The host admits each key of a sequence only
+    /// on a presented frame (`control_key_in_sequence`), and an approving
+    /// action is only ever a first step.
+    pub(super) fn handle_provider_input(&mut self, input: InputEvent, fresh: bool) -> Result<()> {
+        if let InputEvent::Key(key) = input {
+            if !fresh {
+                self.drop_pending_control();
+            } else {
+                self.continue_provider_context();
+                if self.route_control_key(Surface::Provider, key)? {
+                    return Ok(());
+                }
+            }
+        }
+        if self.plugins.provider_reload.is_some() {
+            self.handle_provider_reload_input(input);
+        } else {
+            self.handle_provider_overwrite_input(input);
+        }
+        Ok(())
     }
 
     /// Drops a pending prefix.
@@ -788,6 +884,7 @@ impl App {
         let action = Some(action);
         match surface {
             Surface::PaneGeometry => self.pane_geometry_step(action),
+            Surface::Provider => self.provider_step(action),
             Surface::ContextActions => self.context_action_step(action)?,
             Surface::ProgramActions => self.program_action_step(action),
             Surface::PathActions => self.path_action_step(action),
@@ -811,6 +908,7 @@ fn runs_steps(surface: Surface) -> bool {
     matches!(
         surface,
         Surface::PaneGeometry
+            | Surface::Provider
             | Surface::ContextActions
             | Surface::ProgramActions
             | Surface::PathActions
@@ -822,6 +920,21 @@ fn runs_steps(surface: Surface) -> bool {
             | Surface::GitStash
             | Surface::PullRebase
             | Surface::BufferDiscard
+    )
+}
+
+/// What identifies a captured plugin context: its pane, buffer, terminal
+/// and attachment and what it allows, without the foreground generation and
+/// action that every key renews.
+pub(super) fn captured_identity(context: &crate::plugin::application::CapturedContext) -> String {
+    format!(
+        "{} {} {:?} {} {} {}",
+        context.pane,
+        context.buffer,
+        context.terminal,
+        context.attachment,
+        context.foreground_allowed,
+        context.native_handoff_allowed
     )
 }
 

@@ -897,18 +897,20 @@ impl App {
             return Ok(());
         }
         if reload_owned_input && self.plugins.provider_reload.is_some() {
-            self.drop_pending_control();
             self.last_interaction = Instant::now();
             if approval {
-                self.handle_provider_reload_input(input);
+                self.handle_provider_input(input, fresh)?;
+            } else {
+                self.drop_pending_control();
             }
             return Ok(());
         }
         if overwrite_owned_input && self.plugins.provider_overwrite.is_some() {
-            self.drop_pending_control();
             self.last_interaction = Instant::now();
             if approval {
-                self.handle_provider_overwrite_input(input);
+                self.handle_provider_input(input, fresh)?;
+            } else {
+                self.drop_pending_control();
             }
             return Ok(());
         }
@@ -2306,7 +2308,11 @@ impl App {
             surface @ (Surface::Provider | Surface::SessionInventory | Surface::SessionDirectory),
         ) = self.key_surface()
         {
-            if self.route_control_key(surface, key)? {
+            // A provider surface reads keys in the first layer only, from
+            // the physical frontend; a key that reaches it here blocks.
+            if surface == Surface::Provider {
+                self.drop_pending_control();
+            } else if self.route_control_key(surface, key)? {
                 return Ok(());
             }
             return self.dispatch_surface_key(surface, key);
