@@ -729,6 +729,18 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   unverifiable.
 - The shared tables `text-typing` and `terminal-typing` arrive with the
   terminal key rule in stage 4, not with the renames.
+- In `mode-enter` and in a `mode` condition, `normal`, `select`, `insert` and
+  `replace` always name the role, as in 0.5; every other name is a table.
+- An old mode name is reported and left out, never read as an alias. As a
+  `buffer-types` value it leaves out that buffer type's entry, which falls
+  back to the preset's, and the rest of the file applies.
+- In the Vim preset `visual-line` and `visual-block` inherit `text-select`,
+  which keeps their Select role in text, and the Markdown modes inherit
+  `text-normal` and `text-select` as in the Runyte preset. A key bound in
+  `text-normal` or `text-select` then reaches text and Markdown under either
+  preset.
+- The scalar `buffer-types` form takes `text-select`, `text-insert` and
+  `text-replace` for the other roles, so under the Vim preset it gives Visual.
 - A `keys` section with a YAML tag is to be rejected whole, including its
   `preset` member (stage 4).
 - Stage 8 records a release startup measurement for the preset layout of
