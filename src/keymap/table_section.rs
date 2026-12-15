@@ -30,9 +30,10 @@
 //! - in `config/fragments.rs` and `config/key_sources.rs`:
 //!   `PresetFile.format`, and the `modes` and `keys.bind` parts of
 //!   `KeySources::merge_sections`;
-//! - in `keymap/export.rs` and `command/discovery.rs`: the old-format
-//!   wrappers `export::yaml` and `binding_yaml` and the old-format arms of
-//!   `yaml_in` and `binding_yaml_as`;
+//! - in `command/discovery.rs`: the `config` argument of `binding_yaml`, a
+//!   keys section with each table's keys under `bind`, which can become the
+//!   configuration itself (export and copy write `tables` alone since
+//!   sub-step 2f);
 //! - in `app/action_discovery.rs`: the choice of format for `:describe-key`
 //!   and `:describe-mode`, `origin_format` included;
 //! - `Config.modes` as a member that is read, the `modes` and `keys.bind`

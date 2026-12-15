@@ -84,8 +84,10 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
             .unwrap();
         assert!(!yaml.contains("command:"), "{yaml}");
         assert!(!yaml.contains("argument:"), "{yaml}");
-        let document: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-        let rebuilt = configured::compile(&document["keys"], default_keymap());
+        // A copy is written in tables, whatever the source.
+        assert!(yaml.starts_with("tables:\n"), "{yaml}");
+        let document: Config = serde_yaml::from_str(&yaml).unwrap();
+        let rebuilt = configured::compile_configuration(&document, default_keymap());
         assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
         let Lookup::Exact(copy) = rebuilt.keymap.lookup_in(Mode::Normal, scope, &sequence) else {
             panic!()
@@ -334,8 +336,8 @@ fn literal_controls_stay_visible_in_discovery_and_round_trip_in_copy() {
     assert!(steps.contains(r"λ\n\t"), "{steps}");
     let copied =
         discovery::binding_yaml(binding, Mode::Normal, Some(&section), &compiled.keymap).unwrap();
-    let document: serde_yaml::Value = serde_yaml::from_str(&copied).unwrap();
-    let rebuilt = configured::compile(&document["keys"], default_keymap());
+    let document: Config = serde_yaml::from_str(&copied).unwrap();
+    let rebuilt = configured::compile_configuration(&document, default_keymap());
     assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
     let Lookup::Exact(copy) = rebuilt
         .keymap

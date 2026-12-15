@@ -48,17 +48,9 @@ fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Optio
 
 /// Render a fragment against the same built-in preset. No compiler or runtime
 /// state is changed; keys hidden by inheritance remain in their owning table.
+/// The tables are written under `tables`, each with its mode properties and
+/// then its keys under `bind`.
 pub fn yaml(map: &Keymap) -> Result<String, String> {
-    yaml_in(map, super::table_section::Format::Sections)
-}
-
-/// [`yaml`], with the tables written as `format` writes them: under `tables`,
-/// each with its mode properties and then its keys under `bind`, or as
-/// `modes` and `keys.bind`.
-pub(crate) fn yaml_in(
-    map: &Keymap,
-    format: super::table_section::Format,
-) -> Result<String, String> {
     let tables = map
         .overrides
         .1
@@ -157,42 +149,28 @@ pub(crate) fn yaml_in(
     keys.insert("leader".into(), map.leader.to_string().into());
     keys.insert("window".into(), map.window.to_string().into());
     let mut document = Mapping::new();
-    match format {
-        super::table_section::Format::Sections => {
-            keys.insert(
-                "bind".into(),
-                serde_yaml::to_value(bind).map_err(|e| e.to_string())?,
-            );
-            document.insert(
-                "modes".into(),
-                serde_yaml::to_value(modes).map_err(|e| e.to_string())?,
-            );
-        }
-        super::table_section::Format::Tables => {
-            let mut tables = BTreeMap::<String, Mapping>::new();
-            for (name, properties) in modes {
-                let Value::Mapping(properties) =
-                    serde_yaml::to_value(properties).map_err(|e| e.to_string())?
-                else {
-                    return Err("mode properties are no mapping".into());
-                };
-                tables.insert(name, properties);
-            }
-            for (name, entries) in bind {
-                if entries.is_empty() {
-                    continue;
-                }
-                tables.entry(name).or_default().insert(
-                    "bind".into(),
-                    serde_yaml::to_value(entries).map_err(|e| e.to_string())?,
-                );
-            }
-            document.insert(
-                "tables".into(),
-                serde_yaml::to_value(tables).map_err(|e| e.to_string())?,
-            );
-        }
+    let mut written = BTreeMap::<String, Mapping>::new();
+    for (name, properties) in modes {
+        let Value::Mapping(properties) =
+            serde_yaml::to_value(properties).map_err(|e| e.to_string())?
+        else {
+            return Err("mode properties are no mapping".into());
+        };
+        written.insert(name, properties);
     }
+    for (name, entries) in bind {
+        if entries.is_empty() {
+            continue;
+        }
+        written.entry(name).or_default().insert(
+            "bind".into(),
+            serde_yaml::to_value(entries).map_err(|e| e.to_string())?,
+        );
+    }
+    document.insert(
+        "tables".into(),
+        serde_yaml::to_value(written).map_err(|e| e.to_string())?,
+    );
     keys.insert("ui".into(), map.ui.export());
     keys.insert("pointer".into(), map.pointer.export());
     document.insert(
@@ -441,7 +419,7 @@ tables:
                 // The whole table is there, and says what each key does.
                 assert!(exported.contains("Ctrl-Alt-Shift-Enter"), "{exported}");
                 let document: Value = serde_yaml::from_str(&exported).unwrap();
-                let row = &document["keys"]["bind"]["list"]["Esc"];
+                let row = &document["tables"]["list"]["bind"]["Esc"];
                 assert_eq!(row["steps"][0], "list-close");
                 assert!(row["description"].is_string());
             }

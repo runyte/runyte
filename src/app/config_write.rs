@@ -28,8 +28,7 @@ impl App {
             self.action_failed("no configuration directory is known; give :keymap-export a path");
             return;
         };
-        let format = crate::keymap::table_section::Format::of(&self.config);
-        let source = match crate::keymap::export::yaml_in(&self.keymap, format) {
+        let source = match crate::keymap::export::yaml(&self.keymap) {
             Ok(source) => source,
             Err(error) => {
                 self.action_failed(format!("keymap export failed: {error}"));

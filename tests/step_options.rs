@@ -76,8 +76,8 @@ fn discovery_and_copy_preserve_all_step_options() {
     }
     let yaml =
         discovery::binding_yaml(binding, Mode::Normal, Some(&section), &compiled.keymap).unwrap();
-    let value: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-    let copied = configured::compile(&value["keys"], default_keymap());
+    let value: Config = serde_yaml::from_str(&yaml).unwrap();
+    let copied = configured::compile_configuration(&value, default_keymap());
     assert!(copied.errors.is_empty(), "{:?}", copied.errors);
     let Lookup::Exact(copy) = copied.keymap.lookup(Mode::Normal, &key) else {
         panic!()
@@ -152,8 +152,8 @@ fn condition_copy_roundtrip_preserves_exact_buffer_type_and_all_predicates() {
     };
     let yaml =
         discovery::binding_yaml(binding, Mode::Normal, Some(&section), &compiled.keymap).unwrap();
-    let value: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-    let copied = configured::compile(&value["keys"], default_keymap());
+    let value: Config = serde_yaml::from_str(&yaml).unwrap();
+    let copied = configured::compile_configuration(&value, default_keymap());
     assert!(copied.errors.is_empty(), "{:?}", copied.errors);
     let Lookup::Exact(copy) = copied.keymap.lookup(Mode::Normal, &key) else {
         panic!()
