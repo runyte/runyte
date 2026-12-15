@@ -24,6 +24,21 @@ pub(super) struct PlacementPreview {
 }
 
 impl PlacementPreview {
+    pub(super) fn moving(&self) -> bool {
+        self.moving
+    }
+
+    /// What a preview places, apart from where it would put it: the pane,
+    /// whether it floats and moves, and the bounds and screen it was opened
+    /// over. A step changes none of it; a preview that no longer matches the
+    /// live layout closes (`validate_placement_preview`).
+    pub(super) fn identity(&self) -> String {
+        format!(
+            "{} {} {} {:?} {:?}",
+            self.pane, self.moving, self.floating, self.original_bounds, self.editor
+        )
+    }
+
     /// What the steps of a preview change, for tests.
     #[cfg(test)]
     pub(super) fn describe(&self) -> String {
@@ -96,7 +111,7 @@ impl App {
         }
         self.dismiss_popups();
         self.reset_program_input();
-        self.placement_preview = Some(PlacementPreview {
+        self.set_placement_preview(PlacementPreview {
             pane: self.active_pane,
             editor: self.floating.editor,
             original_layout: self.layout.clone(),
@@ -133,27 +148,33 @@ impl App {
 
     pub(super) fn handle_placement_input(&mut self, input: InputEvent) {
         self.validate_placement_preview(self.floating.editor);
-        let Some(mut preview) = self.placement_preview.take() else {
-            return;
-        };
         let InputEvent::Key(key) = input else {
-            self.placement_preview = Some(preview);
             return;
         };
-        let action = self.control_lookup(
-            if preview.moving {
-                Owner::PaneMove
-            } else {
-                Owner::PaneResize
-            },
-            key,
-        );
+        let Some(owner) = self
+            .placement_preview
+            .as_ref()
+            .and(self.pane_geometry_owner())
+        else {
+            return;
+        };
+        self.placement_step(self.control_lookup(owner, key));
+    }
+
+    /// Runs one action of the placement preview. Its bounds and destination
+    /// change with every step; it stays the same preview.
+    pub(super) fn placement_step(&mut self, action: Option<Action>) {
+        self.validate_placement_preview(self.floating.editor);
+        if self.placement_preview.is_none() {
+            return;
+        }
         match action {
             Some(Action::Cancel) => {
+                self.placement_preview = None;
                 self.status("Geometry preview cancelled");
-                return;
             }
             Some(Action::Accept) => {
+                let preview = self.placement_preview.take().expect("validated preview");
                 if preview.floating {
                     if let Some(float) = self
                         .floating
@@ -176,8 +197,15 @@ impl App {
                     return;
                 }
                 self.status("Pane geometry applied");
-                return;
             }
+            action => self.move_placement(action),
+        }
+    }
+
+    /// The steps that change the preview rather than closing it.
+    fn move_placement(&mut self, action: Option<Action>) {
+        let preview = self.placement_preview.as_mut().expect("validated preview");
+        match action {
             Some(Action::Next | Action::Previous) if !preview.moving => {
                 preview.edge =
                     (preview.edge + if action == Some(Action::Next) { 1 } else { 3 }) % 4;
@@ -255,7 +283,6 @@ impl App {
             }
             _ => {}
         }
-        self.placement_preview = Some(preview);
     }
 
     pub(crate) fn placement_snapshot(&self, panes: &[PaneSnapshot]) -> Option<ResizeSnapshot> {

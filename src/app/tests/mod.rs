@@ -466,6 +466,7 @@ mod ui_list_menus;
 
 mod confirmation_repeat;
 #[cfg(target_os = "linux")]
+mod control_families;
 mod control_router;
 mod control_sequences;
 mod paste_under_controls;

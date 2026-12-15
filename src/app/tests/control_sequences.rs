@@ -388,8 +388,9 @@ fn a_prefix_is_dropped_by_every_input_it_does_not_continue() {
     app.program_action_menu = None;
     stroke(&mut app, "l");
     assert_eq!(app.pending_control, None);
-    // The first layer: pane geometry, context review, macro replay, the
-    // provider surfaces, plugin input, a repeat under list-close.
+    // The first layer: pane geometry, which is another instance, context
+    // review, macro replay, the provider surfaces, plugin input, a repeat
+    // under list-close.
     let (mut app, _root) = start("control-sequence-drop-describe");
     app.split(Axis::Horizontal, None).unwrap();
     app.begin_resize();

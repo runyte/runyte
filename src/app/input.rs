@@ -864,8 +864,8 @@ impl App {
         }
         // Text, a paste or a pointer event ends a pending control sequence.
         self.drop_pending_control_for(&input);
+        // Pane geometry resolves its own sequences (`control_input`).
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
-            self.drop_pending_control();
             return self.handle_input_inner(input, false);
         }
         if self.context_overlay_active() {
@@ -1029,12 +1029,8 @@ impl App {
         let recording_before = self.recording_macro;
         let recordable = !matches!(input, InputEvent::Pointer(_));
         let recorded_input = input.clone();
-        let result = if self.placement_preview.is_some() {
-            self.handle_placement_input(input);
-            Ok(())
-        } else if self.pane_resize.is_some() {
-            self.handle_resize_input(input);
-            Ok(())
+        let result = if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            self.handle_pane_geometry_input(input)
         } else {
             match input {
                 InputEvent::Key(key) => {
@@ -1132,7 +1128,14 @@ impl App {
     ) -> Result<PointerOutcome> {
         self.exclude_change_unit();
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
-            return Ok(PointerOutcome::Unchanged);
+            // The previews ignore the pointer, but a press ends a prefix.
+            let dropped = matches!(event.kind, PointerEventKind::Down(_))
+                && self.pending_control.take().is_some();
+            return Ok(if dropped {
+                PointerOutcome::Changed
+            } else {
+                PointerOutcome::Unchanged
+            });
         }
         use crate::keymap::pointer_actions::{Action as PointerAction, Trigger};
         let bindings = self.keymap.pointer().clone();

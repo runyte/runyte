@@ -47,6 +47,15 @@
 //! The native window and the native preview resolve their keys in the
 //! frontend, ahead of this stack.
 //!
+//! The router resolves keys for row 1 (`Surface::PaneGeometry`) and rows 11
+//! to 17 (`Surface::ALL`); the other rows of the first layer drop a pending
+//! prefix before they read a key, and the rows below 17 are not controls of
+//! the router. Of the routed rows, these run their actions through
+//! `run_control_step` (`runs_steps`), so that sequences, steps and
+//! conditions apply to them: pane geometry (row 1), the program menu (row
+//! 15), and the directory reload, file reload, discard, stash, pull-rebase
+//! and buffer discard confirmations (row 14).
+//!
 //! `handle_text` takes the confirmations and action menus that swallow
 //! pasted text from the same order (`text_swallowed_by_a_control`, #332),
 //! after the typed confirmations, which take it; it still asks the session
@@ -98,10 +107,11 @@
 //!   alike, and only while the instance it was typed at reads keys.
 //! - It is also dropped outright: by a key no control reads
 //!   (`handle_key_stroke`), in every first-layer branch of
-//!   `handle_frontend_input_owned` and `handle_replayed_input` (pane
-//!   geometry, context review, macro replay, the provider surfaces and
+//!   `handle_frontend_input_owned` and `handle_replayed_input` below pane
+//!   geometry (context review, macro replay, the provider surfaces and
 //!   their stale latch, plugin input, the list-close repeat drop), on input
-//!   that is not a key (text, paste, a pointer press), when the window
+//!   that is not a key (text, paste, a pointer press, which the pane
+//!   previews otherwise ignore), when the window
 //!   loses focus or no frontend is attached (`cancel_frontend_input`, which
 //!   the frontends and the host call then), and when a frontend attaches.
 //! - The message line shows the prefix through `live_pending_display`. The
@@ -185,12 +195,18 @@ control_setters! {
     set_buffer_action_menu => buffer_action_menu: super::BufferActionMenu,
     set_terminal_action_menu => terminal_action_menu: super::TerminalActionMenu,
     set_session_action_menu => session_action_menu: super::SessionActionMenu,
+    set_pane_resize => pane_resize: super::pane_resize::ResizePreview,
+    set_placement_preview => placement_preview: super::pane_move::PlacementPreview,
 }
 
-/// The controls of the second layer of the owner stack, in the order they
-/// are asked.
+/// The controls the router resolves keys for: pane geometry, at the top of
+/// the first layer of the owner stack, and the controls of the second layer
+/// in the order they are asked.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Surface {
+    /// `pane_resize` or `placement_preview`. It reads keys ahead of every
+    /// other control and is not in `ALL`, which lists the second layer.
+    PaneGeometry,
     Provider,
     SessionInventory,
     SessionDirectory,
@@ -217,7 +233,8 @@ pub(super) enum Surface {
 }
 
 impl Surface {
-    /// Every surface, in the order the router asks them.
+    /// Every surface of the second layer, in the order the router asks
+    /// them.
     pub(super) const ALL: [Self; 23] = [
         Self::Provider,
         Self::SessionInventory,
@@ -292,6 +309,18 @@ enum Step {
 }
 
 impl App {
+    /// The control that reads the next key, if the router resolves keys
+    /// for it: pane geometry, or the control of the second layer. The
+    /// first-layer controls between them drop any prefix before reading a
+    /// key.
+    fn reading_surface(&self) -> Option<Surface> {
+        if self.surface_open(Surface::PaneGeometry) {
+            Some(Surface::PaneGeometry)
+        } else {
+            self.key_surface()
+        }
+    }
+
     /// The control of the second layer that reads the next key, if any.
     pub(super) fn key_surface(&self) -> Option<Surface> {
         Surface::ALL
@@ -303,6 +332,7 @@ impl App {
     pub(super) fn surface_open(&self, surface: Surface) -> bool {
         use Surface::*;
         match surface {
+            PaneGeometry => self.pane_resize.is_some() || self.placement_preview.is_some(),
             Provider => {
                 self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some()
             }
@@ -355,6 +385,7 @@ impl App {
     pub(super) fn surface_owner(&self, surface: Surface) -> Option<Owner> {
         use Surface::*;
         Some(match surface {
+            PaneGeometry => return self.pane_geometry_owner(),
             Provider | MergeReview => return None,
             SessionInventory => Owner::SessionInventory,
             SessionDirectory => Owner::SessionDirectory,
@@ -380,6 +411,10 @@ impl App {
     pub(super) fn dispatch_surface_key(&mut self, surface: Surface, key: KeyStroke) -> Result<()> {
         use Surface::*;
         match surface {
+            PaneGeometry => {
+                self.pane_geometry_key(key);
+                Ok(())
+            }
             Provider => Ok(()),
             SessionInventory => self.handle_session_inventory_key(key),
             SessionDirectory => self.handle_session_directory_key(key),
@@ -488,6 +523,15 @@ impl App {
             .as_ref()
             .map(|list| (list.id(), list.items.len()))
             .hash(&mut hasher);
+        // The pane or tree a preview resizes, moves or merges, and the
+        // layout it was opened over; not its draft, which every step changes.
+        [
+            self.pane_resize.as_ref().map(|preview| preview.identity()),
+            self.placement_preview
+                .as_ref()
+                .map(|preview| preview.identity()),
+        ]
+        .hash(&mut hasher);
         // What the controls that run compound bindings act on, so that a
         // control retargeted in place is another instance: the buffer, path,
         // repository and mutation, or program choice. Their `Debug` form
@@ -531,7 +575,7 @@ impl App {
     /// router, the approval gates and the message line.
     fn live_pending(&self) -> Option<&PendingControl> {
         let pending = self.pending_control.as_ref()?;
-        let surface = self.key_surface()?;
+        let surface = self.reading_surface()?;
         let owner = self.surface_owner(surface)?;
         (pending.instance == self.control_instance(surface, owner)).then_some(pending)
     }
@@ -661,7 +705,7 @@ impl App {
                     break;
                 }
                 // The step before may have closed, covered or replaced it.
-                if self.key_surface() != Some(surface)
+                if self.reading_surface() != Some(surface)
                     || self.surface_owner(surface) != Some(owner)
                     || self.control_instance(surface, owner) != instance
                 {
@@ -697,6 +741,7 @@ impl App {
     fn run_control_step(&mut self, surface: Surface, action: Action) -> Result<Step> {
         let action = Some(action);
         match surface {
+            Surface::PaneGeometry => self.pane_geometry_step(action),
             Surface::ProgramActions => self.program_action_step(action),
             Surface::DirectoryReload => self.directory_reload_step(action)?,
             Surface::FileReload => self.file_reload_step(action)?,
@@ -715,7 +760,8 @@ impl App {
 fn runs_steps(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::ProgramActions
+        Surface::PaneGeometry
+            | Surface::ProgramActions
             | Surface::DirectoryReload
             | Surface::FileReload
             | Surface::GitDiscard

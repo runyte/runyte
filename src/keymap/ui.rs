@@ -384,9 +384,10 @@ impl Owner {
     /// every surface it reads keys at (`src/app/control_input.rs`,
     /// `run_control_step`). The one list of where compound bindings are
     /// allowed; each later sub-step adds its owners as it splits their
-    /// executors:
+    /// executors. Joined: `program-actions`, `confirmation` and
+    /// `stash-confirmation` (5a); `pane-resize`, `pane-move` and
+    /// `pane-merge` (5b). To come:
     ///
-    /// - 5b: `pane-resize`, `pane-move`, `pane-merge`;
     /// - 5c: the other action menus and `plugin-manager-actions`;
     /// - 5d: `text-confirmation`,
     ///   `filesystem-confirmation`, `tree-destination`, `tree-delete`,
@@ -407,7 +408,12 @@ impl Owner {
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
-            Self::ProgramActions | Self::Confirmation | Self::StashConfirmation
+            Self::ProgramActions
+                | Self::Confirmation
+                | Self::StashConfirmation
+                | Self::PaneResize
+                | Self::PaneMove
+                | Self::PaneMerge
         )
     }
     /// Whether keys typed into this control can be text: a key that types a
