@@ -453,6 +453,57 @@ Follows stage 2 and the 0e inventory. Owns the plugin binding code under
   startup and gain a variable pass.
 - A final review of the whole change against this plan.
 
+## Stage 0 results
+
+The inventories were made at `dev` 03464cc3 and are kept beside this plan:
+
+- [Control defaults](key-tables/inventory-0a1-control-defaults.md)
+- [Control executors and approval gates](key-tables/inventory-0a2-control-executors.md)
+- [Pointer](key-tables/inventory-0b-pointer.md)
+- [Variables, menus and aliases](key-tables/inventory-0c-variables-menus.md)
+- [Fixtures and the converter](key-tables/inventory-0d-fixtures-converter.md)
+- [Plugin bindings](key-tables/inventory-0e-plugin-bindings.md)
+
+They correct this plan in the following places. The sections above are
+revised once the decisions they raise are made.
+
+- **Fall-through.** "No fall-through into editing" holds for overlays only.
+  Completion, hover, the context review, the native preview, the merge prefix,
+  the context launcher and the plugin manager menu pass keys on or read
+  editing tables by design, and six owners intercept editing dispatch.
+- **Controls are far larger than a parser.** Sequences and several actions
+  need one input router in place of surface order written out in 13 functions,
+  about 30 executors split in two, and every approval gate taught about
+  prefixes and first steps. Eleven owners cannot take them without a change to
+  the private protocol. The inventory splits stage 5 into eight parts.
+- **Provenance.** Nine places behave differently when an action was
+  explicitly configured. Additive entries and exported defaults need
+  provenance per entry, and an exported default read back must count as
+  built in.
+- **The leader.** Nineteen owners take it, not seventeen, under three
+  different conditions, and lists and merge reviews read it as `Esc`.
+- **Control defaults.** 455 default rows in 45 owners; 63 are irregular, under
+  four rules. A set of 38 tables with shared parents is proposed.
+- **Pointer.** Eight regions reproduce the defaults. Table order cannot be a
+  tie-break; a tie between two actions should be an error. One default,
+  `media-toggle-zoom` without `Alt` or `Shift`, needs a value that blocks a
+  gesture. Pointer defaults survive `keys.preset: null` today and must not
+  move into a preset. Only `open-link` and `copy` lose the ability to share a
+  gesture.
+- **Variables.** Twenty-five are proposed. `Leader` and `Window` are already
+  accepted at any position. `Z` is tied to its literal key and should get no
+  variable. Specialised tables must be written with variables too, since
+  `rebind` moved keys by prefix in every table. A menu title needs owned text
+  and a place for `capability`.
+- **Stage 2 is the largest stage:** about 1000 fixture literals in 114 files,
+  1500 to 2500 lines of production code, and the guide's YAML, which tests
+  run and which therefore converts in stage 2, not stage 7. Nine sub-steps are
+  proposed.
+- **Plugin commands** can be bound from tables without touching the wire
+  contract. Stage 6b follows stage 4, not stage 2.
+- **`rebind` admits a sixth short key,** `Shift-Backspace`, which the guide
+  does not list.
+
 ## Tests
 
 - Converter: every 0.5 construct, including `rebind` rules of each kind, with
