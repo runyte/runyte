@@ -465,6 +465,7 @@ mod document_preview;
 mod list_close;
 mod ui_list_menus;
 
+mod confirmation_options;
 mod confirmation_repeat;
 #[cfg(target_os = "linux")]
 mod control_decisions;

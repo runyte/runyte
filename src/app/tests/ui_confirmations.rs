@@ -643,10 +643,13 @@ fn filesystem_permanent_choice_preserves_raw_modifiers_and_leader_precedence() {
         selected: 0,
     });
     for bits in 1..64 {
-        let input = InputEvent::Key(KeyStroke::new(
-            KeyCode::Char('P'),
-            Modifiers::from_bits(bits).unwrap(),
-        ));
+        let modifiers = Modifiers::from_bits(bits).unwrap();
+        // `P` arrives with Shift from terminals and the desktop window, and
+        // is the permanent choice (`confirmation_options`).
+        if modifiers == Modifiers::SHIFT {
+            continue;
+        }
+        let input = InputEvent::Key(KeyStroke::new(KeyCode::Char('P'), modifiers));
         assert!(!app.input_requires_presented_approval(&input));
         app.handle_input(input).unwrap();
         assert!(path.exists() && app.fs_confirmation.is_some());

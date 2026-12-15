@@ -3483,10 +3483,12 @@ impl App {
     }
 
     pub(super) fn filesystem_permanent_choice(&self, key: KeyStroke) -> bool {
+        // `P` arrives with Shift from a terminal and the desktop window.
+        let pressed = key.canonical_for_binding();
         self.confirmation_ui_owner() == Some(crate::keymap::ui::Owner::FilesystemConfirmation)
             && self.confirmation_action(key).is_none()
-            && key.code == KeyCode::Char('P')
-            && key.modifiers.is_empty()
+            && pressed.code == KeyCode::Char('P')
+            && pressed.modifiers.is_empty()
     }
 
     pub(super) fn apply_fs_confirmation(&mut self, deletion: DeletionMode) {
