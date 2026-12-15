@@ -174,25 +174,67 @@ builds on.
   `git-browser-visual` to `git-lists-visual`. `common` stays.
 - Table names put the specific part first, with a hyphen, and never encode
   the inheritance chain: the same table has different parents in different
-  presets. The text modes lose their bare names: `normal`, `select`, `insert`
-  and `replace` become `text-normal`, `text-select`, `text-insert` and
-  `text-replace`. Under `buffer-types`, `normal`, `select`, `insert` and
-  `replace` remain the keywords for the four roles.
-- The typing tables form two symmetrical families:
+  presets. Every mode is named buffer type plus role. The text modes lose
+  their bare names (`normal`, `select`, `insert`, `replace` become
+  `text-normal`, `text-select`, `text-insert`, `text-replace`), and the 26
+  Normal modes named after their buffer type gain `-normal` (`directory`
+  becomes `directory-normal`, `git-log` becomes `git-log-normal`). A buffer
+  type and a table no longer share a name. Under `buffer-types`, `normal`,
+  `select`, `insert` and `replace` remain the keywords for the four roles.
+- The approved tree of the Runyte preset. `X-normal ── X-select` is two
+  tables; the Select table inherits the Normal one.
 
   ```text
   common
-  ├── modal
-  │   └── text-normal
-  │       └── text-select
-  └── typing                  everywhere you type, terminals included
-      ├── text-typing         typing text into a buffer
-      │   ├── text-insert
-      │   └── text-replace
-      └── terminal-typing     typing into a program
-          ├── terminal-insert
-          └── terminal-replace
+  ├── modal                                     when you are not typing
+  │   ├── text-normal ── text-select
+  │   │   └── markdown-normal ── markdown-select
+  │   │       └── git-conflict-markdown-normal ── git-conflict-markdown-select
+  │   ├── commit-message-normal ── commit-message-select
+  │   ├── diff-normal ── diff-select
+  │   ├── directory-normal ── directory-select
+  │   ├── directory-tree-normal ── directory-tree-select
+  │   ├── media-normal ── media-select
+  │   ├── pdf-pages-normal ── pdf-pages-select
+  │   ├── settings-normal ── settings-select
+  │   ├── help-normal ── help-select
+  │   ├── workspace-search-normal ── workspace-search-select
+  │   ├── terminal-normal ── terminal-select
+  │   ├── git-conflict-file-normal ── git-conflict-file-select
+  │   ├── git-revision-diff-normal ── git-revision-diff-select
+  │   └── git-lists                             shared by the nine Git lists
+  │       ├── git-status-normal ── git-status-select
+  │       ├── git-branches-normal ── git-branches-select
+  │       ├── git-worktrees-normal ── git-worktrees-select
+  │       ├── git-log-normal ── git-log-select
+  │       ├── git-network-normal ── git-network-select
+  │       ├── git-blame-normal ── git-blame-select
+  │       ├── git-stash-normal ── git-stash-select
+  │       ├── git-comparison-normal ── git-comparison-select
+  │       └── git-conflicts-normal ── git-conflicts-select
+  ├── typing                                    everywhere you type
+  │   ├── text-typing                           typing text into a buffer
+  │   │   ├── text-insert
+  │   │   └── text-replace
+  │   └── terminal-typing                       typing into a program
+  │       ├── terminal-insert
+  │       └── terminal-replace
+  ├── git-merge-review-normal ── git-merge-review-select
+  ├── git-merge-detail-normal ── git-merge-detail-select
+  └── git-merge-input-normal ── git-merge-input-select
+
+  list                                          the overlay lists
+  └── session-manager
   ```
+
+- The Vim preset keeps its own names (`vim-nav`, `vim-normal`, `visual`,
+  `visual-line`, `visual-block`, the `-pending` tables) between `modal` and
+  the leaves, and gains `text-normal` and `text-select` as tables that inherit
+  `vim-normal` and `visual`, so a key bound in `tables.text-normal` works for
+  text in either preset.
+- A key that types a character cannot start a binding in a typing table.
+  Today such a binding loads and loses the typed text. Support with a timeout
+  and replay is a possible follow-up, and the limit is documented.
 
 ### Key variables
 
@@ -618,10 +660,12 @@ Made on 2026-12-15.
 - **D22.** The window key's reach is a rule, not an action: bound in the
   current typing table means the editor takes the key. `terminal-send-key` is
   added.
-- **D23.** Names: `text-typing` and `terminal-typing` under `typing`; the text
-  modes become `text-normal`, `text-select`, `text-insert` and `text-replace`.
-  The renames of the four text modes happen while stage 2 converts the
-  fixtures, so each literal is rewritten once.
+- **D23.** Names: `text-typing` and `terminal-typing` under `typing`; every
+  mode is buffer type plus role, so the four text modes gain `text-` and 26
+  Normal modes gain `-normal`. The tree in "Tables" is approved. The Vim
+  preset gets `text-normal` and `text-select` too. The mode renames happen
+  while stage 2 converts the fixtures, so each literal is rewritten once.
+- **D24.** A character key cannot start a binding in a typing table.
 
 Chosen by the orchestrator from the inventories' recommendations, open to
 correction:
