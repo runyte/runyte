@@ -16,18 +16,17 @@ use super::{
     HelpInvocation, InputEvent, InputGrammar, Instant, InvocationParameters, KeyCode, KeySequence,
     KeyStroke, Keymap, LineDirection, ListPicker, LspCommand, MaximizedView, Mode, Modifiers,
     Motion, Offset, Path, PathBuf, PathHint, PickerTarget, PointerDrag, PointerEvent,
-    PointerEventKind, PointerOutcome, PreparedView, ProgramAction, ProgramActionMenu,
-    ProgramChoice, ProgramOwner, PromptKind, Range, RangeIntent, RequestKind, Result, SearchMode,
-    SearchQuery, Selection, SelectionSemantics, SettingId, SettingType, SettingValue,
-    SignatureContext, StashScope, SyntaxObject, SyntaxObjectPart, SyntaxSelectionTransform,
-    SystemClipboard, TextObjectPart, ViewAlignment, buffer_language, char_to_byte, display_path,
-    enclosing_area, expand_home_path, external_open, hint_is_not_before, hover_content_rows,
-    is_identifier, is_path_separator, is_path_token_boundary, is_word_completion_character,
-    keymap_for, mapped_applied_path, persistent_session_availability, pointer_pane,
-    pointer_resize_pair, prompt_backspace, prompt_delete, prompt_delete_range, prompt_insert,
-    prompt_left, prompt_right, prompt_word_backward, prompt_word_forward, quote_path_hint,
-    rect_contains, resolve_command, resolved_operation_path, row_characters,
-    unclosed_or_complete_quoted_path,
+    PointerEventKind, PointerOutcome, PreparedView, ProgramChoice, ProgramOwner, PromptKind, Range,
+    RangeIntent, RequestKind, Result, SearchMode, SearchQuery, Selection, SelectionSemantics,
+    SettingId, SettingType, SettingValue, SignatureContext, StashScope, SyntaxObject,
+    SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
+    buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
+    hint_is_not_before, hover_content_rows, is_identifier, is_path_separator,
+    is_path_token_boundary, is_word_completion_character, keymap_for, mapped_applied_path,
+    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
+    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
+    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
+    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
 };
 
 /// Why Git commands are refused in a project found outside Git. It names the
@@ -5799,89 +5798,10 @@ impl App {
         choices
     }
 
-    fn selected_program_choice(&self) -> Option<ProgramChoice> {
+    pub(super) fn selected_program_choice(&self) -> Option<ProgramChoice> {
         self.matching_program_choices()
             .get(self.command_selection)
             .cloned()
-    }
-
-    fn open_program_actions(&mut self) {
-        let Some(choice) = self.selected_program_choice() else {
-            return;
-        };
-        let mut actions = Vec::new();
-        if choice.remembered {
-            actions.push(ProgramAction::Delete);
-        }
-        if !choice.is_default {
-            actions.push(ProgramAction::SetDefault);
-        }
-        if actions.is_empty() {
-            self.status("the system opener is already the default");
-            return;
-        }
-        self.program_action_menu = Some(ProgramActionMenu {
-            choice,
-            actions,
-            selected: 0,
-        });
-    }
-
-    fn handle_program_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::ProgramActions, key) {
-            Some(Action::Cancel) => {
-                self.program_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.program_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Previous) => {
-                let menu = self.program_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Accept) => {
-                let chosen = self.program_action_menu.as_ref().and_then(|menu| {
-                    menu.selected_action()
-                        .map(|action| (menu.choice.clone(), action))
-                });
-                if let Some((choice, action)) = chosen {
-                    self.run_program_action(&choice, action);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn run_program_action(&mut self, choice: &ProgramChoice, action: ProgramAction) {
-        let result = match action {
-            ProgramAction::Delete => self
-                .programs
-                .forget(&choice.program)
-                .map(|_| format!("forgot {}", choice.program)),
-            ProgramAction::SetDefault => {
-                let default = (!choice.system).then_some(choice.program.as_str());
-                self.programs
-                    .set_default(default)
-                    .map(|()| format!("{} is now the default application", choice.program))
-            }
-        };
-        match result {
-            Ok(status) => {
-                self.program_action_menu = None;
-                self.command.clear();
-                self.command_cursor = 0;
-                self.command_selection = 0;
-                self.status(status);
-            }
-            Err(error) => self.error_from("Runyte", "Program choice failed", error.to_string()),
-        }
     }
 
     /// Execute editing actions without synthesizing their old key spellings.
