@@ -110,15 +110,15 @@
 //!   unless the entry holds only under `input-empty`; and an approving action
 //!   (`Owner::approves`) may only be a first step.
 //! - **Labels.** Hints list, per action, the spellings of the single-key,
-//!   single-step entries in search order (the owner's table, then its
-//!   parents), each table's entries in declaration order, without `Any-`. An
-//!   entry is listed when it is advertised and the key it is written for
-//!   resolves to an advertised entry with the same action. A variable entry
-//!   adds the variable's key to its action's list and removes the spellings
-//!   it hides; labels are computed with variables applying and with them
-//!   switched off. Hint order is coupled to declaration order: some tables
-//!   restate a parent's entry only to place it, and `quiet` entries hide a
-//!   spelling. `defaults.rs` lists every such entry in one comment.
+//!   single-step entries without `Any-`, in the order of the first table in
+//!   the owner's chain that declares a hint order for that action, and
+//!   otherwise in search order (the owner's table, then its parents, each
+//!   table's entries in declaration order). A spelling is listed when the key
+//!   it names resolves to that action. So hint order no longer depends on
+//!   which table an entry is declared in, and no entry exists only to place
+//!   or hide a hint. A variable entry adds the variable's key to its action's
+//!   list and removes the spellings it hides; labels are computed with
+//!   variables applying and with them switched off.
 //!
 //! # Cost
 //!
@@ -1098,23 +1098,39 @@ fn built_in_labels(tables: &Tables, owner: Owner) -> HashMap<Action, Vec<String>
         .iter()
         .map(|&action| (action, Vec::new()))
         .collect();
+    let resolves = |key: KeyStroke, action| {
+        resolver
+            .resolve(control_key(key))
+            .is_some_and(|decides| decides.action == Some(action))
+    };
     for entry in resolver.entries_in_label_order() {
         let Some(action) = entry
             .action
-            .filter(|_| entry.advertised && entry.rest.is_empty() && entry.then.is_empty())
+            .filter(|_| entry.rest.is_empty() && entry.then.is_empty())
         else {
             continue;
         };
-        // An entry is shown when it decides the key it is written for, or
-        // shares that key's action with an advertised entry that does.
-        let shown = resolver
-            .resolve(entry.key)
-            .is_some_and(|decides| decides.action == Some(action) && decides.advertised);
+        // An entry is shown when the key it is written for does what it
+        // says.
         let label = entry.label();
-        if let Some(labels) = labels.get_mut(&action).filter(|_| shown)
+        if let Some(labels) = labels
+            .get_mut(&action)
+            .filter(|_| resolves(entry.key, action))
             && !labels.contains(&label)
         {
             labels.push(label);
+        }
+    }
+    // A declared hint order replaces the search order, with the same test.
+    for (&action, labels) in labels.iter_mut() {
+        if let Some(spellings) = tables.hints(owner, action) {
+            *labels = spellings
+                .iter()
+                .filter(|spelling| {
+                    KeyStroke::parse(spelling).is_ok_and(|key| resolves(key, action))
+                })
+                .map(|spelling| (*spelling).to_owned())
+                .collect();
         }
     }
     labels

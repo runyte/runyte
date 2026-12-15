@@ -1638,3 +1638,24 @@ fn the_leader_is_an_entry_with_its_condition() {
         Some(Cancel)
     );
 }
+
+#[test]
+fn every_declared_hint_names_a_key_that_does_what_it_says() {
+    let tables = Tables::built_in().unwrap();
+    let map = Bindings::built_in();
+    for &id in TableId::ALL {
+        for (action, spellings) in tables.table(id).hints {
+            for spelling in *spellings {
+                assert!(
+                    Owner::ALL
+                        .into_iter()
+                        .filter(|owner| tables.chain(*owner).contains(&id))
+                        .any(|owner| map.lookup(owner, key(spelling)) == Some(*action)),
+                    "{}: {spelling} for {}",
+                    id.name(),
+                    action.name()
+                );
+            }
+        }
+    }
+}

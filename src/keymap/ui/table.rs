@@ -195,8 +195,6 @@ pub(crate) struct Entry {
     /// The steps after the first.
     pub(crate) then: &'static [Action],
     pub(crate) condition: Option<Condition>,
-    /// Whether key hints show this entry.
-    pub(crate) advertised: bool,
 }
 
 /// An entry spelled with a variable. `action` `None` drops the variable's
@@ -266,7 +264,6 @@ fn parse(decl: &Decl) -> Result<Parsed, String> {
         action: decl.action,
         then: decl.then,
         condition: decl.when,
-        advertised: decl.advertised,
     }))
 }
 
@@ -310,6 +307,8 @@ pub(crate) struct Table {
     pub(crate) parents: &'static [TableId],
     pub(crate) entries: Vec<Entry>,
     pub(crate) variables: Vec<VariableEntry>,
+    /// Per action, the spellings hints list, in order.
+    pub(crate) hints: &'static [(Action, &'static [&'static str])],
 }
 
 /// `Shift-Tab` and `BackTab` are one key in control tables. Frontends report
@@ -346,7 +345,19 @@ impl Tables {
         }
         let tables = defaults::TABLES
             .iter()
-            .map(|declared| Table::declared(declared.id.name(), declared.parents, declared.entries))
+            .map(|declared| {
+                let mut table =
+                    Table::declared(declared.id.name(), declared.parents, declared.entries)?;
+                for (_, spellings) in declared.hints {
+                    for spelling in *spellings {
+                        KeyStroke::parse(spelling).map_err(|error| {
+                            format!("{}: hint {spelling:?}: {error}", declared.id.name())
+                        })?;
+                    }
+                }
+                table.hints = declared.hints;
+                Ok(table)
+            })
             .collect::<Result<Vec<_>, String>>()?;
         let tables = Self { tables };
         tables.check()?;
@@ -415,7 +426,9 @@ impl Tables {
         id: TableId,
         entries: &'static [Decl],
     ) -> Result<Self, String> {
+        let hints = self.table(id).hints;
         self.tables[id as usize] = Table::declared(id.name(), self.table(id).parents, entries)?;
+        self.tables[id as usize].hints = hints;
         self.check()?;
         Ok(self)
     }
@@ -476,6 +489,18 @@ impl Tables {
             })
     }
 
+    /// The spellings hints list for an owner's action, from the first table
+    /// in its chain that declares an order for it.
+    pub(crate) fn hints(&self, owner: Owner, action: Action) -> Option<&'static [&'static str]> {
+        self.chain(owner).into_iter().find_map(|id| {
+            self.table(id)
+                .hints
+                .iter()
+                .find(|(found, _)| *found == action)
+                .map(|(_, spellings)| *spellings)
+        })
+    }
+
     /// The owner's built-in literal entries, for label derivation.
     pub(crate) fn resolver(&self, owner: Owner) -> Resolver<'_> {
         Resolver::over(
@@ -500,6 +525,7 @@ impl Table {
             parents,
             entries: Vec::new(),
             variables: Vec::new(),
+            hints: &[],
         };
         for decl in entries {
             match parse(decl).map_err(|error| format!("{name}: {:?}: {error}", decl.spelling))? {

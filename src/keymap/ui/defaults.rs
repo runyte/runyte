@@ -19,25 +19,13 @@
 //! exception to D25: `Leader: null` keeps it from cancelling the session
 //! pickers, the plugin picker and the plugin confirmation, as in 0.5.
 //!
-//! Within an action, entries are declared in the order hints list them (see
-//! "Labels" in `keymap::ui`). That couples hint order to declaration order,
-//! and these entries exist only because of it; none changes what a key does:
-//!
-//! - Restated from a parent with the same action, to place them in hints:
-//!   - `menu`: `Any-Down`, `Any-Ctrl-n`, `Any-Up`, `Any-Ctrl-p`, `Any-BackTab`
-//!     (from `navigation`, so that `j` and `k` sit between them);
-//!   - `question`: `Any-Down` (from `menu`, so that `Down` comes before
-//!     `Tab`);
-//!   - `picker`: `Any-Down`, `Any-Up`, `Any-BackTab` (from `navigation`);
-//!   - `session-picker`: `Any-Up`, `Any-Ctrl-p`, `Any-BackTab` (from
-//!     `picker` and `navigation`);
-//!   - `pane-merge`: `u` (from `pane-preview`).
-//! - `quiet`, to keep a spelling out of hints:
-//!   - `pane-merge`: `H`, `Shift-Left`, `L`, `Shift-Right`, `K`, `Shift-Up`,
-//!     `J`, `Shift-Down` (restated from `pane-preview` to hide them);
-//!   - `native-preview`: `Any-Ctrl-C`, `Any-Super-C`.
-//! - `context-review` writes `Shift-Tab` beside `Any-BackTab`, the same key,
-//!   so that its hint keeps both spellings.
+//! Hints list an action's keys in the order of the first table in the
+//! search that declares a hint order for that action (`hints`), and
+//! otherwise in the order its entries are searched. A table declares one
+//! where its own entries and its parents' would come out in another order,
+//! or where an inherited spelling should not be shown (`pane-merge` hides
+//! the shifted directions it inherits, `native-preview` the upper-case
+//! `Ctrl-C`). No entry exists only to place or hide a hint.
 
 use super::Action::{self, *};
 use super::Owner;
@@ -55,7 +43,6 @@ pub(crate) struct Decl {
     /// For an entry spelled with a variable: it applies only where no entry
     /// is written for its key.
     pub(crate) yields: bool,
-    pub(crate) advertised: bool,
 }
 
 impl Decl {
@@ -67,7 +54,6 @@ impl Decl {
             then: &[],
             when: None,
             yields: false,
-            advertised: true,
         }
     }
 
@@ -87,13 +73,6 @@ impl Decl {
 
 const fn bind(spelling: &'static str, action: Action) -> Decl {
     Decl::new(spelling, Some(action))
-}
-
-/// An entry hints do not show.
-const fn quiet(spelling: &'static str, action: Action) -> Decl {
-    let mut decl = bind(spelling, action);
-    decl.advertised = false;
-    decl
 }
 
 /// `Leader: cancel`.
@@ -118,6 +97,9 @@ pub(crate) struct TableDecl {
     pub(crate) id: TableId,
     pub(crate) parents: &'static [TableId],
     pub(crate) entries: &'static [Decl],
+    /// Per action, the spellings hints list, in order; see the module
+    /// documentation.
+    pub(crate) hints: &'static [(Action, &'static [&'static str])],
 }
 
 macro_rules! tables {
@@ -243,58 +225,64 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Home", First),
             bind("Any-End", Last),
         ],
+        hints: &[],
     },
-    // The parent of the action menus. The navigation keys are repeated here
-    // so that `j` and `k` sit between them in hints.
+    // The parent of the action menus. Hints put `j` and `k` among the
+    // navigation keys.
     TableDecl {
         id: TableId::Menu,
         parents: &[TableId::Navigation],
         entries: &[
-            bind("Any-Down", Next),
-            bind("Any-Ctrl-n", Next),
             bind("j", Next),
-            bind("Any-Up", Previous),
-            bind("Any-Ctrl-p", Previous),
             bind("k", Previous),
-            bind("Any-BackTab", Previous),
             bind("Any-Enter", Accept),
             bind("Any-Tab", Cancel),
             bind("Any-Esc", Cancel),
             bind("Any-Ctrl-c", Cancel),
             LEADER,
         ],
+        hints: &[
+            (Next, &["Down", "Ctrl-n", "j"]),
+            (Previous, &["Up", "Ctrl-p", "k", "BackTab"]),
+        ],
     },
     TableDecl {
         id: TableId::ContextActions,
         parents: &[TableId::Menu],
         entries: &[],
+        hints: &[],
     },
     TableDecl {
         id: TableId::PathActions,
         parents: &[TableId::Menu],
         entries: &[],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ProgramActions,
         parents: &[TableId::Menu],
         entries: &[],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ListActions,
         parents: &[TableId::Menu],
         entries: &[bind("Any-Tab", Back)],
+        hints: &[],
     },
     // `list-close` and `provider-reload`. Tab moves to the next answer here
     // rather than cancelling.
     TableDecl {
         id: TableId::Question,
         parents: &[TableId::Menu],
-        entries: &[bind("Any-Down", Next), bind("Any-Tab", Next)],
+        entries: &[bind("Any-Tab", Next)],
+        hints: &[(Next, &["Down", "Tab", "Ctrl-n", "j"])],
     },
     TableDecl {
         id: TableId::Path,
         parents: &[TableId::Menu],
         entries: &[bind("Any-Tab", OpenActions)],
+        hints: &[],
     },
     // Only `cancel` is read; every other key belongs to the list, so this
     // table has no parent.
@@ -306,6 +294,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Ctrl-c", Cancel),
             LEADER_WHEN_INPUT_EMPTY,
         ],
+        hints: &[],
     },
     // `text-prompt` and `path-prompt`, and the parent of the other prompts.
     TableDecl {
@@ -338,31 +327,37 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-BackTab", Previous),
             bind("Any-Tab", Complete),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::CommandPrompt,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Home", First), bind("Any-End", Last)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ProgramPrompt,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Tab", OpenActions)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::TextConfirmation,
         parents: &[TableId::Prompt],
         entries: &[LEADER_WHEN_INPUT_EMPTY],
+        hints: &[],
     },
     TableDecl {
         id: TableId::PluginForm,
         parents: &[TableId::Prompt],
         entries: &[bind("Any-Tab", Next)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::PluginChoice,
         parents: &[TableId::PluginForm],
         entries: &[bind("Space", ToggleSelection)],
+        hints: &[],
     },
     // `file-picker` and `finder`, and the parent of the other pickers.
     // Navigation is searched before the prompt, so `Ctrl-u`, `Ctrl-d`, `Home`
@@ -376,12 +371,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Ctrl-s", SplitHorizontal),
             bind("Any-Ctrl-v", SplitVertical),
             bind("Any-Ctrl-t", TogglePreview),
-            bind("Any-Down", Next),
             bind("Tab", ToggleMode),
             bind("Any-Tab", Next),
-            bind("Any-Up", Previous),
-            bind("Any-BackTab", Previous),
             LEADER_WHEN_INPUT_EMPTY,
+        ],
+        hints: &[
+            (Next, &["Down", "Tab", "Ctrl-n"]),
+            (Previous, &["Up", "BackTab", "Ctrl-p"]),
         ],
     },
     // `session-directory` and `session-inventory`. Only the directory
@@ -390,18 +386,14 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::SessionPicker,
         parents: &[TableId::Picker],
-        entries: &[
-            bind("Any-Up", Previous),
-            bind("Any-Ctrl-p", Previous),
-            bind("Any-BackTab", Previous),
-            bind("Any-Tab", EnterDirectory),
-            NO_LEADER,
-        ],
+        entries: &[bind("Any-Tab", EnterDirectory), NO_LEADER],
+        hints: &[(Previous, &["Up", "Ctrl-p", "BackTab"])],
     },
     TableDecl {
         id: TableId::PluginPicker,
         parents: &[TableId::Picker],
         entries: &[NO_LEADER],
+        hints: &[],
     },
     // `confirmation` and `stash-confirmation`, and the parent of the other
     // confirmations.
@@ -414,26 +406,31 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Ctrl-c", Cancel),
             LEADER_WHEN_INPUT_EMPTY,
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::FilesystemConfirmation,
         parents: &[TableId::Confirmation, TableId::Navigation],
         entries: &[],
+        hints: &[],
     },
     TableDecl {
         id: TableId::TreeDestination,
         parents: &[TableId::Confirmation],
         entries: &[bind("Any-Backspace", Backspace)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ProviderOverwrite,
         parents: &[TableId::Confirmation],
         entries: &[YIELDING_LEADER],
+        hints: &[],
     },
     TableDecl {
         id: TableId::PluginConfirmation,
         parents: &[TableId::Confirmation],
         entries: &[NO_LEADER],
+        hints: &[],
     },
     // Enter cancels here, the opposite of `confirmation`, so this table
     // inherits nothing: no removed entry can let Enter reach an `accept`.
@@ -445,6 +442,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Esc", Cancel),
             LEADER_WHEN_INPUT_EMPTY,
         ],
+        hints: &[],
     },
     // `pane-resize` and `pane-move`.
     TableDecl {
@@ -473,14 +471,14 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("J", ExtendDown),
             bind("Shift-Down", ExtendDown),
         ],
+        hints: &[],
     },
     // A plain direction absorbs the neighbour; the inherited shifted forms
-    // do the same and are not shown.
+    // do the same, and hints do not show them.
     TableDecl {
         id: TableId::PaneMerge,
         parents: &[TableId::PanePreview],
         entries: &[
-            bind("u", Back),
             bind("Backspace", Back),
             bind("h", ExtendLeft),
             bind("Left", ExtendLeft),
@@ -490,14 +488,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Up", ExtendUp),
             bind("j", ExtendDown),
             bind("Down", ExtendDown),
-            quiet("H", ExtendLeft),
-            quiet("Shift-Left", ExtendLeft),
-            quiet("L", ExtendRight),
-            quiet("Shift-Right", ExtendRight),
-            quiet("K", ExtendUp),
-            quiet("Shift-Up", ExtendUp),
-            quiet("J", ExtendDown),
-            quiet("Shift-Down", ExtendDown),
+        ],
+        hints: &[
+            (Back, &["u", "Backspace"]),
+            (ExtendLeft, &["h", "Left"]),
+            (ExtendRight, &["l", "Right"]),
+            (ExtendUp, &["k", "Up"]),
+            (ExtendDown, &["j", "Down"]),
         ],
     },
     TableDecl {
@@ -513,6 +510,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Enter", DismissAndContinue),
             bind("Any-Ctrl-c", Cancel),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::PluginPathCompletion,
@@ -523,6 +521,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Up", Previous),
             bind("Down", Next),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ContextReview,
@@ -531,13 +530,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Down", Next),
             bind("Up", Previous),
             bind("Tab", ToggleSelection),
-            bind("Shift-Tab", ToggleSelection),
             bind("Any-BackTab", ToggleSelection),
             bind("Enter", Accept),
             bind("Esc", Cancel),
             bind("Home", First),
             bind("End", Last),
         ],
+        hints: &[(ToggleSelection, &["Tab", "Shift-Tab", "BackTab"])],
     },
     // `grammar-prefix` and `key-hints`: both act on the editor's pending
     // sequence, and one table keeps them from sharing a key.
@@ -552,26 +551,31 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Ctrl-p", Previous),
             bind("Up", Previous),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::CharacterInput,
         parents: NONE,
         entries: &[bind("Any-Esc", Cancel)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::MacroRunning,
         parents: NONE,
         entries: &[bind("Any-Esc", Cancel), bind("Ctrl-c", Cancel)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::Hover,
         parents: NONE,
         entries: &[bind("Enter", Accept)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::ContextLauncher,
         parents: NONE,
         entries: &[bind("Tab", OpenActions)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::MergeAcknowledgment,
@@ -582,11 +586,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Left", MoveLeft),
             bind("Any-Right", MoveRight),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::MergePrefix,
         parents: NONE,
         entries: &[bind("Any-Esc", ResetAndContinue)],
+        hints: &[],
     },
     TableDecl {
         id: TableId::NativeWindow,
@@ -599,6 +605,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Ctrl--", FontDecrease),
             bind("Ctrl-V", PasteText),
         ],
+        hints: &[],
     },
     TableDecl {
         id: TableId::NativePreview,
@@ -615,11 +622,12 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Esc", Back),
             bind("Any-Ctrl-c", Copy),
             bind("Any-Super-c", Copy),
-            quiet("Any-Ctrl-C", Copy),
-            quiet("Any-Super-C", Copy),
+            bind("Any-Ctrl-C", Copy),
+            bind("Any-Super-C", Copy),
             bind("Any-Space", KeepOpenAndContinue),
             bind("Any-:", KeepOpenAndContinue),
             bind("Any-Ctrl-w", KeepOpenAndContinue),
         ],
+        hints: &[(Copy, &["Ctrl-c", "Super-c"])],
     },
 ];
