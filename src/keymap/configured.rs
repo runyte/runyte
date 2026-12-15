@@ -190,6 +190,7 @@ pub(crate) fn compile_configuration_checked(
         result.errors.push(message);
     }
     result.errors.extend(config.macro_errors.clone());
+    result.errors.extend(config.fragment_errors.clone());
     result
 }
 

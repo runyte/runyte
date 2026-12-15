@@ -5744,6 +5744,7 @@ struct KeymapConfiguration {
     preset_errors: Vec<String>,
     macro_errors: Vec<String>,
     macro_conflicts: BTreeMap<String, String>,
+    fragment_errors: Vec<String>,
     keys: Option<OrderedKeymapValue>,
     modes: Option<OrderedKeymapValue>,
     buffer_types: Option<OrderedKeymapValue>,
@@ -5767,6 +5768,7 @@ impl From<&Config> for KeymapConfiguration {
             preset_errors: config.preset_errors.clone(),
             macro_errors: config.macro_errors.clone(),
             macro_conflicts: config.macro_conflicts.clone(),
+            fragment_errors: config.fragment_errors.clone(),
             keys: config.keys.clone().map(OrderedKeymapValue),
             modes: config.modes.clone().map(OrderedKeymapValue),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
@@ -5859,7 +5861,8 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         || config.keys.is_some()
         || config.modes.is_some()
         || config.buffer_types.is_some()
-        || !config.macro_errors.is_empty())
+        || !config.macro_errors.is_empty()
+        || !config.fragment_errors.is_empty())
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);

@@ -665,14 +665,14 @@ page offers.
 command-only identities in the Configuration category with no default binding.
 Helix has no counterpart, so both are deliberate Runyte additions. They write
 the saved configuration and language servers to the per-user configuration file
-when no path is given, even when `--config` loaded another file. Custom themes
-and key bindings go into `themes.d` and `keybinds.d` beside it, and a preset
-of the person's own is copied into `presets.d`. Unchanged built-in
-bindings are commented examples, and there are none under `keys.preset:
-null`; explicit assignments remain active. The
-65,536-assignment bound counts active `bind` entries across all files. Export
-validates the prospective files, including retained fragments, both keymap
-variants and directory counts before writing. The plain form refuses to replace an
+when no path is given, even when `--config` loaded another file. The `keys`
+section is written inline with the explicit assignments only; built-in
+bindings are not written. Custom themes go into `themes.d` beside it, and a
+preset of the person's own is copied into `presets.d`. `keybinds.d` is no
+longer written or read. The 65,536-assignment bound counts active `bind`
+entries. Export validates the prospective files, including retained theme,
+macro and preset files, both keymap variants and directory counts before
+writing. The plain form refuses to replace an
 existing file or link; the `!` form replaces it, following a symlink to its
 target, the same pairing as `:write` and `:write!`.
 

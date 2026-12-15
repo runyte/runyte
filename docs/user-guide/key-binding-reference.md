@@ -528,7 +528,7 @@ keys:
 
 A list replaces all the default keys for that action, and `[]` removes them.
 Actions you don't mention keep their defaults, even with
-`keys.preset: null`. Files in `keybinds.d` merge by owner and action. If an
+`keys.preset: null`. If an
 action's keys clash with another action, that owner goes back to its defaults
 and Runyte tells you. Each key is a single keystroke, up to 32 per action.
 Modifiers you write must match exactly. Default keys keep their usual handling

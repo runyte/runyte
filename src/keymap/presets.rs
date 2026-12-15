@@ -109,11 +109,6 @@ pub(crate) fn base(config: &crate::config::Config) -> Base {
     Base::named(preset).unwrap_or_default()
 }
 
-/// Whether the configuration starts without any of the built-in keys.
-pub(crate) fn starts_empty(config: &crate::config::Config) -> bool {
-    base(config) == Base::Empty
-}
-
 /// Whether the configuration names a preset that is neither built in nor a
 /// file that could be read.
 pub(super) fn is_unknown(config: &crate::config::Config) -> bool {

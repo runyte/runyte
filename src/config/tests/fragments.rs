@@ -8,68 +8,37 @@ use crate::config::DEFAULT_THEME;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[test]
-fn pointer_action_fragments_merge_and_export_without_losing_removal() {
+fn pointer_and_ui_actions_are_written_inline_and_load_back() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "keys: {pointer: {pane-move: [Alt-LeftDrag], pane-extend: [Shift-Alt-LeftDrag]}}\n",
+        "keys:\n  pointer: {pane-move: [], pane-extend: [Ctrl-Alt-LeftDrag]}\n  ui: {completion: {accept: [F8], next: [], previous: [F7]}}\n",
     );
-    root.write(
-        "keybinds.d/pointer.yaml",
-        "pointer: {pane-extend: [Ctrl-Alt-LeftDrag]}\n",
-    );
-    root.write("keybinds.d/z.yaml", "pointer: {pane-move: []}\n");
     let config = root.load().unwrap();
     let expected = config.keys.clone().unwrap();
-    assert_eq!(
-        expected["pointer"]["pane-move"]
-            .as_sequence()
-            .unwrap()
-            .len(),
-        0
-    );
-    assert_eq!(
-        expected["pointer"]["pane-extend"][0].as_str(),
-        Some("Ctrl-Alt-LeftDrag")
-    );
+    let files = config.to_files(Path::new("config.yaml")).unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
     let exported = Root::new();
-    for (path, contents) in config.to_files(Path::new("config.yaml")).unwrap() {
+    for (path, contents) in files {
         exported.write(path.to_str().unwrap(), &contents);
     }
-    assert_eq!(exported.load().unwrap().keys.unwrap(), expected);
-}
-
-#[test]
-fn ui_action_fragments_merge_by_owner_and_action_and_round_trip() {
-    let root = Root::new();
-    root.write(
-        "config.yaml",
-        "keys: {ui: {completion: {accept: [F8], next: [F6]}}}\n",
-    );
-    root.write(
-        "keybinds.d/ui.yaml",
-        "ui: {completion: {next: [], previous: [F7]}}\n",
-    );
-    let config = root.load().unwrap();
-    let expected = config.keys.clone().unwrap();
-    assert_eq!(
-        expected["ui"]["completion"]["accept"][0].as_str(),
-        Some("F8")
-    );
+    let loaded = exported.load().unwrap().keys.unwrap();
+    assert_eq!(loaded, expected);
     assert!(
-        expected["ui"]["completion"]["next"]
+        loaded["pointer"]["pane-move"]
             .as_sequence()
             .unwrap()
             .is_empty()
     );
-    let exported = Root::new();
-    for (path, contents) in config.to_files(Path::new("config.yaml")).unwrap() {
-        exported.write(path.to_str().unwrap(), &contents);
-    }
-    assert_eq!(exported.load().unwrap().keys.unwrap(), expected);
+    assert!(
+        loaded["ui"]["completion"]["next"]
+            .as_sequence()
+            .unwrap()
+            .is_empty()
+    );
 }
 
-/// A fresh directory holding `config.yaml` and its two fragment directories.
+/// A fresh directory holding `config.yaml` and the directories beside it.
 struct Root(PathBuf);
 
 impl Root {
@@ -113,21 +82,12 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F5: save\n      F6: yank\n",
+        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F5: save\n",
     );
     root.write("themes.d/mine.yaml", "accent: '#000002'\n");
     root.write("themes.d/ocean-dark.yaml", "accent: '#000003'\n");
     root.write("themes.d/.swap.yaml", "not: [valid\n");
     root.write("themes.d/notes.txt", "not a theme\n");
-    root.write(
-        "keybinds.d/10-first.yaml",
-        "leader: Ctrl-a\nbind:\n  normal:\n    F6: undo\n    F7: redo\n",
-    );
-    root.write(
-        "keybinds.d/20-second.yaml",
-        "bind:\n  normal:\n    F7: null\n  insert:\n    Ctrl-s: save\n",
-    );
-    root.write("keybinds.d/30-empty.yaml", "");
 
     let config = root.load().unwrap();
 
@@ -137,8 +97,55 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     assert!(config.themes.contains_key(DEFAULT_THEME));
     assert_eq!(
         keys(&config),
-        "leader: Ctrl-a\nbind:\n  normal:\n    F5: save\n    F6: undo\n    F7: null\n  insert:\n    Ctrl-s: save\n"
+        "leader: Ctrl-x\nbind:\n  normal:\n    F5: save\n"
     );
+    assert!(config.fragment_errors.is_empty());
+}
+
+#[test]
+fn a_keybinds_directory_is_reported_once_and_not_read() {
+    let root = Root::new();
+    root.write(
+        "config.yaml",
+        "keys:\n  bind:\n    normal:\n      F5: save\n",
+    );
+    // Only YAML files are worth a message, as they were all it read.
+    root.write("keybinds.d/.swap.yaml", "bind: {normal: {F5: yank}}\n");
+    root.write("keybinds.d/notes.txt", "not keys\n");
+    assert!(root.load().unwrap().fragment_errors.is_empty());
+
+    root.write(
+        "keybinds.d/10-first.yaml",
+        "bind: {normal: {F5: yank, F6: undo}}\n",
+    );
+    root.write("keybinds.d/20-broken.yaml", "bind: [unclosed\n");
+    let config = root.load().unwrap();
+    assert_eq!(keys(&config), "bind:\n  normal:\n    F5: save\n");
+    let directory = root.0.join("keybinds.d");
+    assert_eq!(
+        config.fragment_errors,
+        [format!(
+            "keybinds.d was removed in 0.6 and {} is not read; put its keys in the configuration file or in a preset in presets.d (see \"Migrating to 0.6\" in the user guide)",
+            directory.display()
+        )]
+    );
+    // The key errors carry it once.
+    for fast in [false, true] {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            &crate::keymap::keymap_for(fast),
+        );
+        assert_eq!(compiled.errors, config.fragment_errors);
+    }
+
+    // A directory too large to list is reported the same way.
+    let root = Root::new();
+    for n in 0..257 {
+        root.write(&format!("keybinds.d/extra-{n:03}.yaml"), "# old\n");
+    }
+    let config = root.load().unwrap();
+    assert_eq!(config.fragment_errors.len(), 1);
+    assert!(config.keys.is_none());
 }
 
 #[test]
@@ -150,24 +157,21 @@ fn the_directories_load_without_a_configuration_file() {
     let config = root.load().unwrap();
 
     assert_eq!(config.themes["mine"].accent, "#000002");
-    assert_eq!(keys(&config), "bind:\n  normal:\n    F5: save\n");
+    assert!(config.keys.is_none());
+    assert_eq!(config.fragment_errors.len(), 1);
 }
 
 #[test]
-fn a_broken_file_is_named_in_the_error_and_a_broken_key_shape_is_left_to_the_keymap() {
+fn a_broken_theme_file_is_named_in_the_error() {
     let root = Root::new();
     root.write("themes.d/mine.yaml", "accent: [unclosed\n");
     let error = format!("{:#}", root.load().unwrap_err());
     let broken = root.0.join("themes.d").join("mine.yaml");
     assert!(error.contains(&broken.display().to_string()), "{error}");
-
-    let root = Root::new();
-    root.write("keybinds.d/normal.yaml", "- not\n- a mapping\n");
-    assert_eq!(keys(&root.load().unwrap()), "- not\n- a mapping\n");
 }
 
 #[test]
-fn files_split_themes_and_keys_out_of_the_configuration_file() {
+fn files_split_themes_out_and_keep_keys_inline() {
     let mut config: Config = serde_yaml::from_str(
         "themes:\n  mine:\n    accent: '#000001'\n  Mine:\n    accent: '#000002'\n  'not/a file':\n    accent: '#000003'\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F5: save\n    insert:\n      Ctrl-s: save\n    visual:\n      F5: save\n",
     )
@@ -179,21 +183,8 @@ fn files_split_themes_and_keys_out_of_the_configuration_file() {
         .iter()
         .map(|(path, _)| path.as_path())
         .collect::<Vec<_>>();
-    assert_eq!(
-        names,
-        [
-            "config.yaml",
-            "themes.d/Mine.yaml",
-            "keybinds.d/00-prefixes.yaml",
-            "keybinds.d/insert.yaml",
-            "keybinds.d/normal.yaml",
-            "keybinds.d/replace.yaml",
-            "keybinds.d/select.yaml",
-        ]
-        .map(Path::new)
-    );
+    assert_eq!(names, ["config.yaml", "themes.d/Mine.yaml"].map(Path::new));
     let main = &files[0].1;
-    assert!(!main.contains("\nkeys:"), "{main}");
     // Only what a file name cannot carry stays inline: a name that is not a
     // portable file name, and one that differs from another only in case.
     assert!(main.contains("\nthemes:\n  mine:\n"), "{main}");
@@ -203,13 +194,14 @@ fn files_split_themes_and_keys_out_of_the_configuration_file() {
         files[1].1,
         serde_yaml::to_string(&config.themes["Mine"]).unwrap()
     );
-    // A mode `bind` does not accept stays with the prefixes, where it is
-    // still reported.
-    assert_eq!(
-        files[2].1,
-        "leader: Ctrl-x\nbind:\n  visual:\n    F5: save\n"
+    // The keys are written as they are, with a mode `bind` does not accept,
+    // which is still reported when the file is read.
+    assert!(
+        main.contains("\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F5: save\n"),
+        "{main}"
     );
-    assert!(files[4].1.starts_with("bind:\n  normal:\n    F5: save\n"));
+    let written: Config = serde_yaml::from_str(main).unwrap();
+    assert_eq!(written.keys, config.keys);
 }
 
 #[test]
@@ -266,28 +258,16 @@ fn explicit_null_theme_roles_survive_writing_inline_and_to_a_theme_file() {
 }
 
 #[test]
-fn default_export_keeps_keys_absent_and_examples_can_be_uncommented() {
+fn default_export_keeps_keys_absent() {
     let root = Root::new();
     let original = Config::default();
-    crate::settings::write_config(&root.config(), &original, false).unwrap();
+    let written = crate::settings::write_config(&root.config(), &original, false).unwrap();
+    assert_eq!(written, [root.config()]);
+    let main = fs::read_to_string(root.config()).unwrap();
+    assert!(!main.contains("\nkeys:"), "{main}");
     let loaded = root.load().unwrap();
-    assert!(
-        loaded.keys.is_none(),
-        "comment-only files must not activate key compilation"
-    );
-    let normal = fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap();
-    assert!(normal.contains("#     w: move-word-forward\n"));
-    let uncommented = normal
-        .lines()
-        .skip(1)
-        .map(|line| line.strip_prefix("# ").unwrap_or(line))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let keys: Value = serde_yaml::from_str(&uncommented).unwrap();
-    for fast in [false, true] {
-        let compiled = crate::keymap::configured::compile(&keys, &crate::keymap::keymap_for(fast));
-        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
-    }
+    assert!(loaded.keys.is_none());
+    assert!(!root.0.join("keybinds.d").exists());
     assert_eq!(
         loaded.to_files(Path::new("config.yaml")).unwrap(),
         original.to_files(Path::new("config.yaml")).unwrap()
@@ -337,8 +317,10 @@ fn invalid_keymaps_are_refused_before_any_generated_file_is_written() {
     ] {
         let root = Root::new();
         root.write("config.yaml", "# original config\n");
-        root.write("keybinds.d/normal.yaml", "# original keys\n");
-        let config: Config = serde_yaml::from_str(source).unwrap();
+        let mut config: Config = serde_yaml::from_str(source).unwrap();
+        config
+            .themes
+            .insert("mine".into(), ThemeDefinition::default());
         let error = crate::settings::write_config(&root.config(), &config, true).unwrap_err();
         assert!(
             error
@@ -350,40 +332,30 @@ fn invalid_keymaps_are_refused_before_any_generated_file_is_written() {
             fs::read_to_string(root.config()).unwrap(),
             "# original config\n"
         );
-        assert_eq!(
-            fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap(),
-            "# original keys\n"
-        );
-        assert!(!root.0.join("keybinds.d/insert.yaml").exists());
         assert!(!root.0.join("themes.d").exists());
     }
 }
 
 #[test]
-fn retained_fragments_participate_in_validation_and_filename_order() {
+fn a_keybinds_directory_at_the_destination_neither_blocks_nor_joins_a_write() {
     let root = Root::new();
     root.write(
-        "keybinds.d/zz-custom.yaml",
+        "keybinds.d/normal.yaml",
         "bind: {normal: {F5: no-such-action}}\n",
     );
     let config: Config = serde_yaml::from_str("keys: {bind: {normal: {F5: save}}}").unwrap();
-    assert!(crate::settings::write_config(&root.config(), &config, false).is_err());
-    assert!(!root.config().exists());
-    assert!(!root.0.join("keybinds.d/normal.yaml").exists());
-    // The retained later file wins over the generated normal.yaml, as on load.
-    root.write("keybinds.d/zz-custom.yaml", "bind: {normal: {F5: yank}}\n");
     crate::settings::write_config(&root.config(), &config, false).unwrap();
+    let loaded = root.load().unwrap();
+    assert_eq!(loaded.keys.unwrap()["bind"]["normal"]["F5"], "save");
+    assert_eq!(loaded.fragment_errors.len(), 1);
     assert_eq!(
-        root.load().unwrap().keys.unwrap()["bind"]["normal"]["F5"],
-        "yank"
+        fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap(),
+        "bind: {normal: {F5: no-such-action}}\n"
     );
-    // A malformed file that is being replaced must not poison the preview.
-    root.write("keybinds.d/normal.yaml", "invalid: [\n");
-    crate::settings::write_config(&root.config(), &config, true).unwrap();
 }
 
 #[test]
-fn theme_and_key_directory_limits_are_checked_before_writing() {
+fn theme_directory_limits_are_checked_before_writing() {
     let root = Root::new();
     let mut config = Config::default();
     for n in 0..257 {
@@ -408,45 +380,24 @@ fn theme_and_key_directory_limits_are_checked_before_writing() {
     assert!(root.load().is_ok());
     // Replacing files does not consume extra slots.
     crate::settings::write_config(&root.config(), &config, true).unwrap();
-
-    let root = Root::new();
-    for n in 0..253 {
-        root.write(&format!("keybinds.d/extra-{n:03}.yaml"), "# retained\n");
-    }
-    let error =
-        crate::settings::write_config(&root.config(), &Config::default(), true).unwrap_err();
-    assert!(
-        error.to_string().contains("more than 256 .yaml files"),
-        "{error}"
-    );
-    assert!(!root.config().exists());
-    assert_eq!(
-        fs::read_dir(root.0.join("keybinds.d")).unwrap().count(),
-        253
-    );
 }
 
 #[test]
-fn empty_mode_maps_leave_a_comment_only_template_and_explicit_defaults_stay_active() {
+fn empty_mode_maps_and_explicit_defaults_are_written_as_configured() {
     let root = Root::new();
     let config: Config = serde_yaml::from_str("keys: {bind: {normal: {}, insert: {}}}").unwrap();
     crate::settings::write_config(&root.config(), &config, false).unwrap();
-    assert!(root.load().unwrap().keys.is_none());
+    assert_eq!(root.load().unwrap().keys, config.keys);
     let config: Config = serde_yaml::from_str(
         "keys: {bind: {normal: {w: move-word-forward, J: null, F5: [select-all, yank]}}}",
     )
     .unwrap();
     crate::settings::write_config(&root.config(), &config, true).unwrap();
-    assert_eq!(root.load().unwrap().keys, config.keys);
-    let normal = fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap();
-    assert!(!normal.contains("#     w:"));
-    assert!(!normal.contains("#     J:"));
-    assert!(normal.contains("\n    w: move-word-forward\n"));
-    let edited = normal.replace("#     h: move-left", "    h: move-right");
-    assert_ne!(edited, normal, "the example must exist and be editable");
-    root.write("keybinds.d/normal.yaml", &edited);
     let keys = root.load().unwrap().keys.unwrap();
-    assert_eq!(keys["bind"]["normal"]["h"], "move-right");
+    assert_eq!(Some(&keys), config.keys.as_ref());
+    // No built-in key is written beside the configured ones.
+    let main = fs::read_to_string(root.config()).unwrap();
+    assert!(!main.contains("move-left"), "{main}");
     assert!(
         crate::keymap::configured::compile(&keys, &crate::keymap::keymap_for(false))
             .errors
@@ -458,7 +409,6 @@ fn empty_mode_maps_leave_a_comment_only_template_and_explicit_defaults_stay_acti
 fn over_limit_assignments_refuse_forced_export_without_touching_files() {
     let root = Root::new();
     root.write("config.yaml", "# keep main\n");
-    root.write("keybinds.d/normal.yaml", "# keep keys\n");
     // The boundary is the same at any limit, and the real one took seconds
     // to write out and compile in a debug build.
     let limit = 64;
@@ -483,12 +433,7 @@ fn over_limit_assignments_refuse_forced_export_without_touching_files() {
         "{error}"
     );
     assert_eq!(fs::read_to_string(root.config()).unwrap(), "# keep main\n");
-    assert_eq!(
-        fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap(),
-        "# keep keys\n"
-    );
     assert!(!root.0.join("themes.d").exists());
-    assert!(!root.0.join("keybinds.d/insert.yaml").exists());
 }
 
 #[test]

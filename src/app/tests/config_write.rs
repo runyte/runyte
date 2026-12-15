@@ -43,17 +43,22 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     assert!(!app.status_error, "{}", app.status);
     assert!(
         app.status.contains("wrote configuration to")
-            && app.status.contains("and 6 files beside it"),
+            && app.status.contains("and 1 file beside it in themes.d"),
         "{}",
         app.status
     );
     let beside = |relative: &str| fs::read_to_string(directory.join("nested").join(relative));
     let text = fs::read_to_string(&target).unwrap();
     assert!(!text.contains("a comment"), "{text}");
-    // Themes and keys have files of their own; every language server is
-    // still written in the configuration file.
+    // Themes have files of their own; the keys and every language server
+    // are written in the configuration file.
     assert!(!text.contains("\nthemes:"), "{text}");
-    assert!(!text.contains("\nkeys:"), "{text}");
+    assert!(
+        text.contains("\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F5: save\n"),
+        "{text}"
+    );
+    // Only explicit assignments are written, no built-in keys.
+    assert!(!text.contains("move-word-forward"), "{text}");
     assert!(text.contains("\nlsp:\n  enable:"), "{text}");
     assert!(!text.contains("servers:"), "{text}");
     assert!(text.contains("\ntheme: mine\n"), "{text}");
@@ -66,23 +71,7 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
         beside(&format!("themes.d/{}.yaml", crate::config::DEFAULT_THEME)).is_err(),
         "built-in themes are not written"
     );
-    assert_eq!(
-        beside("keybinds.d/00-prefixes.yaml").unwrap(),
-        "leader: Ctrl-x\n"
-    );
-    // Built-in examples follow the configured leader but remain comments;
-    // only explicit assignments are active.
-    let normal = beside("keybinds.d/normal.yaml").unwrap();
-    assert!(normal.starts_with("bind:\n  normal:\n"), "{normal}");
-    assert!(
-        normal.contains("\n#     w: move-word-forward\n"),
-        "{normal}"
-    );
-    assert!(normal.contains("\n    F5: save\n"), "{normal}");
-    assert!(!normal.contains("\n    Space "), "{normal}");
-    for mode in ["select", "insert", "replace"] {
-        assert!(beside(&format!("keybinds.d/{mode}.yaml")).is_ok(), "{mode}");
-    }
+    assert!(!directory.join("nested").join("keybinds.d").exists());
 
     let (written, _) = Config::load(Some(&target)).unwrap();
     assert_eq!(written.editor.tab_width, 2);
@@ -110,6 +99,11 @@ fn write_config_keeps_an_existing_file_unless_forced() {
     app.execute_command(&format!("write-config! {}", target.display()))
         .unwrap();
     assert!(!app.status_error, "{}", app.status);
+    // Nothing is written beside a configuration without themes or a preset.
+    assert_eq!(
+        app.status,
+        format!("wrote configuration to {}", target.display())
+    );
     let (written, _) = Config::load(Some(&target)).unwrap();
     assert_eq!(written.editor.tab_width, 3);
     fs::remove_dir_all(directory).unwrap();

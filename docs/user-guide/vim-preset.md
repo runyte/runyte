@@ -14,9 +14,7 @@ keys:
 ```
 
 When you save it on the settings page, the keys change straight away. The page
-updates `keys.preset` in every file that sets it: the main file and any
-[`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
-file, where `:write-config` leaves it.
+updates `keys.preset` in your configuration file.
 
 The preset is Vim-*style*, not Vim-compatible. Runyte is still a
 selection-first editor underneath. The preset gives you Vim's keys and, in the

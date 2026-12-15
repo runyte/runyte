@@ -650,24 +650,20 @@ fn a_rejected_rebind_or_prefix_leaves_the_vim_presets_keys() {
 }
 
 #[test]
-fn a_mistake_in_a_key_file_leaves_the_presets_key_at_load_and_reload() {
+fn a_mistake_in_the_file_leaves_the_presets_key_at_load_and_reload() {
     for (preset, mode) in NORMAL {
         let root = crate::test_support::OwnedTempDir::new().unwrap();
         let path = root.path().join("config.yaml");
-        std::fs::write(
-            &path,
-            format!(
-                "editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}, bind: {{{mode}: {{x: undo, F6: undo}}}}}}\n"
-            ),
-        )
-        .unwrap();
-        std::fs::create_dir(root.path().join("keybinds.d")).unwrap();
-        let file = root.path().join("keybinds.d/mine.yaml");
-        std::fs::write(
-            &file,
-            format!("bind: {{{mode}: {{x: nothing, F7: redo}}}}\n"),
-        )
-        .unwrap();
+        let write = |bind: &str| {
+            std::fs::write(
+                &path,
+                format!(
+                    "editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}, bind: {{{mode}: {bind}}}}}\n"
+                ),
+            )
+            .unwrap();
+        };
+        write("{x: nothing, F6: undo, F7: redo}");
         let mut app = App::new(Config::load(Some(&path)).unwrap().0, None).unwrap();
         app.note_loaded_config(&path);
         let target = |app: &App, key: &str| match app
@@ -687,20 +683,15 @@ fn a_mistake_in_a_key_file_leaves_the_presets_key_at_load_and_reload() {
             let errors = app.key_configuration_errors();
             assert_eq!(errors.len(), 1, "{errors:?}");
             assert!(errors[0].starts_with(&format!("bind.{mode}.x: ")));
-            // Files are merged first, so the main file's `x` is gone.
             assert_eq!(target(app, "x"), default.program, "{preset}");
             assert_ne!(target(app, "F6"), target(app, "F7"));
         };
         check(&app);
-        std::fs::write(&file, format!("bind: {{{mode}: {{F7: redo}}}}\n")).unwrap();
+        write("{x: undo, F6: undo, F7: redo}");
         app.execute_command("config-reload").unwrap();
         assert!(app.key_configuration_errors().is_empty());
         assert_eq!(target(&app, "x"), target(&app, "F6"), "{preset}");
-        std::fs::write(
-            &file,
-            format!("bind: {{{mode}: {{x: nothing, F7: redo}}}}\n"),
-        )
-        .unwrap();
+        write("{x: nothing, F6: undo, F7: redo}");
         app.execute_command("config-reload").unwrap();
         check(&app);
     }

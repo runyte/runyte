@@ -2,12 +2,15 @@
 
 //! The directories beside a configuration file that add to it.
 //!
-//! `themes.d` holds one theme per file, named after the file. `keybinds.d`
-//! holds fragments of the `keys` section. Both are read in file-name order
-//! after the configuration file itself, so a later file wins over an earlier
-//! one and over what the configuration file says inline. `presets.d` holds one
-//! keymap preset per file. Only the one `keys.preset` names is read, and it
-//! goes under the person's own keys instead of over them.
+//! `themes.d` holds one theme per file, named after the file, and `macros.d`
+//! one macro per file. They are read in file-name order after the
+//! configuration file itself, so a theme file wins over a theme the
+//! configuration file defines inline. `presets.d` holds one keymap preset per
+//! file. Only the one `keys.preset` names is read, and it goes under the
+//! person's own keys instead of over them.
+//!
+//! `keybinds.d` held fragments of the `keys` section until 0.6. It is no
+//! longer read; one left beside the configuration file is reported.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -23,12 +26,10 @@ use super::{Config, ThemeDefinition, custom_themes};
 
 /// One theme per file, `<name>.yaml`.
 pub const THEMES_DIRECTORY: &str = "themes.d";
-/// Fragments of the `keys` section.
-pub const KEYBINDS_DIRECTORY: &str = "keybinds.d";
+/// Fragments of the `keys` section until 0.6, reported when found.
+const REMOVED_KEYBINDS_DIRECTORY: &str = "keybinds.d";
 /// Named configured macros, one definition per file.
 pub const MACROS_DIRECTORY: &str = "macros.d";
-/// The `keybinds.d` file `:write-config` gives everything other than `bind`.
-pub const PREFIXES_FILE: &str = "00-prefixes.yaml";
 /// Keymap presets beside the configuration file, one per file. Only the one
 /// `keys.preset` names is read.
 pub const PRESETS_DIRECTORY: &str = "presets.d";
@@ -65,7 +66,7 @@ impl PresetFile {
             bail!("a preset is a mapping with keys, modes and buffer-types");
         }
         let mut key_sources = super::KeySources::default();
-        key_sources.merge(&source, file, true);
+        key_sources.merge(&source, file);
         Ok(Self {
             name: name.to_owned(),
             file: file.to_owned(),
@@ -83,11 +84,9 @@ fn preset_path(name: &str) -> String {
 /// A directory with more files than this is refused rather than read.
 const MAX_FILES: usize = 256;
 const MAX_MACRO_FILE_BYTES: usize = 1024 * 1024;
-/// The modes written to a `keybinds.d` file of their own.
-const BIND_MODES: [&str; 4] = ["normal", "select", "insert", "replace"];
 
 impl Config {
-    /// Adds the themes and key fragments found beside `path`, the
+    /// Adds the themes, macros and preset found beside `path`, the
     /// configuration file, whether or not that file exists.
     pub(crate) fn merge_fragments(&mut self, path: &Path) -> Result<()> {
         self.merge_prospective_fragments(path, &[])
@@ -102,6 +101,16 @@ impl Config {
         generated: &[(PathBuf, String)],
     ) -> Result<()> {
         let directory = path.parent().unwrap_or(Path::new("."));
+        self.fragment_errors.clear();
+        let keybinds = directory.join(REMOVED_KEYBINDS_DIRECTORY);
+        if !yaml_files(&keybinds).is_ok_and(|files| files.is_empty()) {
+            self.fragment_errors.push(format!(
+                "{REMOVED_KEYBINDS_DIRECTORY} was removed in 0.6 and {} is not read; \
+                 put its keys in the configuration file or in a preset in {PRESETS_DIRECTORY} \
+                 (see \"Migrating to 0.6\" in the user guide)",
+                keybinds.display()
+            ));
+        }
         for (file, source) in prospective_files(directory, THEMES_DIRECTORY, generated)? {
             let source = source.cloned().map(Ok).unwrap_or_else(|| read(&file))?;
             let name = file
@@ -111,12 +120,6 @@ impl Config {
                 .to_owned();
             self.merge_theme_source(name, &source)
                 .with_context(|| format!("invalid theme in {}", file.display()))?;
-        }
-        for (file, source) in prospective_files(directory, KEYBINDS_DIRECTORY, generated)? {
-            let source = source.cloned().map(Ok).unwrap_or_else(|| read(&file))?;
-            self.merge_keys_source_at(&source, &file.display().to_string())
-                .with_context(|| format!("invalid YAML in {}", file.display()))?;
-            self.key_sources.merge(&source, &file, false);
         }
         match prospective_files(directory, MACROS_DIRECTORY, generated) {
             Ok(files) => {
@@ -243,15 +246,12 @@ impl Config {
         Ok(())
     }
 
-    /// An empty file adds nothing. Anything else is merged into `keys`, where
-    /// a malformed shape is reported by the keymap compiler like any other
-    /// `keys` mistake rather than refusing the whole configuration.
+    /// Merges `source`, a `keys` section, into the configuration's own, as
+    /// tests compose a configuration from parts. An empty section adds
+    /// nothing; a malformed shape is left for the keymap compiler to report.
     #[cfg(test)]
     pub(crate) fn merge_keys_source(&mut self, source: &str) -> Result<()> {
-        self.merge_keys_source_at(source, "keys fragment")
-    }
-
-    fn merge_keys_source_at(&mut self, source: &str, origin: &str) -> Result<()> {
+        let origin = "keys fragment";
         let mut fragment: Value = serde_yaml::from_str(source)?;
         if let Some(macros) = fragment.as_mapping_mut().and_then(|m| m.remove("macros")) {
             if let Some(macros) = macros.as_mapping() {
@@ -314,15 +314,15 @@ impl Config {
     }
 
     /// The configuration as the files `:write-config` writes: the
-    /// configuration file itself as `file_name`, then each custom theme under
-    /// `themes.d` and the `keys` section split by mode under `keybinds.d`.
-    /// Paths are relative to the directory holding the configuration file.
+    /// configuration file itself as `file_name`, with its `keys` inline, then
+    /// each custom theme under `themes.d` and the preset `keys.preset` names
+    /// under `presets.d`. Paths are relative to the directory holding the
+    /// configuration file.
     ///
     /// A theme whose name could not be a portable file name, or would collide
     /// with another on a case-insensitive filesystem, stays inline.
     pub fn to_files(&self, file_name: &Path) -> Result<Vec<(PathBuf, String)>> {
         let mut main = self.clone();
-        let keys = main.keys.take();
         let mut taken = HashSet::new();
         let mut themes = Vec::new();
         for (name, theme) in custom_themes(&self.themes) {
@@ -339,61 +339,14 @@ impl Config {
         if let Some(preset) = &self.preset_file {
             files.push((PathBuf::from(preset.path()), preset.source.clone()));
         }
-        let examples = crate::keymap::actions::default_bindings(
-            keys.as_ref(),
-            crate::keymap::presets::starts_empty(self),
-        );
-        let mut fragments = keys
-            .map(split_keys)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(name, fragment)| {
-                Ok((
-                    name,
-                    serde_yaml::to_string(&fragment).context("failed to serialize keys")?,
-                ))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        for mode in BIND_MODES {
-            let text = fragments.entry(format!("{mode}.yaml")).or_default();
-            let entries = examples.get(mode).filter(|entries| !entries.is_empty());
-            // A comment-only file remains empty YAML: exporting defaults alone
-            // must not create a keys section or trigger configured compilation.
-            // The file is written even with nothing in it, so that one left by
-            // an earlier export cannot go on supplying keys.
-            match (text.is_empty(), entries.is_some()) {
-                (true, true) => {
-                    text.push_str("# Built-in defaults. Uncomment bind, the mode, and entries to customize.\n# bind:\n");
-                    text.push_str(&format!("#   {mode}:\n"));
-                }
-                (false, true) => text.push_str(
-                    "\n# Built-in defaults. Uncomment individual entries to customize.\n",
-                ),
-                (true, false) => text.push_str(&format!(
-                    "# No {mode} bindings, and keys.preset is null, so no built-in ones.\n"
-                )),
-                (false, false) => {}
-            }
-            if let Some(entries) = entries {
-                for line in serde_yaml::to_string(entries)?.lines() {
-                    text.push_str("#     ");
-                    text.push_str(line);
-                    text.push('\n');
-                }
-            }
-        }
-        files.extend(
-            fragments
-                .into_iter()
-                .map(|(name, text)| (Path::new(KEYBINDS_DIRECTORY).join(name), text)),
-        );
         Ok(files)
     }
 }
 
-/// Merges a later `keys` fragment into an earlier one. `bind` merges per
-/// mode and per key, `rebind` per key, and anything else is replaced whole,
-/// so a later file can override one binding without restating the others.
+/// Merges a later `keys` section into an earlier one, as a person's keys go
+/// over a preset's. `bind` merges per mode and per key, `rebind` per key, and
+/// anything else is replaced whole, so the later section can override one
+/// binding without restating the others.
 pub(crate) fn merge_keys(into: &mut Value, fragment: Value) {
     let (Value::Mapping(into), Value::Mapping(fragment)) = (&mut *into, &fragment) else {
         *into = fragment;
@@ -429,37 +382,6 @@ fn merge_levels(into: &mut Value, value: Value, levels: usize) {
         }
         (into, value) => *into = value,
     }
-}
-
-/// `keys` as `keybinds.d` files: each bindable mode in a file of its own, and
-/// everything else, including a shape the compiler will refuse, in
-/// [`PREFIXES_FILE`] so it is still reported when the files are read.
-fn split_keys(keys: Value) -> Vec<(String, Value)> {
-    let Value::Mapping(mut prefixes) = keys else {
-        return vec![(PREFIXES_FILE.to_owned(), keys)];
-    };
-    let mut files = Vec::new();
-    if let Some(Value::Mapping(bind)) = prefixes.get_mut("bind") {
-        for mode in BIND_MODES {
-            if let Some(entries) = bind.remove(mode) {
-                if entries.as_mapping().is_some_and(Mapping::is_empty) {
-                    continue;
-                }
-                let mut modes = Mapping::new();
-                modes.insert(mode.into(), entries);
-                let mut fragment = Mapping::new();
-                fragment.insert("bind".into(), Value::Mapping(modes));
-                files.push((format!("{mode}.yaml"), Value::Mapping(fragment)));
-            }
-        }
-        if bind.is_empty() {
-            prefixes.remove("bind");
-        }
-    }
-    if !prefixes.is_empty() {
-        files.insert(0, (PREFIXES_FILE.to_owned(), Value::Mapping(prefixes)));
-    }
-    files
 }
 
 fn is_portable_file_name(name: &str) -> bool {
@@ -500,13 +422,6 @@ fn yaml_files(directory: &Path) -> Result<Vec<PathBuf>> {
     }
     files.sort();
     Ok(files)
-}
-
-/// The `keybinds.d` files beside the configuration file at `path`, in the
-/// order a load reads them.
-pub(crate) fn key_files(path: &Path) -> Result<Vec<PathBuf>> {
-    let directory = path.parent().unwrap_or(Path::new("."));
-    yaml_files(&directory.join(KEYBINDS_DIRECTORY))
 }
 
 fn read_bounded(path: &Path, limit: usize, what: &str) -> Result<String> {

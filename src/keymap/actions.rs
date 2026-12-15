@@ -9,7 +9,7 @@ use super::{
 };
 use crate::command::{self, CommandId, CommandInvocation, EditorCommand, Mode};
 use crate::input::KeyCode;
-use serde_yaml::{Mapping, Value};
+use serde_yaml::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Bound the work and storage of configured assignments across all mode files.
@@ -367,12 +367,6 @@ fn terminal_copies(
             terminal
         })
         .collect()
-}
-
-/// Whether `keys.bind` can recreate `binding` in `mode`: an implemented
-/// built-in action, on a key the grammar does not keep for itself.
-fn is_expressible(binding: &Binding, mode: Mode) -> bool {
-    binding.is_plain_action() && has_configurable_target(binding, mode)
 }
 
 fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
@@ -1344,64 +1338,6 @@ pub(super) fn apply(
 /// The modes `keys.bind` accepts, in the order they are written.
 const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
 
-/// Built-in assignments for commented export examples, after prefix remapping.
-/// Explicit assignments are omitted, including null removals. Compile only the
-/// prefix/remap section: the examples never need to materialize custom rules.
-/// Fast pane keys and sequences `bind` cannot express stay implicit.
-pub(crate) fn default_bindings(
-    section: Option<&Value>,
-    starts_empty: bool,
-) -> BTreeMap<&'static str, Mapping> {
-    let mut section = section
-        .and_then(Value::as_mapping)
-        .cloned()
-        .unwrap_or_default();
-    let mut bind = BTreeMap::new();
-    // Without a preset there is no built-in binding underneath to suggest.
-    // Export refuses a section with key errors, so it was not rejected here.
-    if starts_empty {
-        for mode in BIND_MODES {
-            bind.insert(mode_name(mode), Mapping::new());
-        }
-        return bind;
-    }
-    let own_bind = section.remove("bind");
-    section.remove("preset");
-    let keymap =
-        super::configured::compile(&Value::Mapping(section), &super::keymap_for(false)).keymap;
-
-    for mode in BIND_MODES {
-        let own = own_bind
-            .as_ref()
-            .and_then(|bind| bind.get(mode_name(mode)))
-            .and_then(Value::as_mapping);
-        let claimed = own
-            .into_iter()
-            .flatten()
-            .filter_map(|(source, _)| sequence_for(source.as_str()?, &keymap))
-            .collect::<HashSet<_>>();
-        let mut entries = BTreeMap::new();
-        for binding in keymap.bindings_for_mode(mode) {
-            let sequence = &binding.sequence;
-            if !binding.configured_actions
-                && !claimed.contains(sequence)
-                && !matches!(sequence.as_slice(), [key] if super::is_fast_pane_key(*key))
-                && is_expressible(binding, mode)
-            {
-                entries
-                    .entry(sequence.to_string())
-                    .or_insert_with(|| Value::String(binding.target.name().into()));
-            }
-        }
-        let written = entries
-            .into_iter()
-            .map(|(sequence, action)| (Value::String(sequence), action))
-            .collect::<Mapping>();
-        bind.insert(mode_name(mode), written);
-    }
-    bind
-}
-
 /// The sequence a `bind` key names, as [`parse_rule`] reads it.
 pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
     source
@@ -1668,29 +1604,13 @@ mod tests {
             let files = config
                 .to_files(std::path::Path::new("config.yaml"))
                 .unwrap();
-            let text = files
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            // Without the defaults there is nothing built in to suggest: the
-            // written section is the configured one.
-            let standalone = source.is_some_and(|source| source.starts_with("preset: null"));
-            assert_eq!(
-                text.contains("#     w: move-word-forward\n"),
-                !standalone,
-                "{text}"
-            );
-            assert_eq!(text.contains("# Built-in defaults"), !standalone, "{text}");
-            let mut written = crate::config::Config::default();
-            for (path, text) in &files {
-                if path.starts_with(crate::config::KEYBINDS_DIRECTORY) {
-                    written.merge_keys_source(text).unwrap();
-                }
-            }
-            if standalone {
-                assert_eq!(written.keys, section, "{text}");
-            }
+            // The keys are written inline, as configured, and the built-in
+            // ones are not repeated.
+            assert_eq!(files.len(), 1, "{files:?}");
+            let text = &files[0].1;
+            assert!(!text.contains("move-word-forward"), "{text}");
+            let written: crate::config::Config = serde_yaml::from_str(text).unwrap();
+            assert_eq!(written.keys, section, "{text}");
             let empty = serde_yaml::Value::Mapping(Default::default());
             for fast in [false, true] {
                 let built_in = crate::keymap::keymap_for(fast);
@@ -1712,14 +1632,8 @@ mod tests {
     }
 
     #[test]
-    fn internal_mode_programs_are_removed_but_never_exported_as_bare_actions() {
-        use super::{BindingScope, Key, KeySequence, Mode, Value, default_bindings};
-        let defaults = default_bindings(None, false);
-        for mode in ["normal", "select"] {
-            for key in ["%", ";", "~", "r"] {
-                assert!(!defaults[mode].contains_key(Value::String(key.into())));
-            }
-        }
+    fn internal_mode_programs_are_removed_without_the_preset() {
+        use super::{BindingScope, Key, KeySequence, Mode, Value};
         let source: Value = serde_yaml::from_str("preset: null\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

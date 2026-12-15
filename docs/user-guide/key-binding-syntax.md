@@ -317,8 +317,7 @@ In the Runyte preset, `Space g g` opens the Git status. This is what happens to 
 1. Runyte starts with the keys of the preset.
 2. `leader` and `window` change the two keys most menus start with.
 3. `rebind` moves keys inside those menus.
-4. `bind` adds your own keys, first from `config.yaml` and then from the files
-   in `keybinds.d/`. A later file wins over an earlier one.
+4. `bind` adds your own keys from `config.yaml`.
 
 So write a key in `bind` the way it is after the moves. A new key in the Git menu is
 `Leader G x` here, and not `Space g x`. (`Leader` and `Window` stand for the two

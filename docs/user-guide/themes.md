@@ -151,8 +151,8 @@ reference](themes.md#theme-colour-reference) says which. A custom theme is
 listed, previewed and sorted into dark or light just like a built-in one.
 
 You can also keep each theme in its own file, `themes.d/<name>.yaml`, beside
-the configuration. See [Themes and key bindings in their own
-files](configuration.md#themes-and-key-bindings-in-their-own-files).
+the configuration. See [Themes, presets and macros in their own
+files](configuration.md#themes-presets-and-macros-in-their-own-files).
 
 A theme that sets most roles:
 

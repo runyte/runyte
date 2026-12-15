@@ -841,7 +841,7 @@ under `keys` works in a preset too, such as `leader`, `rebind`, `macros` and `ui
 Runyte puts the three together one mode at a time. If the same key is in the same
 mode more than once, the first of these wins:
 
-1. Your own configuration: `config.yaml` and `keybinds.d/`.
+1. Your own configuration: `config.yaml`.
 2. The preset you chose: `presets.d/colemak.yaml`.
 3. What that preset builds on: `runyte`.
 
@@ -856,7 +856,7 @@ Run `:config-reload` after you change or add one.
 
 Cut the `keys`, `modes` and `buffer-types` sections out of `config.yaml` and put
 them in `presets.d/<name>.yaml`. Then write `keys: {preset: <name>}` in
-`config.yaml`. If you have files in `keybinds.d/`, move what is in them too.
+`config.yaml`.
 
 The name can have letters, digits, dots, hyphens and underscores. It can't be
 `runyte`, `vim` or `null`. Put quotes around a name that looks like a number, as in
@@ -871,13 +871,6 @@ along, so put them under its own `keys.macros` before you share it.
 
 A key can run any program. Read a preset that somebody else made before you use it, as
 you would read a shell script.
-
-#### presets.d or keybinds.d?
-
-| Directory | What's in it | When it's used |
-| --- | --- | --- |
-| `presets.d/` | Complete presets, one per file | Only the one you choose |
-| `keybinds.d/` | Pieces of your own `keys` section | Always, all of them |
 
 #### When a preset has a mistake
 

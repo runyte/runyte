@@ -8,23 +8,20 @@ use runyte::{
 use std::fs;
 
 #[test]
-fn provenance_tracks_flow_quoted_keys_fragments_aliases_and_rollback() {
+fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     let root = TestRuntimeRoot::new("discovery-sources").unwrap();
     let main = root.path().join("config.yaml");
-    fs::write(&main, "keys:\n  leader: Ctrl-x\n  bind:\n    normal: {F6: yank, F7: select-all}\n    directory: {F6: directory-open-parent}\n").unwrap();
-    fs::create_dir(root.path().join("keybinds.d")).unwrap();
-    let fragment = root.path().join("keybinds.d/last.yaml");
-    fs::write(&fragment, "# later\nbind:\n  normal:\n    'F6': [select-all, yank]\n    F8: &action yank\n    F9: *action\n    F10: not-an-action\n").unwrap();
+    fs::write(&main, "keys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n    directory: {F6: directory-open-parent}\n").unwrap();
     let (config, _) = Config::load(Some(&main)).unwrap();
-    for (path, file, line) in [
-        (vec!["bind", "normal", "F6"], &fragment, 4),
-        (vec!["bind", "normal", "F7"], &main, 4),
-        (vec!["bind", "normal", "F9"], &fragment, 6),
-        (vec!["bind", "directory", "F6"], &main, 5),
+    for (path, line) in [
+        (vec!["bind", "normal", "F6"], 5),
+        (vec!["bind", "normal", "F7"], 6),
+        (vec!["bind", "normal", "F9"], 8),
+        (vec!["bind", "directory", "F6"], 10),
     ] {
         let path = path.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let location = config.key_sources.location(&path).unwrap();
-        assert_eq!(&location.file, file);
+        assert_eq!(location.file, main);
         assert_eq!(location.line, Some(line), "{path:?}");
     }
     let compiled = configured::compile(config.keys.as_ref().unwrap(), default_keymap());

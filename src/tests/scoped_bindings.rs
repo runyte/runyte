@@ -226,12 +226,7 @@ fn scoped_fragments_export_and_reload_preserve_exact_removals() {
     let files = config
         .to_files(std::path::Path::new("config.yaml"))
         .unwrap();
-    let mut written = crate::config::Config::default();
-    for (path, text) in files {
-        if path.starts_with(crate::config::KEYBINDS_DIRECTORY) {
-            written.merge_keys_source(&text).unwrap();
-        }
-    }
+    let written: crate::config::Config = serde_yaml::from_str(&files[0].1).unwrap();
     let result =
         keymap::configured::compile(written.keys.as_ref().unwrap(), keymap::default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);

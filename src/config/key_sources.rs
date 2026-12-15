@@ -16,17 +16,15 @@ pub struct Location {
 pub struct KeySources(pub BTreeMap<Vec<String>, Location>);
 
 impl KeySources {
-    pub(crate) fn merge(&mut self, source: &str, file: &Path, main: bool) {
+    /// Records where the `keys` members and the mode properties of `source`,
+    /// a configuration or preset document read from `file`, are.
+    pub(crate) fn merge(&mut self, source: &str, file: &Path) {
         let Ok(document) = serde_yaml::from_str::<Value>(source) else {
             return;
         };
-        let value = if main {
-            document.get("keys").unwrap_or(&Value::Null)
-        } else {
-            &document
-        };
+        let value = document.get("keys").unwrap_or(&Value::Null);
         let positions = crate::syntax::yaml_mapping_locations(source);
-        if main && let Some(modes) = document.get("modes").and_then(Value::as_mapping) {
+        if let Some(modes) = document.get("modes").and_then(Value::as_mapping) {
             for (name, properties) in modes {
                 let (Some(name), Some(properties)) = (name.as_str(), properties.as_mapping())
                 else {
@@ -61,13 +59,8 @@ impl KeySources {
             levels: usize,
             positions: &BTreeMap<Vec<String>, usize>,
             file: &Path,
-            main: bool,
         ) {
-            let mut lookup = if main {
-                vec!["keys".into()]
-            } else {
-                Vec::new()
-            };
+            let mut lookup = vec!["keys".to_owned()];
             lookup.extend(path.clone());
             let line = (0..=lookup.len())
                 .rev()
@@ -96,7 +89,7 @@ impl KeySources {
                 for (k, v) in mapping {
                     if let Some(k) = k.as_str() {
                         path.push(k.into());
-                        apply(out, v, path, levels - 1, positions, file, main);
+                        apply(out, v, path, levels - 1, positions, file);
                         path.pop();
                     }
                 }
@@ -111,7 +104,7 @@ impl KeySources {
                         "rebind" | "pointer" | "macros" => 1,
                         _ => 0,
                     };
-                    apply(self, v, &mut vec![k.into()], levels, &positions, file, main);
+                    apply(self, v, &mut vec![k.into()], levels, &positions, file);
                 }
             }
         } else {

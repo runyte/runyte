@@ -409,4 +409,4 @@ instead.
 | `syntax-expand-selection` | `syntax-extend-selection` |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Diagnostics and logging](diagnostics-and-logging.md) · [Next: Project layout](project-layout.md)
+[Contents](README.md) · [Previous: Diagnostics and logging](diagnostics-and-logging.md) · [Next: Migrating to 0.6](migrating-to-0.6.md)

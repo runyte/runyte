@@ -67,4 +67,4 @@ the terminal. When nothing happens, the event loop waits, so an unchanged
 screen is neither rebuilt nor redrawn.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: License](license.md)
+[Contents](README.md) · [Previous: Migrating to 0.6](migrating-to-0.6.md) · [Next: License](license.md)
