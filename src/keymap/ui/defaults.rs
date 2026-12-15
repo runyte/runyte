@@ -10,13 +10,12 @@
 //! The tables follow the proposal in
 //! `context/plans/active/key-tables/inventory-0a1-control-defaults.md`,
 //! section B: the shared parents `navigation`, `menu`, `prompt`, `picker`,
-//! `confirmation` and `pane-preview`, and one leaf table per control. Where
-//! sharing a parent would change a 0.5 default that has not been approved for
-//! change (that inventory's second table in section A), the leaf keeps the
-//! 0.5 behaviour with an entry of its own: an exact entry, or `null` to stop
-//! an inherited one. Those entries are marked `0.5:` below. `finder`,
-//! `session-directory` and `stash-confirmation` are leaves of their own for
-//! the same reason; the proposal merged them into their parent.
+//! `confirmation` and `pane-preview`, and a leaf table per control, 38
+//! names in all. A control that inherits a parent takes the parent's keys
+//! and their matching policy (decision D25). Owners that share a table differ
+//! only in which actions they have: an entry for an action an owner lacks is
+//! skipped there. The leader is the one exception: it does not cancel the
+//! session pickers, the plugin picker or the plugin confirmation, as in 0.5.
 //!
 //! Within an action, entries are declared in the order hints list them (see
 //! "Labels" in `keymap::ui`). That couples hint order to declaration order,
@@ -25,15 +24,11 @@
 //! - Restated from a parent with the same action, to place them in hints:
 //!   - `menu`: `Any-Down`, `Any-Ctrl-n`, `Any-Up`, `Any-Ctrl-p`, `Any-BackTab`
 //!     (from `navigation`, so that `j` and `k` sit between them);
-//!   - `question`: `Any-BackTab`, `Any-Esc` (from `menu`);
-//!   - `plugin-form`: `Any-Esc` (from `prompt`);
+//!   - `question`: `Any-Down` (from `menu`, so that `Down` comes before
+//!     `Tab`);
 //!   - `picker`: `Any-Down`, `Any-Up`, `Any-BackTab` (from `navigation`);
 //!   - `session-picker`: `Any-Up`, `Any-Ctrl-p`, `Any-BackTab` (from
 //!     `picker` and `navigation`);
-//!   - `plugin-picker`: `Any-Esc`, `Any-Down`, `Any-Up`, `Any-BackTab` (from
-//!     `picker`, `navigation` and `prompt`);
-//!   - `provider-overwrite`, `plugin-confirmation`: `Any-Esc` (from
-//!     `confirmation`);
 //!   - `pane-merge`: `u` (from `pane-preview`).
 //! - `quiet`, to keep a spelling out of hints:
 //!   - `pane-merge`: `H`, `Shift-Left`, `L`, `Shift-Right`, `K`, `Shift-Up`,
@@ -41,10 +36,6 @@
 //!   - `native-preview`: `Any-Ctrl-C`, `Any-Super-C`.
 //! - `context-review` writes `Shift-Tab` beside `Any-BackTab`, the same key,
 //!   so that its hint keeps both spellings.
-//!
-//! `finder`'s `Tab: toggle-mode` is not in this list: its own `Any-Tab: null`
-//! would otherwise stop `picker`'s exact entry, because a table's entries are
-//! all tried before its parents'.
 
 use super::Action::{self, *};
 use super::Owner;
@@ -70,15 +61,6 @@ const fn quiet(spelling: &'static str, action: Action) -> Decl {
     Decl {
         spelling,
         action: Some(action),
-        advertised: false,
-    }
-}
-
-/// `null`: the key does nothing here and the search stops.
-const fn null(spelling: &'static str) -> Decl {
-    Decl {
-        spelling,
-        action: None,
         advertised: false,
     }
 }
@@ -140,12 +122,9 @@ tables! {
     PluginForm => "plugin-form",
     PluginChoice => "plugin-choice",
     Picker => "picker",
-    Finder => "finder",
     SessionPicker => "session-picker",
-    SessionDirectory => "session-directory",
     PluginPicker => "plugin-picker",
     Confirmation => "confirmation",
-    StashConfirmation => "stash-confirmation",
     FilesystemConfirmation => "filesystem-confirmation",
     TreeDestination => "tree-destination",
     ProviderOverwrite => "provider-overwrite",
@@ -185,12 +164,9 @@ pub(crate) fn table_of(owner: Owner) -> TableId {
         Owner::CommandPrompt => T::CommandPrompt,
         Owner::TextPrompt | Owner::PathPrompt => T::Prompt,
         Owner::ProgramPrompt => T::ProgramPrompt,
-        Owner::FilePicker => T::Picker,
-        Owner::Finder => T::Finder,
-        Owner::SessionDirectory => T::SessionDirectory,
-        Owner::SessionInventory => T::SessionPicker,
-        Owner::Confirmation => T::Confirmation,
-        Owner::StashConfirmation => T::StashConfirmation,
+        Owner::FilePicker | Owner::Finder => T::Picker,
+        Owner::SessionDirectory | Owner::SessionInventory => T::SessionPicker,
+        Owner::Confirmation | Owner::StashConfirmation => T::Confirmation,
         Owner::TextConfirmation => T::TextConfirmation,
         Owner::FilesystemConfirmation => T::FilesystemConfirmation,
         Owner::TreeDestination => T::TreeDestination,
@@ -262,70 +238,33 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::ContextActions,
         parents: &[TableId::Menu],
-        entries: &[
-            // 0.5: the context menu has no Ctrl-n or Ctrl-p.
-            null("Any-Ctrl-n"),
-            null("Any-Ctrl-p"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PathActions,
         parents: &[TableId::Menu],
-        entries: &[
-            // 0.5: the path menu has no Ctrl-n or Ctrl-p.
-            null("Any-Ctrl-n"),
-            null("Any-Ctrl-p"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ProgramActions,
         parents: &[TableId::Menu],
-        entries: &[
-            // 0.5: the "open with" menu has no j or k.
-            null("j"),
-            null("k"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ListActions,
         parents: &[TableId::Menu],
-        entries: &[
-            bind("Any-Tab", Back),
-            // 0.5: the row menus of lists have no j or k.
-            null("j"),
-            null("k"),
-        ],
+        entries: &[bind("Any-Tab", Back)],
         leader: LeaderDecl::Inherit,
     },
-    // `list-close` and `provider-reload`. Their 0.5 keys are exact, so the
-    // table restates them and stops every wider inherited spelling.
+    // `list-close` and `provider-reload`. Tab moves to the next answer here
+    // rather than cancelling.
     TableDecl {
         id: TableId::Question,
         parents: &[TableId::Menu],
-        entries: &[
-            bind("Down", Next),
-            bind("Tab", Next),
-            bind("Ctrl-n", Next),
-            bind("Up", Previous),
-            bind("Any-BackTab", Previous),
-            bind("Ctrl-p", Previous),
-            bind("Enter", Accept),
-            bind("Any-Esc", Cancel),
-            bind("Ctrl-c", Cancel),
-            // 0.5: exact keys only; nothing else accepts or moves.
-            null("Any-Down"),
-            null("Any-Tab"),
-            null("Any-Ctrl-n"),
-            null("Any-Up"),
-            null("Any-Ctrl-p"),
-            null("Any-Enter"),
-            null("Any-Ctrl-c"),
-            null("j"),
-            null("k"),
-        ],
+        entries: &[bind("Any-Down", Next), bind("Any-Tab", Next)],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
@@ -390,50 +329,26 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::TextConfirmation,
         parents: &[TableId::Prompt],
-        entries: &[
-            // 0.5: no prompt line-editing aliases.
-            null("Any-Ctrl-b"),
-            null("Any-Ctrl-f"),
-            null("Any-Ctrl-a"),
-            null("Any-Ctrl-e"),
-        ],
+        entries: &[],
         leader: leader(LeaderCondition::InputOverlayDismissible),
     },
     TableDecl {
         id: TableId::PluginForm,
         parents: &[TableId::Prompt],
-        entries: &[
-            bind("Enter", Accept),
-            bind("Any-Esc", Cancel),
-            bind("Ctrl-c", Cancel),
-            bind("Any-Tab", Next),
-            // 0.5: Enter and Ctrl-c are exact; no prompt line-editing
-            // aliases.
-            null("Any-Enter"),
-            null("Any-Ctrl-c"),
-            null("Any-Ctrl-b"),
-            null("Any-Ctrl-f"),
-            null("Any-Ctrl-a"),
-            null("Any-Ctrl-e"),
-        ],
+        entries: &[bind("Any-Tab", Next)],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PluginChoice,
         parents: &[TableId::PluginForm],
-        entries: &[
-            bind("Left", MoveLeft),
-            bind("Right", MoveRight),
-            bind("Space", ToggleSelection),
-            // 0.5: Left and Right are exact here.
-            null("Any-Left"),
-            null("Any-Right"),
-        ],
+        entries: &[bind("Space", ToggleSelection)],
         leader: LeaderDecl::Inherit,
     },
-    // `file-picker`, and the parent of the other pickers. Navigation is
-    // searched before the prompt, so `Ctrl-u`, `Ctrl-d`, `Home` and `End`
-    // page and jump rather than edit the query.
+    // `file-picker` and `finder`, and the parent of the other pickers.
+    // Navigation is searched before the prompt, so `Ctrl-u`, `Ctrl-d`, `Home`
+    // and `End` page and jump rather than edit the query. A plain Tab toggles
+    // the finder's mode; the file picker has no `toggle-mode`, so its Tab
+    // reaches `Any-Tab: next`, as a modified Tab does in both.
     TableDecl {
         id: TableId::Picker,
         parents: &[TableId::Navigation, TableId::Prompt],
@@ -449,17 +364,9 @@ pub(crate) const TABLES: &[TableDecl] = &[
         ],
         leader: leader(LeaderCondition::QueryEmpty),
     },
-    TableDecl {
-        id: TableId::Finder,
-        parents: &[TableId::Picker],
-        entries: &[
-            bind("Tab", ToggleMode),
-            // 0.5: a modified Tab does nothing in the finder.
-            null("Any-Tab"),
-        ],
-        leader: LeaderDecl::Inherit,
-    },
-    // `session-inventory`, and the parent of `session-directory`.
+    // `session-directory` and `session-inventory`. Only the directory
+    // chooser has `enter-directory`; in the inventory Tab reaches `picker`'s
+    // `next`.
     TableDecl {
         id: TableId::SessionPicker,
         parents: &[TableId::Picker],
@@ -467,40 +374,18 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Up", Previous),
             bind("Any-Ctrl-p", Previous),
             bind("Any-BackTab", Previous),
-            // 0.5: Tab does nothing in the session inventory.
-            null("Any-Tab"),
+            bind("Any-Tab", EnterDirectory),
         ],
         leader: LeaderDecl::Null,
-    },
-    TableDecl {
-        id: TableId::SessionDirectory,
-        parents: &[TableId::SessionPicker],
-        entries: &[bind("Any-Tab", EnterDirectory)],
-        leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::PluginPicker,
         parents: &[TableId::Picker],
-        entries: &[
-            bind("Enter", Accept),
-            bind("Any-Esc", Cancel),
-            bind("Ctrl-c", Cancel),
-            bind("Any-Down", Next),
-            bind("Ctrl-n", Next),
-            bind("Any-Up", Previous),
-            bind("Any-BackTab", Previous),
-            bind("Ctrl-p", Previous),
-            // 0.5: Enter, Ctrl-c, Ctrl-n and Ctrl-p are exact; Tab does
-            // nothing.
-            null("Any-Enter"),
-            null("Any-Ctrl-c"),
-            null("Any-Ctrl-n"),
-            null("Any-Ctrl-p"),
-            null("Any-Tab"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Null,
     },
-    // `confirmation`, and the parent of the other confirmations.
+    // `confirmation` and `stash-confirmation`, and the parent of the other
+    // confirmations.
     TableDecl {
         id: TableId::Confirmation,
         parents: NONE,
@@ -512,44 +397,21 @@ pub(crate) const TABLES: &[TableDecl] = &[
         leader: leader(LeaderCondition::InputOverlayDismissible),
     },
     TableDecl {
-        id: TableId::StashConfirmation,
-        parents: &[TableId::Confirmation],
-        entries: &[
-            // 0.5: Ctrl-c does not cancel a stash confirmation.
-            null("Any-Ctrl-c"),
-        ],
-        leader: LeaderDecl::Inherit,
-    },
-    TableDecl {
         id: TableId::FilesystemConfirmation,
         parents: &[TableId::Confirmation, TableId::Navigation],
-        entries: &[
-            // 0.5: Shift-Tab does nothing in the filesystem review.
-            null("Any-BackTab"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::TreeDestination,
         parents: &[TableId::Confirmation],
-        entries: &[
-            bind("Any-Backspace", Backspace),
-            // 0.5: Ctrl-c does not cancel the pane-number question.
-            null("Any-Ctrl-c"),
-        ],
+        entries: &[bind("Any-Backspace", Backspace)],
         leader: LeaderDecl::Inherit,
     },
     TableDecl {
         id: TableId::ProviderOverwrite,
         parents: &[TableId::Confirmation],
-        entries: &[
-            bind("Enter", Accept),
-            bind("Any-Esc", Cancel),
-            bind("Ctrl-c", Cancel),
-            // 0.5: Enter and Ctrl-c are exact; no other key overwrites.
-            null("Any-Enter"),
-            null("Any-Ctrl-c"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Entry(LeaderEntry {
             action: Cancel,
             condition: LeaderCondition::Always,
@@ -559,14 +421,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::PluginConfirmation,
         parents: &[TableId::Confirmation],
-        entries: &[
-            bind("Enter", Accept),
-            bind("Any-Esc", Cancel),
-            bind("Ctrl-c", Cancel),
-            // 0.5: Enter and Ctrl-c are exact; no other key confirms.
-            null("Any-Enter"),
-            null("Any-Ctrl-c"),
-        ],
+        entries: &[],
         leader: LeaderDecl::Null,
     },
     // Enter cancels here, the opposite of `confirmation`, so this table

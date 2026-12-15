@@ -73,13 +73,13 @@ fn provider_overwrite_snapshot_names_race_and_atomicity_without_mutating_text() 
 }
 
 #[test]
-fn provider_overwrite_accepts_only_physical_unmodified_enter_once() {
+fn provider_overwrite_accepts_only_physical_enter_once() {
     let (mut app, intent) = fixture("write");
     show(&mut app, &intent, true).unwrap();
+    // D25: a modified Enter accepts too; see
+    // `provider_overwrite_shift_enter_approves_only_through_the_enter_gates`.
     for input in [
         InputEvent::Text("pasted\n".into()),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT)),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::CONTROL)),
         InputEvent::Key(KeyStroke::char('y')),
     ] {
         app.handle_input(input).unwrap();
@@ -107,6 +107,28 @@ fn provider_overwrite_accepts_only_physical_unmodified_enter_once() {
     assert!(app.take_provider_overwrite_decisions().is_empty());
     assert_eq!(app.buffers[intent.buffer].to_string(), "original  \n");
     assert!(app.document_mutation_pending(intent.buffer));
+}
+
+#[test]
+fn provider_overwrite_shift_enter_approves_only_through_the_enter_gates() {
+    let shift_enter = InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT));
+    let (mut app, intent) = fixture("write");
+    show(&mut app, &intent, true).unwrap();
+    // It needs a presented frame, as plain Enter does.
+    assert!(app.input_requires_presented_approval(&shift_enter));
+    // A held key and a macro cannot approve with it.
+    app.handle_repeated_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_overwrite.is_some());
+    assert!(app.take_provider_overwrite_decisions().is_empty());
+    app.handle_replayed_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_overwrite.is_some());
+    assert!(app.take_provider_overwrite_decisions().is_empty());
+    // A fresh press approves once.
+    app.handle_input(shift_enter).unwrap();
+    assert!(app.plugins.provider_overwrite.is_none());
+    let decisions = app.take_provider_overwrite_decisions();
+    assert_eq!(decisions.len(), 1);
+    assert!(decisions[0].context.is_some());
 }
 
 #[test]
@@ -346,15 +368,21 @@ fn configured_provider_overwrite_acceptance_preserves_native_lifecycle_and_hints
 }
 
 #[test]
-fn provider_overwrite_enter_precedes_leader_and_raw_control_shift_c_stays_inert() {
+fn provider_overwrite_enter_precedes_leader_and_every_control_c_cancels() {
     for bits in 0..64 {
         let (mut app, intent) = fixture("write");
         show(&mut app, &intent, true).unwrap();
         let modifiers = Modifiers::from_bits(bits).unwrap();
         key(&mut app, KeyCode::Char('c'), modifiers);
+        // D25: Any-Ctrl-c, inherited from the confirmation table.
         assert_eq!(
             app.plugins.provider_overwrite.is_none(),
-            modifiers == Modifiers::CONTROL
+            modifiers.contains(Modifiers::CONTROL)
+        );
+        assert!(
+            app.take_provider_overwrite_decisions()
+                .iter()
+                .all(|d| d.context.is_none())
         );
     }
     let (mut app, intent) = fixture("write");

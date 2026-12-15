@@ -95,14 +95,10 @@ fn provider_reload_choice_snapshot_is_metadata_only_and_physical_enter_is_requir
     assert_eq!(overlay.rows[0].label, "Reload remote text");
     assert!(overlay.message.as_ref().unwrap().contains("Notes 猫"));
     assert!(!format!("{overlay:?}").contains("opaque-never-display"));
-    for input in [
-        InputEvent::Text("do not insert\n".into()),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT)),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::CONTROL)),
-    ] {
-        app.handle_input(input).unwrap();
-        assert!(app.take_provider_reload_decisions().is_empty());
-    }
+    // D25: a modified Enter answers too, through the same gates.
+    app.handle_input(InputEvent::Text("do not insert\n".into()))
+        .unwrap();
+    assert!(app.take_provider_reload_decisions().is_empty());
     app.handle_replayed_input(InputEvent::Key(KeyStroke::new(
         KeyCode::Enter,
         Modifiers::NONE,
@@ -585,18 +581,20 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
             let intent = queue(&mut app);
             show(&mut app, intent);
             key(&mut app, code, modifiers);
-            let control = modifiers == Modifiers::CONTROL;
+            // D25: menu's Any- keys; Ctrl-c, Ctrl-n and Ctrl-p ignore other
+            // modifiers, and so do the named keys.
+            let control = modifiers.contains(Modifiers::CONTROL);
             if code == KeyCode::Char('c') && control {
                 assert!(app.plugins.provider_reload.is_none());
             } else {
                 // A Tab with Shift is Shift-Tab, which is BackTab.
                 let expected = if code == KeyCode::BackTab
                     || (code == KeyCode::Tab && modifiers.contains(Modifiers::SHIFT))
-                    || (code == KeyCode::Up && modifiers.is_empty())
+                    || code == KeyCode::Up
                     || (code == KeyCode::Char('p') && control)
                 {
                     1
-                } else if (matches!(code, KeyCode::Down | KeyCode::Tab) && modifiers.is_empty())
+                } else if matches!(code, KeyCode::Down | KeyCode::Tab)
                     || (code == KeyCode::Char('n') && control)
                 {
                     0

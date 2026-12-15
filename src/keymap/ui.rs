@@ -284,9 +284,13 @@ impl Owner {
             Self::CommandPrompt | Self::TextPrompt | Self::PathPrompt | Self::ProgramPrompt
         )
     }
+    /// Used by the 0.5 oracle in tests.
+    #[cfg(test)]
     pub(crate) fn is_provider(self) -> bool {
         matches!(self, Self::ProviderReload | Self::ProviderOverwrite)
     }
+    /// Used by the 0.5 oracle in tests.
+    #[cfg(test)]
     pub(crate) fn is_plugin_input(self) -> bool {
         matches!(
             self,
@@ -305,12 +309,18 @@ impl Owner {
             || (self == Self::PaneMove && Self::PaneResize.actions().contains(&action))
     }
     /// Owners whose built-in exact entries on character keys do not ignore
-    /// Shift: `Shift-Ctrl-c` does not cancel where `Ctrl-c` does. A person's
-    /// entries and the leader ignore Shift there as everywhere else.
+    /// Shift, as in 0.5: `Shift-Ctrl-c` does not stop a macro, `Shift-Ctrl-n`
+    /// does not scroll key hints and `Shift-Space` does not toggle a plugin
+    /// choice. A person's entries and the leader ignore Shift there as
+    /// everywhere else. The provider and the other plugin owners had the rule
+    /// too; since their keys are inherited `Any-` entries it would change no
+    /// result there, and `provider-reload` shares `menu`'s `j` and `k` with
+    /// `list-close`, which never had it.
     fn raw_defaults(self) -> bool {
-        self.is_provider()
-            || self.is_plugin_input()
-            || matches!(self, Self::MacroReplay | Self::KeyHints)
+        matches!(
+            self,
+            Self::PluginChoice | Self::MacroReplay | Self::KeyHints
+        )
     }
     fn actions(self) -> &'static [Action] {
         use Action::*;

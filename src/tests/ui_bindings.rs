@@ -114,7 +114,8 @@ fn menu_defaults_preserve_every_legacy_modifier_combination() {
                 (KeyCode::Char('k'), plain.then_some(Previous), None),
                 (KeyCode::Enter, Some(Accept), Some(Accept)),
                 (KeyCode::Char('c'), None, Some(Cancel)),
-                (KeyCode::Char('n'), None, None),
+                // D25: menu's Any-Ctrl-n moves here too.
+                (KeyCode::Char('n'), None, Some(Next)),
             ] {
                 let mut expected = if modifiers.contains(Modifiers::CONTROL) {
                     with_control
@@ -296,7 +297,14 @@ fn program_menu_defaults_preserve_wildcard_modifiers_and_replacements_remove_ali
                     .contains(Modifiers::CONTROL)
                     .then_some(Action::Cancel),
             ),
-            (KeyCode::Char('j'), None),
+            // D25: menu's exact j moves here too.
+            (
+                KeyCode::Char('j'),
+                modifiers
+                    .without(Modifiers::SHIFT)
+                    .is_empty()
+                    .then_some(Action::Next),
+            ),
         ] {
             assert_eq!(
                 bindings.lookup(Owner::ProgramActions, KeyStroke::new(code, modifiers)),
@@ -493,10 +501,11 @@ fn picker_default_named_keys_and_control_aliases_preserve_modifier_rules() {
                     // A Tab with Shift is Shift-Tab.
                     if m.contains(Modifiers::SHIFT) {
                         Some(Previous)
-                    } else if owner == Owner::FilePicker {
+                    } else if owner == Owner::FilePicker || !m.is_empty() {
+                        // D25: a modified Tab is next in the finder too.
                         Some(Next)
                     } else {
-                        m.is_empty().then_some(ToggleMode)
+                        Some(ToggleMode)
                     },
                 ),
             ] {
@@ -593,7 +602,11 @@ fn list_menu_defaults_keep_back_cancel_and_all_modifier_aliases_distinct() {
                     KeyCode::Char('c'),
                     m.contains(Modifiers::CONTROL).then_some(Cancel),
                 ),
-                (KeyCode::Char('j'), None),
+                // D25: menu's exact j moves here too.
+                (
+                    KeyCode::Char('j'),
+                    m.without(Modifiers::SHIFT).is_empty().then_some(Next),
+                ),
             ] {
                 assert_eq!(
                     defaults.lookup(owner, KeyStroke::new(code, m)),
@@ -716,8 +729,11 @@ fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
                     // A Tab with Shift is Shift-Tab.
                     if m.contains(Modifiers::SHIFT) {
                         Some(Previous)
+                    } else if owner == Owner::SessionDirectory {
+                        Some(EnterDirectory)
                     } else {
-                        (owner == Owner::SessionDirectory).then_some(EnterDirectory)
+                        // D25: picker's Any-Tab moves in the inventory.
+                        Some(Next)
                     },
                 ),
                 (KeyCode::Backspace, Some(Backspace)),
@@ -822,7 +838,7 @@ fn compact_ui_labels_use_effective_authored_aliases_and_preserve_unbound_state()
 }
 
 #[test]
-fn simple_confirmation_defaults_preserve_every_modifier_and_stash_ctrl_c_exception() {
+fn simple_confirmation_defaults_take_every_modifier_and_stash_cancels_on_ctrl_c() {
     let bindings = Bindings::default();
     for owner in [Owner::Confirmation, Owner::StashConfirmation] {
         for bits in 0..64 {
@@ -830,9 +846,11 @@ fn simple_confirmation_defaults_preserve_every_modifier_and_stash_ctrl_c_excepti
             for (code, expected) in [
                 (KeyCode::Enter, Some(Action::Accept)),
                 (KeyCode::Escape, Some(Action::Cancel)),
+                // D25: the stash confirmation cancels on Ctrl-c too.
                 (
                     KeyCode::Char('c'),
-                    (owner == Owner::Confirmation && modifiers.contains(Modifiers::CONTROL))
+                    modifiers
+                        .contains(Modifiers::CONTROL)
                         .then_some(Action::Cancel),
                 ),
                 (KeyCode::Tab, None),
@@ -878,7 +896,7 @@ fn simple_confirmation_defaults_preserve_every_modifier_and_stash_ctrl_c_excepti
 }
 
 #[test]
-fn text_confirmation_defaults_keep_wildcard_named_keys_and_no_prompt_aliases() {
+fn text_confirmation_defaults_keep_wildcard_named_keys_and_take_prompt_cursor_keys() {
     let bindings = Bindings::default();
     let owner = Owner::TextConfirmation;
     for bits in 0..64 {
@@ -899,8 +917,20 @@ fn text_confirmation_defaults_keep_wildcard_named_keys_and_no_prompt_aliases() {
             );
         }
     }
-    for character in ['h', 'd', 'a', 'e', 'b', 'f'] {
+    for character in ['h', 'd'] {
         assert_eq!(bindings.lookup(owner, KeyStroke::ctrl(character)), None);
+    }
+    // D25: the prompt's cursor keys apply here.
+    for (character, action) in [
+        ('a', Action::MoveStart),
+        ('e', Action::MoveEnd),
+        ('b', Action::MoveLeft),
+        ('f', Action::MoveRight),
+    ] {
+        assert_eq!(
+            bindings.lookup(owner, KeyStroke::ctrl(character)),
+            Some(action)
+        );
     }
     assert!(owner.structural(KeyStroke::new(KeyCode::Char('a'), Modifiers::SUPER)));
     assert!(owner.structural(KeyStroke::char('\n')));
@@ -938,7 +968,8 @@ fn filesystem_and_tree_defaults_preserve_named_modifier_policies_and_structural_
             (KeyCode::PageUp, Some(Action::PageUp)),
             (KeyCode::Home, Some(Action::First)),
             (KeyCode::End, Some(Action::Last)),
-            (KeyCode::BackTab, None),
+            // D25: navigation's Any-BackTab moves here too.
+            (KeyCode::BackTab, Some(Action::Previous)),
             (KeyCode::Char('n'), control.then_some(Action::Next)),
             (KeyCode::Char('p'), control.then_some(Action::Previous)),
             (KeyCode::Char('d'), control.then_some(Action::PageDown)),
@@ -957,7 +988,8 @@ fn filesystem_and_tree_defaults_preserve_named_modifier_policies_and_structural_
             (KeyCode::Enter, Some(Action::Accept)),
             (KeyCode::Escape, Some(Action::Cancel)),
             (KeyCode::Backspace, Some(Action::Backspace)),
-            (KeyCode::Char('c'), None),
+            // D25: the pane-number question cancels on Ctrl-c too.
+            (KeyCode::Char('c'), control.then_some(Action::Cancel)),
         ] {
             assert_eq!(
                 bindings.lookup(Owner::TreeDestination, KeyStroke::new(code, modifiers)),

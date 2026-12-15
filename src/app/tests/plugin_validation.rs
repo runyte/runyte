@@ -416,14 +416,15 @@ fn respond(app: &mut App, intent: &ValidationIntent, status: ValidationStatus) -
 }
 
 #[test]
-fn validation_requires_declarative_validity_and_physical_unmodified_enter() {
+fn validation_requires_declarative_validity_and_physical_enter() {
     let mut app = fixture(vec![field("account", Kind::Text, true)]);
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.peek_plugin_validation().is_none());
     assert!(app.plugins.input.as_ref().unwrap().error.is_some());
     type_text(&mut app, "name");
     for modifiers in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT] {
-        key(&mut app, KeyCode::Enter, modifiers);
+        app.handle_repeated_input(InputEvent::Key(KeyStroke::new(KeyCode::Enter, modifiers)))
+            .unwrap();
         assert!(app.peek_plugin_validation().is_none());
     }
     app.handle_replayed_input(InputEvent::Key(KeyStroke::new(
@@ -444,6 +445,18 @@ fn validation_requires_declarative_validity_and_physical_unmodified_enter() {
     assert!(context.foreground_allowed);
     assert!(context.native_handoff_allowed);
     assert!(!respond(&mut app, &intent, ValidationStatus::Valid));
+}
+
+#[test]
+fn a_physical_modified_enter_submits_a_form_like_enter() {
+    // D25: the form inherits the prompt's Any-Enter.
+    for modifiers in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT] {
+        let mut app = fixture(vec![field("account", Kind::Text, true)]);
+        type_text(&mut app, "name");
+        key(&mut app, KeyCode::Enter, modifiers);
+        let intent = app.peek_plugin_validation().expect("validation intent");
+        assert!(intent.native_handoff_allowed, "{modifiers:?}");
+    }
 }
 
 #[test]

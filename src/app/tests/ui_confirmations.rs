@@ -165,11 +165,15 @@ fn configured_stash_confirmation_reloads_hints_and_revalidates_captured_reposito
         },
         message: "Drop selected stash?".into(),
     });
+    let pending = app.git_stash_confirmation.clone();
     key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL);
+    // D25: the stash confirmation inherits Ctrl-c from `confirmation`.
     assert!(
-        app.git_stash_confirmation.is_some(),
-        "default stash Ctrl-c stays inert"
+        app.git_stash_confirmation.is_none(),
+        "default stash Ctrl-c cancels"
     );
+    assert!(operations.try_recv().is_err());
+    app.git_stash_confirmation = pending;
     configure(&mut app, "stash-confirmation", "F8");
     let snapshot = app
         .overlay_snapshots()

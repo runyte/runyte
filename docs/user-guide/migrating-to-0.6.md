@@ -81,5 +81,74 @@ keys:
       F9: open-navigator
 ```
 
+### Keys in menus, prompts and confirmations
+
+The built-in keys of menus, prompts and confirmations now follow two rules.
+A key either works whatever other modifiers you hold, or it works only as
+written. And controls of one kind, such as all the action menus or all the
+confirmations, share the same keys. These keys changed:
+
+- In every action menu, `Down` and `Ctrl-n` move down, and `Up`, `Ctrl-p`
+  and `Shift-Tab` move up, whatever other modifiers you hold. `j` and `k`
+  move too, but only on their own: `Alt-j` no longer moves. `Enter` runs the
+  selected action with any modifiers, `Ctrl-Enter` included. The context and
+  path menus didn't have `Ctrl-n` and `Ctrl-p` before, and the "open with",
+  buffer, terminal and session menus didn't have `j` and `k`.
+- The close question in lists and the question when a plugin's document is
+  reloaded use the same keys as the menus, except that `Tab` moves to the
+  next answer. `Shift-Enter` and `Ctrl-Enter` now answer too.
+- In the command palette and the other prompts, `Esc`, `Enter`, `Backspace`,
+  `Delete`, the arrow keys, `Home`, `End`, `Tab` and `Shift-Tab` work
+  whatever modifiers you hold. `Ctrl-Enter` accepts, `Ctrl-Backspace` deletes
+  one character and `Ctrl-Left` moves one character. `Alt-b` and `Alt-f`
+  move by a word only on their own.
+- When you type a branch or worktree name to confirm, `Ctrl-b`, `Ctrl-f`,
+  `Ctrl-a` and `Ctrl-e` move the cursor, as they do in prompts.
+- `Ctrl-c` cancels every confirmation, the stash confirmation and the
+  directory tree's pane-number question included, whatever other modifiers
+  you hold.
+- Overwriting a plugin's remote document accepts `Enter` with any modifiers.
+  A held key still never accepts it.
+- In plugin forms, `Enter`, `Esc`, `Ctrl-c` and the arrow keys work whatever
+  modifiers you hold, and `Ctrl-b`, `Ctrl-f`, `Ctrl-a` and `Ctrl-e` move the
+  cursor. In a choice field, `Left` and `Right` take any modifiers, and
+  `Ctrl-b` and `Ctrl-f` change the choice. In a plugin picker, `Tab` moves to
+  the next row. A plugin's own confirmation still takes only a plain `Enter`.
+- In the review of a directory edit, `Shift-Tab` moves up.
+- In the session list, `Tab` moves to the next session.
+- In the Finder, `Tab` still switches the mode, and `Ctrl-Tab` and the other
+  modified forms of `Tab` move to the next row.
+- In the directory tree's delete question, `Enter` and `Esc` cancel whatever
+  modifiers you hold. `y`, `Y`, `n` and `N` answer only on their own:
+  `Meta-y` and `Hyper-y` no longer delete.
+
+`Shift-Tab` and `BackTab` are now one key in `keys.ui`. Either spelling
+matches what your terminal sends when you press Shift-Tab. In 0.5 a
+`Shift-Tab` there never matched, because terminals report Shift-Tab as
+`BackTab`.
+
+A key you list under `keys.ui` now takes the place of a built-in key that
+covers it only by ignoring a modifier. `command-prompt: {save: [Ctrl-Enter]}`
+makes `Ctrl-Enter` save, while `Enter` and `Shift-Enter` still accept. A key
+written in the built-in table, such as `Enter` itself, still can't go to
+another action unless you give that action other keys too.
+
+Because of these changes, a few lists load differently:
+
+- These loaded in 0.5 and are now refused, because `Shift-Tab` already moves
+  up there: `program-actions: {cancel: [Esc, Shift-Tab]}`,
+  `provider-reload: {next: [Shift-Tab]}`, `plugin-form: {next: [Shift-Tab]}`
+  and `file-picker: {next: [Shift-Tab]}`. List the `previous` action with
+  other keys as well, or choose another key.
+- `j` and `k` are now taken in the list menus and the close question, so a
+  list that gives them to another action there is refused.
+- These were refused in 0.5 and now load: `context-actions: {cancel:
+  [Alt-j]}`, `context-actions: {previous: [Shift-Tab]}`, `command-prompt:
+  {save: [Shift-Enter]}` and `completion: {next: [Ctrl-Tab]}`.
+- `Shift-Tab` and `BackTab` in one list are now the same key listed twice,
+  which is refused.
+- A leader spelled `Shift-Tab` or `BackTab` now cancels the menus and
+  confirmations when you press Shift-Tab.
+
 <!-- navigation -->
 [Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)

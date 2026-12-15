@@ -62,6 +62,98 @@ const NAMED: [KeyCode; 12] = [
 /// matched by the executor in `src/app/directory_tree.rs`, not by a table,
 /// and become entries with the rest of the option keys.
 fn approved(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Option<Action>> {
+    shared_parent(owner, key).or_else(|| normalised(owner, key, old))
+}
+
+/// Decision D25: a control that inherits a shared parent takes the parent's
+/// keys and their matching policy (the second table of section A of
+/// `inventory-0a1-control-defaults.md`).
+fn shared_parent(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
+    let key = control_key(key);
+    let control = key.modifiers.contains(Modifiers::CONTROL);
+    let plain = key.modifiers.is_empty();
+    let ctrl = |character, action| {
+        (control && key.code == KeyCode::Char(character)).then_some(Some(action))
+    };
+    match owner {
+        // D25: list-close and provider-reload take menu's Any- navigation and
+        // Any-Enter, and j and k move; Tab stays next.
+        Owner::ListClose | Owner::ProviderReload => match key.code {
+            KeyCode::Down | KeyCode::Tab => Some(Some(Next)),
+            KeyCode::Up => Some(Some(Previous)),
+            KeyCode::Enter => Some(Some(Accept)),
+            KeyCode::Char('j') => Some(plain.then_some(Next)),
+            KeyCode::Char('k') => Some(plain.then_some(Previous)),
+            _ => ctrl('c', Cancel)
+                .or_else(|| ctrl('n', Next))
+                .or_else(|| ctrl('p', Previous)),
+        },
+        // D25: provider-overwrite and plugin-confirmation accept Any-Enter and
+        // cancel on Any-Ctrl-c.
+        Owner::ProviderOverwrite | Owner::PluginConfirmation => match key.code {
+            KeyCode::Enter => Some(Some(Accept)),
+            _ => ctrl('c', Cancel),
+        },
+        // D25: the plugin picker uses Any- keys and takes Any-Tab next.
+        Owner::PluginPicker => match key.code {
+            KeyCode::Enter => Some(Some(Accept)),
+            KeyCode::Tab => Some(Some(Next)),
+            _ => ctrl('c', Cancel)
+                .or_else(|| ctrl('n', Next))
+                .or_else(|| ctrl('p', Previous)),
+        },
+        // D25: the plugin form uses Any- keys and gains Ctrl-b/f/a/e.
+        Owner::PluginForm => match key.code {
+            KeyCode::Enter => Some(Some(Accept)),
+            _ => ctrl('c', Cancel)
+                .or_else(|| ctrl('b', MoveLeft))
+                .or_else(|| ctrl('f', MoveRight))
+                .or_else(|| ctrl('a', MoveStart))
+                .or_else(|| ctrl('e', MoveEnd)),
+        },
+        // D25: the plugin choice inherits the form: Any- keys, Any-Left and
+        // Any-Right, and Ctrl-b/f move.
+        Owner::PluginChoice => match key.code {
+            KeyCode::Enter => Some(Some(Accept)),
+            KeyCode::Left => Some(Some(MoveLeft)),
+            KeyCode::Right => Some(Some(MoveRight)),
+            _ => ctrl('c', Cancel)
+                .or_else(|| ctrl('b', MoveLeft))
+                .or_else(|| ctrl('f', MoveRight)),
+        },
+        // D25: the stash confirmation and the pane-number question cancel on
+        // Any-Ctrl-c.
+        Owner::StashConfirmation | Owner::TreeDestination => ctrl('c', Cancel),
+        // D25: the context and path menus move on Any-Ctrl-n and Any-Ctrl-p.
+        Owner::ContextActions | Owner::PathActions => {
+            ctrl('n', Next).or_else(|| ctrl('p', Previous))
+        }
+        // D25: the program and list menus move on j and k.
+        Owner::ProgramActions
+        | Owner::BufferActions
+        | Owner::TerminalActions
+        | Owner::SessionActions => match key.code {
+            KeyCode::Char('j') => Some(plain.then_some(Next)),
+            KeyCode::Char('k') => Some(plain.then_some(Previous)),
+            _ => None,
+        },
+        // D25: the filesystem review takes Any-BackTab previous.
+        Owner::FilesystemConfirmation => (key.code == KeyCode::BackTab).then_some(Some(Previous)),
+        // D25: the session inventory takes Any-Tab next.
+        Owner::SessionInventory => (key.code == KeyCode::Tab).then_some(Some(Next)),
+        // D25: the text confirmation gains Ctrl-b/f/a/e.
+        Owner::TextConfirmation => ctrl('b', MoveLeft)
+            .or_else(|| ctrl('f', MoveRight))
+            .or_else(|| ctrl('a', MoveStart))
+            .or_else(|| ctrl('e', MoveEnd)),
+        // D25: the finder keeps its exact Tab; a modified Tab is next.
+        Owner::Finder => (key.code == KeyCode::Tab && !plain).then_some(Some(Next)),
+        _ => None,
+    }
+}
+
+/// Decision D5, rows 1 to 5.
+fn normalised(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Option<Action>> {
     let key = control_key(key);
     match owner {
         Owner::ContextActions | Owner::PathActions => match key.code {
@@ -121,6 +213,14 @@ fn expected(
     let key = fold_tab(key);
     let with = old.lookup_with_leader(owner, key, leader_active);
     if with != old.lookup_with_leader(owner, key, false) {
+        // D25: provider-overwrite's leader yields to accept, which now
+        // covers every Enter.
+        if owner == Owner::ProviderOverwrite
+            && shared_parent(owner, key) == Some(Some(Accept))
+            && !old.explicitly_configured(owner, Accept)
+        {
+            return Some(Accept);
+        }
         return with;
     }
     if let Some(normalised) = approved(owner, key, defaults) {
@@ -220,13 +320,15 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
 fn a_table_reached_by_two_paths_is_refused() {
     let tables = Tables::built_in().unwrap();
     assert!(tables.check().is_ok());
-    // finder -> picker -> prompt, and finder -> prompt.
-    let diamond = Tables::built_in()
-        .unwrap()
-        .with_parents(TableId::Finder, &[TableId::Picker, TableId::Prompt]);
+    // command-prompt -> program-prompt -> prompt, and command-prompt ->
+    // prompt.
+    let diamond = Tables::built_in().unwrap().with_parents(
+        TableId::CommandPrompt,
+        &[TableId::ProgramPrompt, TableId::Prompt],
+    );
     assert_eq!(
         diamond.check(),
-        Err("finder reaches prompt by two paths".to_owned())
+        Err("command-prompt reaches prompt by two paths".to_owned())
     );
     // prompt -> command-prompt -> prompt.
     let cycle = Tables::built_in()
@@ -362,9 +464,10 @@ fn resolution_orders_exact_specific_own_and_skips_or_stops() {
 #[test]
 fn built_in_rules_appear_where_the_proposal_needs_them() {
     let map = Bindings::default();
-    // Exact over Any-: the finder's plain Tab toggles, a modified Tab is null.
+    // Exact over Any-: the finder's plain Tab toggles, a modified Tab is
+    // next.
     assert_eq!(map.lookup(Owner::Finder, key("Tab")), Some(ToggleMode));
-    assert_eq!(map.lookup(Owner::Finder, key("Ctrl-Tab")), None);
+    assert_eq!(map.lookup(Owner::Finder, key("Ctrl-Tab")), Some(Next));
     // Skipping: the file picker has no toggle-mode, so Tab reaches Any-Tab.
     assert_eq!(map.lookup(Owner::FilePicker, key("Tab")), Some(Next));
     assert_eq!(map.lookup(Owner::TextPrompt, key("Up")), None);
@@ -377,9 +480,13 @@ fn built_in_rules_appear_where_the_proposal_needs_them() {
         map.lookup(Owner::PathPrompt, key("Ctrl-u")),
         Some(DeleteToStart)
     );
-    // null: the context menu stops navigation's Ctrl-n.
-    assert_eq!(map.lookup(Owner::ContextActions, key("Ctrl-n")), None);
-    assert_eq!(map.lookup(Owner::ProgramActions, key("Ctrl-n")), Some(Next));
+    // Depth before rank: question's Any-Tab decides Tab before menu's
+    // Any-Tab cancel.
+    assert_eq!(map.lookup(Owner::ListClose, key("Tab")), Some(Next));
+    assert_eq!(map.lookup(Owner::ProgramActions, key("Tab")), Some(Cancel));
+    // The leader stays out of the session and plugin pickers.
+    assert_eq!(map.lookup(Owner::SessionInventory, key("Space")), None);
+    assert_eq!(map.lookup(Owner::PluginConfirmation, key("Space")), None);
 }
 
 #[test]
@@ -426,17 +533,123 @@ fn a_shift_tab_leader_resolves_as_the_0_5_shift_back_tab_leader() {
     }
 }
 
+/// D25: hints that list keys a control now inherits.
+const SHARED_PARENT_LABELS: &[(Owner, Action, &[&str])] = &[
+    (Owner::ContextActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::ContextActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::PathActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::PathActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::ProgramActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::ProgramActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::BufferActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::BufferActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::TerminalActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::TerminalActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::SessionActions, Next, &["Down", "Ctrl-n", "j"]),
+    (
+        Owner::SessionActions,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::ListClose, Next, &["Down", "Tab", "Ctrl-n", "j"]),
+    (
+        Owner::ListClose,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::ProviderReload, Next, &["Down", "Tab", "Ctrl-n", "j"]),
+    (
+        Owner::ProviderReload,
+        Previous,
+        &["Up", "Ctrl-p", "k", "BackTab"],
+    ),
+    (Owner::PluginForm, MoveLeft, &["Left", "Ctrl-b"]),
+    (Owner::PluginForm, MoveRight, &["Right", "Ctrl-f"]),
+    (Owner::PluginForm, MoveStart, &["Home", "Ctrl-a"]),
+    (Owner::PluginForm, MoveEnd, &["End", "Ctrl-e"]),
+    (Owner::PluginChoice, MoveLeft, &["Left", "Ctrl-b"]),
+    (Owner::PluginChoice, MoveRight, &["Right", "Ctrl-f"]),
+    (Owner::PluginPicker, Next, &["Down", "Tab", "Ctrl-n"]),
+    (Owner::StashConfirmation, Cancel, &["Esc", "Ctrl-c"]),
+    (Owner::TreeDestination, Cancel, &["Esc", "Ctrl-c"]),
+    (
+        Owner::FilesystemConfirmation,
+        Previous,
+        &["Up", "Ctrl-p", "BackTab"],
+    ),
+    (Owner::SessionInventory, Next, &["Down", "Tab", "Ctrl-n"]),
+    (Owner::TextConfirmation, MoveLeft, &["Left", "Ctrl-b"]),
+    (Owner::TextConfirmation, MoveRight, &["Right", "Ctrl-f"]),
+    (Owner::TextConfirmation, MoveStart, &["Home", "Ctrl-a"]),
+    (Owner::TextConfirmation, MoveEnd, &["End", "Ctrl-e"]),
+];
+
+/// Whether D25 changed any default of this owner.
+fn inherits_shared_keys(owner: Owner) -> bool {
+    grid().any(|key| shared_parent(owner, key).is_some())
+}
+
+fn shared_parent_label(owner: Owner, action: Action) -> Option<&'static [&'static str]> {
+    SHARED_PARENT_LABELS
+        .iter()
+        .find(|(found, with, _)| *found == owner && *with == action)
+        .map(|(_, _, labels)| *labels)
+}
+
 #[test]
-fn labels_equal_the_0_5_labels() {
+fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
     for spelling in LEADERS {
         let leader = key(spelling);
         let old = legacy::Bindings::with_leader(leader);
         let new = Bindings::with_leader(leader);
         for owner in Owner::ALL {
             for &action in owner.actions() {
+                if shared_parent_label(owner, action).is_some() {
+                    // Every key the hint names does what it says.
+                    for label in new.label_with_leader(owner, action, true).split('/') {
+                        assert_eq!(new.lookup(owner, key(label)), Some(action), "{label}");
+                    }
+                    continue;
+                }
                 for active in [true, false] {
+                    let label = new.label_with_leader(owner, action, active);
+                    if inherits_shared_keys(owner)
+                        && label != old.label_with_leader(owner, action, active)
+                    {
+                        // D25: where the leader hides every listed key, the
+                        // hint falls back to a key that is still bound, and
+                        // inherited Any- keys can now be that key.
+                        for label in label.split('/') {
+                            assert_eq!(
+                                new.lookup_with_leader(owner, key(label), active),
+                                Some(action),
+                                "{owner:?} {action:?} leader {spelling} {label}"
+                            );
+                        }
+                        continue;
+                    }
                     assert_eq!(
-                        new.label_with_leader(owner, action, active),
+                        label,
                         old.label_with_leader(owner, action, active),
                         "{owner:?} {action:?} leader {spelling} active {active}"
                     );
@@ -454,7 +667,7 @@ fn labels_equal_the_0_5_labels() {
         for &action in owner.actions() {
             assert_eq!(
                 built_in.owners[&owner].labels[&action],
-                legacy::labels(owner, action),
+                shared_parent_label(owner, action).unwrap_or(legacy::labels(owner, action)),
                 "{owner:?} {action:?}"
             );
         }
@@ -512,6 +725,11 @@ fn assert_compiled_alike(source: &str, leader: KeyStroke, extra: Option<KeyStrok
                 old.explicitly_configured(owner, action),
                 "{source} {action:?}"
             );
+            // D25 changed the built-in hints of these owners; the labels test
+            // covers them, and a person's list still shows as written.
+            if inherits_shared_keys(owner) && !old.explicitly_configured(owner, action) {
+                continue;
+            }
             for active in [true, false] {
                 assert_eq!(
                     new.label_with_leader(owner, action, active),
@@ -554,7 +772,9 @@ fn assert_compiled_by_rule(owner: Owner, action: Action, spelling: &str, leader:
     assert_eq!(new.lookup(owner, written), Some(action), "{source}");
     let defaults = Bindings::with_leader(leader);
     for key in sample_keys() {
-        if control_key(key) == control_key(written) {
+        // The leader key's meaning depends on what is bound under it, which
+        // the leader tests cover.
+        if control_key(key) == control_key(written) || control_key(key) == control_key(leader) {
             continue;
         }
         for active in [true, false] {
@@ -598,7 +818,11 @@ fn assert_compiled(source: &str, leader: KeyStroke, spelling: &str) {
         .get(&control_key(written))
         .copied();
     let normalised = approved(owner, written, &legacy::Bindings::with_leader(leader)).is_some();
-    let at_leader = Tables::built_in().unwrap().leader(owner).is_some()
+    // A list for the leader entry's action removes the leader.
+    let at_leader = Tables::built_in()
+        .unwrap()
+        .leader(owner)
+        .is_some_and(|entry| entry.action != action)
         && control_key(written) == control_key(leader);
     if at_leader || !(normalised || takes_precedence(owner, action, written)) {
         // The leader's overlap and every key no rule touched: as in 0.5.
@@ -947,7 +1171,7 @@ fn entries_keep_their_origin() {
         "the leader is built in"
     );
     let (map, errors, ..) = compile_both(
-        "key-hints: {next: [Down]}\nprovider-reload: {next: [Ctrl-n]}",
+        "key-hints: {next: [Down, Ctrl-n]}\nmacro-replay: {cancel: [Ctrl-c]}",
         KeyStroke::char(' '),
     );
     assert!(errors.is_empty());
@@ -955,22 +1179,43 @@ fn entries_keep_their_origin() {
         map.lookup_entry(Owner::KeyHints, key("Down")),
         Some((Next, Origin::Person))
     );
-    assert_eq!(map.lookup_entry(Owner::KeyHints, key("Ctrl-n")), None);
+    assert_eq!(
+        map.lookup_entry(Owner::KeyHints, key("Ctrl-n")),
+        Some((Next, Origin::Person))
+    );
     assert_eq!(
         map.lookup_entry(Owner::KeyHints, key("Ctrl-p")),
         Some((Previous, Origin::BuiltIn))
     );
-    // In raw-default owners a built-in Ctrl-n rejects Shift; a person's does
-    // not.
-    let shifted = KeyStroke::new(KeyCode::Char('n'), Modifiers::CONTROL | Modifiers::SHIFT);
-    assert_eq!(map.lookup(Owner::ProviderReload, shifted), Some(Next));
+    // In raw-default owners a built-in exact character entry rejects Shift;
+    // a person's does not.
+    let shift = |character| {
+        KeyStroke::new(
+            KeyCode::Char(character),
+            Modifiers::CONTROL | Modifiers::SHIFT,
+        )
+    };
+    assert_eq!(map.lookup(Owner::KeyHints, shift('n')), Some(Next));
+    assert_eq!(map.lookup(Owner::MacroReplay, shift('c')), Some(Cancel));
+    let defaults = Bindings::default();
+    assert_eq!(defaults.lookup(Owner::KeyHints, shift('n')), None);
+    assert_eq!(defaults.lookup(Owner::MacroReplay, shift('c')), None);
+    let shifted_space = KeyStroke::new(KeyCode::Char(' '), Modifiers::SHIFT);
+    assert_eq!(defaults.lookup(Owner::PluginChoice, shifted_space), None);
     assert_eq!(
-        Bindings::default().lookup(Owner::ProviderReload, shifted),
-        None
+        defaults.lookup(Owner::PluginChoice, KeyStroke::char(' ')),
+        Some(ToggleSelection)
     );
+    // D25: the provider and the other plugin owners inherit Any- keys, so
+    // Shift no longer matters there.
     assert_eq!(
-        Bindings::default().lookup(Owner::ListClose, shifted),
+        defaults.lookup(Owner::ProviderReload, shift('n')),
         Some(Next)
+    );
+    assert_eq!(defaults.lookup(Owner::ListClose, shift('n')), Some(Next));
+    assert_eq!(
+        defaults.lookup(Owner::ProviderOverwrite, shift('c')),
+        Some(Cancel)
     );
 }
 
