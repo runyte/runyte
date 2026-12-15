@@ -813,7 +813,9 @@ impl App {
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = false;
         let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
+        let previous_repeated = std::mem::replace(&mut self.repeated_key, true);
         let result = self.handle_frontend_input(input, approval, false);
+        self.repeated_key = previous_repeated;
         self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         if result.is_ok() && repeated_provider_accept {

@@ -1949,8 +1949,7 @@ impl App {
             self.action_failed("opening a persistent session needs mux mode");
             return;
         }
-        self.note_control_opened();
-        self.session_navigation.directory = Some(SessionDirectoryChooser {
+        self.set_session_directory(SessionDirectoryChooser {
             root: self.working_directory.clone(),
             query: String::new(),
             paths: Vec::new(),
@@ -2595,6 +2594,18 @@ impl App {
         }
     }
 
+    /// Opens the session inventory; see `control_input`'s setters.
+    fn set_session_inventory(&mut self, inventory: SessionInventory) {
+        self.note_control_opened();
+        self.session_navigation.inventory = Some(inventory);
+    }
+
+    /// Opens the session directory chooser; see `control_input`'s setters.
+    fn set_session_directory(&mut self, chooser: SessionDirectoryChooser) {
+        self.note_control_opened();
+        self.session_navigation.directory = Some(chooser);
+    }
+
     pub(super) fn session_inventory_open(&self) -> bool {
         self.session_navigation.inventory.is_some()
     }
@@ -2629,8 +2640,7 @@ impl App {
         };
         self.session_navigation.generation = self.session_navigation.generation.wrapping_add(1);
         let generation = self.session_navigation.generation;
-        self.note_control_opened();
-        self.session_navigation.inventory = Some(SessionInventory {
+        self.set_session_inventory(SessionInventory {
             path: row.project_root.clone(),
             selection: row.selection(),
             generation,

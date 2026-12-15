@@ -93,6 +93,7 @@ impl When {
         conditions: Conditions::ALL,
         variables: true,
     };
+    #[cfg(test)]
     pub(crate) const WITHOUT_VARIABLES: Self = Self {
         conditions: Conditions::ALL,
         variables: false,

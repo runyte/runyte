@@ -201,10 +201,13 @@ fn an_approval_reached_by_a_sequence_meets_the_single_key_gates() {
     assert!(app.buffer_discard_confirmation.is_some());
     assert_eq!(app.live_pending_display(), None);
     assert_eq!(text(&app), "alpha\n");
-    // A held prefix key and a fresh completing key: only the last key
-    // carries authority, and it is a fresh press.
+    // A held key does not start a prefix, so the fresh press after it does;
+    // the next fresh press completes the binding.
     app.handle_repeated_input(InputEvent::Key(KeyStroke::ctrl('y')))
         .unwrap();
+    assert_eq!(app.live_pending_display(), None);
+    stroke(&mut app, "Ctrl-y");
+    assert!(app.buffer_discard_confirmation.is_some());
     stroke(&mut app, "Ctrl-y");
     assert!(app.buffer_discard_confirmation.is_none());
     // A replayed sequence is treated as a replayed single key: ordinary
@@ -426,4 +429,131 @@ fn a_prefix_is_dropped_by_every_input_it_does_not_continue() {
     app.handle_replayed_input(InputEvent::Text("x".into()))
         .unwrap();
     assert_eq!(app.pending_control, None);
+}
+
+#[test]
+fn a_control_retargeted_in_place_is_another_instance() {
+    // Probe: a prefix at the buffer discard of one buffer, the confirmation
+    // retargeted to another buffer by a bare assignment, which no setter
+    // saw: the prefix must not complete there.
+    let (mut app, _root) = project("control-sequence-retarget");
+    let first = app.active().buffer;
+    app.open_scratch_buffer();
+    let second = app.active().buffer;
+    assert_ne!(first, second);
+    app.buffer_discard_confirmation = Some(first);
+    stroke(&mut app, "Ctrl-y");
+    app.buffer_discard_confirmation = Some(second);
+    assert_eq!(app.live_pending_display(), None);
+    assert!(!app.key_accepts_decision(KeyStroke::ctrl('y')));
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(app.buffer_discard_confirmation, Some(second));
+}
+
+/// Every routed control is opened through its setter, which bumps the
+/// control epoch: no other assignment exists in the editor's source.
+#[test]
+fn routed_controls_are_opened_only_through_their_setters() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![root.join("app.rs")];
+    for entry in fs::read_dir(root.join("app")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    let mut found = Vec::new();
+    for path in files {
+        let source = fs::read_to_string(&path).unwrap();
+        let source = source.replace(char::is_whitespace, "");
+        for field in super::super::control_input::ROUTED_CONTROL_FIELDS {
+            for form in [
+                format!("self.{field}=Some("),
+                format!("self.{field}.replace("),
+                format!("self.{field}.insert("),
+                format!("self.{field}.get_or_insert"),
+            ] {
+                // The setters themselves are written with `$field`, or for
+                // the session choosers once each in their setter.
+                let allowed = usize::from(field.starts_with("session_navigation."));
+                let count = source.matches(&form).count();
+                if count > allowed {
+                    found.push(format!("{}: {form} ×{count}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "assigned outside a setter: {found:#?}");
+}
+
+#[test]
+fn the_router_refuses_an_approving_later_step_that_validation_would() {
+    const UNCHECKED: &[Decl] = &[
+        Decl::new("Any-Enter", Some(Accept)),
+        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("F6", Some(Cancel)).then(&[Accept]),
+    ];
+    let (mut app, _root) = project("control-sequence-later-approval");
+    let ui = Bindings::with_unchecked_entries(
+        &[(TableId::Confirmation, UNCHECKED)],
+        KeyStroke::char(' '),
+    )
+    .unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+    app.buffer_discard_confirmation = Some(app.active().buffer);
+    stroke(&mut app, "F6");
+    assert!(app.buffer_discard_confirmation.is_none(), "the cancel ran");
+    assert_eq!(text(&app), "alpha\n", "the accept did not");
+    assert_eq!(
+        app.displayed_status_message(),
+        "accept approves this choice and must be the binding's first step"
+    );
+}
+
+#[test]
+fn a_held_key_does_not_start_a_prefix() {
+    let (mut app, _root) = project("control-sequence-held-start");
+    open_menu(&mut app);
+    for _ in 0..4 {
+        app.handle_repeated_input(InputEvent::Key(KeyStroke::ctrl('g')))
+            .unwrap();
+        assert_eq!(app.pending_control, None);
+        assert_eq!(selected(&app), Some(0));
+    }
+    // A fresh press starts one, and a held key may then complete it.
+    stroke(&mut app, "Ctrl-g");
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::ctrl('g')))
+        .unwrap();
+    assert_eq!(selected(&app), Some(2));
+}
+
+#[test]
+fn a_configured_leader_that_would_hide_a_sequence_is_reported_and_left_out() {
+    const PROGRAM: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
+    let mut errors = Vec::new();
+    let ui = Bindings::with_test_entries_reported(
+        &[(TableId::ProgramActions, PROGRAM)],
+        KeyStroke::ctrl('x'),
+        &mut errors,
+    )
+    .unwrap();
+    assert_eq!(
+        errors,
+        [
+            "ui.program-actions: the leader Ctrl-x cannot apply here: Ctrl-x Ctrl-y: starts with the key of a variable entry; the leader does not cancel there"
+        ]
+    );
+    // The sequence stays reachable; the leader still cancels elsewhere.
+    assert!(matches!(
+        ui.resolve(
+            crate::keymap::ui::Owner::ProgramActions,
+            &[KeyStroke::ctrl('x')],
+            crate::keymap::ui::Conditions::ALL
+        ),
+        crate::keymap::ui::Resolution::Pending
+    ));
+    assert_eq!(
+        ui.lookup(crate::keymap::ui::Owner::PathActions, KeyStroke::ctrl('x')),
+        Some(Cancel)
+    );
 }

@@ -3614,8 +3614,7 @@ impl App {
             input: String::new(),
             cursor: 0,
         };
-        self.note_control_opened();
-        self.git_worktree_removal = Some(confirmation);
+        self.set_git_worktree_removal(confirmation);
         self.status_confirmation();
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
     }
@@ -4844,8 +4843,7 @@ impl App {
             StashScope::TrackedAndUntracked => "tracked worktree, index, and untracked files",
         };
         let message = format!("Create stash `{name}` containing {contents}?");
-        self.note_control_opened();
-        self.git_stash_confirmation = Some(GitStashConfirmation {
+        self.set_git_stash_confirmation(GitStashConfirmation {
             repository: repository.clone(),
             mutation: StashMutation::Create { name, scope },
             message: message.clone(),
@@ -4869,8 +4867,7 @@ impl App {
         } else {
             format!("Apply {} without dropping it?", entry.selector)
         };
-        self.note_control_opened();
-        self.git_stash_confirmation = Some(GitStashConfirmation {
+        self.set_git_stash_confirmation(GitStashConfirmation {
             repository: repository.clone(),
             mutation: if drop {
                 StashMutation::Drop { oid: entry.oid }
@@ -5467,8 +5464,7 @@ impl App {
                 input: String::new(),
                 cursor: 0,
             };
-            self.note_control_opened();
-            self.git_branch_switch = Some(confirmation);
+            self.set_git_branch_switch(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return;
@@ -5764,8 +5760,7 @@ impl App {
                 ahead: *ahead,
                 behind: *behind,
             };
-            self.note_control_opened();
-            self.git_pull_rebase = Some(confirmation);
+            self.set_git_pull_rebase(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return;
@@ -6087,8 +6082,7 @@ impl App {
             input: String::new(),
             cursor: 0,
         };
-        self.note_control_opened();
-        self.git_branch_deletion = Some(confirmation);
+        self.set_git_branch_deletion(confirmation);
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         self.status_confirmation();
     }
@@ -6703,8 +6697,7 @@ impl App {
             paths: tracked,
             skipped_untracked: skipped.len(),
         };
-        self.note_control_opened();
-        self.git_discard_confirmation = Some(confirmation);
+        self.set_git_discard_confirmation(confirmation);
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         self.status_confirmation();
     }

@@ -3195,8 +3195,7 @@ impl App {
             }
             BufferAction::Discard => {
                 self.buffer_action_menu = None;
-                self.note_control_opened();
-                self.buffer_discard_confirmation = Some(buffer);
+                self.set_buffer_discard_confirmation(buffer);
                 self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
                 self.status_confirmation();
             }

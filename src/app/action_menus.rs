@@ -77,8 +77,7 @@ impl App {
             actions.push(SessionAction::Destinations);
         }
         actions.push(SessionAction::Worktrees);
-        self.note_control_opened();
-        self.session_action_menu = Some(SessionActionMenu {
+        self.set_session_action_menu(SessionActionMenu {
             selection,
             actions,
             selected: 0,
@@ -216,8 +215,7 @@ impl App {
         let id = match self.selected_list_action() {
             Some(ListAction::Destination(super::OpenDestination::Terminal(id))) => id,
             _ => {
-                self.note_control_opened();
-                self.terminal_action_menu = Some(TerminalActionMenu {
+                self.set_terminal_action_menu(TerminalActionMenu {
                     id: super::TerminalId::from_raw(0),
                     actions: vec![TerminalAction::Create, TerminalAction::CloseExited],
                     selected: 0,
@@ -234,8 +232,7 @@ impl App {
             self.action_failed("that terminal is gone");
             return;
         }
-        self.note_control_opened();
-        self.terminal_action_menu = Some(TerminalActionMenu {
+        self.set_terminal_action_menu(TerminalActionMenu {
             id,
             actions: vec![
                 TerminalAction::Show,
@@ -385,8 +382,7 @@ impl App {
         if actions.is_empty() {
             return false;
         }
-        self.note_control_opened();
-        self.context_action_menu = Some(ContextActionMenu {
+        self.set_context_action_menu(ContextActionMenu {
             actions,
             selected: 0,
         });
@@ -459,8 +455,7 @@ impl App {
             .map(|path| path.display().to_string())
         {
             Some(path) => {
-                self.note_control_opened();
-                self.path_popup = Some(PathPopup { path });
+                self.set_path_popup(PathPopup { path });
             }
             None => self.action_failed("buffer has no path"),
         }
@@ -470,8 +465,7 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         match self.control_lookup(Owner::Path, key) {
             Some(Action::OpenActions) => {
-                self.note_control_opened();
-                self.path_action_menu = Some(PathActionMenu {
+                self.set_path_action_menu(PathActionMenu {
                     actions: vec![PathClipboardTarget::System, PathClipboardTarget::Register],
                     selected: 0,
                 });
@@ -569,8 +563,7 @@ impl App {
             self.status("the system opener is already the default");
             return;
         }
-        self.note_control_opened();
-        self.program_action_menu = Some(ProgramActionMenu {
+        self.set_program_action_menu(ProgramActionMenu {
             choice,
             actions,
             selected: 0,

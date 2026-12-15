@@ -154,8 +154,7 @@ impl App {
         }
     }
     fn show_list_close(&mut self, target: Target, message: String) {
-        self.note_control_opened();
-        self.list_close = Some(CloseTarget {
+        self.set_list_close(CloseTarget {
             target,
             selected: 0,
             message,

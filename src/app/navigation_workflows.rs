@@ -608,8 +608,7 @@ impl App {
                 if self.hidden_buffers_can_close() {
                     actions.push(BufferAction::CloseHidden);
                 }
-                self.note_control_opened();
-                self.buffer_action_menu = Some(super::BufferActionMenu {
+                self.set_buffer_action_menu(super::BufferActionMenu {
                     buffer,
                     actions,
                     selected: 0,

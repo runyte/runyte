@@ -3367,6 +3367,8 @@ pub struct App {
     /// pending prefix never carries over to a new instance of the same kind
     /// (`control_input`).
     control_epoch: u64,
+    /// The key being handled is one the system repeats.
+    repeated_key: bool,
     /// Runs after each step of a control binding, for tests of what a step
     /// may open.
     #[cfg(test)]
@@ -4255,6 +4257,7 @@ impl App {
             refused_repeat: false,
             pending_control: None,
             control_epoch: 0,
+            repeated_key: false,
             #[cfg(test)]
             after_control_step: None,
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),

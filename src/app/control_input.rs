@@ -120,8 +120,9 @@
 //!
 //! Macro recording stores every key event, a prefix's included, so a
 //! replay resolves the same sequence; a replayed completing key meets the
-//! replay gates. Key repeat extends or completes a prefix like any key and
-//! meets the repeat gate when it completes an approval. The editor's count
+//! replay gates. A key the system repeats never starts a prefix; it extends
+//! or completes one like any key and meets the repeat gate when it completes
+//! an approval. The editor's count
 //! and grammar prefix are not touched: controls read keys before the editor
 //! does, and a control's prefix never reaches the editor's grammar.
 
@@ -129,6 +130,57 @@ use super::App;
 use crate::input::{InputEvent, KeyStroke};
 use crate::keymap::ui::{Action, Condition, Conditions, Owner, Resolution};
 use anyhow::Result;
+
+/// Opening or retargeting a routed control goes through its setter, the
+/// one place that bumps the control epoch, so a new instance is never taken
+/// for the one a prefix was typed at. A test scans the source for any other
+/// assignment (`ROUTED_CONTROL_FIELDS`).
+macro_rules! control_setters {
+    ($($setter:ident => $field:ident: $ty:ty),* $(,)?) => {
+        impl App {
+            $(
+                /// Opens or retargets this control.
+                pub(super) fn $setter(&mut self, value: $ty) {
+                    self.note_control_opened();
+                    self.$field = Some(value);
+                }
+            )*
+        }
+
+        /// Every routed control field, for the source scan; the session
+        /// choosers have their setters in `workspace_workflows`.
+        #[cfg(test)]
+        pub(super) const ROUTED_CONTROL_FIELDS: &[&str] = &[
+            $(stringify!($field),)*
+            "session_navigation.inventory",
+            "session_navigation.directory",
+        ];
+    };
+}
+
+control_setters! {
+    set_directory_tree_delete => directory_tree_delete: crate::fs_plan::FsPlan,
+    set_directory_tree_destination => directory_tree_destination: super::directory_tree::TreeDestination,
+    set_fs_confirmation => fs_confirmation: super::FsConfirmation,
+    set_directory_reload_confirmation => directory_reload_confirmation: super::DirectoryReloadConfirmation,
+    set_file_reload_confirmation => file_reload_confirmation: super::FileReloadConfirmation,
+    set_git_discard_confirmation => git_discard_confirmation: super::GitDiscardConfirmation,
+    set_git_stash_confirmation => git_stash_confirmation: super::GitStashConfirmation,
+    set_git_branch_switch => git_branch_switch: super::BranchSwitchConfirmation,
+    set_git_branch_deletion => git_branch_deletion: super::BranchDeletionConfirmation,
+    set_git_pull_rebase => git_pull_rebase: super::PullRebaseConfirmation,
+    set_git_worktree_removal => git_worktree_removal: super::WorktreeRemovalConfirmation,
+    set_list_close => list_close: super::list_close::CloseTarget,
+    set_buffer_discard_confirmation => buffer_discard_confirmation: usize,
+    set_context_action_menu => context_action_menu: super::ContextActionMenu,
+    set_program_action_menu => program_action_menu: super::ProgramActionMenu,
+    set_path_action_menu => path_action_menu: super::PathActionMenu,
+    set_path_popup => path_popup: super::PathPopup,
+    set_picker => picker: super::FilePicker,
+    set_buffer_action_menu => buffer_action_menu: super::BufferActionMenu,
+    set_terminal_action_menu => terminal_action_menu: super::TerminalActionMenu,
+    set_session_action_menu => session_action_menu: super::SessionActionMenu,
+}
 
 /// The controls of the second layer of the owner stack, in the order they
 /// are asked.
@@ -341,8 +393,15 @@ impl App {
     }
 
     /// The identity of what reads keys now: which controls are open, the
-    /// focused pane and mode, and the revisions that change when a control's
-    /// content is replaced (a confirmation, a list, a session chooser).
+    /// focused pane and mode, the revisions that change when a control's
+    /// content is replaced (a confirmation, a list, a session chooser), and
+    /// the target of each control that runs compound bindings.
+    ///
+    /// What it does not see, for the controls that cannot take a compound
+    /// binding yet: list rows replaced at the same length, menu items changed
+    /// in place, and a picker's items. Sub-steps 5c (menus) and 5h (lists)
+    /// must add them, or open those controls anew, before their owners join
+    /// `Owner::runs_compound`.
     /// Together with `control_epoch`, which the opening of every routed
     /// control bumps, it tells one control instance from another of the same
     /// kind.
@@ -396,6 +455,25 @@ impl App {
             .as_ref()
             .map(|list| (list.id(), list.items.len()))
             .hash(&mut hasher);
+        // What the controls that run compound bindings act on, so that a
+        // control retargeted in place is another instance: the buffer, path,
+        // repository and mutation, or program choice. Their `Debug` form
+        // holds exactly the captured target, and nothing a step changes.
+        fn identity(value: Option<&impl std::fmt::Debug>) -> Option<String> {
+            value.map(|value| format!("{value:?}"))
+        }
+        [
+            self.program_action_menu
+                .as_ref()
+                .map(|menu| format!("{:?} {:?}", menu.choice, menu.actions)),
+            identity(self.directory_reload_confirmation.as_ref()),
+            identity(self.file_reload_confirmation.as_ref()),
+            identity(self.git_discard_confirmation.as_ref()),
+            identity(self.git_stash_confirmation.as_ref()),
+            identity(self.git_pull_rebase.as_ref()),
+            identity(self.buffer_discard_confirmation.as_ref()),
+        ]
+        .hash(&mut hasher);
         hasher.finish()
     }
 
@@ -501,6 +579,9 @@ impl App {
         let conditions = self.control_conditions(owner);
         let resolution = self.keymap.ui().resolve(owner, &keys, conditions);
         match resolution {
+            // A held key does not start a sequence: it would alternate
+            // between starting a prefix and dropping it.
+            Resolution::Pending if keys.len() == 1 && self.repeated_key => Ok(true),
             Resolution::Pending => {
                 self.pending_control = Some(PendingControl { instance, keys });
                 Ok(true)
@@ -538,18 +619,19 @@ impl App {
         let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
             if index > 0 {
-                // The step before may have closed, covered or replaced it.
-                if self.key_surface() != Some(surface)
-                    || self.surface_owner(surface) != Some(owner)
-                    || self.control_instance(surface, owner) != instance
-                {
-                    break;
-                }
+                // Validation refuses this; the router refuses it again.
                 if owner.approves(action) {
                     self.action_failed(format!(
                         "{} approves this choice and must be the binding's first step",
                         action.name()
                     ));
+                    break;
+                }
+                // The step before may have closed, covered or replaced it.
+                if self.key_surface() != Some(surface)
+                    || self.surface_owner(surface) != Some(owner)
+                    || self.control_instance(surface, owner) != instance
+                {
                     break;
                 }
                 // Only the first step carries the authority of its key.

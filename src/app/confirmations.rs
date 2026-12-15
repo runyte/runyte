@@ -354,8 +354,7 @@ impl App {
                             .is_stale()
                     {
                         confirmation.observation = current.observation;
-                        self.note_control_opened();
-                        self.file_reload_confirmation = Some(confirmation);
+                        self.set_file_reload_confirmation(confirmation);
                     }
                     self.action_failed("the file changed again on disk; review reload again");
                     return Ok(());

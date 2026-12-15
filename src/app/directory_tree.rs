@@ -149,8 +149,7 @@ impl App {
                     };
                     let panes = self.directory_tree_panes();
                     if panes.len() > 1 {
-                        self.note_control_opened();
-                        self.directory_tree_destination = Some(TreeDestination {
+                        self.set_directory_tree_destination(TreeDestination {
                             path: self.directory_tree.selected.clone(),
                             panes,
                             digits: String::new(),
@@ -230,8 +229,7 @@ impl App {
                     .prepare_delete(&self.directory_tree.selected, show_hidden)
                 {
                     Ok(plan) => {
-                        self.note_control_opened();
-                        self.directory_tree_delete = Some(plan);
+                        self.set_directory_tree_delete(plan);
                     }
                     Err(error) => self.action_failed(error.to_string()),
                 }

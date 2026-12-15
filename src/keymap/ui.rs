@@ -396,6 +396,14 @@ impl Owner {
     /// - 5f: `provider-reload`, `provider-overwrite`, the plugin owners and
     ///   `context-review`, which the router does not reach yet;
     /// - never: the single-key controls (`single_key`).
+    ///
+    /// A table's entries reach every owner that inherits it, so validation
+    /// refuses a compound entry in `confirmation` for as long as
+    /// `filesystem-confirmation` and `tree-destination` (5d) and
+    /// `provider-overwrite` and `plugin-confirmation` (5f) inherit it and
+    /// cannot run it. That is the intended safe state: until those owners
+    /// join this list, only a test that detaches them can give
+    /// `confirmation` a sequence.
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
@@ -811,32 +819,117 @@ impl Bindings {
 
     fn with_leader(leader: KeyStroke) -> Self {
         let built_in = Self::built_in();
-        Self::build(&TABLES, Some(leader), |owner| {
-            built_in.owners[&owner].labels.clone()
-        })
+        Self::build(
+            &TABLES,
+            Some(leader),
+            |owner| built_in.owners[&owner].labels.clone(),
+            None,
+        )
+    }
+
+    /// `with_leader`, with every owner checked under `leader`, as a
+    /// configured leader needs: the built-in tables are checked only with
+    /// `Space` when they are built.
+    fn with_leader_checked(leader: KeyStroke, errors: &mut Vec<String>) -> Self {
+        let built_in = Self::built_in();
+        Self::build(
+            &TABLES,
+            Some(leader),
+            |owner| built_in.owners[&owner].labels.clone(),
+            Some(errors),
+        )
     }
 
     /// Every owner of `tables` with `leader` as the key of `Leader`.
     fn from_tables(tables: &Tables, leader: Option<KeyStroke>) -> Self {
-        Self::build(tables, leader, |owner| {
-            Arc::new(built_in_labels(tables, owner))
-        })
+        Self::build(
+            tables,
+            leader,
+            |owner| Arc::new(built_in_labels(tables, owner)),
+            None,
+        )
     }
 
-    fn build(tables: &Tables, leader: Option<KeyStroke>, labels: impl Fn(Owner) -> Labels) -> Self {
+    /// Every owner of `tables`. With `errors`, an owner whose entries break a
+    /// rule under `leader` (the leader on the first key of one of its
+    /// sequences) is reported and keeps its entries without the leader's,
+    /// so a mistake never stops startup.
+    fn build(
+        tables: &Tables,
+        leader: Option<KeyStroke>,
+        labels: impl Fn(Owner) -> Labels,
+        mut errors: Option<&mut Vec<String>>,
+    ) -> Self {
+        let mut owners = HashMap::new();
+        for owner in Owner::ALL {
+            let mut owner_leader = leader;
+            let mut candidates = Candidates::build(tables, owner, leader, &[], &HashSet::new());
+            if let (Some(errors), Some(key)) = (errors.as_deref_mut(), leader)
+                && let Err(error) = candidates.check(owner)
+            {
+                errors.push(format!(
+                    "ui.{}: the leader {} cannot apply here: {error}; the leader does not cancel there",
+                    owner.name(),
+                    key.label()
+                ));
+                owner_leader = None;
+                candidates = Candidates::build(tables, owner, None, &[], &HashSet::new());
+            }
+            owners.insert(
+                owner,
+                OwnerBindings::new(candidates, labels(owner), owner_leader, HashSet::new()),
+            );
+        }
         Bindings {
-            owners: Owner::ALL
-                .into_iter()
-                .map(|owner| {
-                    let candidates = Candidates::build(tables, owner, leader, &[], &HashSet::new());
-                    (
-                        owner,
-                        OwnerBindings::new(candidates, labels(owner), leader, HashSet::new()),
-                    )
-                })
-                .collect(),
+            owners,
             window: OnceLock::new(),
         }
+    }
+
+    /// The built-in tables with some tables' entries replaced, checked with
+    /// `Space` as built-in tables are, then built under `leader` as a
+    /// configured leader is, reporting into `errors`.
+    #[cfg(test)]
+    pub(crate) fn with_test_entries_reported(
+        entries: &[(TableId, &'static [Decl])],
+        leader: KeyStroke,
+        errors: &mut Vec<String>,
+    ) -> Result<Self, String> {
+        let mut tables = Tables::built_in()?;
+        for &(id, entries) in entries {
+            tables = tables.with_entries(id, entries)?;
+        }
+        Ok(Self::for_tables_checked(&tables, leader, errors))
+    }
+
+    /// The built-in tables with some tables' entries replaced and nothing
+    /// checked: entries no validation would let through, for tests of the
+    /// router's own refusals.
+    #[cfg(test)]
+    pub(crate) fn with_unchecked_entries(
+        entries: &[(TableId, &'static [Decl])],
+        leader: KeyStroke,
+    ) -> Result<Self, String> {
+        let mut tables = Tables::built_in()?;
+        for &(id, entries) in entries {
+            tables = tables.with_entries_unchecked(id, entries)?;
+        }
+        Ok(Self::for_tables(&tables, leader))
+    }
+
+    /// `for_tables`, checked under `leader` as a configured leader is.
+    #[cfg(test)]
+    pub(crate) fn for_tables_checked(
+        tables: &Tables,
+        leader: KeyStroke,
+        errors: &mut Vec<String>,
+    ) -> Self {
+        Self::build(
+            tables,
+            Some(leader),
+            |owner| Arc::new(built_in_labels(tables, owner)),
+            Some(errors),
+        )
     }
 
     /// Bindings over test tables: the seam through which tests give a
@@ -923,8 +1016,9 @@ impl Bindings {
     }
 
     /// The 0.5 view of the leader: with its entries applying, or with them
-    /// switched off as a whole. Callers pass the evaluated condition of the
-    /// leader's role in the control at hand.
+    /// switched off as a whole. Tests only: the editor evaluates conditions
+    /// (`App::control_lookup`).
+    #[cfg(test)]
     pub fn lookup_with_leader(
         &self,
         owner: Owner,
@@ -935,6 +1029,7 @@ impl Bindings {
             .and_then(|candidate| candidate.action)
     }
 
+    #[cfg(test)]
     fn leader_view(leader_active: bool) -> When {
         if leader_active {
             When::ALL
@@ -1400,7 +1495,7 @@ pub(super) fn compile(
     let mut result = if leader == KeyStroke::char(' ') {
         Bindings::default()
     } else {
-        Bindings::with_leader(leader)
+        Bindings::with_leader_checked(leader, errors)
     };
     let Some(section) = section else {
         return result;
