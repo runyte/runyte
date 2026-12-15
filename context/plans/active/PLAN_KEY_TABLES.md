@@ -693,3 +693,44 @@ correction:
   the display of a pending prefix.
 - An inherited entry that is a text key in a child control is skipped and
   reported.
+
+From 2026-12-15 the maintainer delegates the remaining implementation
+decisions to the orchestrator: each is taken from the recommendation of the
+implementing or reviewing work and recorded here when taken. Recorded so far:
+
+- Control tables have no special rule for Shift on letters; `y` and `Y` are
+  the keys as written.
+- At provider-overwrite the leader's plain `Enter` accepts and `Shift-Enter`
+  cancels, through a tier that yields to the control's own entries.
+- A sequence in a control is tied to one control instance: the surface, its
+  owner, an epoch bumped by the one setter that opens or retargets it, and
+  the target it acts on. A control that changes under a pending prefix drops
+  the prefix and the rest of the binding.
+- An approving action runs only as the first step of a binding and ends it. A
+  held or replayed key completes no approving sequence, and a held key starts
+  no prefix.
+- The terminal and session action menus approve only while armed, so
+  navigation followed by accept is one binding in a list menu, and an accept
+  on an armed menu is refused as a later step.
+- Accepting a pane merge, move or resize approves nothing: it closes pane
+  areas, never a buffer or a terminal session.
+- The path menu's `r` and `s` and the context actions' letters stay choice
+  keys read raw until the action vocabulary gains actions for them. A choice
+  key never starts or continues a sequence.
+- While a pane preview is open the approval gates do not classify a key by
+  the control beneath it.
+- An owner whose approval must come from physical input keeps refusing
+  compound entries unless every key of a sequence can be shown physical,
+  presented and not repeated.
+- Stage 2 keeps the compiler's internal split of a table into properties and
+  keys; `tables` is the only format a file can write. A removed `modes` or
+  `keys.bind` is reported once, is never read, is written back as found by
+  `:write-config`, does not count as a rejected entry, and leaves a keymap
+  unverifiable.
+- The shared tables `text-typing` and `terminal-typing` arrive with the
+  terminal key rule in stage 4, not with the renames.
+- A `keys` section with a YAML tag is to be rejected whole, including its
+  `preset` member (stage 4).
+- Stage 8 records a release startup measurement for the preset layout of
+  stage 2 (about 0.6 ms of debug parse time), and raises the timeout of the
+  development test job if the suite's growth requires it.
