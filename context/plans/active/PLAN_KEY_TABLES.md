@@ -679,6 +679,9 @@ Made on 2026-12-15.
 - **D26.** In control tables `Shift-Tab` and `BackTab` are one key. A key a
   person binds wins over a built-in `Any-` entry that matches it only with
   extra modifiers.
+- **D27.** The leader cancels an ordinary confirmation unconditionally,
+  including over a picker with a query or a list with a filter, where 0.5
+  let the key through. Typed confirmations keep reading the leader as text.
 
 Chosen by the orchestrator from the inventories' recommendations, open to
 correction:
