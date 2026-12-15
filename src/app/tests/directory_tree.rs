@@ -1683,7 +1683,8 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
     press(&mut app, 'd');
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();
-        let allowed = !modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
+        // The option keys are exact apart from Shift.
+        let allowed = modifiers.without(Modifiers::SHIFT).is_empty();
         for character in ['y', 'Y', 'n', 'N'] {
             let key = KeyStroke::new(KeyCode::Char(character), modifiers);
             let expected = allowed.then_some(matches!(character, 'y' | 'Y'));
@@ -1705,6 +1706,52 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
     press(&mut app, 'y');
     assert!(app.directory_tree_delete.is_none());
     assert!(root.join("file.txt").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn tree_delete_option_keys_with_other_modifiers_neither_approve_nor_answer() {
+    let (mut app, root) = isolated("tree-delete-exact-options");
+    let file = root.join("file.txt");
+    fs::write(&file, "original").unwrap();
+    app.open_file(file.clone()).unwrap();
+    chord(&mut app, 'd');
+    press(&mut app, 'd');
+    for modifiers in [
+        Modifiers::HYPER,
+        Modifiers::META,
+        Modifiers::CONTROL,
+        Modifiers::ALT,
+        Modifiers::SUPER,
+    ] {
+        for character in ['y', 'Y'] {
+            let stroke = KeyStroke::new(KeyCode::Char(character), modifiers);
+            assert_eq!(app.tree_delete_choice(stroke), None, "{stroke:?}");
+            assert!(!app.key_accepts_decision(stroke), "{stroke:?}");
+            assert!(
+                !app.input_requires_presented_approval(&InputEvent::Key(stroke)),
+                "{stroke:?}"
+            );
+            key(&mut app, KeyCode::Char(character), modifiers);
+            assert!(app.directory_tree_delete.is_some(), "{stroke:?}");
+            assert!(file.exists(), "{stroke:?}");
+        }
+    }
+    // Upper case arrives with Shift on some frontends and without it on
+    // others; both answer.
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        let stroke = KeyStroke::new(KeyCode::Char('Y'), modifiers);
+        assert_eq!(app.tree_delete_choice(stroke), Some(true));
+        assert!(app.key_accepts_decision(stroke));
+    }
+    // The freed keys can be configured.
+    let source = serde_yaml::from_str("ui: {tree-delete: {cancel: [Hyper-y, Esc]}}").unwrap();
+    let compiled = crate::keymap::configured::compile(&source, &app.keymap);
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    key(&mut app, KeyCode::Char('y'), Modifiers::HYPER);
+    assert!(app.directory_tree_delete.is_none());
+    assert!(file.exists());
     fs::remove_dir_all(root).unwrap();
 }
 

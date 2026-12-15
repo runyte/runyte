@@ -4,7 +4,7 @@ use super::{
     App, ApplyReport, EditorCommand, EntryKind, FsOperation, Mode, PromptKind, TreePromptAction,
 };
 use crate::{
-    input::{KeyCode, KeyStroke, Modifiers},
+    input::{KeyCode, KeyStroke},
     layout::{Axis, Rect},
 };
 use anyhow::Result;
@@ -428,16 +428,13 @@ impl App {
         }
         match self.confirmation_action(key) {
             Some(crate::keymap::ui::Action::Cancel) => Some(false),
-            None if !key
-                .modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                match key.code {
-                    KeyCode::Char('y' | 'Y') => Some(true),
-                    KeyCode::Char('n' | 'N') => Some(false),
-                    _ => None,
-                }
-            }
+            // The option keys are exact: no modifier beyond the Shift that
+            // `Y` and `N` arrive with on some frontends.
+            None if key.canonical_for_binding().modifiers.is_empty() => match key.code {
+                KeyCode::Char('y' | 'Y') => Some(true),
+                KeyCode::Char('n' | 'N') => Some(false),
+                _ => None,
+            },
             _ => None,
         }
     }

@@ -463,9 +463,7 @@ impl Owner {
             Self::TreeDelete => {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
                     || matches!(key.code, KeyCode::Char('y' | 'Y' | 'n' | 'N'))
-                        && !key
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+                        && key.canonical_for_binding().modifiers.is_empty()
             }
             Self::Confirmation | Self::StashConfirmation => {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
