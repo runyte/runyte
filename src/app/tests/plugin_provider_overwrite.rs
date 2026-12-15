@@ -132,6 +132,22 @@ fn provider_overwrite_shift_enter_approves_only_through_the_enter_gates() {
 }
 
 #[test]
+fn a_modified_enter_leader_cancels_the_overwrite_and_an_enter_leader_accepts() {
+    for (leader, accepted) in [("Shift-Enter", false), ("Enter", true)] {
+        let (mut app, intent) = fixture("write");
+        app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
+        configure_overwrite(&mut app, &format!("leader: {leader}"));
+        show(&mut app, &intent, true).unwrap();
+        app.handle_input(InputEvent::Key(KeyStroke::parse(leader).unwrap()))
+            .unwrap();
+        assert!(app.plugins.provider_overwrite.is_none(), "{leader}");
+        let decisions = app.take_provider_overwrite_decisions();
+        assert_eq!(decisions.len(), 1, "{leader}");
+        assert_eq!(decisions[0].context.is_some(), accepted, "{leader}");
+    }
+}
+
+#[test]
 fn provider_overwrite_pointer_input_cannot_approve_or_retarget() {
     let (mut app, intent) = fixture("write");
     show(&mut app, &intent, true).unwrap();

@@ -44,8 +44,8 @@ pub(crate) enum LeaderCondition {
 pub(crate) struct LeaderEntry {
     pub(crate) action: Action,
     pub(crate) condition: LeaderCondition,
-    /// The leader does not apply when its key already resolves to this
-    /// action (`provider-overwrite` keeps an `accept` key).
+    /// The leader does not apply when an entry written for its key already
+    /// has this action (`provider-overwrite` keeps an `accept` key).
     pub(crate) yields_to: Option<Action>,
 }
 

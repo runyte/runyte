@@ -56,8 +56,9 @@
 //!   condition (`table::LeaderCondition`); a child inherits it or stops it
 //!   with `null`. Until the leader becomes an ordinary key variable it keeps
 //!   its 0.5 precedence: at the leader key it overrides every other entry,
-//!   except where it yields to an action already bound there
-//!   (`provider-overwrite` keeps `accept`). A person's list for the leader
+//!   except where it yields to an action written for that key
+//!   (`provider-overwrite` keeps `accept` on plain `Enter` or a person's
+//!   key, not on an `Enter` with modifiers). A person's list for the leader
 //!   entry's action removes it. The caller evaluates the condition and passes
 //!   it to `lookup_with_leader`.
 //! - **Labels.** Hints list, per action, the spellings of the entries in
@@ -971,8 +972,15 @@ impl OwnerBindings {
 
     fn add_leader(&mut self, entry: LeaderEntry, leader: KeyStroke) {
         let leader_key = control_key(leader);
-        if entry.yields_to.is_some()
-            && self.keys.get(&leader_key).map(|resolved| resolved.action) == entry.yields_to
+        // The leader yields only to a key written for that action: a person's
+        // key, or a built-in entry's own key (plain `Enter`). Where `accept`
+        // reaches the leader key only through modifiers it ignores, the
+        // leader keeps cancelling, as in 0.5: a key that cancelled must not
+        // start approving.
+        if let Some(yields) = entry.yields_to
+            && self.keys.get(&leader_key).is_some_and(|resolved| {
+                resolved.action == yields && (resolved.written || resolved.origin == Origin::Person)
+            })
         {
             return;
         }

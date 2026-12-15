@@ -229,14 +229,6 @@ fn expected(
     let key = fold_tab(key);
     let with = old.lookup_with_leader(owner, key, leader_active);
     if with != old.lookup_with_leader(owner, key, false) {
-        // D25: provider-overwrite's leader yields to accept, which now
-        // covers every Enter.
-        if owner == Owner::ProviderOverwrite
-            && shared_parent(owner, key) == Some(Some(Accept))
-            && !old.explicitly_configured(owner, Accept)
-        {
-            return Some(Accept);
-        }
         return with;
     }
     if let Some(normalised) = approved(owner, key, defaults) {
@@ -1155,6 +1147,44 @@ fn shift_tab_and_back_tab_are_one_key() {
         Some(Previous)
     );
     assert_eq!(map.label(Owner::ProgramActions, Previous), "Shift-Tab");
+}
+
+#[test]
+fn the_overwrite_leader_yields_only_to_a_written_accept_key() {
+    // A modified Enter that the leader cancelled with in 0.5 still cancels.
+    let map = Bindings::with_leader(key("Shift-Enter"));
+    assert_eq!(
+        map.lookup(Owner::ProviderOverwrite, key("Shift-Enter")),
+        Some(Cancel)
+    );
+    assert_eq!(
+        map.lookup(Owner::ProviderOverwrite, key("Enter")),
+        Some(Accept)
+    );
+    // Plain Enter is accept's written key, so an Enter leader yields.
+    let map = Bindings::with_leader(key("Enter"));
+    assert_eq!(
+        map.lookup(Owner::ProviderOverwrite, key("Enter")),
+        Some(Accept)
+    );
+    assert_eq!(
+        map.lookup(Owner::ProviderOverwrite, key("Ctrl-Enter")),
+        Some(Accept)
+    );
+    assert_eq!(
+        map.lookup(Owner::ProviderReload, key("Enter")),
+        Some(Cancel)
+    );
+    // A person's accept key is written too.
+    let (map, errors, ..) = compile_both(
+        "provider-overwrite: {accept: [Shift-Enter]}",
+        key("Shift-Enter"),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        map.lookup(Owner::ProviderOverwrite, key("Shift-Enter")),
+        Some(Accept)
+    );
 }
 
 #[test]
