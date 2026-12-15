@@ -465,7 +465,7 @@ mod tests {
     fn equivalent_plain_invocation_keeps_the_authored_spelling() {
         let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(
-                "tables: {normal: {bind: {'Space r': null, F6: reload}}, select: {bind: {'Space r': null, F6: reload}}}",
+                "tables: {text-normal: {bind: {'Space r': null, F6: reload}}, text-select: {bind: {'Space r': null, F6: reload}}}",
             )
             .unwrap(),
             default_keymap(),
@@ -487,12 +487,12 @@ mod tests {
             resolve("{binding:Space ?}", &compiled.keymap).unwrap().text
         };
         assert_eq!(
-            label("tables: {select: {bind: {Space ?: null}}}"),
+            label("tables: {text-select: {bind: {Space ?: null}}}"),
             "Space ? (NOR) / [unbound: show-help] (SEL)"
         );
         assert_eq!(
             label(
-                "tables: {select: {display-name: PICK, bind: {Space ?: null}}, normal: {display-name: NAV}}"
+                "tables: {text-select: {display-name: PICK, bind: {Space ?: null}}, text-normal: {display-name: NAV}}"
             ),
             "Space ? (NAV) / [unbound: show-help] (PICK)"
         );
@@ -511,7 +511,7 @@ mod tests {
 
         let replaced = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(
-                "tables: {normal: {bind: {d: cut-selection}}, select: {bind: {d: cut-selection}}}",
+                "tables: {text-normal: {bind: {d: cut-selection}}, text-select: {bind: {d: cut-selection}}}",
             )
             .unwrap(),
             default_keymap(),

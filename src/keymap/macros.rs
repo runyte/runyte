@@ -350,10 +350,10 @@ mod tests {
     #[test]
     fn bindings_reject_unknown_names_ui_owners_and_program_steps() {
         for source in [
-            "tables: {normal: {bind: {F6: {macro: missing}}}}",
-            "tables: {normal: {bind: {F6: [{macro-keys: 'j'}]}}}",
-            "tables: {normal: {bind: {F6: {steps: [{macro-keys: 'j'}]}}}}",
-            "tables: {normal: {bind: {F6: {macro-keys: 'j', description: nope}}}}",
+            "tables: {text-normal: {bind: {F6: {macro: missing}}}}",
+            "tables: {text-normal: {bind: {F6: [{macro-keys: 'j'}]}}}",
+            "tables: {text-normal: {bind: {F6: {steps: [{macro-keys: 'j'}]}}}}",
+            "tables: {text-normal: {bind: {F6: {macro-keys: 'j', description: nope}}}}",
             "tables: {list: {bind: {F6: {macro-keys: 'j'}}}}",
         ] {
             let config: crate::config::Config = serde_yaml::from_str(source).unwrap();

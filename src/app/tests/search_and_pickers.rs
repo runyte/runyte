@@ -5499,9 +5499,10 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
         app.key_binding_scope(),
         crate::keymap::BindingScope::Markdown
     );
-    let section: Config =
-        serde_yaml::from_str("tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n")
-            .unwrap();
+    let section: Config = serde_yaml::from_str(
+        "tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n",
+    )
+    .unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

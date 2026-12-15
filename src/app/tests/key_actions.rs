@@ -10,7 +10,7 @@ fn configured(source: &str) -> App {
 #[test]
 fn action_binding_sequences_execute_and_group_selection_history() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F6: [move-right, move-right]\n      F7: [select-all, yank]\n      F8: [select-all, { action: mode-enter, arg: insert }, selection-collapse-start]\n",
+        "tables:\n  text-normal:\n    bind:\n      F6: [move-right, move-right]\n      F7: [select-all, yank]\n      F8: [select-all, { action: mode-enter, arg: insert }, selection-collapse-start]\n",
     );
     seed(&mut app, "abc def");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -30,7 +30,7 @@ fn action_binding_sequences_execute_and_group_selection_history() {
 #[test]
 fn action_binding_counts_character_arguments_and_runtime_errors() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F1: move-right\n      F2: [move-right, move-right]\n      F3: [move-right, find-next-char]\n      F4: [selection-remove-primary, move-right]\n",
+        "tables:\n  text-normal:\n    bind:\n      F1: move-right\n      F2: [move-right, move-right]\n      F3: [move-right, find-next-char]\n      F4: [selection-remove-primary, move-right]\n",
     );
     seed(&mut app, "abc def");
     press(&mut app, '3');
@@ -53,7 +53,7 @@ fn action_binding_counts_character_arguments_and_runtime_errors() {
 #[test]
 fn action_bindings_preserve_insert_replace_modes_and_render_full_help() {
     let mut app = configured(
-        "tables:\n  modal:\n    bind:\n      F1: [select-all, yank]\n  normal:\n    bind:\n      F2: {action: help, arg: key-actions}\n  insert:\n    bind:\n      F3: insert-newline\n  replace:\n    bind:\n      F3: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+        "tables:\n  modal:\n    bind:\n      F1: [select-all, yank]\n  text-normal:\n    bind:\n      F2: {action: help, arg: key-actions}\n  text-insert:\n    bind:\n      F3: insert-newline\n  text-replace:\n    bind:\n      F3: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
     );
     seed(&mut app, "abc");
     press(&mut app, 'i');
@@ -82,7 +82,7 @@ fn action_bindings_preserve_insert_replace_modes_and_render_full_help() {
 #[test]
 fn action_binding_overwrites_do_not_advertise_old_keys_in_teaching_text() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      Space e: yank\n      F1: directory-open\n  select:\n    bind:\n      Space e: yank\n      F1: directory-open\n",
+        "tables:\n  text-normal:\n    bind:\n      Space e: yank\n      F1: directory-open\n  text-select:\n    bind:\n      Space e: yank\n      F1: directory-open\n",
     );
     app.execute_command("about").unwrap();
     let body = app.active_buffer().text().to_string();
@@ -93,7 +93,7 @@ fn action_binding_overwrites_do_not_advertise_old_keys_in_teaching_text() {
 #[test]
 fn action_bindings_replay_once_per_recorded_key_and_keep_prompts_owned() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F1: [move-right, move-right]\n      F2: [move-right, search]\n",
+        "tables:\n  text-normal:\n    bind:\n      F1: [move-right, move-right]\n      F2: [move-right, search]\n",
     );
     seed(&mut app, "abcdef");
     for stroke in [' ', 'm', 'm'] {
@@ -124,7 +124,7 @@ fn without_defaults_a_terminal_can_still_be_left() {
     let root = super::language::temporary("standalone-terminal-escape");
     std::fs::create_dir_all(&root).unwrap();
     let mut app = configured(
-        "keys:\n  preset: null\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+        "keys:\n  preset: null\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
     );
     assert!(!app.status_error, "{}", app.status);
     app.open_terminal_at(Some("/bin/cat".to_owned()), root.clone());
@@ -158,7 +158,7 @@ fn select(app: &mut App, range: Range) {
 
 #[test]
 fn paste_after_pastes_past_a_range_without_replacing_it_or_leaving_select_mode() {
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "abc def\nghi\njkl");
     register(&mut app, "XY", false);
     select(&mut app, Range::new(0, 2));
@@ -168,7 +168,7 @@ fn paste_after_pastes_past_a_range_without_replacing_it_or_leaving_select_mode()
     assert_eq!(app.active().selection.primary(), Range::new(0, 2));
 
     // Whole lines go after the last row the range touches, not the head's.
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "abc def\nghi\njkl");
     register(&mut app, "L\n", true);
     select(&mut app, Range::new(9, 0));
@@ -190,7 +190,7 @@ fn paste_after_pastes_past_a_range_without_replacing_it_or_leaving_select_mode()
 fn paste_after_stays_on_an_empty_last_row_and_pastes_after_every_range() {
     // A range ending on an empty row pastes on that row, as a caret there
     // would, rather than at the start of the next row.
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "abc\n\ndef");
     register(&mut app, "XY", false);
     select(&mut app, Range::new(0, 4));
@@ -198,7 +198,7 @@ fn paste_after_stays_on_an_empty_last_row_and_pastes_after_every_range() {
     assert_eq!(text(&app), "abc\nXY\ndef");
 
     // Every range gets its own paste, adjacent ranges included.
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "ab cd");
     register(&mut app, "X", false);
     app.mode = Mode::Select;
@@ -215,7 +215,7 @@ fn paste_after_stays_on_an_empty_last_row_and_pastes_after_every_range() {
     );
 
     // A count repeats the paste after the same range.
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "abc def");
     register(&mut app, "XY", false);
     select(&mut app, Range::new(0, 2));
@@ -228,7 +228,7 @@ fn paste_after_stays_on_an_empty_last_row_and_pastes_after_every_range() {
 #[test]
 fn replace_with_register_replaces_whole_lines_and_an_empty_rows_break() {
     let mut app = configured(
-        "tables:\n  select:\n    bind:\n      F6: replace-with-register\n  normal:\n    bind:\n      F6: replace-with-register\n",
+        "tables:\n  text-select:\n    bind:\n      F6: replace-with-register\n  text-normal:\n    bind:\n      F6: replace-with-register\n",
     );
     seed(&mut app, "abc\ndef\n");
     register(&mut app, "L\n", true);
@@ -237,7 +237,8 @@ fn replace_with_register_replaces_whole_lines_and_an_empty_rows_break() {
     assert_eq!(text(&app), "L\ndef\n");
 
     // On a caret on an empty row the span is the row's break, as for `d`.
-    let mut app = configured("tables:\n  normal:\n    bind:\n      F6: replace-with-register\n");
+    let mut app =
+        configured("tables:\n  text-normal:\n    bind:\n      F6: replace-with-register\n");
     seed(&mut app, "abc\n\ndef");
     register(&mut app, "Z", false);
     app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::point(4));
@@ -248,7 +249,7 @@ fn replace_with_register_replaces_whole_lines_and_an_empty_rows_break() {
 #[test]
 fn a_search_step_that_finds_nothing_ends_its_sequence() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F8: [search-next, delete-selection]\n      F9: [search-previous, delete-selection]\n",
+        "tables:\n  text-normal:\n    bind:\n      F8: [search-next, delete-selection]\n      F9: [search-previous, delete-selection]\n",
     );
     seed(&mut app, "abc def");
     app.search.pattern = "zzz".into();
@@ -266,7 +267,7 @@ fn a_search_step_that_finds_nothing_ends_its_sequence() {
 
 #[test]
 fn paste_after_a_half_open_range_keeps_the_range_off_the_pasted_text() {
-    let mut app = configured("tables:\n  select:\n    bind:\n      F5: paste-after\n");
+    let mut app = configured("tables:\n  text-select:\n    bind:\n      F5: paste-after\n");
     seed(&mut app, "abc def");
     register(&mut app, "XY", false);
     select(&mut app, Range::new(0, 3));
@@ -280,7 +281,7 @@ fn paste_after_a_half_open_range_keeps_the_range_off_the_pasted_text() {
 #[test]
 fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F6: replace-with-register\n  select:\n    bind:\n      F6: replace-with-register\n",
+        "tables:\n  text-normal:\n    bind:\n      F6: replace-with-register\n  text-select:\n    bind:\n      F6: replace-with-register\n",
     );
     seed(&mut app, "abc def");
     register(&mut app, "Z", false);
@@ -308,7 +309,7 @@ fn replace_with_register_replaces_a_caret_or_range_and_keeps_the_mode() {
 
 #[test]
 fn capital_p_replaces_a_selection_and_pastes_before_a_caret() {
-    let mut app = configured("tables:\n  normal:\n    bind:\n      F6: paste-before\n");
+    let mut app = configured("tables:\n  text-normal:\n    bind:\n      F6: paste-before\n");
     seed(&mut app, "abc def abc");
     register(&mut app, "XY", false);
     app.active_mut()
@@ -348,7 +349,7 @@ fn capital_p_replaces_a_selection_and_pastes_before_a_caret() {
 #[test]
 fn set_search_from_selection_sets_the_pattern_and_search_next_continues_from_it() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F7: search-set-from-selection\n      F8: [search-set-from-selection, search-next]\n      F9: [search-set-from-selection, search-previous, yank]\n",
+        "tables:\n  text-normal:\n    bind:\n      F7: search-set-from-selection\n      F8: [search-set-from-selection, search-next]\n      F9: [search-set-from-selection, search-previous, yank]\n",
     );
     seed(&mut app, "foo bar foo baz bar");
     app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::point(4));
@@ -377,7 +378,7 @@ fn set_search_from_selection_sets_the_pattern_and_search_next_continues_from_it(
 #[test]
 fn yank_and_yank_line_keep_the_selection_and_mode_while_y_and_y_line_collapse() {
     let mut app = configured(
-        "tables:\n  select:\n    bind:\n      F5: yank\n      F6: yank-line\n      F7: [yank, indent]\n",
+        "tables:\n  text-select:\n    bind:\n      F5: yank\n      F6: yank-line\n      F7: [yank, indent]\n",
     );
     seed(&mut app, "abc def\nghi");
     app.mode = Mode::Select;
@@ -430,7 +431,7 @@ fn yank_and_yank_line_keep_the_selection_and_mode_while_y_and_y_line_collapse() 
 #[test]
 fn delete_and_change_selection_leave_registers_alone_while_d_and_c_yank() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F5: delete-selection\n      F6: [delete-selection-for-change, { action: mode-enter, arg: insert }, selection-collapse-start]\n      F7: [select-all, delete-selection]\n",
+        "tables:\n  text-normal:\n    bind:\n      F5: delete-selection\n      F6: [delete-selection-for-change, { action: mode-enter, arg: insert }, selection-collapse-start]\n      F7: [select-all, delete-selection]\n",
     );
     seed(&mut app, "abc def");
     app.panes.get_mut(&0).unwrap().selection = Selection::new(vec![Range::new(0, 2)], 0);
@@ -477,7 +478,7 @@ fn delete_and_change_selection_leave_registers_alone_while_d_and_c_yank() {
 #[test]
 fn program_counts_skip_nonaccepting_steps_and_drop_unused_counts() {
     let mut app = configured(
-        "tables: {normal: {bind: {F1: [yank, move-right, move-right], F2: [select-all, yank], F3: [yank, move-file-start]}}}",
+        "tables: {text-normal: {bind: {F1: [yank, move-right, move-right], F2: [select-all, yank], F3: [yank, move-file-start]}}}",
     );
     seed(&mut app, "abc def\nsecond\nthird\nfourth");
     press(&mut app, '2');
@@ -509,7 +510,7 @@ fn program_counts_skip_nonaccepting_steps_and_drop_unused_counts() {
 #[test]
 fn singleton_bindings_drop_unused_counts_for_operands_and_invocations() {
     let mut app = configured(
-        "tables: {normal: {bind: {F1: find-next-char, F2: {action: help, arg: key-actions}}}}",
+        "tables: {text-normal: {bind: {F1: find-next-char, F2: {action: help, arg: key-actions}}}}",
     );
     seed(&mut app, "axxb");
     press(&mut app, '2');
@@ -532,7 +533,9 @@ fn counted_program_replay_keeps_steps_ordered_and_rejects_oversized_work() {
         ("[yank, move-right, yank]", "129", false),
         ("[yank, select-line, yank]", "129", false),
     ] {
-        let mut app = configured(&format!("tables: {{normal: {{bind: {{F1: {program}}}}}}}"));
+        let mut app = configured(&format!(
+            "tables: {{text-normal: {{bind: {{F1: {program}}}}}}}"
+        ));
         seed(&mut app, "abcd");
         register(&mut app, "sentinel", false);
         if accepted {
@@ -578,7 +581,7 @@ fn counted_program_replay_keeps_steps_ordered_and_rejects_oversized_work() {
 
 #[test]
 fn counted_program_replay_reserves_remaining_budget_before_prefix_effects() {
-    let mut app = configured("tables: {normal: {bind: {F1: [yank, move-right, yank]}}}");
+    let mut app = configured("tables: {text-normal: {bind: {F1: [yank, move-right, yank]}}}");
     seed(&mut app, "abcd");
     register(&mut app, "sentinel", false);
     app.macros.insert(
@@ -629,7 +632,7 @@ fn program_resumes_after_each_operand_and_cancels_before_the_tail() {
     use EditorCommand as C;
     for cancel in [false, true] {
         let mut app = configured(
-            "tables: {normal: {bind: {F6: [move-right, find-next-char, move-right, find-next-char, yank]}}}",
+            "tables: {text-normal: {bind: {F6: [move-right, find-next-char, move-right, find-next-char, yank]}}}",
         );
         seed(&mut app, "abxcdxef");
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -690,7 +693,7 @@ fn paused_program_refuses_a_changed_document_or_selection() {
 #[test]
 fn program_waits_for_both_surround_operands_and_preserves_its_tail() {
     for cancel_at in [0, 1, 2] {
-        let mut app = configured("tables: {normal: {bind: {F6: [surround-replace, yank]}}}");
+        let mut app = configured("tables: {text-normal: {bind: {F6: [surround-replace, yank]}}}");
         seed(&mut app, "(abc)");
         set_cursor(&mut app, 0, 2);
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1128,7 +1131,7 @@ fn native_link_focus_cancels_the_source_panes_paused_program() {
 #[test]
 fn configured_programs_continue_after_mode_operand_and_view_effects() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{ action: mode-enter, arg: insert }, selection-collapse-start, move-right, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], F7: [find-next-char, move-right], F8: [show-help, move-file-end]}}}",
+        "tables: {text-normal: {bind: {F6: [{ action: mode-enter, arg: insert }, selection-collapse-start, move-right, fit-selection-for-normal-mode, { action: mode-enter, arg: normal }], F7: [find-next-char, move-right], F8: [show-help, move-file-end]}}}",
     );
     seed(&mut app, "abxcd");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1165,7 +1168,7 @@ fn internal_programs_cannot_continue_after_deferred_macro_replay() {
 #[test]
 fn configured_grammar_and_tree_mode_changes_preserve_the_tail() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: grammar, arg: runyte}, move-right], F7: [directory-tree-focus, pane-close]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: grammar, arg: runyte}, move-right], F7: [directory-tree-focus, pane-close]}}}",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1178,7 +1181,7 @@ fn configured_grammar_and_tree_mode_changes_preserve_the_tail() {
 #[test]
 fn terminal_mode_changes_and_supplied_name_continue_the_program() {
     let mut app = configured(
-        "tables: {terminal: {bind: {F6: [terminal-enter-input, fit-selection-for-normal-mode, {action: mode-enter, arg: normal}, terminal-leave], F7: [{action: terminal-rename, arg: build}, terminal-leave]}}}",
+        "tables: {terminal-normal: {bind: {F6: [terminal-enter-input, fit-selection-for-normal-mode, {action: mode-enter, arg: normal}, terminal-leave], F7: [{action: terminal-rename, arg: build}, terminal-leave]}}}",
     );
     let terminal = app.terminals.insert_test_session(80, 24);
     app.active_mut().terminal = Some(terminal);
@@ -1191,7 +1194,7 @@ fn terminal_mode_changes_and_supplied_name_continue_the_program() {
 
 #[test]
 fn newly_admitted_colon_program_still_stops_on_runtime_refusal() {
-    let mut app = configured("tables: {normal: {bind: {F6: [close, move-right]}}}");
+    let mut app = configured("tables: {text-normal: {bind: {F6: [close, move-right]}}}");
     seed(&mut app, "abc");
     app.insert_text("x");
     let before = app.active().selection.clone();
@@ -1208,7 +1211,7 @@ fn view_overlays_cannot_leave_an_orphaned_program_operand() {
     for opener in ["open-buffer-picker", "path"] {
         for escape in [false, true] {
             let mut app = configured(&format!(
-                "tables: {{normal: {{bind: {{F6: [{opener}, find-next-char, delete-selection]}}}}}}"
+                "tables: {{text-normal: {{bind: {{F6: [{opener}, find-next-char, delete-selection]}}}}}}"
             ));
             app.open_file(path.clone()).unwrap();
             key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1311,7 +1314,7 @@ fn explicit_mode_entry_preserves_ranges_and_replaces_transient_line_mode() {
 #[test]
 fn atomic_selection_and_character_actions_leave_mode_to_the_program() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F1: select-all\n  select:\n    bind:\n      F2: selection-collapse\n      F3: toggle-case\n      F4: replace-char\n",
+        "tables:\n  text-normal:\n    bind:\n      F1: select-all\n  text-select:\n    bind:\n      F2: selection-collapse\n      F3: toggle-case\n      F4: replace-char\n",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(1), Modifiers::NONE);
@@ -1351,7 +1354,7 @@ fn mode_entry_rejects_missing_unknown_and_read_only_editing_modes() {
     use crate::command::parse_named_command;
     assert!(parse_named_command("mode-enter", None).is_err());
     assert!(parse_named_command("mode-enter", Some("typo")).is_err());
-    let mut app = configured("tables:\n  normal:\n    bind:\n      F1: mode-enter\n");
+    let mut app = configured("tables:\n  text-normal:\n    bind:\n      F1: mode-enter\n");
     assert!(app.status_error);
     app.execute_editor_command(EditorCommand::ShowAbout)
         .unwrap();
@@ -1390,7 +1393,7 @@ fn explicit_terminal_modes_own_review_without_editing_the_backing_buffer() {
 
 #[test]
 fn selection_fit_is_separate_from_mode_entry_and_keeps_append_escape_behavior() {
-    let mut app = configured("tables: {insert: {bind: {F1: fit-selection-for-normal-mode}}}");
+    let mut app = configured("tables: {text-insert: {bind: {F1: fit-selection-for-normal-mode}}}");
     seed(&mut app, "abc");
     press(&mut app, 'a');
     press(&mut app, 'X');
@@ -1421,7 +1424,9 @@ fn atomic_actions_finish_line_selection_without_restoring_its_previous_mode() {
         "replace-char",
         "fit-selection-for-normal-mode",
     ] {
-        let mut app = configured(&format!("tables: {{select: {{bind: {{F1: {action}}}}}}}"));
+        let mut app = configured(&format!(
+            "tables: {{text-select: {{bind: {{F1: {action}}}}}}}"
+        ));
         seed(&mut app, "abc\ndef");
         press(&mut app, 'x');
         key(&mut app, KeyCode::Function(1), Modifiers::NONE);
@@ -1438,7 +1443,7 @@ fn atomic_actions_finish_line_selection_without_restoring_its_previous_mode() {
 #[test]
 fn search_match_primitives_preserve_mode_and_stop_when_query_has_no_matches() {
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F6: [search-set-from-selection, search-select-all-matches]\n      F7: [search-select-all-matches, move-right]\n",
+        "tables:\n  text-normal:\n    bind:\n      F6: [search-set-from-selection, search-select-all-matches]\n      F7: [search-select-all-matches, move-right]\n",
     );
     seed(&mut app, "foo bar foo");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -1503,7 +1508,7 @@ fn counted_paste_inserts_all_copies_once_and_applies_only_the_default_mode_tail(
             assert_eq!(text(&app), "abc");
         }
     }
-    let mut app = configured("tables: {select: {bind: {F6: paste-after-or-replace}}}");
+    let mut app = configured("tables: {text-select: {bind: {F6: paste-after-or-replace}}}");
     seed(&mut app, "abc");
     register(&mut app, "x", false);
     app.mode = Mode::Select;
@@ -1598,7 +1603,7 @@ fn search_extension_adds_primary_wraps_and_converts_half_open_ranges() {
 
 #[test]
 fn oversized_counted_paste_fails_before_editing_and_transient_yank_retains_linewise_data() {
-    let mut app = configured("tables: {select: {bind: {F6: yank}}}");
+    let mut app = configured("tables: {text-select: {bind: {F6: yank}}}");
     seed(&mut app, "abc\ndef");
     press(&mut app, 'x');
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2336,7 +2341,7 @@ fn atomic_syntax_selections_match_default_programs_and_counts() {
 
 #[test]
 fn no_result_selection_stops_configured_tail_but_mixed_range_success_continues() {
-    let source = "tables: {normal: {bind: {F6: [select-inside-parentheses, move-right]}}}";
+    let source = "tables: {text-normal: {bind: {F6: [select-inside-parentheses, move-right]}}}";
     let mut app = configured(source);
     seed(&mut app, "plain");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2444,7 +2449,7 @@ fn failed_syntax_shrink_stops_configured_editing_tails() {
     fs::write(&path, source).unwrap();
     for mismatch in [false, true] {
         let config: Config = serde_yaml::from_str(
-            "tables: {normal: {bind: {F6: [syntax-shrink-selection, {action: mode-enter, arg: normal}, delete-selection]}}}",
+            "tables: {text-normal: {bind: {F6: [syntax-shrink-selection, {action: mode-enter, arg: normal}, delete-selection]}}}",
         )
         .unwrap();
         let mut app = App::new(config, Some(path.clone())).unwrap();
@@ -2605,7 +2610,7 @@ fn paragraph_default_stops_before_temporary_mode_when_empty_and_yanks_rows_when_
 #[test]
 fn supplied_operands_execute_without_waiting_and_share_undo() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: find-next-char, arg: x}, {action: replace-char, arg: Z}]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: find-next-char, arg: x}, {action: replace-char, arg: Z}]}}}",
     );
     seed(&mut app, "abxcd");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2618,7 +2623,7 @@ fn supplied_operands_execute_without_waiting_and_share_undo() {
 #[test]
 fn supplied_surround_pair_and_register_reach_the_existing_handlers() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: surround-replace, arg: '(]'}, {action: register-select, arg: a}, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: surround-replace, arg: '(]'}, {action: register-select, arg: a}, yank]}}}",
     );
     seed(&mut app, "(abc)");
     set_cursor(&mut app, 0, 2);
@@ -2632,7 +2637,7 @@ fn supplied_surround_pair_and_register_reach_the_existing_handlers() {
 fn supplied_search_selects_then_runs_tail_and_failure_stops_it() {
     for (pattern, success) in [("abc", true), ("missing", false), ("[", false)] {
         let mut app = configured(&format!(
-            "tables: {{normal: {{bind: {{F6: [{{action: search-regex, arg: '{pattern}'}}, yank]}}}}}}"
+            "tables: {{text-normal: {{bind: {{F6: [{{action: search-regex, arg: '{pattern}'}}, yank]}}}}}}"
         ));
         seed(&mut app, "abc def abc");
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2648,7 +2653,7 @@ fn supplied_search_selects_then_runs_tail_and_failure_stops_it() {
 #[test]
 fn supplied_filter_and_empty_join_delimiter_continue_synchronously() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [select-all, {action: join-selections, arg: ''}, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [select-all, {action: join-selections, arg: ''}, yank]}}}",
     );
     seed(&mut app, "ab\ncd");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2656,7 +2661,7 @@ fn supplied_filter_and_empty_join_delimiter_continue_synchronously() {
     assert_ne!(app.mode, Mode::Command);
     assert_eq!(app.registers[&'"'].text, "abcd");
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: search, arg: a}, {action: selections-keep-matching, arg: a}, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: search, arg: a}, {action: selections-keep-matching, arg: a}, yank]}}}",
     );
     seed(&mut app, "a b a");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2667,7 +2672,7 @@ fn supplied_filter_and_empty_join_delimiter_continue_synchronously() {
 
 #[test]
 fn supplied_macro_operand_survives_a_pending_count() {
-    let mut app = configured("tables: {normal: {bind: {F6: {action: macro-replay, arg: a}}}}");
+    let mut app = configured("tables: {text-normal: {bind: {F6: {action: macro-replay, arg: a}}}}");
     seed(&mut app, "abcdef");
     app.macros.insert(
         'a',
@@ -2683,7 +2688,7 @@ fn supplied_macro_operand_survives_a_pending_count() {
 #[test]
 fn supplied_search_ends_a_temporary_mode_before_its_tail() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: mode-enter, arg: select, temporary: true}, {action: search, arg: b}, move-right]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: mode-enter, arg: select, temporary: true}, {action: search, arg: b}, move-right]}}}",
     );
     seed(&mut app, "abcde");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2700,7 +2705,7 @@ fn supplied_edit_on_read_only_view_stops_before_the_tail() {
         "{action: join-selections, arg: ''}",
     ] {
         let mut app = configured(&format!(
-            "tables: {{help: {{bind: {{F6: [{step}, new-buffer]}}}}}}"
+            "tables: {{help-normal: {{bind: {{F6: [{step}, new-buffer]}}}}}}"
         ));
         app.execute_editor_command(EditorCommand::ShowHelp).unwrap();
         let buffer = app.active().buffer;
@@ -2715,10 +2720,10 @@ fn supplied_edit_on_read_only_view_stops_before_the_tail() {
 #[test]
 fn supplied_literal_inserts_at_heads_in_every_role_without_replacing() {
     for (name, role) in [
-        ("normal", Mode::Normal),
-        ("select", Mode::Select),
-        ("insert", Mode::Insert),
-        ("replace", Mode::Replace),
+        ("text-normal", Mode::Normal),
+        ("text-select", Mode::Select),
+        ("text-insert", Mode::Insert),
+        ("text-replace", Mode::Replace),
     ] {
         let mut app = configured(&format!(
             "tables: {{{name}: {{bind: {{F6: {{action: insert-text, arg: \"λ\\n\\t(\"}}}}}}}}"
@@ -2746,7 +2751,7 @@ fn supplied_literal_inserts_at_heads_in_every_role_without_replacing() {
 #[test]
 fn supplied_literal_program_is_one_undo_and_read_only_stops_tail() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: insert-text, arg: X}, {action: insert-text, arg: Y}]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: insert-text, arg: X}, {action: insert-text, arg: Y}]}}}",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2754,8 +2759,9 @@ fn supplied_literal_program_is_one_undo_and_read_only_stops_tail() {
     press(&mut app, 'u');
     assert_eq!(app.active_buffer().text().to_string(), "abc");
 
-    let mut app =
-        configured("tables: {help: {bind: {F6: [{action: insert-text, arg: X}, new-buffer]}}}");
+    let mut app = configured(
+        "tables: {help-normal: {bind: {F6: [{action: insert-text, arg: X}, new-buffer]}}}",
+    );
     app.execute_editor_command(EditorCommand::ShowHelp).unwrap();
     let buffer = app.active().buffer;
     let text = app.active_buffer().text().to_string();
@@ -2768,7 +2774,7 @@ fn supplied_literal_program_is_one_undo_and_read_only_stops_tail() {
 #[test]
 fn supplied_literal_discards_stale_completion_before_tab() {
     let mut app =
-        configured(r#"tables: {insert: {bind: {F6: {action: insert-text, arg: "\nX"}}}}"#);
+        configured(r#"tables: {text-insert: {bind: {F6: {action: insert-text, arg: "\nX"}}}}"#);
     seed(&mut app, "abc");
     app.set_editing_role(Mode::Insert);
     app.active_mut().replace_selection(Selection::point(3));
@@ -2801,7 +2807,7 @@ fn supplied_literal_discards_stale_completion_before_tab() {
 #[test]
 fn supplied_literal_turns_half_open_ranges_into_ordinary_carets() {
     let mut app =
-        configured("tables: {normal: {bind: {F6: [{action: insert-text, arg: X}, yank]}}}");
+        configured("tables: {text-normal: {bind: {F6: [{action: insert-text, arg: X}, yank]}}}");
     seed(&mut app, "abcd");
     app.active_mut()
         .replace_selection(Selection::new(vec![Range::new(0, 2)], 0));
@@ -2830,7 +2836,9 @@ fn step_counts_consume_once_and_inherit_across_skipped_branches() {
             4,
         ),
     ] {
-        let mut app = configured(&format!("tables: {{normal: {{bind: {{F6: {steps}}}}}}}"));
+        let mut app = configured(&format!(
+            "tables: {{text-normal: {{bind: {{F6: {steps}}}}}}}"
+        ));
         seed(&mut app, "abcdefghijklmnop");
         press(&mut app, '3');
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2842,7 +2850,7 @@ fn step_counts_consume_once_and_inherit_across_skipped_branches() {
 #[test]
 fn step_count_none_preserves_unprefixed_file_address_semantics() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: move-file-end, count: none}, move-up]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: move-file-end, count: none}, move-up]}}}",
     );
     seed(&mut app, "a\nb\nc\nd\ne\n");
     press(&mut app, '2');
@@ -2857,7 +2865,7 @@ fn step_count_none_preserves_unprefixed_file_address_semantics() {
 #[test]
 fn step_register_overrides_preserve_pending_prefix_and_inherit_original() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: yank, register: b}, move-right, yank, move-right, {action: yank, register: inherit}, move-right, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: yank, register: b}, move-right, yank, move-right, {action: yank, register: inherit}, move-right, yank]}}}",
     );
     seed(&mut app, "abcdef");
     app.selected_register = 'a';
@@ -2867,8 +2875,9 @@ fn step_register_overrides_preserve_pending_prefix_and_inherit_original() {
     assert_eq!(app.registers[&'"'].text, "d");
     assert_eq!(app.selected_register, '"');
 
-    let mut app =
-        configured("tables: {normal: {bind: {F6: [{action: yank, register: none}, move-right]}}}");
+    let mut app = configured(
+        "tables: {text-normal: {bind: {F6: [{action: yank, register: none}, move-right]}}}",
+    );
     seed(&mut app, "abc");
     app.selected_register = 'a';
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2881,7 +2890,7 @@ fn step_register_overrides_preserve_pending_prefix_and_inherit_original() {
 #[test]
 fn non_register_delete_and_skipped_branch_leave_prefix_for_yank() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{if: {mode: select}, then: [yank], else: []}, delete-selection, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [{if: {mode: select}, then: [yank], else: []}, delete-selection, yank]}}}",
     );
     seed(&mut app, "abc");
     app.selected_register = 'a';
@@ -2892,7 +2901,7 @@ fn non_register_delete_and_skipped_branch_leave_prefix_for_yank() {
 #[test]
 fn step_extend_preserves_mode_and_restores_policy_after_each_motion() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, yank], F7: {action: move-right, extend: false}}}}",
+        "tables: {text-normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, yank], F7: {action: move-right, extend: false}}}}",
     );
     seed(&mut app, "abcdef");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -2903,7 +2912,8 @@ fn step_extend_preserves_mode_and_restores_policy_after_each_motion() {
     assert_eq!(app.active().selection.primary(), Range::point(3));
     assert_eq!(app.step_extend, None);
 
-    let mut app = configured("tables: {select: {bind: {F6: {action: move-right, extend: false}}}}");
+    let mut app =
+        configured("tables: {text-select: {bind: {F6: {action: move-right, extend: false}}}}");
     seed(&mut app, "abcdef");
     app.set_editing_role(Mode::Select);
     app.active_mut()
@@ -2916,7 +2926,7 @@ fn step_extend_preserves_mode_and_restores_policy_after_each_motion() {
 #[test]
 fn step_options_survive_character_wait_and_reset_on_cancel() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: find-next-char, extend: true}, yank]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: find-next-char, extend: true}, yank]}}}",
     );
     seed(&mut app, "abcabcabc");
     app.selected_register = 'a';
@@ -2938,7 +2948,7 @@ fn step_options_survive_character_wait_and_reset_on_cancel() {
 fn step_register_selection_updates_pending_but_not_inherited_across_operand_wait() {
     for select in ["{action: register-select, arg: b}", "register-select"] {
         let mut app = configured(&format!(
-            "tables: {{normal: {{bind: {{F6: [{select}, yank, move-right, {{action: yank, register: inherit}}]}}}}}}"
+            "tables: {{text-normal: {{bind: {{F6: [{select}, yank, move-right, {{action: yank, register: inherit}}]}}}}}}"
         ));
         seed(&mut app, "abc");
         app.selected_register = 'a';
@@ -2955,7 +2965,7 @@ fn step_register_selection_updates_pending_but_not_inherited_across_operand_wait
 #[test]
 fn step_options_macro_preflight_rejects_before_any_prefix_edits() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: insert-text, arg: X}, {action: move-right, count: 129}]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: insert-text, arg: X}, {action: move-right, count: 129}]}}}",
     );
     seed(&mut app, "abc");
     app.macros.insert(
@@ -2977,7 +2987,7 @@ fn step_extend_false_leaves_ordinary_carets_from_half_open_selections() {
         "{action: find-next-char, arg: d, extend: false}",
     ] {
         let mut app = configured(&format!(
-            "tables: {{select: {{bind: {{F6: [{action}, yank]}}}}}}"
+            "tables: {{text-select: {{bind: {{F6: [{action}, yank]}}}}}}"
         ));
         seed(&mut app, "abcd");
         app.set_editing_role(Mode::Select);
@@ -3003,7 +3013,9 @@ fn unused_count_ends_with_its_binding() {
         "[{action: move-right, count: none}]",
         "[{action: move-right, count: 1}]",
     ] {
-        let mut app = configured(&format!("tables: {{normal: {{bind: {{F6: {steps}}}}}}}"));
+        let mut app = configured(&format!(
+            "tables: {{text-normal: {{bind: {{F6: {steps}}}}}}}"
+        ));
         seed(&mut app, "abcdef");
         press(&mut app, '3');
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -3016,7 +3028,7 @@ fn unused_count_ends_with_its_binding() {
 #[test]
 fn register_empty_observes_pending_prefix_then_unnamed_after_consumption() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{if: register-empty, then: [move-right], else: []}, yank, {if: register-empty, then: [move-right], else: []}]}}}",
+        "tables: {text-normal: {bind: {F6: [{if: register-empty, then: [move-right], else: []}, yank, {if: register-empty, then: [move-right], else: []}]}}}",
     );
     seed(&mut app, "abc");
     app.selected_register = 'a';
@@ -3026,7 +3038,7 @@ fn register_empty_observes_pending_prefix_then_unnamed_after_consumption() {
     assert_eq!(app.registers[&'"'].text, "b");
 
     let mut app = configured(
-        "tables: {normal: {bind: {F6: [{action: yank, register: b}, {if: register-empty, then: [move-right], else: []}, {action: register-select, arg: b}, {if: register-empty, then: [move-right], else: []}]}}}",
+        "tables: {text-normal: {bind: {F6: [{action: yank, register: b}, {if: register-empty, then: [move-right], else: []}, {action: register-select, arg: b}, {if: register-empty, then: [move-right], else: []}]}}}",
     );
     seed(&mut app, "abc");
     app.selected_register = 'a';
@@ -3047,7 +3059,7 @@ fn selection_conditions_test_shape_instead_of_operative_caret_text() {
         ),
     ] {
         let mut app = configured(&format!(
-            "tables: {{normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
+            "tables: {{text-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
         ));
         seed(&mut app, "abcdef");
         app.active_mut()
@@ -3059,7 +3071,7 @@ fn selection_conditions_test_shape_instead_of_operative_caret_text() {
 
 #[test]
 fn read_only_condition_uses_active_generated_view_protection() {
-    for (owner, read_only) in [("normal", false), ("help", true)] {
+    for (owner, read_only) in [("text-normal", false), ("help-normal", true)] {
         let mut app = configured(&format!(
             "tables: {{{owner}: {{bind: {{F6: {{if: read-only, then: [yank], else: []}}}}}}}}"
         ));
@@ -3075,7 +3087,7 @@ fn read_only_condition_uses_active_generated_view_protection() {
 #[test]
 fn register_empty_accepts_an_empty_directory_payload() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: {if: register-empty, then: [move-right], else: []}}}}",
+        "tables: {text-normal: {bind: {F6: {if: register-empty, then: [move-right], else: []}}}}",
     );
     seed(&mut app, "abc");
     app.selected_register = 'a';
@@ -3223,7 +3235,7 @@ fn input_entry_after_line_gestures_preserves_seams_and_one_typing_undo() {
 
 #[test]
 fn exported_manual_help_and_contextual_help_keep_their_origins() {
-    let source = configured("tables: {normal: {bind: {F6: help, F7: show-help}}}");
+    let source = configured("tables: {text-normal: {bind: {F6: help, F7: show-help}}}");
     let yaml = crate::keymap::export::yaml(&source.keymap).unwrap();
     for (function, manual) in [(6, true), (7, false)] {
         let mut config: Config = serde_yaml::from_str(&yaml).unwrap();
@@ -3238,7 +3250,7 @@ fn exported_manual_help_and_contextual_help_keep_their_origins() {
 #[test]
 fn configured_macros_replay_live_bindings_with_counts_and_inline_keys() {
     let mut app = configured(
-        "keys:\n  macros: {advance: 'l'}\ntables: {normal: {bind: {l: move-left, F6: {macro: advance}, F7: {macro-keys: 'ihello<Esc>'}}}}",
+        "keys:\n  macros: {advance: 'l'}\ntables: {text-normal: {bind: {l: move-left, F6: {macro: advance}, F7: {macro-keys: 'ihello<Esc>'}}}}",
     );
     seed(&mut app, "abcdef");
     press(&mut app, 'w');
@@ -3256,7 +3268,7 @@ fn configured_macros_replay_live_bindings_with_counts_and_inline_keys() {
 #[test]
 fn configured_macro_recursion_and_work_limit_stop_the_root() {
     let mut app = configured(
-        "keys:\n  macros: {cycle: '<F6>iunreachable<Esc>', advance: 'l'}\ntables: {normal: {bind: {F6: {macro: cycle}, F7: {macro: advance}}}}",
+        "keys:\n  macros: {cycle: '<F6>iunreachable<Esc>', advance: 'l'}\ntables: {text-normal: {bind: {F6: {macro: cycle}, F7: {macro: advance}}}}",
     );
     seed(&mut app, "abcdef");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -3282,7 +3294,7 @@ fn configured_macro_recursion_and_work_limit_stop_the_root() {
 #[test]
 fn configured_macro_owns_register_prefix_even_when_cancelled() {
     let mut app = configured(
-        "keys:\n  macros: {advance: 'l'}\ntables: {normal: {bind: {F6: {macro: advance}}}}",
+        "keys:\n  macros: {advance: 'l'}\ntables: {text-normal: {bind: {F6: {macro: advance}}}}",
     );
     seed(&mut app, "abcdef");
     press(&mut app, '"');
@@ -3313,7 +3325,7 @@ fn macro_fragment_diagnostics_invalidate_reload_cache_without_key_changes() {
 #[test]
 fn configured_macros_start_in_insert_and_replace_modes() {
     let mut app = configured(
-        "tables: {insert: {bind: {F6: {macro-keys: '<Esc>o'}}}, replace: {bind: {F7: {macro-keys: 'Z<Esc>'}}}}",
+        "tables: {text-insert: {bind: {F6: {macro-keys: '<Esc>o'}}}, text-replace: {bind: {F7: {macro-keys: 'Z<Esc>'}}}}",
     );
     seed(&mut app, "abc");
     press(&mut app, 'i');
@@ -3334,7 +3346,7 @@ fn configured_macros_start_in_insert_and_replace_modes() {
 #[test]
 fn configured_macro_is_visible_in_custom_directory_tree_help() {
     let mut config: Config = serde_yaml::from_str(
-        "tables: {custom-tree: {inherits: directory-tree, bind: {F6: {macro: down}}}}\nkeys: {macros: {down: {keys: j, description: 'Configured tree movement'}}}"
+        "tables: {custom-tree: {inherits: directory-tree-normal, bind: {F6: {macro: down}}}}\nkeys: {macros: {down: {keys: j, description: 'Configured tree movement'}}}"
     ).unwrap();
     config.editor.scratch_markdown = false;
     let mut app = App::new(config, None).unwrap();
@@ -3352,7 +3364,7 @@ fn configured_macro_is_visible_in_custom_directory_tree_help() {
 #[test]
 fn last_replayed_macro_actions_accept_operands_and_counts() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: macro-replay-or-last, F7: macro-replay-last, F8: {action: macro-replay-or-last, arg: '@'}}}}",
+        "tables: {text-normal: {bind: {F6: macro-replay-or-last, F7: macro-replay-last, F8: {action: macro-replay-or-last, arg: '@'}}}}",
     );
     seed(&mut app, "abcdefghijklmnop");
     app.macros
@@ -3418,7 +3430,7 @@ fn line_character_finds_count_whole_graphemes_and_exclude_crlf() {
 #[test]
 fn line_character_find_supplied_argument_counts_once_and_repeat_reverses() {
     let mut app = configured(
-        "tables: {normal: {bind: {F6: {action: find-next-char-on-line, arg: x, count: 2}, F7: repeat-find-reverse}}}",
+        "tables: {text-normal: {bind: {F6: {action: find-next-char-on-line, arg: x, count: 2}, F7: repeat-find-reverse}}}",
     );
     seed(&mut app, "axbxcxd\n");
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
@@ -3448,7 +3460,7 @@ fn line_character_find_repeat_preserves_legacy_cross_line_till_endpoints() {
 fn extend_by_count_extends_a_caret_or_a_selection_in_any_mode() {
     for mode in [Mode::Normal, Mode::Select] {
         let mut app = configured(
-            "tables:\n  normal:\n    bind:\n      F6: extend-by-count\n  select:\n    bind:\n      F6: extend-by-count\n",
+            "tables:\n  text-normal:\n    bind:\n      F6: extend-by-count\n  text-select:\n    bind:\n      F6: extend-by-count\n",
         );
         seed(&mut app, "abcdefg\nhi");
         app.set_editing_role(mode);

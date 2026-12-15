@@ -86,7 +86,7 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      F5: save\n",
+        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
     );
     root.write("themes.d/mine.yaml", "accent: '#000002'\n");
     root.write("themes.d/ocean-dark.yaml", "accent: '#000003'\n");
@@ -100,7 +100,7 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     assert_eq!(config.themes["ocean-dark"].accent, "#000003");
     assert!(config.themes.contains_key(DEFAULT_THEME));
     assert_eq!(keys(&config), "leader: Ctrl-x\n");
-    assert_eq!(tables(&config), "normal:\n  bind:\n    F5: save\n");
+    assert_eq!(tables(&config), "text-normal:\n  bind:\n    F5: save\n");
     assert!(config.fragment_errors.is_empty());
 }
 
@@ -109,7 +109,7 @@ fn a_keybinds_directory_is_reported_once_and_not_read() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "tables:\n  normal:\n    bind:\n      F5: save\n",
+        "tables:\n  text-normal:\n    bind:\n      F5: save\n",
     );
     // Only YAML files are worth a message, as they were all it read.
     root.write("keybinds.d/.swap.yaml", "bind: {normal: {F5: yank}}\n");
@@ -122,7 +122,7 @@ fn a_keybinds_directory_is_reported_once_and_not_read() {
     );
     root.write("keybinds.d/20-broken.yaml", "bind: [unclosed\n");
     let config = root.load().unwrap();
-    assert_eq!(tables(&config), "normal:\n  bind:\n    F5: save\n");
+    assert_eq!(tables(&config), "text-normal:\n  bind:\n    F5: save\n");
     let directory = root.0.join("keybinds.d");
     assert_eq!(
         config.fragment_errors,
@@ -175,7 +175,7 @@ fn a_broken_theme_file_is_named_in_the_error() {
 #[test]
 fn files_split_themes_out_and_keep_keys_inline() {
     let mut config: Config = serde_yaml::from_str(
-        "themes:\n  mine:\n    accent: '#000001'\n  Mine:\n    accent: '#000002'\n  'not/a file':\n    accent: '#000003'\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      F5: save\n  insert:\n    bind:\n      Ctrl-s: save\n  visual:\n    bind:\n      F5: save\n",
+        "themes:\n  mine:\n    accent: '#000001'\n  Mine:\n    accent: '#000002'\n  'not/a file':\n    accent: '#000003'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n  text-insert:\n    bind:\n      Ctrl-s: save\n  visual:\n    bind:\n      F5: save\n",
     )
     .unwrap();
     config.merge_builtin_defaults();
@@ -199,7 +199,9 @@ fn files_split_themes_out_and_keep_keys_inline() {
     // The keys and tables are written as they are, with a table no preset
     // has, which is still reported when the file is read.
     assert!(
-        main.contains("\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      F5: save\n"),
+        main.contains(
+            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
+        ),
         "{main}"
     );
     let written: Config = serde_yaml::from_str(main).unwrap();
@@ -211,7 +213,7 @@ fn files_split_themes_out_and_keep_keys_inline() {
 fn written_files_load_back_to_the_same_configuration() {
     let root = Root::new();
     let mut config: Config = serde_yaml::from_str(
-        "editor:\n  tab_width: 3\ntheme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  rebind:\n    Space g: Leader G\ntables:\n  normal:\n    bind:\n      F5: save\n      J: null\n",
+        "editor:\n  tab_width: 3\ntheme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      F5: save\n      J: null\n",
     )
     .unwrap();
     config.merge_builtin_defaults();
@@ -281,7 +283,7 @@ fn default_export_keeps_keys_absent() {
 #[test]
 fn a_large_custom_keymap_exports_without_adding_active_defaults() {
     let root = Root::new();
-    let mut source = String::from("tables:\n  normal:\n    bind:\n");
+    let mut source = String::from("tables:\n  text-normal:\n    bind:\n");
     for n in 0..1400 {
         let letters = format!("{n:04}")
             .bytes()
@@ -295,7 +297,7 @@ fn a_large_custom_keymap_exports_without_adding_active_defaults() {
     let loaded = root.load().unwrap();
     assert_eq!(loaded.tables, config.tables);
     assert_eq!(
-        loaded.tables.as_ref().unwrap()["normal"]["bind"]
+        loaded.tables.as_ref().unwrap()["text-normal"]["bind"]
             .as_mapping()
             .unwrap()
             .len(),
@@ -315,9 +317,9 @@ fn a_large_custom_keymap_exports_without_adding_active_defaults() {
 #[test]
 fn invalid_keymaps_are_refused_before_any_generated_file_is_written() {
     for source in [
-        "tables: {normal: {bind: {F5: no-such-action}}}",
-        "tables: {normal: {bind: {F5: save, 'F5 a': yank}}}",
-        "tables: {normal: {bind: {Tab: save}}}",
+        "tables: {text-normal: {bind: {F5: no-such-action}}}",
+        "tables: {text-normal: {bind: {F5: save, 'F5 a': yank}}}",
+        "tables: {text-normal: {bind: {Tab: save}}}",
     ] {
         let root = Root::new();
         root.write("config.yaml", "# original config\n");
@@ -347,10 +349,10 @@ fn a_keybinds_directory_at_the_destination_neither_blocks_nor_joins_a_write() {
         "keybinds.d/normal.yaml",
         "bind: {normal: {F5: no-such-action}}\n",
     );
-    let config: Config = serde_yaml::from_str("tables: {normal: {bind: {F5: save}}}").unwrap();
+    let config: Config = serde_yaml::from_str("tables: {text-normal: {bind: {F5: save}}}").unwrap();
     crate::settings::write_config(&root.config(), &config, false).unwrap();
     let loaded = root.load().unwrap();
-    assert_eq!(loaded.tables.unwrap()["normal"]["bind"]["F5"], "save");
+    assert_eq!(loaded.tables.unwrap()["text-normal"]["bind"]["F5"], "save");
     assert_eq!(loaded.fragment_errors.len(), 1);
     assert_eq!(
         fs::read_to_string(root.0.join("keybinds.d/normal.yaml")).unwrap(),
@@ -390,11 +392,11 @@ fn theme_directory_limits_are_checked_before_writing() {
 fn empty_mode_maps_and_explicit_defaults_are_written_as_configured() {
     let root = Root::new();
     let config: Config =
-        serde_yaml::from_str("tables: {normal: {bind: {}}, insert: {bind: {}}}").unwrap();
+        serde_yaml::from_str("tables: {text-normal: {bind: {}}, text-insert: {bind: {}}}").unwrap();
     crate::settings::write_config(&root.config(), &config, false).unwrap();
     assert_eq!(root.load().unwrap().tables, config.tables);
     let config: Config = serde_yaml::from_str(
-        "tables: {normal: {bind: {w: move-word-forward, J: null, F5: [select-all, yank]}}}",
+        "tables: {text-normal: {bind: {w: move-word-forward, J: null, F5: [select-all, yank]}}}",
     )
     .unwrap();
     crate::settings::write_config(&root.config(), &config, true).unwrap();
@@ -420,7 +422,7 @@ fn over_limit_assignments_refuse_forced_export_without_touching_files() {
     // The boundary is the same at any limit, and the real one took seconds
     // to write out and compile in a debug build.
     let limit = 64;
-    let mut source = String::from("tables:\n  normal:\n    bind:\n");
+    let mut source = String::from("tables:\n  text-normal:\n    bind:\n");
     for n in 0..=limit {
         let letters = format!("{n:05}")
             .bytes()
@@ -449,7 +451,7 @@ fn macro_fragments_accept_identical_definitions_and_reject_conflicts() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "keys: {macros: {hello: 'ihello<Esc>'}}\ntables: {normal: {bind: {F6: {macro: hello}}}}\n",
+        "keys: {macros: {hello: 'ihello<Esc>'}}\ntables: {text-normal: {bind: {F6: {macro: hello}}}}\n",
     );
     root.write("macros.d/hello.yaml", "keys: 'ihello<Esc>'\n");
     let compile = |config: &Config| {
@@ -524,13 +526,13 @@ fn mode_property_provenance_is_captured_without_a_keys_section() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "tables:\n  normal:\n    display-name: Edit\n",
+        "tables:\n  text-normal:\n    display-name: Edit\n",
     );
     let config = root.load().unwrap();
     fs::remove_file(root.0.join("config.yaml")).unwrap();
     let location = config
         .key_sources
-        .location(&["modes".into(), "normal".into(), "display-name".into()])
+        .location(&["modes".into(), "text-normal".into(), "display-name".into()])
         .unwrap();
     assert_eq!(location.file, root.0.join("config.yaml"));
     assert_eq!(location.line, Some(3));

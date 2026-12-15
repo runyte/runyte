@@ -11,13 +11,13 @@ fn configured_app(leave_on_failure: bool) -> App {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
       F5: {action: register-select, keep-count: true}
       F4: [{action: register-select, keep-count: true}, {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]
   delete-pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
     bind:
@@ -61,12 +61,12 @@ fn delete_pending_count_and_escape() {
         "{}",
         app.status
     );
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     let mut app = self::app();
     let before = app.active_buffer().text().to_string();
     press(&mut app, "d Esc");
     assert_eq!(app.active_buffer().text().to_string(), before);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 #[test]
 fn delete_pending_lines_and_register() {
@@ -118,7 +118,7 @@ fn submode_noop_and_prefix_cancel() {
     press(&mut app, "d 3 Esc");
     assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
     press(&mut app, "Esc");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 #[test]
 fn hook_waits_for_whole_binding_and_operand() {
@@ -137,7 +137,7 @@ fn hook_waits_for_whole_binding_and_operand() {
     assert!(app.grammar.awaiting_character().is_some());
     press(&mut app, "t");
     assert!(app.active_buffer().text().len_chars() < before.chars().count());
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 #[test]
 fn leaving_hook_mode_skips_hook_and_prompt_cancel_preserves_return() {
@@ -148,7 +148,7 @@ fn leaving_hook_mode_skips_hook_and_prompt_cancel_preserves_return() {
     assert_eq!(app.active_buffer().text().to_string(), before);
     let mut app = self::app();
     press(&mut app, "d : Esc Esc");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     assert_eq!(app.active_buffer().text().to_string(), before);
 }
 #[test]
@@ -261,13 +261,13 @@ fn hook_inheritance_null_override_direct_escape_and_export() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F5: open-command-palette
       F6: {action: mode-enter, arg: child}
       F7: {action: mode-enter, arg: disabled}
   parent:
-    inherits: normal
+    inherits: text-normal
     after-each: [move-right]
     bind:
       h: move-right
@@ -309,11 +309,11 @@ keys:
 #[test]
 fn invalid_hook_admission_ui_ownership_and_shared_bounds_are_rejected() {
     for source in [
-        "tables: {normal: {after-each: [insert-newline]}}",
+        "tables: {text-normal: {after-each: [insert-newline]}}",
         "tables: {list: {after-each: [move-right]}}",
         "tables: {session-manager: {after-each: [move-right]}}",
-        "tables: {git-merge-review: {after-each: [move-right]}}",
-        "tables: {normal: {after-each: [does-not-exist]}}",
+        "tables: {git-merge-review-normal: {after-each: [move-right]}}",
+        "tables: {text-normal: {after-each: [does-not-exist]}}",
     ] {
         let config: Config = serde_yaml::from_str(source).unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
@@ -324,7 +324,7 @@ fn invalid_hook_admission_ui_ownership_and_shared_bounds_are_rejected() {
     }
     let body = vec!["move-right"; 16].join(", ");
     let source =
-        format!("tables: {{normal: {{after-each: [move-right], bind: {{F6: [{body}]}}}}}}");
+        format!("tables: {{text-normal: {{after-each: [move-right], bind: {{F6: [{body}]}}}}}}");
     let config: Config = serde_yaml::from_str(&source).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -337,11 +337,11 @@ fn exact_motion_witness_handles_input_eof_and_many_ranges() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: scribe}
   scribe:
-    inherits: insert
+    inherits: text-insert
     unbound-keys: pass-to-buffer
     after-each: [insert-newline]
     bind:
@@ -373,7 +373,7 @@ tables:
             0,
         ));
     press(&mut app, "d w");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 
 #[test]
@@ -382,16 +382,16 @@ fn same_mode_reentry_preserves_return_and_source_hook_preserves_carry() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
   source:
-    inherits: normal
+    inherits: text-normal
     after-each: [move-left]
     bind:
       F7: {action: mode-enter, arg: target, keep-count: true, keep-register: true}
   target:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
     bind:
@@ -404,7 +404,7 @@ tables:
     app.active_mut()
         .replace_selection(crate::selection::Selection::point(0));
     press(&mut app, "F6 F6 Esc");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     press(&mut app, "F6 \" a 3 F7 d");
     assert_eq!(app.active_buffer().text().to_string(), "four\n");
     assert_eq!(app.registers[&'a'].text, "one\ntwo\nthree\n");
@@ -412,7 +412,7 @@ tables:
 
 #[test]
 fn terminal_motion_hooks_use_review_selection() {
-    let config: Config = serde_yaml::from_str("tables: {terminal: {after-each: [{action: yank, register: a}], bind: {F6: {action: move-right, extend: true}}}}").unwrap();
+    let config: Config = serde_yaml::from_str("tables: {terminal-normal: {after-each: [{action: yank, register: a}], bind: {F6: {action: move-right, extend: true}}}}").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -439,22 +439,22 @@ fn replay_reserves_flat_body_before_effects_and_skips_departed_hook_budget() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: carrier}
   carrier:
-    inherits: normal
+    inherits: text-normal
     after-each: [{action: move-right, count: 129}]
     bind:
       F7: {action: mode-enter, arg: normal}
       F8: [{action: mode-enter, arg: target, keep-count: true}, move-right]
       F9: [move-right, {action: move-right, count: 129}]
-  target: {inherits: normal}
+  target: {inherits: text-normal}
 "#,
     )
     .unwrap();
     for (keys, expected_mode, expected_head) in [
-        ("F7", "normal", 0),
+        ("F7", "text-normal", 0),
         ("1 2 9 F8", "target", 1),
         ("F9", "carrier", 0),
     ] {
@@ -514,7 +514,7 @@ tables:
 #[test]
 fn media_motion_hooks_observe_native_view_requests() {
     let config: Config = serde_yaml::from_str(
-        "tables: {media: {after-each: [media-zoom-in], bind: {F6: move-right}}}",
+        "tables: {media-normal: {after-each: [media-zoom-in], bind: {F6: move-right}}}",
     )
     .unwrap();
     let compiled =
@@ -536,14 +536,14 @@ fn cancellation_drops_register_and_reload_drops_removed_return() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
   source:
-    inherits: normal
+    inherits: text-normal
     bind:
       F7: {action: mode-enter, arg: child}
-  child: {inherits: normal}
+  child: {inherits: text-normal}
 "#,
     )
     .unwrap();
@@ -556,7 +556,7 @@ tables:
         r#"
 editor: {scratch_markdown: false}
 tables:
-  source: {inherits: normal}
+  source: {inherits: text-normal}
 "#,
     )
     .unwrap();
@@ -565,7 +565,7 @@ tables:
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     press(&mut app, "Esc");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 
 #[test]
@@ -580,7 +580,7 @@ tables:
       F5: open-command-palette
       F6: [{if: recording-macro, then: [{action: mode-enter, arg: insert}], else: []}]
 buffer-types:
-  text: {normal: quiet, insert: insert}
+  text: {normal: quiet, insert: text-insert}
 keys:
   preset: null
 "#,
@@ -597,14 +597,14 @@ fn reload_promoting_submode_to_root_clears_return() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
   source:
-    inherits: normal
+    inherits: text-normal
     bind:
       F7: {action: mode-enter, arg: child}
-  child: {inherits: normal}
+  child: {inherits: text-normal}
 "#,
     )
     .unwrap();
@@ -614,10 +614,10 @@ tables:
         r#"
 editor: {scratch_markdown: false}
 tables:
-  source: {inherits: normal}
-  child: {inherits: normal}
+  source: {inherits: text-normal}
+  child: {inherits: text-normal}
 buffer-types:
-  text: {normal: child, select: select, insert: insert, replace: replace}
+  text: {normal: child, select: text-select, insert: text-insert, replace: text-replace}
 "#,
     )
     .unwrap();
@@ -635,11 +635,11 @@ fn opening_picker_runs_hook_after_visible_effect() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: child}
   child:
-    inherits: normal
+    inherits: text-normal
     after-each: [move-right]
     bind:
       F7: open-buffer-picker
@@ -660,7 +660,7 @@ fn tree_expansion_effect_runs_hook_but_repeated_collapse_does_not() {
     let config: Config = serde_yaml::from_str(
         r#"
 tables:
-  directory-tree:
+  directory-tree-normal:
     after-each: [directory-tree-legend]
     bind:
       F6: directory-tree-collapse
@@ -693,11 +693,11 @@ fn opening_path_popup_runs_hook_after_visible_effect() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: child}
   child:
-    inherits: normal
+    inherits: text-normal
     after-each: [move-right]
     bind:
       F7: path
@@ -727,7 +727,7 @@ fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
         .split("```yaml\n")
         .skip(1)
         .filter_map(|block| block.split_once("```").map(|(yaml, _)| yaml))
-        .find(|yaml| yaml.contains("  delete-pending:\n    inherits: normal"))
+        .find(|yaml| yaml.contains("  delete-pending:\n    inherits: text-normal"))
         .expect("the user guide documents the delete-pending submode");
     let mut config: Config = serde_yaml::from_str(example).unwrap();
     config.editor.scratch_markdown = false;
@@ -740,7 +740,7 @@ fn user_guide_delete_pending_example_compiles_and_deletes_inside_a_word() {
         .replace_selection(crate::selection::Selection::point(5));
     press(&mut app, "d i w");
     assert_eq!(app.active_buffer().text().to_string(), "one  three\n");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     // The submode's null leaves Normal's own `i` alone.
     press(&mut app, "i");
     assert_eq!(app.mode, Mode::Insert);
@@ -755,7 +755,11 @@ fn opted_in_submodes_cancel_failed_input_and_preserve_pending_input() {
         let before = app.active_buffer().text().to_string();
         press(&mut app, keys);
         assert_eq!(app.active_buffer().text().to_string(), before, "{keys}");
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"), "{keys}");
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some("text-normal"),
+            "{keys}"
+        );
     }
     for keys in ["d 3", "d f"] {
         let mut app = configured_app(true);
@@ -770,12 +774,12 @@ fn opted_in_submodes_cancel_failed_input_and_preserve_pending_input() {
 
 #[test]
 fn failure_policy_inherits_overrides_and_works_without_a_hook() {
-    for (property, expected) in [("null", "normal"), ("false", "pending")] {
+    for (property, expected) in [("null", "text-normal"), ("false", "pending")] {
         let config: Config = serde_yaml::from_str(&format!(
             r#"
 editor: {{scratch_markdown: false}}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending, keep-count: true, keep-register: true}}
   pending:
@@ -817,7 +821,7 @@ fn failed_submode_returns_to_exact_source_without_carried_prefixes() {
     let mut app = configured_app(true);
     let before = app.active_buffer().text().to_string();
     press(&mut app, "v 3 d F12");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("select"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-select"));
     assert_eq!(app.active_buffer().text().to_string(), before);
     assert!(app.grammar.pending_count().is_none());
     assert_eq!(app.selected_register, '"');
@@ -833,7 +837,7 @@ fn failure_policy_consumes_unbound_input_before_pass_through() {
                 r#"
 editor: {{scratch_markdown: false}}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending}}
   pending: {{leave-on-failure: true, unbound-keys: {policy}}}
@@ -847,7 +851,7 @@ tables:
             press(&mut app, &format!("F6 {key}"));
             assert_eq!(
                 app.binding_mode_name().as_deref(),
-                Some("normal"),
+                Some("text-normal"),
                 "{policy}: {key}"
             );
             assert_eq!(app.active_buffer().text().to_string(), "abc");
@@ -864,7 +868,7 @@ fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
         "d Z Esc",
         "2 \" a d 3 f Esc",
     ] {
-        for (policy, expected) in [(false, "delete-pending"), (true, "normal")] {
+        for (policy, expected) in [(false, "delete-pending"), (true, "text-normal")] {
             let mut app = configured_app(policy);
             let before = app.active_buffer().text().to_string();
             press(&mut app, keys);
@@ -881,14 +885,18 @@ fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
     assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
     // A key configured to cancel counts, and one that is not a character.
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\ntables:\n  normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n",
+        "editor: {scratch_markdown: false}\ntables:\n  text-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n",
     )
     .unwrap();
     for keys in ["F6 f F8", "F6 g F8", "F6 3 F8", "F6 f Left"] {
         let mut app = App::new(config.clone(), None).unwrap();
         assert!(app.key_configuration_errors().is_empty());
         press(&mut app, keys);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"), "{keys}");
+        assert_eq!(
+            app.binding_mode_name().as_deref(),
+            Some("text-normal"),
+            "{keys}"
+        );
     }
 }
 
@@ -900,17 +908,17 @@ fn a_failed_step_can_let_its_program_go_on() {
         ("", "pending", 0),
         (", continue-on-failure: false", "pending", 0),
         // The rest of it runs.
-        (", continue-on-failure: true", "normal", 2),
+        (", continue-on-failure: true", "text-normal", 2),
     ] {
         let config: Config = serde_yaml::from_str(&format!(
             r#"
 editor: {{scratch_markdown: false}}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending}}
   pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     after-each: [{{action: find-next-char, arg: z{option}}}, {{action: mode-enter, arg: normal}}, selection-collapse]
     bind:
@@ -937,11 +945,11 @@ fn a_binding_that_went_on_after_a_failure_still_skips_its_hook() {
         r#"
 editor: {scratch_markdown: false}
 tables:
-  normal:
+  text-normal:
     bind:
       F6: {action: mode-enter, arg: pending}
   pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     leave-on-failure: true
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
@@ -956,7 +964,7 @@ tables:
         .replace_selection(crate::selection::Selection::point(0));
     press(&mut app, "F6 F7");
     assert_eq!(app.active_buffer().text().to_string(), "abc");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     assert_eq!(app.active().selection.primary().head, 1);
     assert!(app.status_error);
 }

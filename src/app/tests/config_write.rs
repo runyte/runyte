@@ -33,7 +33,7 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     let directory = scratch("given");
     let mut app = editor(
         &directory,
-        "# a comment the copy does not keep\neditor:\n  tab_width: 2\ntheme: mine\nthemes:\n  mine:\n    accent: '#123456'\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      F5: save\n",
+        "# a comment the copy does not keep\neditor:\n  tab_width: 2\ntheme: mine\nthemes:\n  mine:\n    accent: '#123456'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
     );
     let target = directory.join("nested").join("written.yaml");
 
@@ -54,7 +54,9 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     // are written in the configuration file.
     assert!(!text.contains("\nthemes:"), "{text}");
     assert!(
-        text.contains("\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      F5: save\n"),
+        text.contains(
+            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
+        ),
         "{text}"
     );
     // Only explicit assignments are written, no built-in keys.
@@ -154,7 +156,10 @@ fn write_config_writes_the_saved_value_of_a_setting_awaiting_restart() {
 #[test]
 fn keymap_export_writes_a_new_fragment_and_never_replaces_a_file() {
     let directory = scratch("keymap-export");
-    let mut app = editor(&directory, "tables: {normal: {bind: {F6: move-right}}}\n");
+    let mut app = editor(
+        &directory,
+        "tables: {text-normal: {bind: {F6: move-right}}}\n",
+    );
     app.default_config_target = Some(directory.join("config.yaml"));
     app.execute_command("keymap-export").unwrap();
     let path = directory.join("keymap.yaml");
@@ -194,7 +199,7 @@ fn macro_save_load_and_replay_round_trip_without_overwrite() {
     assert_eq!(fs::read_to_string(&path).unwrap(), saved);
     fs::write(
         directory.join("loaded.yaml"),
-        "editor: {scratch_markdown: false}\ntables: {normal: {bind: {F6: {macro: greeting}}}}",
+        "editor: {scratch_markdown: false}\ntables: {text-normal: {bind: {F6: {macro: greeting}}}}",
     )
     .unwrap();
     app.execute_command("config-reload").unwrap();
@@ -343,7 +348,7 @@ fn macro_list_shows_live_definitions_and_offers_copy_and_save() {
 #[test]
 fn help_macros_flow_preserves_the_underlying_editable_view() {
     let directory = scratch("help-macros-flow");
-    let source = "editor: {scratch_markdown: false}\nkeys:\n  macros: {sample: j}\ntables:\n  normal:\n    bind:\n      F6: {steps: [{action: help, arg: macros}, {action: mode-enter, arg: insert}, {action: insert-text, arg: x}]}\n";
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  macros: {sample: j}\ntables:\n  text-normal:\n    bind:\n      F6: {steps: [{action: help, arg: macros}, {action: mode-enter, arg: insert}, {action: insert-text, arg: x}]}\n";
     let config: Config = serde_yaml::from_str(source).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());

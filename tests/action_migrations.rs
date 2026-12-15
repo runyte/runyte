@@ -124,8 +124,10 @@ fn removed_mode_actions_are_rejected_without_installing_any_prefix() {
             format!("{{if: read-only, then: [{name}], else: [yank]}}"),
         ] {
             let result = configured::compile_configuration(
-                &serde_yaml::from_str(&format!("tables: {{normal: {{bind: {{F6: {binding}}}}}}}"))
-                    .unwrap(),
+                &serde_yaml::from_str(&format!(
+                    "tables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
+                ))
+                .unwrap(),
                 default_keymap(),
             );
             assert!(

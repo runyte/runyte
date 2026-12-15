@@ -23,13 +23,13 @@ keys:
   rebind:
     Space g: Leader G              # rebind: the Git menu moves to Space G
 tables:
-  normal:
+  text-normal:
     bind:
       Alt-j: join-lines            # bind: this key runs this action
       F7: { macro-keys: "xd" }     # a macro: the same as typing x and then d
 ```
 
-`bind` is in a **table**, here `normal`, which says where the key works. A macro
+`bind` is in a **table**, here `text-normal`, which says where the key works. A macro
 also goes under `bind`, because you still say which key starts it.
 
 If both would work, choose an action instead of a macro. An action does the same

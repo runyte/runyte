@@ -29,20 +29,21 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
     let path = root.path().join("config.yaml");
     fs::write(
         &path,
-        "tables:\n  # my tables\n  normal: # renamed\n    display-name: Edit\n    selection-extent: linewise\n    bind:\n      F6: move-right\neditor: {scratch_markdown: false}\n",
+        "tables:\n  # my tables\n  text-normal: # renamed\n    display-name: Edit\n    selection-extent: linewise\n    bind:\n      F6: move-right\neditor: {scratch_markdown: false}\n",
     )
     .unwrap();
     let (config, _) = Config::load(Some(&path)).unwrap();
     let mut app = App::new(config.clone(), None).unwrap();
     assert!(app.key_configuration_errors().is_empty());
     let page = described(&mut app, "F6");
-    let source = format!("Source: {}:7 (tables.normal.bind.F6)", path.display()).replace('\\', "/");
+    let source =
+        format!("Source: {}:7 (tables.text-normal.bind.F6)", path.display()).replace('\\', "/");
     assert!(page.contains(&source), "{page}");
     // The copy is written as the file writes its tables.
     let copy = app.described_binding.clone().expect("a copy of the key");
     assert_eq!(
         copy,
-        "tables:\n  normal:\n    bind:\n      F6: move-right\n"
+        "tables:\n  text-normal:\n    bind:\n      F6: move-right\n"
     );
     let copied: Config = serde_yaml::from_str(&copy).unwrap();
     let keymap = crate::keymap::configured::compile_configuration(
@@ -51,7 +52,7 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
     );
     assert!(keymap.errors.is_empty(), "{:?}", keymap.errors);
     assert_eq!(
-        runs(&keymap.keymap, "normal", "F6").as_deref(),
+        runs(&keymap.keymap, "text-normal", "F6").as_deref(),
         Some("move-right")
     );
 
@@ -62,7 +63,7 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
         format!("display-name: Edit\n  Source: {}:4\n", path.display()).replace('\\', "/");
     assert!(page.contains(&display), "{page}");
     let extent = format!(
-        "selection-extent: linewise\n  Source: {}:5 (tables.normal.selection-extent)\n",
+        "selection-extent: linewise\n  Source: {}:5 (tables.text-normal.selection-extent)\n",
         path.display()
     )
     .replace('\\', "/");
@@ -70,7 +71,7 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
     assert!(!page.contains("configuration modes."), "{page}");
     // The preset's own properties are named as the preset writes them.
     assert!(
-        page.contains("inherits: modal\n  Source: preset tables.normal.inherits"),
+        page.contains("inherits: modal\n  Source: preset tables.text-normal.inherits"),
         "{page}"
     );
 }
@@ -78,7 +79,7 @@ fn describe_key_and_mode_name_the_table_and_its_line() {
 #[test]
 fn a_configuration_without_lines_names_its_tables() {
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\nkeys: {preset: vim}\ntables:\n  vim-normal: {bind: {Z: undo}}\n  normal: {leave-on-failure: true}\n",
+        "editor: {scratch_markdown: false}\nkeys: {preset: vim}\ntables:\n  vim-normal: {bind: {Z: undo}}\n  text-normal: {leave-on-failure: true}\n",
     )
     .unwrap();
     let mut app = App::new(config.clone(), None).unwrap();
@@ -96,7 +97,7 @@ fn a_configuration_without_lines_names_its_tables() {
     );
 
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\ntables:\n  normal: {leave-on-failure: true}\n",
+        "editor: {scratch_markdown: false}\ntables:\n  text-normal: {leave-on-failure: true}\n",
     )
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -104,12 +105,12 @@ fn a_configuration_without_lines_names_its_tables() {
     let page = app.active_buffer().text().to_string();
     assert!(
         page.contains(
-            "leave-on-failure: true\n  Source: configuration tables.normal.leave-on-failure"
+            "leave-on-failure: true\n  Source: configuration tables.text-normal.leave-on-failure"
         ),
         "{page}"
     );
     assert!(
-        page.contains("display-name: NOR\n  Source: preset tables.normal.display-name"),
+        page.contains("display-name: NOR\n  Source: preset tables.text-normal.display-name"),
         "{page}"
     );
 }
@@ -196,7 +197,7 @@ fn a_preset_file_with_removed_members_keeps_its_tables() {
 #[test]
 fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let directory = Directory::new(
-        "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    display-name: Edit\n    bind:\n      F5: save\n      g d: null\n  scrolling:\n    inherits: common\n    bind:\n      j: view-scroll-down\n",
+        "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n      g d: null\n  scrolling:\n    inherits: common\n    bind:\n      j: view-scroll-down\n",
         &[],
     );
     let config = directory.config();
@@ -209,7 +210,7 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let text = fs::read_to_string(&target).unwrap();
     assert!(
         text.contains(
-            "\nkeys:\n  leader: Ctrl-x\ntables:\n  normal:\n    display-name: Edit\n    bind:\n      F5: save\n"
+            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n"
         ),
         "{text}"
     );
@@ -229,9 +230,9 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let document: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
     assert!(document.get("modes").is_none(), "{text}");
     assert!(document["keys"].get("bind").is_none(), "{text}");
-    assert_eq!(document["tables"]["normal"]["display-name"], "Edit");
+    assert_eq!(document["tables"]["text-normal"]["display-name"], "Edit");
     assert_eq!(
-        document["tables"]["normal"]["bind"]["F5"]["steps"][0],
+        document["tables"]["text-normal"]["bind"]["F5"]["steps"][0],
         "save"
     );
     let (mut loaded, _) = Config::load(Some(&export)).unwrap();
@@ -250,15 +251,18 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
 /// `:keymap-export` leaves them out, as the keymap has none of them.
 #[test]
 fn removed_members_are_written_back_and_not_exported() {
-    let source = "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\ntables:\n  normal:\n    bind:\n      F5: save\n";
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\ntables:\n  text-normal:\n    bind:\n      F5: save\n";
     let directory = Directory::new(source, &[]);
     let mut app = directory.app();
     assert_eq!(
         app.key_configuration_errors(),
         [REMOVED_MODES, REMOVED_BIND]
     );
-    assert_eq!(runs(&app.keymap, "normal", "F5").as_deref(), Some("save"));
-    assert_eq!(runs(&app.keymap, "normal", "F8"), None);
+    assert_eq!(
+        runs(&app.keymap, "text-normal", "F5").as_deref(),
+        Some("save")
+    );
+    assert_eq!(runs(&app.keymap, "text-normal", "F8"), None);
 
     let target = directory.path("written.yaml");
     app.execute_command(&format!("write-config {}", target.display()))
@@ -288,14 +292,16 @@ fn removed_members_are_written_back_and_not_exported() {
     assert!(document.get("modes").is_none(), "{text}");
     assert!(document["keys"].get("bind").is_none(), "{text}");
     assert_eq!(
-        document["tables"]["normal"]["bind"]["F5"]["steps"][0],
+        document["tables"]["text-normal"]["bind"]["F5"]["steps"][0],
         "save"
     );
     assert!(
-        document["tables"]["normal"]["bind"].get("F8").is_none(),
+        document["tables"]["text-normal"]["bind"]
+            .get("F8")
+            .is_none(),
         "{text}"
     );
-    assert_ne!(document["tables"]["normal"]["display-name"], "OLD");
+    assert_ne!(document["tables"]["text-normal"]["display-name"], "OLD");
 }
 
 /// A removed member rejects no entry that was read, so a reload counts none,
@@ -335,7 +341,7 @@ fn the_settings_page_keeps_the_removed_members_of_a_file() {
     let vim = SettingValue::KeyPreset(KeyPreset::Vim);
     assert!(app.persist_selected_setting(SettingId::KeysPreset, vim));
     assert!(!app.status_error, "{}", app.status);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     assert_eq!(
         app.key_configuration_errors(),
         [REMOVED_MODES, REMOVED_BIND]
@@ -363,7 +369,7 @@ fn a_removed_member_leaves_nothing_to_record_as_verified() {
         compile_configuration_checked(&config, &crate::keymap::keymap_for(false), &mut flow);
         flow.recordable()
     };
-    let tables = "tables: {normal: {bind: {F9: save}}}\n";
+    let tables = "tables: {text-normal: {bind: {F9: save}}}\n";
     assert!(checked(tables));
     assert!(!checked(&format!("{tables}modes: {{normal: {{}}}}\n")));
     assert!(!checked(&format!(
@@ -374,13 +380,13 @@ fn a_removed_member_leaves_nothing_to_record_as_verified() {
 #[test]
 fn describe_key_names_the_line_of_a_tables_entry_again_after_a_reload() {
     let directory = Directory::new(
-        "editor: {scratch_markdown: false}\ntables: {normal: {bind: {F6: move-right}}}\n",
+        "editor: {scratch_markdown: false}\ntables: {text-normal: {bind: {F6: move-right}}}\n",
         &[],
     );
     let mut app = directory.app();
     let source = |line: usize| {
         format!(
-            "{}:{line} (tables.normal.bind.F6)",
+            "{}:{line} (tables.text-normal.bind.F6)",
             directory.path("config.yaml").display()
         )
         .replace('\\', "/")
@@ -389,7 +395,7 @@ fn describe_key_names_the_line_of_a_tables_entry_again_after_a_reload() {
     assert!(page.contains(&source(2)), "{page}");
     fs::write(
         directory.path("config.yaml"),
-        "editor: {scratch_markdown: false}\ntables:\n  normal:\n    bind:\n      F6: move-left\n",
+        "editor: {scratch_markdown: false}\ntables:\n  text-normal:\n    bind:\n      F6: move-left\n",
     )
     .unwrap();
     app.execute_command("config-reload").unwrap();

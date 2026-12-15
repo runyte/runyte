@@ -24,7 +24,8 @@ const BROWSERS: [BindingScope; 9] = [
 ];
 
 /// A keymap without built-in keys still has the buffer types' own ones.
-const EMPTY: &str = "keys: {preset: null}\ntables: {normal: {bind: {':': open-command-palette}}}";
+const EMPTY: &str =
+    "keys: {preset: null}\ntables: {text-normal: {bind: {':': open-command-palette}}}";
 const PRESETS: [&str; 3] = ["keys: {preset: runyte}", "keys: {preset: vim}", EMPTY];
 
 #[track_caller]
@@ -124,9 +125,11 @@ fn former_parents(vim: bool) -> serde_yaml::Value {
     let mut modes = String::new();
     for name in BROWSERS.map(BindingScope::name) {
         modes.push_str(&if vim {
-            format!("{name}: {{inherits: vim-normal}}\n{name}-select: {{inherits: visual}}\n")
+            format!(
+                "{name}-normal: {{inherits: vim-normal}}\n{name}-select: {{inherits: visual}}\n"
+            )
         } else {
-            format!("{name}: {{inherits: modal}}\n")
+            format!("{name}-normal: {{inherits: modal}}\n")
         });
     }
     serde_yaml::from_str(&modes).unwrap()
@@ -172,7 +175,7 @@ fn the_presets_keys_are_those_without_the_shared_table() {
             // nothing but where the modes inherit from.
             let graph = former.mode_graph().unwrap();
             for name in BROWSERS.map(BindingScope::name) {
-                for mode in [name.to_owned(), format!("{name}-select")] {
+                for mode in [format!("{name}-normal"), format!("{name}-select")] {
                     assert!(
                         !graph.binding_chain(graph.id(&mode).unwrap()).any(|id| graph
                             .get(id)
@@ -225,7 +228,7 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
             expected.insert("git-lists-visual".into());
         }
         for name in BROWSERS.map(BindingScope::name) {
-            expected.extend([name.to_owned(), format!("{name}-select")]);
+            expected.extend([format!("{name}-normal"), format!("{name}-select")]);
         }
         let reached = keymap
             .mode_graph()
@@ -245,7 +248,7 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
             "git-merge-detail",
             "git-merge-input",
         ] {
-            for mode in [excluded.to_owned(), format!("{excluded}-select")] {
+            for mode in [format!("{excluded}-normal"), format!("{excluded}-select")] {
                 assert_eq!(runs(&keymap, &mode, "F6"), None, "{preset}: {mode}");
             }
         }
@@ -258,7 +261,7 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
 tables:
   modal: {bind: {F8: yank}}
   git-lists: {bind: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}}
-  git-log: {bind: {F6: redo, F7: null, F9: redo}}
+  git-log-normal: {bind: {F6: redo, F7: null, F9: redo}}
 ";
     let runyte = keymap(&format!("keys:\n  preset: runyte{BIND}"));
     let vim = keymap(&format!("keys:\n  preset: vim{BIND}"));
@@ -291,28 +294,40 @@ tables:
         ),
     ] {
         for (keymap, select) in [(&runyte, select), (&vim, visual)] {
-            assert_eq!(runs(keymap, "git-log", key).as_deref(), normal, "{key}");
+            assert_eq!(
+                runs(keymap, "git-log-normal", key).as_deref(),
+                normal,
+                "{key}"
+            );
             assert_eq!(
                 runs(keymap, "git-log-select", key).as_deref(),
                 select,
                 "{key}"
             );
             assert_eq!(
-                runs(keymap, "git-branches", key).as_deref(),
+                runs(keymap, "git-branches-normal", key).as_deref(),
                 branches,
                 "{key}"
             );
         }
     }
-    for (keymap, text) in [(&runyte, "normal"), (&vim, "vim-normal")] {
+    for (keymap, text) in [(&runyte, "text-normal"), (&vim, "vim-normal")] {
         // The stash list has no Enter of its own.
-        assert_eq!(runs(keymap, "git-stash", "Enter").as_deref(), Some("undo"));
+        assert_eq!(
+            runs(keymap, "git-stash-normal", "Enter").as_deref(),
+            Some("undo")
+        );
         assert_eq!(
             runs(keymap, "git-stash-select", "Enter").as_deref(),
             Some("undo")
         );
         // What the table removes or replaces stays elsewhere.
-        for mode in [text, "directory", "git-revision-diff", "git-conflict-file"] {
+        for mode in [
+            text,
+            "directory-normal",
+            "git-revision-diff-normal",
+            "git-conflict-file-normal",
+        ] {
             assert_eq!(runs(keymap, mode, "F8").as_deref(), Some("yank"), "{mode}");
             assert!(runs(keymap, mode, "Ctrl-d").is_some(), "{mode}");
             assert!(runs(keymap, mode, "g g").is_some(), "{mode}");
@@ -324,7 +339,7 @@ tables:
     );
     assert_eq!(runs(&vim, "git-log-select", "F6").as_deref(), Some("redo"));
     assert_eq!(runs(&vim, "git-log-select", "F7"), None);
-    assert_eq!(runs(&vim, "git-log", "F6").as_deref(), Some("yank"));
+    assert_eq!(runs(&vim, "git-log-normal", "F6").as_deref(), Some("yank"));
 }
 
 #[test]
@@ -423,7 +438,7 @@ fn a_merge_review_and_a_conflict_file_do_not_take_the_shared_keys() {
     for (preset, map) in SHARED.iter() {
         app.set_keymap(map.clone());
         assert!(!bound(&app), "{preset}");
-        for mode in ["git-merge-review", "git-merge-input"] {
+        for mode in ["git-merge-review-normal", "git-merge-input-normal"] {
             assert_eq!(
                 runs(map, mode, "Esc").as_deref(),
                 Some("git-review-cancel"),
@@ -467,11 +482,11 @@ fn a_merge_review_and_a_conflict_file_do_not_take_the_shared_keys() {
 #[test]
 fn help_hints_and_discovery_show_the_shared_keys() {
     const RUNYTE: [&str; 2] = [
-        "git-branches → git-lists → modal → common",
-        "git-branches-select → git-branches → git-lists → modal → common",
+        "git-branches-normal → git-lists → modal → common",
+        "git-branches-select → git-branches-normal → git-lists → modal → common",
     ];
     const VIM: [&str; 2] = [
-        "git-branches → git-lists → vim-normal → vim-nav → modal → common",
+        "git-branches-normal → git-lists → vim-normal → vim-nav → modal → common",
         "git-branches-select → git-lists-visual → visual → vim-visual-objects → vim-visual-base → vim-nav → modal → common",
     ];
     let fixture = MergeFixture::new(true, false);
@@ -553,7 +568,7 @@ fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
                 compiled.errors
             );
         }
-        for mode in ["git-log", "git-log-select"] {
+        for mode in ["git-log-normal", "git-log-select"] {
             assert_eq!(
                 runs(&compiled.keymap, mode, "F6").as_deref(),
                 Some("yank"),
@@ -567,23 +582,26 @@ fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
 #[test]
 fn modes_a_configuration_already_has_keep_working() {
     // Modes given another parent leave the shared table.
-    let map = keymap("tables: {git-lists: {bind: {F6: yank}}, git-log: {inherits: modal}}");
-    assert_eq!(runs(&map, "git-log", "F6"), None);
+    let map = keymap("tables: {git-lists: {bind: {F6: yank}}, git-log-normal: {inherits: modal}}");
+    assert_eq!(runs(&map, "git-log-normal", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6"), None);
-    assert_eq!(runs(&map, "git-status", "F6").as_deref(), Some("yank"));
-    let map = keymap(
-        "tables: {git-lists: {bind: {F6: yank}}, git-log: {inherits: vim-normal}}\nkeys: {preset: vim}",
+    assert_eq!(
+        runs(&map, "git-status-normal", "F6").as_deref(),
+        Some("yank")
     );
-    assert_eq!(runs(&map, "git-log", "F6"), None);
+    let map = keymap(
+        "tables: {git-lists: {bind: {F6: yank}}, git-log-normal: {inherits: vim-normal}}\nkeys: {preset: vim}",
+    );
+    assert_eq!(runs(&map, "git-log-normal", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6").as_deref(), Some("yank"));
 
     // A mode of that name is now the presets' own, with what it has on top.
     for (preset, declared) in [("runyte", ""), ("vim", "inherits: vim-normal, ")] {
         let map = keymap(&format!(
-            "tables: {{git-lists: {{{declared}bind: {{F6: yank}}}}, git-log: {{inherits: git-lists}}}}\n\
+            "tables: {{git-lists: {{{declared}bind: {{F6: yank}}}}, git-log-normal: {{inherits: git-lists}}}}\n\
              keys: {{preset: {preset}}}"
         ));
-        for mode in ["git-log", "git-log-select", "git-status"] {
+        for mode in ["git-log-normal", "git-log-select", "git-status-normal"] {
             assert_eq!(
                 runs(&map, mode, "F6").as_deref(),
                 Some("yank"),
@@ -599,7 +617,8 @@ fn modes_a_configuration_already_has_keep_working() {
 
     // One below a Git browser can't be its parent too. The keys stay.
     let config: Config =
-        serde_yaml::from_str("tables: {git-lists: {inherits: git-log, bind: {F6: yank}}}").unwrap();
+        serde_yaml::from_str("tables: {git-lists: {inherits: git-log-normal, bind: {F6: yank}}}")
+            .unwrap();
     let compiled = compile_configuration(&config, crate::keymap::default_keymap());
     assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
     assert!(
@@ -608,7 +627,7 @@ fn modes_a_configuration_already_has_keep_working() {
         compiled.errors
     );
     assert_eq!(
-        runs(&compiled.keymap, "git-log", "F6").as_deref(),
+        runs(&compiled.keymap, "git-log-normal", "F6").as_deref(),
         Some("yank")
     );
 }
@@ -616,9 +635,9 @@ fn modes_a_configuration_already_has_keep_working() {
 #[test]
 fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
     for (base, normal) in [
-        ("runyte", "normal"),
+        ("runyte", "text-normal"),
         ("vim", "vim-normal"),
-        ("null", "normal"),
+        ("null", "text-normal"),
     ] {
         let directory = Directory::new(
             "keys: {preset: mine}\ntables: {git-lists: {bind: {F7: undo}}}\n",
@@ -630,15 +649,19 @@ fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
             )],
         );
         let map = compiled(&directory.config(), false);
-        for mode in ["git-log", "git-log-select"] {
+        for mode in ["git-log-normal", "git-log-select"] {
             assert_eq!(runs(&map, mode, "F6").as_deref(), Some("yank"), "{base}");
             assert_eq!(runs(&map, mode, "F7").as_deref(), Some("undo"), "{base}");
         }
-        assert_eq!(runs(&map, "git-revision-diff", "F6"), None, "{base}");
+        assert_eq!(runs(&map, "git-revision-diff-normal", "F6"), None, "{base}");
         // The Vim preset has both ways to the table, the parent and the import.
         if base == "vim" {
             let exported = keymap(&crate::keymap::export::yaml(&map).unwrap());
-            for mode in ["git-log", "git-log-select", "git-conflict-file"] {
+            for mode in [
+                "git-log-normal",
+                "git-log-select",
+                "git-conflict-file-normal",
+            ] {
                 for key in ["F6", "F7", "Enter", "j"] {
                     assert_eq!(
                         runs(&exported, mode, key),
@@ -658,10 +681,10 @@ fn the_shared_table_changes_the_keys_kept_without_a_preset() {
     let kept = keymap(EMPTY);
     let map = keymap(
         "keys: {preset: null}\n\
-         tables: {normal: {bind: {':': open-command-palette}}, git-lists: {bind: {j: undo, k: null}}, git-log: {bind: {k: redo}}}",
+         tables: {text-normal: {bind: {':': open-command-palette}}, git-lists: {bind: {j: undo, k: null}}, git-log-normal: {bind: {k: redo}}}",
     );
     for name in BROWSERS.map(BindingScope::name) {
-        for mode in [name.to_owned(), format!("{name}-select")] {
+        for mode in [format!("{name}-normal"), format!("{name}-select")] {
             for (key, action) in [("j", "move-down"), ("k", "move-up")] {
                 assert_eq!(runs(&kept, &mode, key).as_deref(), Some(action), "{mode}");
             }
@@ -675,7 +698,11 @@ fn the_shared_table_changes_the_keys_kept_without_a_preset() {
             );
         }
     }
-    for mode in ["directory", "git-revision-diff", "git-conflict-file-select"] {
+    for mode in [
+        "directory-normal",
+        "git-revision-diff-normal",
+        "git-conflict-file-select",
+    ] {
         assert_eq!(
             runs(&map, mode, "j").as_deref(),
             Some("move-down"),

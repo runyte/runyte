@@ -99,7 +99,7 @@ would rather have `Ctrl-w t` do that too, bind it:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       Ctrl-w t: terminal-open
 ```

@@ -453,14 +453,14 @@ fn a_review_opens_for_keys_and_macros_that_end_by_asking_for_it() {
             &mut app,
             r#"
 tables:
-  git-conflicts:
+  git-conflicts-normal:
     bind:
       F6: git-merge-abort
       F7 a: git-merge-abort
       F8: [move-right, move-left, git-merge-abort]
       F9: {action: mode-enter, arg: merge-keys}
   merge-keys:
-    inherits: git-conflicts
+    inherits: git-conflicts-normal
     after-each: [{action: mode-enter, arg: normal}]
     bind:
       a: git-merge-abort
@@ -519,7 +519,7 @@ tables:
 #[test]
 fn a_review_does_not_open_in_a_mode_entered_since() {
     const VIM: &str = "keys: {preset: vim}";
-    const LASTING: &str = "{tables: {normal: {bind: {F9: {action: mode-enter, arg: lasting}}}, lasting: {inherits: normal}}}";
+    const LASTING: &str = "{tables: {text-normal: {bind: {F9: {action: mode-enter, arg: lasting}}}, lasting: {inherits: text-normal}}}";
     for (case, config, keys) in [
         ("operator", VIM, "d"),
         ("visual", VIM, "v"),
@@ -578,7 +578,7 @@ fn a_review_opens_when_only_the_buffer_type_changed() {
 /// it, although its mode is gone.
 #[test]
 fn a_review_does_not_open_in_a_submode_whose_buffer_type_changed() {
-    const PENDING: &str = "{tables: {git-conflict-file: {bind: {F9: {action: mode-enter, arg: waiting}}}, waiting: {inherits: git-conflict-file, leave-on-failure: true}}}";
+    const PENDING: &str = "{tables: {git-conflict-file-normal: {bind: {F9: {action: mode-enter, arg: waiting}}}, waiting: {inherits: git-conflict-file-normal, leave-on-failure: true}}}";
     for (case, config, pending) in [
         ("submode", PENDING, KeyCode::Function(9)),
         ("operator", "keys: {preset: vim}", KeyCode::Char('d')),
@@ -674,7 +674,10 @@ fn a_review_asked_for_from_a_mode_that_types_text_opens() {
                 press(&mut app, 'i');
                 key(&mut app, KeyCode::Char('o'), Modifiers::CONTROL);
             } else {
-                configure(&mut app, "tables: {normal: {unbound-keys: pass-to-buffer}}");
+                configure(
+                    &mut app,
+                    "tables: {text-normal: {unbound-keys: pass-to-buffer}}",
+                );
             }
             run_command(&mut app, "git-merge-abort");
             assert!(app.accepts_text_input(), "{case}");

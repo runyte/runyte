@@ -1161,11 +1161,11 @@ mod tests {
 
     #[test]
     fn named_conditions_resolve_only_declared_editor_modes() {
-        let source = "[{if: {mode: markdown}, then: [move-left], else: []}]";
+        let source = "[{if: {mode: markdown-normal}, then: [move-left], else: []}]";
         let result = parsed_program(source).unwrap();
         assert!(matches!(&result.steps()[0], program::Step::If {
             condition: program::Condition::NamedMode(name), ..
-        } if name == "markdown"));
+        } if name == "markdown-normal"));
         for name in ["missing-mode", "list", "session-manager"] {
             assert!(
                 parsed_program(&format!("[{{if: {{mode: {name}}}, then: [], else: []}}]")).is_err()
@@ -1292,11 +1292,12 @@ mod tests {
             // it is set.
             let graph = compiled.keymap.mode_graph().unwrap();
             for mode in [
-                "directory",
-                "help",
-                "markdown",
-                "git-conflict-markdown",
+                "directory-normal",
+                "help-normal",
+                "markdown-normal",
+                "git-conflict-markdown-normal",
                 "vim-normal",
+                "text-normal",
             ] {
                 let id = graph.id(mode).unwrap();
                 assert_eq!(
@@ -1308,7 +1309,7 @@ mod tests {
         }
         // An empty property keeps the preset's value and is not the person's.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\ntables:\n  directory: {motions: ~}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\ntables:\n  directory-normal: {motions: ~}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1317,15 +1318,15 @@ mod tests {
         );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let graph = compiled.keymap.mode_graph().unwrap();
-        let directory = graph.id("directory").unwrap();
+        let directory = graph.id("directory-normal").unwrap();
         assert_eq!(
             graph.motions(directory),
             super::super::mode_graph::Motions::Move
         );
-        assert!(!graph.property_is_configured("directory", "motions"));
+        assert!(!graph.property_is_configured("directory-normal", "motions"));
         // A person's own motions in a preset mode still meet the shorthand.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\ntables:\n  directory: {motions: move}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\ntables:\n  directory-normal: {motions: move}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1336,7 +1337,7 @@ mod tests {
             compiled
                 .errors
                 .iter()
-                .any(|error| error.contains("tables.directory.motions")),
+                .any(|error| error.contains("tables.directory-normal.motions")),
             "{:?}",
             compiled.errors
         );
@@ -1485,7 +1486,7 @@ mod tests {
             "escape\u{1b}".into(),
             "é".repeat(513),
         ] {
-            let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"normal":{"bind":{"F6":{"steps":["move-left"],"description":label}}}}})).unwrap()).unwrap();
+            let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":label}}}}})).unwrap()).unwrap();
             let result = configured::compile_configuration(&value, &base);
             assert!(
                 result.errors.iter().any(|e| e.contains("description")),
@@ -1494,7 +1495,7 @@ mod tests {
             );
             assert_eq!(result.keymap.bindings(), base.bindings());
         }
-        let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"normal":{"bind":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}}})).unwrap()).unwrap();
+        let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}}})).unwrap()).unwrap();
         assert!(
             configured::compile_configuration(&value, &base)
                 .errors
@@ -1509,7 +1510,7 @@ mod tests {
             "platforms: [macos]",
         ] {
             let value = serde_yaml::from_str(&format!(
-                "tables: {{normal: {{bind: {{F6: {{steps: [move-left], {extra}}}}}}}}}"
+                "tables: {{text-normal: {{bind: {{F6: {{steps: [move-left], {extra}}}}}}}}}"
             ))
             .unwrap();
             assert!(
@@ -1521,7 +1522,7 @@ mod tests {
         }
         for steps in ["null", "move-left", "[]"] {
             let value = serde_yaml::from_str(&format!(
-                "tables: {{normal: {{bind: {{F6: {{steps: {steps}}}}}}}}}"
+                "tables: {{text-normal: {{bind: {{F6: {{steps: {steps}}}}}}}}}"
             ))
             .unwrap();
             assert!(
@@ -1536,24 +1537,24 @@ mod tests {
     fn preset_schema_rejects_unknown_and_duplicate_authored_fields() {
         // What the rejections below change from.
         for source in [
-            "tables: {normal: {bind: {x: {steps: [move-left], platforms: [macos]}}}}",
-            "tables: {normal: {inherits: modal}, modal: {}}",
+            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [macos]}}}}",
+            "tables: {text-normal: {inherits: modal}, modal: {}}",
             "fast-pane: {tables: {modal: {bind: {x: move-left}}}}",
         ] {
             assert!(serde_yaml::from_str::<Preset>(source).is_ok(), "{source}");
         }
         for source in [
             "mystery: true",
-            "tables: {normal: {bind: {x: {steps: [move-left], platforms: []}}}}",
-            "tables: {normal: {bind: {x: {steps: [move-left], platforms: [unknown]}}}}",
-            "tables: {normal: {bind: {x: {action: move-left, platforms: [macos]}}}}",
-            "tables: {normal: {bind: {x: move-left, x: move-right}}}",
-            "tables: {normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
-            "tables: {normal: {bind: {x: {steps: [move-left], role: other}}}}",
-            "tables: {normal: {colour: red}}",
-            "tables: {normal: {display-name: A, bind: {}, display-name: B}}",
-            "tables: {normal: {bind: {}, inherits: modal, bind: {}}}",
-            "tables: {normal: {bind: {}}, normal: {}}",
+            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: []}}}}",
+            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [unknown]}}}}",
+            "tables: {text-normal: {bind: {x: {action: move-left, platforms: [macos]}}}}",
+            "tables: {text-normal: {bind: {x: move-left, x: move-right}}}",
+            "tables: {text-normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
+            "tables: {text-normal: {bind: {x: {steps: [move-left], role: other}}}}",
+            "tables: {text-normal: {colour: red}}",
+            "tables: {text-normal: {display-name: A, bind: {}, display-name: B}}",
+            "tables: {text-normal: {bind: {}, inherits: modal, bind: {}}}",
+            "tables: {text-normal: {bind: {}}, text-normal: {}}",
             "namespaces: [{scope: global, modes: [normal], key: g, description: Goto, capability: Other}]",
             // The embedded presets write tables alone.
             "modes: {normal: {inherits: modal}}",
@@ -1591,7 +1592,7 @@ mod tests {
                 assert!(!result.errors.is_empty(), "{source}");
                 assert_eq!(result.keymap.bindings(), base.bindings());
             }
-            let described = configured::compile_configuration(&serde_yaml::from_str("keys:\n  preset: runyte\ntables:\n  normal:\n    bind:\n      F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
+            let described = configured::compile_configuration(&serde_yaml::from_str("keys:\n  preset: runyte\ntables:\n  text-normal:\n    bind:\n      F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
             assert!(described.errors.is_empty(), "{:?}", described.errors);
             let Lookup::Exact(binding) = described
                 .keymap

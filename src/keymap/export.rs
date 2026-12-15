@@ -302,7 +302,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "tables: {normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
+            "tables: {text-normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help-normal: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
             false,
         );
     }
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn explicit_mode_property_resets_round_trip() {
         round_trip(
-            "tables: {normal: {display-name: null}, insert: {unbound-keys: null, insert-exit-previous: null}}",
+            "tables: {text-normal: {display-name: null}, text-insert: {unbound-keys: null, insert-exit-previous: null}}",
             false,
         );
     }
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn macro_bindings_and_definitions_round_trip() {
         round_trip(
-            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\ntables:\n  normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
+            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\ntables:\n  text-normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
             false,
         );
     }
@@ -345,19 +345,19 @@ tables:
       F3: { steps: [list-first], description: Top }
       Ctrl-o: list-next
       Ctrl-e: null
-  git-merge-review:
+  git-merge-review-normal:
     bind:
       F2: [git-review-next, git-review-enter]
       F3: { steps: [git-review-approve], description: Merge }
       Down: git-review-previous
       Left: null
       Ctrl-c: git-review-cancel
-  git-merge-detail:
+  git-merge-detail-normal:
     bind:
       F2: { action: git-review-next, count: 5 }
       Down: git-review-previous
       Left: null
-  git-merge-input:
+  git-merge-input-normal:
     bind:
       F2: { if: recording-macro, then: [], else: [git-review-next] }
       Down: git-review-previous
@@ -497,7 +497,7 @@ tables:
         let argument = format!("\"{}\"", "a".repeat(1100));
         let config = serde_yaml::to_string(
             &serde_yaml::from_str::<Value>(&format!(
-                "tables: {{normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
+                "tables: {{text-normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
             ))
             .unwrap(),
         )
@@ -546,17 +546,17 @@ tables:
 keys:
   preset: null
 tables:
-  normal:
+  text-normal:
     bind:
       ':': open-command-palette
       F5: move-right
-  select:
+  text-select:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-  insert:
+  text-insert:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-  replace:
+  text-replace:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 "#,
@@ -569,7 +569,7 @@ tables:
         round_trip(
             r#"
 tables:
-  normal:
+  text-normal:
     bind:
       F2: move-right
       F3:
@@ -593,11 +593,11 @@ tables:
       Ctrl-Super-F12: move-left
       x: null
   review:
-    inherits: normal
+    inherits: text-normal
     bind:
       F2: move-left
       F3: null
-  insert:
+  text-insert:
     bind:
       F2: { action: insert-text, arg: "hello\nworld" }
   list:

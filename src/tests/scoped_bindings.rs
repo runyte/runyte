@@ -22,7 +22,8 @@ fn target(map: &Keymap, mode: Mode, scope: S, keys: &str) -> Option<BindingTarge
 
 #[test]
 fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
-    let map = configured("tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n");
+    let map =
+        configured("tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n");
     assert_eq!(
         target(&map, Mode::Normal, S::Markdown, "j"),
         Some(EditorCommand::MoveUp.into())
@@ -53,7 +54,7 @@ fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
 
 #[test]
 fn tombstone_only_scope_does_not_fall_back_to_global_index() {
-    let map = configured("tables:\n  insert:\n    bind:\n      Backspace: null\n");
+    let map = configured("tables:\n  text-insert:\n    bind:\n      Backspace: null\n");
     assert!(
         target(
             keymap::default_keymap(),
@@ -70,7 +71,7 @@ fn tombstone_only_scope_does_not_fall_back_to_global_index() {
 fn child_removal_and_assignment_override_the_single_parent() {
     for decision in ["null", "move-right"] {
         let map = configured(&format!(
-            "tables:\n  markdown: {{bind: {{F9: move-up}}}}\n  git-conflict-file: {{bind: {{F9: null}}}}\n  git-conflict-markdown: {{bind: {{F9: {decision}}}}}"
+            "tables:\n  markdown-normal: {{bind: {{F9: move-up}}}}\n  git-conflict-file-normal: {{bind: {{F9: null}}}}\n  git-conflict-markdown-normal: {{bind: {{F9: {decision}}}}}"
         ));
         assert_eq!(
             target(&map, Mode::Normal, S::GitConflictMarkdown, "F9"),
@@ -98,7 +99,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
         "{global: {normal: {j: move-up}}}",
         "[]",
     ] {
-        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\n  ui: {{completion: {{accept: [F7]}}}}\ntables: {{normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
+        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\n  ui: {{completion: {{accept: [F7]}}}}\ntables: {{text-normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scopes}: {:?}", result.errors);
         assert!(result.errors[0].contains("scopes was removed in 0.5"));
         assert_eq!(
@@ -147,7 +148,7 @@ fn suppressing_an_alias_hides_it_only_in_affected_hints() {
         .unwrap();
     let alias = binding.alias.as_ref().unwrap();
     let map = configured(&format!(
-        "tables:\n  markdown:\n    bind:\n      '{alias}': null\n"
+        "tables:\n  markdown-normal:\n    bind:\n      '{alias}': null\n"
     ));
     let prefix = KeySequence::new(
         binding.sequence.as_slice()[..binding.sequence.len() - 1]
@@ -179,9 +180,9 @@ fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
         ("global", "list", "1"),
         ("session-manager", "list", "Meta-2"),
         ("global", "list", "Space"),
-        ("markdown", "normal", "Tab"),
-        ("git-merge-input", "normal", "Left"),
-        ("git-merge-input", "normal", "a"),
+        ("markdown-normal", "normal", "Tab"),
+        ("git-merge-input-normal", "normal", "Left"),
+        ("git-merge-input-normal", "normal", "a"),
     ] {
         let owner = if scope == "global" { mode } else { scope };
         let section =
@@ -204,7 +205,9 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
         .filter(|binding| binding.sequence.starts_with(&namespace.sequence))
         .map(|binding| format!("      '{}': null\n", binding.sequence))
         .collect::<String>();
-    let map = configured(&format!("tables:\n  markdown:\n    bind:\n{removals}"));
+    let map = configured(&format!(
+        "tables:\n  markdown-normal:\n    bind:\n{removals}"
+    ));
     assert!(
         !map.namespaces_for_scope(Mode::Normal, S::Markdown)
             .any(|n| n.sequence == namespace.sequence)
@@ -218,7 +221,7 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
 #[test]
 fn scoped_fragments_export_and_reload_preserve_exact_removals() {
     let config: crate::config::Config = serde_yaml::from_str(
-        "tables:\n  markdown:\n    bind:\n      j: move-up\n      k: null\n  list:\n    bind:\n      F9: list-next\n  markdown-select:\n    bind:\n      F8: move-up\n",
+        "tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n  list:\n    bind:\n      F9: list-next\n  markdown-select:\n    bind:\n      F8: move-up\n",
     )
     .unwrap();
     let files = config
@@ -245,7 +248,7 @@ fn scoped_fragments_export_and_reload_preserve_exact_removals() {
 #[test]
 fn cross_mode_aliases_and_scope_action_reference_follow_admission() {
     let config: crate::config::Config = serde_yaml::from_str(
-        "tables:\n  markdown-insert:\n    inherits: insert\n    bind:\n      Ctrl-x: null\n  markdown:\n    bind:\n      F9: extend-line-above\n  directory-tree:\n    bind:\n      Tab: null\nbuffer-types:\n  markdown: {normal: markdown, select: markdown-select, insert: markdown-insert, replace: replace}\n",
+        "tables:\n  markdown-insert:\n    inherits: text-insert\n    bind:\n      Ctrl-x: null\n  markdown-normal:\n    bind:\n      F9: extend-line-above\n  directory-tree-normal:\n    bind:\n      Tab: null\nbuffer-types:\n  markdown: {normal: markdown-normal, select: markdown-select, insert: markdown-insert, replace: text-replace}\n",
     ).unwrap();
     let compiled = keymap::configured::compile_configuration(&config, keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

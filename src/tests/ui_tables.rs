@@ -1351,7 +1351,7 @@ fn shifted_preview_fallbacks_follow_the_entries_that_ignore_modifiers() {
 #[test]
 fn control_tables_survive_a_preset_less_keymap() {
     let source = serde_yaml::from_str(
-        "keys: {preset: null}\ntables: {normal: {bind: {':': open-command-palette}}}",
+        "keys: {preset: null}\ntables: {text-normal: {bind: {':': open-command-palette}}}",
     )
     .unwrap();
     let result =

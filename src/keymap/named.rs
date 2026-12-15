@@ -1290,7 +1290,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "tables: {normal: {inherits: null, use-bindings: [source], bind: {':': open-command-palette}}, source: {inherits: modal}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null}",
+            "tables: {text-normal: {inherits: null, use-bindings: [source], bind: {':': open-command-palette}}, source: {inherits: modal}}\nbuffer-types: {text: {normal: text-normal}, directory: {normal: source, select: directory-select, insert: text-insert, replace: text-replace}}\nkeys: {preset: null}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1322,11 +1322,11 @@ tables:
     after-each: [move-left]
     bind: {F6: move-left, F7: move-right, F8: null}
   second: {bind: {F6: move-right, F10: move-up}}
-  custom: {inherits: normal, use-bindings: [first, second], bind: {F7: move-up}}
-  normal: {bind: {F8: move-right}}
+  custom: {inherits: text-normal, use-bindings: [first, second], bind: {F7: move-up}}
+  text-normal: {bind: {F8: move-right}}
   child: {inherits: custom}
 buffer-types:
-  text: {normal: child, select: select, insert: insert, replace: replace}
+  text: {normal: child, select: text-select, insert: text-insert, replace: text-replace}
 "#;
         let compiled = compile(source);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -1372,7 +1372,7 @@ buffer-types:
     #[test]
     fn retained_scope_menus_have_one_effective_label() {
         let map = compile(
-            "tables: {custom: {bind: {':': open-command-palette}}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}",
+            "tables: {custom: {bind: {':': open-command-palette}}}\nbuffer-types: {text: {normal: custom, select: text-select, insert: text-insert, replace: text-replace}}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         let prefix = KeySequence::parse("Space b").unwrap();
@@ -1391,7 +1391,7 @@ buffer-types:
         use crate::keymap::BindingTarget;
         for window in ["Ctrl-w", "Ctrl-a"] {
             let source = format!(
-                "tables:\n  scribe: {{inherits: insert, unbound-keys: pass-to-buffer, bind: {{Ctrl-w: delete-word-backward}}}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: scribe, replace: replace}}\nkeys:\n  window: {window}\n"
+                "tables:\n  scribe: {{inherits: text-insert, unbound-keys: pass-to-buffer, bind: {{Ctrl-w: delete-word-backward}}}}\nbuffer-types:\n  text: {{normal: text-normal, select: text-select, insert: scribe, replace: text-replace}}\nkeys:\n  window: {window}\n"
             );
             let compiled = compile(&source);
             assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -1422,7 +1422,7 @@ buffer-types:
         }
         // A preset already containing the leaf keeps its physical command
         // when a user's window setting moves only the menu prefixes.
-        let preset = compile("tables: {insert: {bind: {Ctrl-w: delete-word-backward}}}");
+        let preset = compile("tables: {text-insert: {bind: {Ctrl-w: delete-word-backward}}}");
         assert!(preset.errors.is_empty(), "{:?}", preset.errors);
         let remap = serde_yaml::from_str("keys: {window: Ctrl-a}").unwrap();
         let remapped = configured::compile_configuration(&remap, &preset.keymap);
@@ -1438,7 +1438,7 @@ buffer-types:
             Lookup::Prefix(_)
         ));
         let conflict = compile(
-            "tables: {insert: {bind: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
+            "tables: {text-insert: {bind: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
         );
         assert!(!conflict.errors.is_empty());
     }
@@ -1469,7 +1469,7 @@ buffer-types:
         }
         bindings.insert("F6".into(), "yank".into());
         let source = format!(
-            "buffer-types:\n  text: {{normal: normal}}\ntables:\n  normal: {{bind: {}}}",
+            "buffer-types:\n  text: {{normal: text-normal}}\ntables:\n  text-normal: {{bind: {}}}",
             serde_json::to_string(&bindings).unwrap()
         );
         let result = compile(&source);
@@ -1482,14 +1482,14 @@ buffer-types:
         );
         // An unrelated valid key survives rollback of a broken role map.
         let rejected = compile(
-            "buffer-types:\n  text: {normal: normal}\ntables:\n  normal: {bind: {F6: yank}}\n",
+            "buffer-types:\n  text: {normal: text-normal}\ntables:\n  text-normal: {bind: {F6: yank}}\n",
         );
         assert!(
             rejected
                 .errors
                 .iter()
                 .any(|e| e.contains("buffer type \"text\"")
-                    && e.contains("mode \"normal\"")
+                    && e.contains("mode \"text-normal\"")
                     && e.contains("key")
                     && e.contains("role")),
             "{:?}",
@@ -1517,7 +1517,7 @@ buffer-types:
             program::{Condition, Program},
         };
         let result = compile(
-            "tables:\n  normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n",
+            "tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -1549,7 +1549,7 @@ buffer-types:
         let normal = map
             .bindings
             .iter()
-            .position(|b| b.binding_mode.as_deref() == Some("normal"))
+            .position(|b| b.binding_mode.as_deref() == Some("text-normal"))
             .unwrap();
         map.bindings[normal].program = enter("extra");
         let errors = role_target_errors(&map);
@@ -1566,12 +1566,12 @@ buffer-types:
     fn cached_empty_children_preserve_tombstones_and_ancestor_prefixes() {
         let map = compile(
             "tables:
-  ancestor: {inherits: normal, bind: {'F6 z': move-left}}
+  ancestor: {inherits: text-normal, bind: {'F6 z': move-left}}
   parent: {inherits: ancestor, bind: {F6: move-right}}
   child: {inherits: parent, bind: {F6: null}}
   empty-child: {inherits: child, unbound-keys: pass-to-buffer}
 buffer-types:
-  text: {normal: empty-child, select: select, insert: insert, replace: replace}
+  text: {normal: empty-child, select: text-select, insert: text-insert, replace: text-replace}
 ",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
@@ -1609,8 +1609,9 @@ buffer-types:
 
     #[test]
     fn normal_is_text_only_and_common_reaches_terminal() {
-        let map =
-            compile("tables:\n  normal: {bind: {F6: move-left}}\n  common: {bind: {F7: save}}\n");
+        let map = compile(
+            "tables:\n  text-normal: {bind: {F6: move-left}}\n  common: {bind: {F7: save}}\n",
+        );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         let key = KeySequence::parse("F6").unwrap();
         assert!(matches!(
@@ -1633,7 +1634,7 @@ buffer-types:
     #[test]
     fn custom_start_inherits_and_exact_null_does_not_reveal_parent() {
         let map = compile(
-            "tables:\n  custom: {inherits: normal, bind: {h: null, F6: move-up}}\nbuffer-types:\n  text: custom\n",
+            "tables:\n  custom: {inherits: text-normal, bind: {h: null, F6: move-up}}\nbuffer-types:\n  text: custom\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1655,7 +1656,7 @@ buffer-types:
     #[test]
     fn property_overlay_preserves_parent_and_old_scopes_are_reported() {
         let map = compile(
-            "tables:\n  normal: {unbound-keys: pass-to-buffer}\nkeys:\n  scopes: {markdown: {normal: {F6: move-left}}}\n",
+            "tables:\n  text-normal: {unbound-keys: pass-to-buffer}\nkeys:\n  scopes: {markdown: {normal: {F6: move-left}}}\n",
         );
         assert_eq!(map.errors.len(), 1, "{:?}", map.errors);
         assert!(map.errors[0].contains("removed in 0.5"));
@@ -1667,7 +1668,7 @@ buffer-types:
         let graph = map.keymap.mode_graph().unwrap();
         assert_eq!(
             graph
-                .get(graph.id("normal").unwrap())
+                .get(graph.id("text-normal").unwrap())
                 .unwrap()
                 .unbound_keys(),
             super::super::mode_graph::UnboundKeys::PassToBuffer
@@ -1676,7 +1677,7 @@ buffer-types:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\ntables:\n  normal: {bind: {F6: open-command-palette}}\n",
+            "buffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\ntables:\n  text-normal: {bind: {F6: open-command-palette}}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1723,10 +1724,10 @@ buffer-types:
     #[test]
     fn invalid_rule_keeps_independent_rules_in_other_inheritance_chains() {
         let map = compile(
-            "tables:\n  normal: {bind: {F6: move-left, 'h z': move-right}}\n  directory: {bind: {'h z': move-right, h: null}}\n",
+            "tables:\n  text-normal: {bind: {F6: move-left, 'h z': move-right}}\n  directory-normal: {bind: {'h z': move-right, h: null}}\n",
         );
         assert_eq!(map.errors.len(), 1, "{:?}", map.errors);
-        assert!(map.errors[0].contains("tables.normal.bind.h z"));
+        assert!(map.errors[0].contains("tables.text-normal.bind.h z"));
         assert!(
             matches!(map.keymap.lookup(Mode::Normal, &KeySequence::parse("F6").unwrap()), Lookup::Exact(binding) if binding.target == super::super::BindingTarget::Editor(crate::command::EditorCommand::MoveLeft))
         );
@@ -1747,13 +1748,13 @@ buffer-types:
     #[test]
     fn child_conflict_does_not_reject_a_shadowed_ancestor_rule() {
         let map = compile(
-            "tables:\n  normal: {bind: {F6: move-left}}\n  select: {bind: {F6: move-up, 'F6 z': move-right}}\n",
+            "tables:\n  text-normal: {bind: {F6: move-left}}\n  text-select: {bind: {F6: move-up, 'F6 z': move-right}}\n",
         );
         assert_eq!(map.errors.len(), 2, "{:?}", map.errors);
         assert!(
             map.errors
                 .iter()
-                .all(|error| error.starts_with("tables.select.bind."))
+                .all(|error| error.starts_with("tables.text-select.bind."))
         );
         for mode in [Mode::Normal, Mode::Select] {
             assert!(

@@ -215,14 +215,14 @@ fn a_commit_without_staged_files_says_so_wherever_the_keys_go() {
 fn a_commit_message_opens_from_wherever_it_was_asked_for() {
     const BOUND: &str = r#"
 tables:
-  normal:
+  text-normal:
     bind:
       F6: git-commit
       F7 a: git-commit
       F8: [move-right, move-left, git-commit]
       F9: {action: mode-enter, arg: commit-keys}
   commit-keys:
-    inherits: normal
+    inherits: text-normal
     after-each: [{action: mode-enter, arg: normal}]
     bind:
       a: git-commit
@@ -249,7 +249,7 @@ tables:
             run_command(app, "git-commit");
         }),
         ("Normal that types text", |app| {
-            configure(app, "tables: {normal: {unbound-keys: pass-to-buffer}}");
+            configure(app, "tables: {text-normal: {unbound-keys: pass-to-buffer}}");
             run_command(app, "git-commit");
         }),
         ("a binding", |app| function(app, 6)),

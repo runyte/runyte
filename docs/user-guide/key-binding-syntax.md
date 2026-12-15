@@ -12,7 +12,7 @@ A key binding configuration mixes two kinds of words:
 
 - **Keywords**, such as `keys`, `tables`, `bind`, `steps` and `inherits`. Runyte gives
   them their meaning, and you can't rename them or add new ones.
-- Names and keys, such as `normal`, `delete-pending` and `Ctrl-p`. You choose
+- Names and keys, such as `text-normal`, `delete-pending` and `Ctrl-p`. You choose
   these. Some names come with Runyte, and others you make up.
 
 On runyte.com, the examples show keywords in pink, and names and keys in green.
@@ -63,9 +63,9 @@ it only when you [make a mode of your
 own](key-binding-advanced.md#named-modes-and-buffer-types) and want a buffer to
 start in it.
 
-Four words are used in both ways. Under `buffer-types`, `normal`, `select`, `insert`
-and `replace` on the left are keywords for the four roles. Under `tables` they
-are names of tables.
+Under `buffer-types`, `normal`, `select`, `insert` and `replace` on the left are
+keywords for the four roles. No table has one of these names: a mode's name is its
+buffer type and its role, such as `text-normal` or `directory-select`.
 
 | In capitals | What to write |
 | --- | --- |
@@ -111,7 +111,7 @@ Curly brackets and indented lines mean the same in YAML, so these two keys are a
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: { action: pipe, arg: sort }
       F7:
@@ -142,11 +142,11 @@ Here `F8` waits for another key, and `F8 d` deletes the line:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F8: { action: mode-enter, arg: delete-pending }
   delete-pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     after-each: [cut-selection, { action: mode-enter, arg: normal }]
     bind:
@@ -157,7 +157,7 @@ tables:
 | --- | --- |
 | `tables`, `bind`, `action`, `arg`, `inherits`, `motions`, `after-each` | Keywords |
 | `delete-pending` | A table we made up. `F8` enters it, so it is a mode. |
-| `normal` | A mode that comes with the Runyte preset |
+| `text-normal` | A mode that comes with the preset |
 | `F8`, `d` | Keys |
 | `mode-enter`, `select-line`, `cut-selection` | Runyte's actions |
 | `extend` | One of the values that `motions` takes |
@@ -172,7 +172,7 @@ Runyte itself knows four **roles**: Normal, Select, Insert and Replace. The pres
 tables hold your keys, and the tables the editor can be in are its **modes**. This is
 how roles and modes fit together in a text file, with the Vim preset:
 
-![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode vim-normal, Select in visual, Insert in insert and Replace in replace. The modes visual-line and visual-block have the role Select too, because they inherit visual. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. insert and replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
+![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode text-normal, Select in text-select, Insert in text-insert and Replace in text-replace. text-normal inherits vim-normal, and text-select inherits visual. The modes visual-line and visual-block have the role Select too, because they inherit text-select. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. text-insert and text-replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
 
 #### What a role is for
 
@@ -186,11 +186,14 @@ preset has:
 ```yaml
 # From the Vim preset
 buffer-types:
-  text: {normal: vim-normal, select: visual, insert: insert, replace: replace}
+  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
 ```
 
-These are the solid lines in the diagram. With the Runyte preset, the modes for text have
-the same names as the roles: `normal`, `select`, `insert` and `replace`.
+These are the solid lines in the diagram. The Runyte preset has the same line. Every mode
+is named after its buffer type and its role, so the modes for text are `text-normal`,
+`text-select`, `text-insert` and `text-replace` with either preset. In the Vim preset,
+`text-normal` and `text-select` have no keys of their own: they inherit `vim-normal` and
+`visual`, which hold Vim's keys.
 
 #### What a mode is
 
@@ -198,8 +201,8 @@ A mode is a table that the editor can be in. There are more tables than roles, f
 reasons:
 
 - Several modes can have the same role. In Vim, `V` and `Ctrl-v` select in other ways
-  than `v`, so the preset has `visual-line` and `visual-block` beside `visual`. They
-  **inherit** `visual`, which gives them its keys and its role.
+  than `v`, so the preset has `visual-line` and `visual-block` beside `text-select`. They
+  **inherit** `text-select`, which gives them its keys and its role.
 - Some tables only hold keys for others to inherit, such as `modal` and `common`. The
   editor is never in them, so they are not modes. A key in `common` works in every mode
   in the diagram that has no such key of its own, because they all inherit it in the
@@ -212,7 +215,8 @@ reasons:
   on the right.
 - To change mode, either one. `{ action: mode-enter, arg: select }` enters the **role**,
   so it goes to the right mode wherever you are. `{ action: mode-enter, arg: visual-line }`
-  enters exactly that **mode**.
+  enters exactly that **mode**. `normal`, `select`, `insert` and `replace` always mean
+  the role, here and in `if: { mode: ... }`. Every other name means a table.
 
 #### What happens when you press a key
 
@@ -228,10 +232,10 @@ tables:
       F9: open-navigator
 ```
 
-![You are in a text file, in the Normal role, and press F9. Together they give the mode vim-normal. Runyte looks for F9 there, then in the mode it inherits from, vim-nav, and then in modal, where it finds open-navigator. It does not get to the last one, common.](https://runyte.com/images/guide/key-lookup.svg)
+![You are in a text file, in the Normal role, and press F9. Together they give the mode text-normal. Runyte looks for F9 there, then in the modes it inherits from, vim-normal and vim-nav, and then in modal, where it finds open-navigator. It does not get to the last one, common.](https://runyte.com/images/guide/key-lookup.svg)
 
 1. Runyte checks what is in the pane (its buffer type, here `text`) and which role you are
-   in. Together they give the mode, here `vim-normal`.
+   in. Together they give the mode, here `text-normal`.
 2. It looks for the key in that mode, then in the table it inherits from, and so on.
    (`vim-nav` also borrows keys from another table. [Vim
    modes](#inheriting-and-borrowing) shows the full order.)
@@ -240,32 +244,32 @@ tables:
 4. If no table has the key, Normal and Select tell you it isn't bound. Insert and
    Replace type it.
 
-While you type, the list is shorter: `insert`, then `typing`, then `common`.
+While you type, the list is shorter: `text-insert`, then `typing`, then `common`.
 
 `:describe-mode` (`Space h m`) shows this chain for the place you are in now.
 
 <a id="when-two-modes-have-the-same-key"></a>
 #### When two tables have the same key
 
-The mode you are in wins over the tables it inherits. In the Runyte preset, `select`
-inherits `normal`. Here `F6` copies the whole buffer in Normal mode, and only the
+The mode you are in wins over the tables it inherits. In the Runyte preset, `text-select`
+inherits `text-normal`. Here `F6` copies the whole buffer in Normal mode, and only the
 selection in Select mode:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [select-all, clipboard-yank]
-  select:
+  text-select:
     bind:
       F6: clipboard-yank
 ```
 
 It works the same way with the preset's keys. If you bind `Enter` in `modal`,
-`Enter` still opens the file in a directory listing, because `directory` has an
+`Enter` still opens the file in a directory listing, because `directory-normal` has an
 `Enter` of its own.
 
-`null` stops the search too. With `F6: null` in `select`, `F6` does nothing in
+`null` stops the search too. With `F6: null` in `text-select`, `F6` does nothing in
 Select mode, and still works in Normal mode.
 
 #### Other kinds of buffers
@@ -282,14 +286,14 @@ key should do what makes sense there. Take `p`, paste:
 That's why every pane has a **buffer type**, such as `text`, `directory` or `terminal`.
 The roles are the same four in almost all of them, but each buffer type has its own line under
 `buffer-types`, and so its own modes. In a directory listing, Normal is the mode
-`directory` and Select is `directory-select`, with either preset.
+`directory-normal` and Select is `directory-select`, with either preset.
 
 A Markdown file has a buffer type of its own, `markdown`, because it can be shown as a
-rendered page. Its Normal mode is also called `markdown`, and it inherits the Normal mode
-of text. So the keys you bind there work in Markdown too.
+rendered page. Its Normal mode is `markdown-normal`, and in the Runyte preset it inherits
+`text-normal`. So the keys you bind there work in Markdown too.
 
 Some modes are shared. Renaming a file in a directory listing is ordinary typing, so
-it uses the same `insert` as text. Typing in a terminal is different, because most
+it uses the same `text-insert` as text. Typing in a terminal is different, because most
 keys have to reach the program, so it has `terminal-insert`.
 
 The reference [lists all buffer
@@ -310,7 +314,7 @@ keys:
   rebind:                   # step 3
     Space g: Leader G
 tables:                     # step 4
-  normal:
+  text-normal:
     bind:
       Ctrl-p: open-file-picker
 ```
@@ -334,13 +338,13 @@ These are the modes you will meet most often with the Runyte preset:
 
 | You are in | Text | Directory listing | Terminal | In the status line |
 | --- | --- | --- | --- | --- |
-| Normal | `normal` | `directory` | `terminal` | `NOR` |
-| Select | `select` | `directory-select` | `terminal-select` | `SEL` |
-| Insert | `insert` | `insert` | `terminal-insert` | `INS` |
-| Replace | `replace` | `replace` | `terminal-replace` | `REP` |
+| Normal | `text-normal` | `directory-normal` | `terminal-normal` | `NOR` |
+| Select | `text-select` | `directory-select` | `terminal-select` | `SEL` |
+| Insert | `text-insert` | `text-insert` | `terminal-insert` | `INS` |
+| Replace | `text-replace` | `text-replace` | `terminal-replace` | `REP` |
 
-So a key in `directory` works only in directory listings. A key in `insert` works while
-you type in text and in directory listings, but not in a terminal.
+So a key in `directory-normal` works only in directory listings. A key in `text-insert`
+works while you type in text and in directory listings, but not in a terminal.
 
 <a id="the-presets-modes"></a>
 #### Which keys they inherit
@@ -350,38 +354,39 @@ These are the tables of the Runyte preset:
 
 ```text
 common
-├── modal                           when you are not typing
-│   ├── normal                      Normal mode in text
-│   │   ├── select                  Select mode in text
-│   │   └── markdown                Normal mode in Markdown
-│   │       └── markdown-select     Select mode in Markdown
-│   ├── directory                   Normal mode in a directory listing
-│   │   └── directory-select        Select mode there
-│   ├── terminal                    Normal mode in a terminal
+├── modal                                 when you are not typing
+│   ├── text-normal                       Normal mode in text
+│   │   ├── text-select                   Select mode in text
+│   │   └── markdown-normal               Normal mode in Markdown
+│   │       └── markdown-select           Select mode in Markdown
+│   ├── directory-normal                  Normal mode in a directory listing
+│   │   └── directory-select              Select mode there
+│   ├── terminal-normal                   Normal mode in a terminal
 │   │   └── terminal-select
-│   ├── commit-message              Normal mode in a commit message
+│   ├── commit-message-normal             Normal mode in a commit message
 │   │   └── commit-message-select
-│   ├── git-lists                   no keys yet: a place for yours
-│   │   ├── git-status              Normal mode in the Git status
+│   ├── git-lists                         no keys yet: a place for yours
+│   │   ├── git-status-normal             Normal mode in the Git status
 │   │   │   └── git-status-select
-│   │   └── ...                     the other Git lists
-│   └── ...                         diffs, help, settings and others
+│   │   └── ...                           the other Git lists
+│   └── ...                               diffs, help, settings and others
 │
-└── typing                          when you are typing
-    ├── insert                      Insert mode
-    ├── replace                     Replace mode
-    ├── terminal-insert             typing in a terminal
+└── typing                                when you are typing
+    ├── text-insert                       Insert mode
+    ├── text-replace                      Replace mode
+    ├── terminal-insert                   typing in a terminal
     └── terminal-replace
 ```
 
-Read it from a mode up to the top. `select` inherits `normal`, so a key in `normal`
-works in Select mode too. `directory` inherits `modal` and not `normal`, so a
-key in `normal` does not work in a directory listing, or in a commit message.
+Read it from a mode up to the top. `text-select` inherits `text-normal`, so a key in
+`text-normal` works in Select mode too. `directory-normal` inherits `modal` and not
+`text-normal`, so a key in `text-normal` does not work in a directory listing, or in a
+commit message.
 
 | You bind a key in | It works in |
 | --- | --- |
-| `normal` | Normal and Select, in text and Markdown |
-| `select` | Select in text. Markdown has its own, `markdown-select`. |
+| `text-normal` | Normal and Select, in text and Markdown |
+| `text-select` | Select in text. Markdown has its own, `markdown-select`. |
 | `git-lists` | Normal and Select in [all the Git lists](key-binding-basics.md#keys-for-all-the-git-lists) |
 | `modal` | All of the above, and directories, other Git pages, help, terminals |
 | `common` | Every buffer, also while typing |
@@ -399,16 +404,17 @@ In text, the Vim preset has these modes:
 
 | You are in | Role | Mode | In the status line |
 | --- | --- | --- | --- |
-| Normal | `normal` | `vim-normal` | `NORMAL` |
-| Visual | `select` | `visual` | `VISUAL` |
+| Normal | `normal` | `text-normal` | `NORMAL` |
+| Visual | `select` | `text-select` | `VISUAL` |
 | Visual line, after `V` | `select` | `visual-line` | `V-LINE` |
 | Visual block, after `Ctrl-v` | `select` | `visual-block` | `V-BLOCK` |
-| Insert | `insert` | `insert` | `INSERT` |
-| Replace | `replace` | `replace` | `REPLACE` |
+| Insert | `insert` | `text-insert` | `INSERT` |
+| Replace | `replace` | `text-replace` | `REPLACE` |
 
-A key you bind in `visual` works in all three Visual modes, and a key in `visual-line`
-only after `V`. Directory listings, terminals and the other buffer types have the same
-mode names as [in the Runyte preset](#runyte-modes).
+A key you bind in `text-select` works in all three Visual modes in text, and a key in
+`visual-line` only after `V`. A key in `visual` works in Visual mode in every buffer
+type. Directory listings, terminals and the other buffer types have the same mode names
+as [in the Runyte preset](#runyte-modes).
 
 #### Inheriting and borrowing
 
@@ -420,25 +426,27 @@ also **borrows** the keys of another one:
 common
 ├── modal
 │   └── vim-nav                     Normal and Visual mode    + op-motions
-│       ├── vim-normal              Normal mode in text
-│       │   ├── markdown            Normal mode in Markdown
-│       │   ├── directory           Normal mode in a directory listing
-│       │   ├── git-lists           no keys yet: a place for yours
-│       │   │   ├── git-status      Normal mode in the Git status
-│       │   │   └── ...             the other Git lists
-│       │   └── ...                 and so on
+│       ├── vim-normal              the keys of Normal mode
+│       │   ├── text-normal             Normal mode in text
+│       │   ├── markdown-normal         Normal mode in Markdown
+│       │   ├── directory-normal        Normal mode in a directory listing
+│       │   ├── git-lists               no keys yet: a place for yours
+│       │   │   ├── git-status-normal   Normal mode in the Git status
+│       │   │   └── ...                 the other Git lists
+│       │   └── ...                     and so on
 │       └── vim-visual-base         the keys of Visual mode
 │           └── vim-visual-objects                            + op-objects
-│               └── visual              Visual mode in text
-│                   ├── visual-line     after V
-│                   ├── visual-block    after Ctrl-v
+│               └── visual
+│                   ├── text-select     Visual mode in text
+│                   │   ├── visual-line     after V
+│                   │   └── visual-block    after Ctrl-v
 │                   ├── markdown-select Visual mode in Markdown
 │                   ├── git-lists-visual                      + git-lists
 │                   │   ├── git-status-select   Visual mode in the Git status
 │                   │   └── ...                 the other Git lists
 │                   └── ...
 └── typing
-    ├── insert                      Insert mode
+    ├── text-insert                 Insert mode
     └── ...                         as in the Runyte preset
 
 operator-pending                    after an operator         + op-motions
@@ -451,8 +459,8 @@ operator-pending                    after an operator         + op-motions
 
 Two things are different from the Runyte preset:
 
-- Text uses `vim-normal` and `visual`. Runyte's `normal` and `select` are still
-  there, but no buffer uses them, so a key you bind in them does nothing.
+- `text-normal` and `text-select` inherit `vim-normal` and `visual`, where the Vim keys
+  are. A key you bind in `text-normal` works in text with either preset.
 - Some keys are borrowed. `op-motions` holds `w`, `b`, `$` and the other motions
   once, and Normal, Visual and every operator borrow them. So a motion you add to
   `op-motions` works in all three.
@@ -463,14 +471,15 @@ the parent. In a text file that makes:
 
 | | In Normal | In Visual |
 | --- | --- | --- |
-| 1 | `vim-normal` | `visual` |
-| 2 | `vim-nav` | `vim-visual-objects` |
-| 3 | `op-motions`, borrowed by `vim-nav` | `op-objects`, borrowed by `vim-visual-objects` |
-| 4 | `modal` | `vim-visual-base` |
-| 5 | `common` | `vim-nav` |
-| 6 | | `op-motions`, borrowed by `vim-nav` |
-| 7 | | `modal` |
-| 8 | | `common` |
+| 1 | `text-normal` | `text-select` |
+| 2 | `vim-normal` | `visual` |
+| 3 | `vim-nav` | `vim-visual-objects` |
+| 4 | `op-motions`, borrowed by `vim-nav` | `op-objects`, borrowed by `vim-visual-objects` |
+| 5 | `modal` | `vim-visual-base` |
+| 6 | `common` | `vim-nav` |
+| 7 | | `op-motions`, borrowed by `vim-nav` |
+| 8 | | `modal` |
+| 9 | | `common` |
 
 Borrowing takes only the keys written in that table itself, and not what it inherits.
 
@@ -480,13 +489,13 @@ in between and borrows that one table:
 
 | | Normal in the log | Visual in the log |
 | --- | --- | --- |
-| 1 | `git-log` | `git-log-select` |
+| 1 | `git-log-normal` | `git-log-select` |
 | 2 | `git-lists` | `git-lists-visual` |
 | 3 | `vim-normal`, and on as in text | `git-lists`, borrowed by `git-lists-visual` |
 | 4 | | `visual`, and on as in text |
 
-Visual gets your shared keys and nothing else of Normal. `git-log` is not in the right
-column, so a key you bind there works in Normal only, and `Enter`, which every list
+Visual gets your shared keys and nothing else of Normal. `git-log-normal` is not in the
+right column, so a key you bind there works in Normal only, and `Enter`, which every list
 but the stashes has in Normal, is free in Visual. `V` and `Ctrl-v` enter `visual-line`
 and `visual-block`, which all buffers share, so they have neither the keys of one list
 nor the shared ones.

@@ -428,14 +428,14 @@ fn what_was_typed_goes_on_after_a_late_git_page() {
 fn a_git_page_opens_from_wherever_it_was_asked_for() {
     const BOUND: &str = r#"
 tables:
-  normal:
+  text-normal:
     bind:
       F6: git-log
       F7 a: git-log
       F8: [move-right, move-left, git-log]
       F9: {action: mode-enter, arg: log-keys}
   log-keys:
-    inherits: normal
+    inherits: text-normal
     after-each: [{action: mode-enter, arg: normal}]
     bind:
       a: git-log
@@ -462,7 +462,7 @@ tables:
             run_command(app, "git-log");
         }),
         ("Normal that types text", |app| {
-            configure(app, "tables: {normal: {unbound-keys: pass-to-buffer}}");
+            configure(app, "tables: {text-normal: {unbound-keys: pass-to-buffer}}");
             run_command(app, "git-log");
         }),
         ("a binding", |app| function(app, 6)),

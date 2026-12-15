@@ -1388,7 +1388,7 @@ mod tests {
             "Space l c, INS/REP Ctrl-x"
         );
         let config: crate::config::Config = serde_yaml::from_str(
-            "tables: {insert: {display-name: TYPE}, replace: {display-name: OVER}}",
+            "tables: {text-insert: {display-name: TYPE}, text-replace: {display-name: OVER}}",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());

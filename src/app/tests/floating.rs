@@ -693,7 +693,7 @@ fn shifted_window_p_always_opens_a_new_scratch_float() {
 #[test]
 fn pane_floating_open_composes_in_a_configured_program() {
     let config: Config = serde_yaml::from_str(
-        "tables:\n  normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-navigator]\n",
+        "tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-navigator]\n",
     )
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -716,7 +716,7 @@ fn a_step_after_pane_floating_open_must_be_available_in_every_mode() {
     // Opening a float can change the mode (from a terminal, for one), so a
     // following step limited to Normal and Select is refused, not run late.
     let config: Config = serde_yaml::from_str(
-        "tables:\n  normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-file-picker]\n",
+        "tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-file-picker]\n",
     )
     .unwrap();
     let app = App::new(config, None).unwrap();

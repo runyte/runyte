@@ -14,7 +14,7 @@ struct Preset {
 
 const RUNYTE: Preset = Preset {
     name: "runyte",
-    normal: "normal",
+    normal: "text-normal",
     delete: "d",
 };
 

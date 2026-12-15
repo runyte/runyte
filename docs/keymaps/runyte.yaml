@@ -11,33 +11,33 @@
 
 # The mode each kind of buffer uses for Normal, Select, Insert and Replace.
 buffer-types:
-  text: {normal: normal, select: select, insert: insert, replace: replace}
-  media: {normal: media, select: media-select, insert: insert, replace: replace}
-  pdf-pages: {normal: pdf-pages, select: pdf-pages-select, insert: insert, replace: replace}
-  directory: {normal: directory, select: directory-select, insert: insert, replace: replace}
-  directory-tree: {normal: directory-tree, select: directory-tree-select, insert: insert, replace: replace}
-  settings: {normal: settings, select: settings-select, insert: insert, replace: replace}
-  git-status: {normal: git-status, select: git-status-select, insert: insert, replace: replace}
-  git-branches: {normal: git-branches, select: git-branches-select, insert: insert, replace: replace}
-  git-conflicts: {normal: git-conflicts, select: git-conflicts-select, insert: insert, replace: replace}
-  git-conflict-file: {normal: git-conflict-file, select: git-conflict-file-select, insert: insert, replace: replace}
-  git-conflict-markdown: {normal: git-conflict-markdown, select: git-conflict-markdown-select, insert: insert, replace: replace}
-  git-merge-review: {normal: git-merge-review, select: git-merge-review-select}
-  git-merge-detail: {normal: git-merge-detail, select: git-merge-detail-select}
-  git-merge-input: {normal: git-merge-input, select: git-merge-input-select}
-  terminal: {normal: terminal, select: terminal-select, insert: terminal-insert, replace: terminal-replace}
-  git-worktrees: {normal: git-worktrees, select: git-worktrees-select, insert: insert, replace: replace}
-  git-comparison: {normal: git-comparison, select: git-comparison-select, insert: insert, replace: replace}
-  git-revision-diff: {normal: git-revision-diff, select: git-revision-diff-select, insert: insert, replace: replace}
-  git-log: {normal: git-log, select: git-log-select, insert: insert, replace: replace}
-  git-network: {normal: git-network, select: git-network-select, insert: insert, replace: replace}
-  git-blame: {normal: git-blame, select: git-blame-select, insert: insert, replace: replace}
-  git-stash: {normal: git-stash, select: git-stash-select, insert: insert, replace: replace}
-  workspace-search: {normal: workspace-search, select: workspace-search-select, insert: insert, replace: replace}
-  help: {normal: help, select: help-select, insert: insert, replace: replace}
-  commit-message: {normal: commit-message, select: commit-message-select, insert: insert, replace: replace}
-  diff: {normal: diff, select: diff-select, insert: insert, replace: replace}
-  markdown: {normal: markdown, select: markdown-select, insert: insert, replace: replace}
+  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
+  media: {normal: media-normal, select: media-select, insert: text-insert, replace: text-replace}
+  pdf-pages: {normal: pdf-pages-normal, select: pdf-pages-select, insert: text-insert, replace: text-replace}
+  directory: {normal: directory-normal, select: directory-select, insert: text-insert, replace: text-replace}
+  directory-tree: {normal: directory-tree-normal, select: directory-tree-select, insert: text-insert, replace: text-replace}
+  settings: {normal: settings-normal, select: settings-select, insert: text-insert, replace: text-replace}
+  git-status: {normal: git-status-normal, select: git-status-select, insert: text-insert, replace: text-replace}
+  git-branches: {normal: git-branches-normal, select: git-branches-select, insert: text-insert, replace: text-replace}
+  git-conflicts: {normal: git-conflicts-normal, select: git-conflicts-select, insert: text-insert, replace: text-replace}
+  git-conflict-file: {normal: git-conflict-file-normal, select: git-conflict-file-select, insert: text-insert, replace: text-replace}
+  git-conflict-markdown: {normal: git-conflict-markdown-normal, select: git-conflict-markdown-select, insert: text-insert, replace: text-replace}
+  git-merge-review: {normal: git-merge-review-normal, select: git-merge-review-select}
+  git-merge-detail: {normal: git-merge-detail-normal, select: git-merge-detail-select}
+  git-merge-input: {normal: git-merge-input-normal, select: git-merge-input-select}
+  terminal: {normal: terminal-normal, select: terminal-select, insert: terminal-insert, replace: terminal-replace}
+  git-worktrees: {normal: git-worktrees-normal, select: git-worktrees-select, insert: text-insert, replace: text-replace}
+  git-comparison: {normal: git-comparison-normal, select: git-comparison-select, insert: text-insert, replace: text-replace}
+  git-revision-diff: {normal: git-revision-diff-normal, select: git-revision-diff-select, insert: text-insert, replace: text-replace}
+  git-log: {normal: git-log-normal, select: git-log-select, insert: text-insert, replace: text-replace}
+  git-network: {normal: git-network-normal, select: git-network-select, insert: text-insert, replace: text-replace}
+  git-blame: {normal: git-blame-normal, select: git-blame-select, insert: text-insert, replace: text-replace}
+  git-stash: {normal: git-stash-normal, select: git-stash-select, insert: text-insert, replace: text-replace}
+  workspace-search: {normal: workspace-search-normal, select: workspace-search-select, insert: text-insert, replace: text-replace}
+  help: {normal: help-normal, select: help-select, insert: text-insert, replace: text-replace}
+  commit-message: {normal: commit-message-normal, select: commit-message-select, insert: text-insert, replace: text-replace}
+  diff: {normal: diff-normal, select: diff-select, insert: text-insert, replace: text-replace}
+  markdown: {normal: markdown-normal, select: markdown-select, insert: text-insert, replace: text-replace}
 
 keys:
   preset: runyte
@@ -445,12 +445,12 @@ tables:
       PageUp: view-page-up
       PageDown: view-page-down
       Ctrl-s: save
-  normal: {inherits: modal, motions: select, display-name: NOR}
-  select: {inherits: normal, motions: extend, display-name: SEL}
-  insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  text-normal: {inherits: modal, motions: select, display-name: NOR}
+  text-select: {inherits: text-normal, motions: extend, display-name: SEL}
+  text-insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  text-replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
   # Images.
-  media:
+  media-normal:
     inherits: modal
     display-name: NOR
     motions: select
@@ -479,9 +479,9 @@ tables:
         steps: [{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}]
         description: 'Fit media, clear selection, or leave preview'
       '%': media-select-all
-  media-select: {inherits: media, motions: extend, display-name: SEL}
+  media-select: {inherits: media-normal, motions: extend, display-name: SEL}
   # PDF pages.
-  pdf-pages:
+  pdf-pages-normal:
     inherits: modal
     display-name: NOR
     motions: select
@@ -493,9 +493,9 @@ tables:
         steps: [{if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}]
         description: Return to Normal mode or open the containing directory
       Enter: media-show-page
-  pdf-pages-select: {inherits: pdf-pages, motions: extend, display-name: SEL}
+  pdf-pages-select: {inherits: pdf-pages-normal, motions: extend, display-name: SEL}
   # Directory listings.
-  directory:
+  directory-normal:
     inherits: modal
     display-name: NOR
     motions: select
@@ -506,9 +506,9 @@ tables:
       .: directory-toggle-hidden-files
       '?': directory-toggle-details
       p: [directory-paste, {action: mode-enter, arg: normal}]
-  directory-select: {inherits: directory, motions: extend, display-name: SEL}
+  directory-select: {inherits: directory-normal, motions: extend, display-name: SEL}
   # The directory tree beside the panes.
-  directory-tree:
+  directory-tree-normal:
     inherits: modal
     display-name: NOR
     motions: select
@@ -577,43 +577,43 @@ tables:
         description: Open or expand the selected tree entry
       Esc: directory-tree-close
       Space r: directory-tree-refresh
-  directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
+  directory-tree-select: {inherits: directory-tree-normal, motions: extend, display-name: SEL}
   # The settings page.
-  settings:
+  settings-normal:
     inherits: modal
     display-name: NOR
     motions: select
     bind:
       Enter: activate-setting
-  settings-select: {inherits: settings, motions: extend, display-name: SEL}
+  settings-select: {inherits: settings-normal, motions: extend, display-name: SEL}
   # Git lists and pages.
-  git-status:
+  git-status-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-diff
-  git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
-  git-branches:
+  git-status-select: {inherits: git-status-normal, motions: extend, display-name: SEL}
+  git-branches-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-checkout-branch
-  git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
-  git-conflicts:
+  git-branches-select: {inherits: git-branches-normal, motions: extend, display-name: SEL}
+  git-conflicts-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-open-conflict
-  git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
-  git-conflict-file: {inherits: modal, display-name: NOR, motions: select}
-  git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
-  git-conflict-markdown: {inherits: markdown, display-name: NOR, motions: select}
-  git-conflict-markdown-select: {inherits: git-conflict-markdown, motions: extend, display-name: SEL}
+  git-conflicts-select: {inherits: git-conflicts-normal, motions: extend, display-name: SEL}
+  git-conflict-file-normal: {inherits: modal, display-name: NOR, motions: select}
+  git-conflict-file-select: {inherits: git-conflict-file-normal, motions: extend, display-name: SEL}
+  git-conflict-markdown-normal: {inherits: markdown-normal, display-name: NOR, motions: select}
+  git-conflict-markdown-select: {inherits: git-conflict-markdown-normal, motions: extend, display-name: SEL}
   # Reviews of merges and conflicts.
-  git-merge-review:
+  git-merge-review-normal:
     inherits: common
     display-name: NOR
     motions: select
@@ -629,8 +629,8 @@ tables:
       A: git-review-approve
       c: git-review-cancel
       C: git-review-cancel
-  git-merge-review-select: {inherits: git-merge-review, motions: extend, display-name: SEL}
-  git-merge-detail:
+  git-merge-review-select: {inherits: git-merge-review-normal, motions: extend, display-name: SEL}
+  git-merge-detail-normal:
     inherits: common
     display-name: NOR
     motions: select
@@ -642,8 +642,8 @@ tables:
       Right: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-  git-merge-detail-select: {inherits: git-merge-detail, motions: extend, display-name: SEL}
-  git-merge-input:
+  git-merge-detail-select: {inherits: git-merge-detail-normal, motions: extend, display-name: SEL}
+  git-merge-input-normal:
     inherits: common
     display-name: NOR
     motions: select
@@ -655,9 +655,9 @@ tables:
       # Right is fixed: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-  git-merge-input-select: {inherits: git-merge-input, motions: extend, display-name: SEL}
+  git-merge-input-select: {inherits: git-merge-input-normal, motions: extend, display-name: SEL}
   # Reading a terminal, then typing in one.
-  terminal:
+  terminal-normal:
     inherits: modal
     display-name: NOR
     bind:
@@ -679,7 +679,7 @@ tables:
       (: terminal-search-previous
       Space c p: terminal-clipboard-paste-text
       Space c P: terminal-clipboard-paste-text
-  terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
+  terminal-select: {inherits: terminal-normal, motions: extend, display-name: SEL}
   terminal-insert:
     inherits: typing
     motions: move
@@ -706,23 +706,23 @@ tables:
       Ctrl-w Ctrl-s: pane-split-horizontal
       Ctrl-w f: toggle-fullscreen
       Ctrl-w z: toggle-zen
-  git-worktrees:
+  git-worktrees-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-open-worktree
-  git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
-  git-comparison:
+  git-worktrees-select: {inherits: git-worktrees-normal, motions: extend, display-name: SEL}
+  git-comparison-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-diff
-  git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
-  git-revision-diff: {inherits: modal, display-name: NOR, motions: select}
-  git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
-  git-log:
+  git-comparison-select: {inherits: git-comparison-normal, motions: extend, display-name: SEL}
+  git-revision-diff-normal: {inherits: modal, display-name: NOR, motions: select}
+  git-revision-diff-select: {inherits: git-revision-diff-normal, motions: extend, display-name: SEL}
+  git-log-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
@@ -730,8 +730,8 @@ tables:
       Enter: git-open-commit
       Ctrl-n: git-log-next-page
       Ctrl-p: git-log-previous-page
-  git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
-  git-network:
+  git-log-select: {inherits: git-log-normal, motions: extend, display-name: SEL}
+  git-network-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
@@ -739,42 +739,42 @@ tables:
       Enter: git-open-commit
       Ctrl-n: git-network-next-page
       Ctrl-p: git-network-previous-page
-  git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
-  git-blame:
+  git-network-select: {inherits: git-network-normal, motions: extend, display-name: SEL}
+  git-blame-normal:
     inherits: git-lists
     display-name: NOR
     motions: select
     bind:
       Enter: git-open-commit
-  git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
-  git-stash: {inherits: git-lists, display-name: NOR, motions: select}
-  git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
+  git-blame-select: {inherits: git-blame-normal, motions: extend, display-name: SEL}
+  git-stash-normal: {inherits: git-lists, display-name: NOR, motions: select}
+  git-stash-select: {inherits: git-stash-normal, motions: extend, display-name: SEL}
   # Search results, help and Markdown.
-  workspace-search:
+  workspace-search-normal:
     inherits: modal
     display-name: NOR
     motions: select
     bind:
       Enter: search-open-workspace-result
-  workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}
-  help:
+  workspace-search-select: {inherits: workspace-search-normal, motions: extend, display-name: SEL}
+  help-normal:
     inherits: modal
     display-name: NOR
     motions: select
     bind:
       q: close
-  help-select: {inherits: help, motions: extend, display-name: SEL}
-  commit-message: {inherits: modal, display-name: NOR, motions: select}
-  commit-message-select: {inherits: commit-message, motions: extend, display-name: SEL}
-  diff: {inherits: modal, display-name: NOR, motions: select}
-  diff-select: {inherits: diff, motions: extend, display-name: SEL}
-  markdown:
-    inherits: normal
+  help-select: {inherits: help-normal, motions: extend, display-name: SEL}
+  commit-message-normal: {inherits: modal, display-name: NOR, motions: select}
+  commit-message-select: {inherits: commit-message-normal, motions: extend, display-name: SEL}
+  diff-normal: {inherits: modal, display-name: NOR, motions: select}
+  diff-select: {inherits: diff-normal, motions: extend, display-name: SEL}
+  markdown-normal:
+    inherits: text-normal
     display-name: NOR
     motions: select
     bind:
       '?': toggle-markdown-render
-  markdown-select: {inherits: markdown, motions: extend, display-name: SEL}
+  markdown-select: {inherits: markdown-normal, motions: extend, display-name: SEL}
   # The buffer list and the other result lists. With Shift, Ctrl and other
   # modifiers, Enter, Tab and Backspace do the same as alone.
   list:

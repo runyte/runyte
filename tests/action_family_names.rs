@@ -48,7 +48,7 @@ fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
     let names: HashSet<_> = C::ALL.iter().map(|c| c.metadata().name).collect();
     assert_eq!(names.len(), C::ALL.len());
     let mut old_names = HashSet::new();
-    let mut yaml = String::from("tables:\n  normal:\n    bind:\n");
+    let mut yaml = String::from("tables:\n  text-normal:\n    bind:\n");
     let mut cases = Vec::new();
     for (old, new) in guide {
         assert!(old_names.insert(old.clone()));
@@ -147,7 +147,7 @@ fn final_family_hints_compile_as_normal_mode_bindings() {
         include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
         "### Decision 68",
     );
-    let mut yaml = String::from("tables:\n  normal:\n    bind:\n");
+    let mut yaml = String::from("tables:\n  text-normal:\n    bind:\n");
     for (index, (old, new)) in renames.iter().enumerate() {
         let hint = command::removed_action_replacement(old).unwrap();
         assert_eq!(hint.strip_prefix("use "), Some(new.as_str()));

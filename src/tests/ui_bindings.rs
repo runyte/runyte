@@ -70,7 +70,7 @@ fn overlaps_with_legacy_modifier_policies_roll_back_the_owner() {
 
 #[test]
 fn ui_configuration_remains_independent_of_editor_defaults_and_bad_pointer_rules() {
-    let source = serde_yaml::from_str("keys: {preset: null, pointer: invalid, ui: {completion: {accept: [F9]}}}\ntables: {normal: {bind: {':': open-command-palette}}}\n").unwrap();
+    let source = serde_yaml::from_str("keys: {preset: null, pointer: invalid, ui: {completion: {accept: [F9]}}}\ntables: {text-normal: {bind: {':': open-command-palette}}}\n").unwrap();
     let result =
         crate::keymap::configured::compile_configuration(&source, crate::keymap::default_keymap());
     assert_eq!(result.errors.len(), 1);

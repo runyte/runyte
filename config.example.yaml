@@ -88,17 +88,17 @@ notifications:
 #
 # Your keys, one table for each mode they work in.
 # tables:
-#   normal:
+#   text-normal:
 #     bind:
 #       X: extend-line-above
 #       Alt-x: select-line-up
 #       F6: [select-all, yank]       # keeps the selection and mode
 #       F7: { action: pipe, arg: sort }
 #       F8: null
-#   select:
+#   text-select:
 #     bind:
 #       X: extend-line-above
-#   insert:
+#   text-insert:
 #     bind:
 #       Ctrl-s: save
 # Action names, modes and sequence restrictions: :help key-actions

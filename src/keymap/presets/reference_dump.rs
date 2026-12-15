@@ -52,10 +52,11 @@
 //! them and compares: passing proves that only names changed. Then
 //! regenerate the dumps, empty the map again, and commit both. A rename
 //! applies to mode names in headers, property rows, the right side of a
-//! context and the programs of bindings. It never applies to contexts, which
-//! name roles and buffer types, to descriptions, or, inside programs, to the
-//! role names `normal`, `select`, `insert` and `replace`, since a program that
-//! writes one of them enters the role. A new mode that only duplicates an
+//! context and, in the programs of bindings, to `mode-enter` arguments and
+//! mode conditions. It never applies to contexts, which name roles and buffer
+//! types, to descriptions, to other names in programs, which may be actions
+//! named like a mode, or to the role names `normal`, `select`, `insert` and
+//! `replace`, since a program that writes one of them enters the role. A new mode that only duplicates an
 //! existing one adds its name to the headers that name the original.
 //!
 //! Regenerate every dump by running these tests with
@@ -85,7 +86,44 @@ use std::sync::{Arc, OnceLock};
 
 /// Old mode names and their new ones, applied to the recorded dumps before
 /// they are compared. Empty except in a commit that renames modes.
-const MODE_RENAMES: &[(&str, &str)] = &[];
+const MODE_RENAMES: &[(&str, &str)] = &[
+    ("normal", "text-normal"),
+    ("select", "text-select"),
+    ("insert", "text-insert"),
+    ("replace", "text-replace"),
+    ("directory", "directory-normal"),
+    ("directory-tree", "directory-tree-normal"),
+    ("terminal", "terminal-normal"),
+    ("markdown", "markdown-normal"),
+    ("git-conflict-markdown", "git-conflict-markdown-normal"),
+    ("commit-message", "commit-message-normal"),
+    ("diff", "diff-normal"),
+    ("media", "media-normal"),
+    ("pdf-pages", "pdf-pages-normal"),
+    ("settings", "settings-normal"),
+    ("help", "help-normal"),
+    ("workspace-search", "workspace-search-normal"),
+    ("git-conflict-file", "git-conflict-file-normal"),
+    ("git-revision-diff", "git-revision-diff-normal"),
+    ("git-status", "git-status-normal"),
+    ("git-branches", "git-branches-normal"),
+    ("git-worktrees", "git-worktrees-normal"),
+    ("git-log", "git-log-normal"),
+    ("git-network", "git-network-normal"),
+    ("git-blame", "git-blame-normal"),
+    ("git-stash", "git-stash-normal"),
+    ("git-comparison", "git-comparison-normal"),
+    ("git-conflicts", "git-conflicts-normal"),
+    ("git-merge-review", "git-merge-review-normal"),
+    ("git-merge-detail", "git-merge-detail-normal"),
+    ("git-merge-input", "git-merge-input-normal"),
+    // The Vim preset's text-normal and text-select inherit vim-normal and
+    // visual and add nothing. Text documents now start in them, so the editor
+    // is no longer in vim-normal or visual directly, and the dumps list the
+    // new modes with the same properties and keys in their place.
+    ("vim-normal", "text-normal"),
+    ("visual", "text-select"),
+];
 const DIRECTORY: &str = "tests/fixtures/keymap/reference";
 const VARIABLE: &str = "RUNYTE_WRITE_REFERENCE_DUMPS";
 const PLATFORMS: [(Platform, &str); 4] = [
@@ -690,9 +728,30 @@ fn rename_names(text: &str, renames: &[(&str, &str)], keep: impl Fn(&str) -> boo
     result
 }
 
-/// A program, renamed: the role names in it enter roles and stay.
+/// A program, renamed where it names a mode: the argument of `mode-enter`
+/// and a mode condition. Elsewhere a mode's old name can be an action's, as
+/// `git-branches` is. The role names enter roles and stay.
 fn rename_program(text: &str, renames: &[(&str, &str)]) -> String {
-    rename_names(text, renames, |name| ROLES.contains(&name))
+    const PLACES: [&str; 2] = ["action: mode-enter, arg: ", "{mode: "];
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some((at, place)) = PLACES
+        .iter()
+        .filter_map(|place| Some((rest.find(place)?, place)))
+        .min()
+    {
+        let (before, after) = rest.split_at(at + place.len());
+        result.push_str(before);
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        result.push_str(&rename_names(&after[..end], renames, |name| {
+            ROLES.contains(&name)
+        }));
+        rest = &after[end..];
+    }
+    result.push_str(rest);
+    result
 }
 
 /// A binding row, renamed in its program and not in its description.
@@ -909,6 +968,7 @@ fn a_rename_changes_mode_names_and_nothing_else() {
                 v => {action: mode-enter, arg: select} # Enter select mode for a directory\n\
                 [bindings in: modal]\n\
                 F6 => {if: {mode: directory}, then: [undo]} # Undo in a directory listing\n\
+                F7 => [directory, {action: mode-enter, arg: directory}] # An action named like a mode\n\
                 [prefixes in every context]\n\
                 g | Goto | no capability\n";
     let renames = [
@@ -926,6 +986,7 @@ fn a_rename_changes_mode_names_and_nothing_else() {
         "v => {action: mode-enter, arg: select} # Enter select mode for a directory\n",
         "[bindings in: shared]\n",
         "F6 => {if: {mode: directory-normal}, then: [undo]} # Undo in a directory listing\n",
+        "F7 => [directory, {action: mode-enter, arg: directory-normal}] # An action named like a mode\n",
     ] {
         assert!(renamed.contains(expected), "{expected:?} in\n{renamed}");
     }

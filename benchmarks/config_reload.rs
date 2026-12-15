@@ -32,11 +32,11 @@ fn main() {
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
         (
             "stock-without-defaults",
-            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\ntables:\n  normal: {bind: {':': open-command-palette}}\n",
+            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\ntables:\n  text-normal: {bind: {':': open-command-palette}}\n",
         ),
         (
             "preview",
-            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\ntables:\n  normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
+            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\ntables:\n  text-normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ),
     ];
     let vim = include_str!("../tests/fixtures/keymap/vim-acceptance.yaml");

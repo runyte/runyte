@@ -150,7 +150,7 @@ fn a_mode_for_typing_markdown_leaves_other_text_alone() {
     let source = block_after("#### A key only while you type Markdown", 0);
     for (markdown, mode, expected) in [
         (true, "markdown-insert", "x**y\nz"),
-        (false, "insert", "xy\nz"),
+        (false, "text-insert", "xy\nz"),
     ] {
         let mut config: Config = serde_yaml::from_str(&source).unwrap();
         config.editor.scratch_markdown = markdown;
@@ -176,9 +176,9 @@ fn moving_in_markdown_can_leave_the_selection_alone() {
 
 #[test]
 fn the_three_visual_modes_share_the_keys_of_visual() {
-    let source = "keys: {preset: vim}\ntables: {visual: {bind: {F7: yank}}, visual-line: {bind: {F8: yank}}}\n";
+    let source = "keys: {preset: vim}\ntables: {text-select: {bind: {F7: yank}}, visual-line: {bind: {F8: yank}}}\n";
     for (key, mode, label) in [
-        ("v", "visual", "VISUAL"),
+        ("v", "text-select", "VISUAL"),
         ("V", "visual-line", "V-LINE"),
         ("Ctrl-v", "visual-block", "V-BLOCK"),
     ] {
@@ -211,7 +211,7 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
 
     let source = block_after("#### What happens when you press a key", 0);
     let app = app_with(&source, LINES);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     assert!(bound(&app, "F9"));
     assert!(!bound(&app_with("keys: {preset: vim}", LINES), "F9"));
     let graph = app.keymap.mode_graph().unwrap();
@@ -223,12 +223,27 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
             .collect()
     };
     for (mode, role, starts, inherits) in [
-        ("vim-normal", Normal, true, "vim-nav modal common"),
-        ("visual", Select, true, "vim-nav modal common"),
-        ("visual-line", Select, false, "visual vim-nav modal common"),
-        ("visual-block", Select, false, "visual vim-nav modal common"),
-        ("insert", Insert, true, "typing common"),
-        ("replace", Replace, true, "typing common"),
+        (
+            "text-normal",
+            Normal,
+            true,
+            "vim-normal vim-nav modal common",
+        ),
+        ("text-select", Select, true, "visual vim-nav modal common"),
+        (
+            "visual-line",
+            Select,
+            false,
+            "text-select visual vim-nav modal common",
+        ),
+        (
+            "visual-block",
+            Select,
+            false,
+            "text-select visual vim-nav modal common",
+        ),
+        ("text-insert", Insert, true, "typing common"),
+        ("text-replace", Replace, true, "typing common"),
     ] {
         let id = graph.id(mode).unwrap();
         assert_eq!(graph.editing_role("text", id), Some(role), "{mode}");
@@ -254,8 +269,8 @@ fn selecting_with_the_mouse_enters_the_select_mode_of_the_buffer() {
     fs::write(project.path().join("one-long-name.txt"), LINES).unwrap();
     let file = project.path().join("one-long-name.txt");
     for (preset, path, mode) in [
-        ("runyte", file.as_path(), "select"),
-        ("vim", file.as_path(), "visual"),
+        ("runyte", file.as_path(), "text-select"),
+        ("vim", file.as_path(), "text-select"),
         ("runyte", project.path(), "directory-select"),
         ("vim", project.path(), "directory-select"),
     ] {
@@ -336,12 +351,13 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
                     _ => "Ctrl-j",
                 },
             );
+        // A role under `buffer-types` starts in the text buffer type's mode.
         let mode = match left.trim() {
-            "inherits" | "normal" => "normal",
-            "use-bindings" => "typing",
-            role => role,
+            "inherits" => "text-normal".to_owned(),
+            "use-bindings" => "typing".to_owned(),
+            role => format!("text-{role}"),
         };
-        let right = right.replace("TABLE", mode).replace("MODE", mode);
+        let right = right.replace("TABLE", &mode).replace("MODE", &mode);
         source.push_str(&left);
         if line.contains(':') {
             source.push(':');
@@ -381,22 +397,22 @@ fn the_syntax_page_names_what_a_binding_can_be() {
             .replace("CONDITION", "{ mode: select }")
             .replace("MACRO", "greeting");
         let errors = compile(&format!(
-            "keys: {{macros: {{greeting: xd}}}}\ntables: {{normal: {{bind: {{F6: {binding}}}}}}}"
+            "keys: {{macros: {{greeting: xd}}}}\ntables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
         ));
         assert!(errors.is_empty(), "{form}: {errors:?}");
     }
     for wrong in [
         "keys: {binds: {normal: {F6: save}}}",
-        "tables: {normal: {bind: {F6: [save, {macro-keys: xd}]}}}",
-        "tables: {normal: {bind: {F6: {action: goto-line, arg: 3}}}}",
-        "tables: {normal: {bind: {F6: {action: pipe}}}}",
-        "tables: {normal: {bind: {F6: {action: save, args: x}}}}",
-        "tables: {normal: {inherit: common}}",
-        "buffer-types: {my-type: normal}",
+        "tables: {text-normal: {bind: {F6: [save, {macro-keys: xd}]}}}",
+        "tables: {text-normal: {bind: {F6: {action: goto-line, arg: 3}}}}",
+        "tables: {text-normal: {bind: {F6: {action: pipe}}}}",
+        "tables: {text-normal: {bind: {F6: {action: save, args: x}}}}",
+        "tables: {text-normal: {inherit: common}}",
+        "buffer-types: {my-type: text-normal}",
     ] {
         assert!(!compile(wrong).is_empty(), "{wrong}");
     }
-    assert!(compile("tables: {normal: {bind: {F6: write}}}").is_empty());
+    assert!(compile("tables: {text-normal: {bind: {F6: write}}}").is_empty());
     // The page warns that a misspelled mode is not reported.
     assert!(compile("tables: {nromal: {bind: {F6: save}}}").is_empty());
 }
@@ -421,7 +437,7 @@ fn the_word_by_word_example_deletes_the_line() {
     let mut app = app_with(&source, LINES);
     press(&mut app, "F8 d");
     assert_eq!(text(&app), LINES.split_once('\n').unwrap().1);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 
 #[test]
@@ -434,7 +450,7 @@ fn the_configured_macros_press_their_keys() {
     let file: serde_yaml::Value =
         serde_yaml::from_str(&block_after("#### A file for each macro", 0)).unwrap();
     let keys = file["keys"].as_str().unwrap();
-    let source = format!("tables: {{normal: {{bind: {{F6: {{macro-keys: {keys:?}}}}}}}}}");
+    let source = format!("tables: {{text-normal: {{bind: {{F6: {{macro-keys: {keys:?}}}}}}}}}");
     let mut app = app_with(&source, "one\ntwo\n");
     press(&mut app, "F6 F6");
     assert_eq!(text(&app), "one;\ntwo;\n");
@@ -446,14 +462,14 @@ fn the_configured_macros_press_their_keys() {
 fn the_special_prefixes_have_the_limits_the_text_names() {
     use crate::keymap::terminal_input::Route;
 
-    let errors = compile("tables: {normal: {bind: {Space: save}}}");
+    let errors = compile("tables: {text-normal: {bind: {Space: save}}}");
     assert!(
         errors
             .iter()
             .any(|error| error.contains("reserved for the leader")),
         "{errors:?}"
     );
-    assert!(compile("keys: {leader: F2}\ntables: {normal: {bind: {Space: save}}}").is_empty());
+    assert!(compile("keys: {leader: F2}\ntables: {text-normal: {bind: {Space: save}}}").is_empty());
     assert!(!compile("keys: {leader: g l}").is_empty());
     assert!(!compile("keys: {window: Space}").is_empty());
     assert!(!compile("keys: {rebind: {Z: F5}}").is_empty());
@@ -480,12 +496,12 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     for (keys, press_keys, active) in [
         ("{}", "Z j j", true),
         (
-            "{}\ntables: {normal: {bind: {Z x: view-scroll-down}}}",
+            "{}\ntables: {text-normal: {bind: {Z x: view-scroll-down}}}",
             "Z x",
             false,
         ),
         (
-            "{}\ntables: {normal: {bind: {Z j: view-scroll-down}}}",
+            "{}\ntables: {text-normal: {bind: {Z j: view-scroll-down}}}",
             "Z j",
             false,
         ),
@@ -529,7 +545,7 @@ fn a_mode_can_stay_active_like_z() {
         press(&mut app, "F5 j j k");
         assert_eq!(app.binding_mode_name().as_deref(), Some("scrolling"));
         press(&mut app, leave);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     }
 }
 
@@ -546,10 +562,10 @@ fn the_operator_example_shows_its_display_name_and_returns() {
         assert_eq!(text(&app), LINES);
         press(&mut app, "w");
         assert_eq!(text(&app), "two three\nsecond line\nthird line\n");
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         press(&mut app, "d Esc");
         assert_eq!(text(&app), "two three\nsecond line\nthird line\n");
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         press(&mut app, "d d");
         assert_eq!(text(&app), "second line\nthird line\n");
         // One undo step covers the key and its after-each.
@@ -591,7 +607,7 @@ fn the_longer_operator_example_takes_objects_counts_and_registers() {
 #[test]
 fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     let works = |source: &str, key: &str| bound(&app_with(source, LINES), key);
-    let correct = "tables:\n  normal:\n    bind:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n  pending:\n    inherits: normal\n    after-each: [yank, {action: mode-enter, arg: normal}]\n    bind:\n      F7: move-right\n";
+    let correct = "tables:\n  text-normal:\n    bind:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n  pending:\n    inherits: text-normal\n    after-each: [yank, {action: mode-enter, arg: normal}]\n    bind:\n      F7: move-right\n";
     assert_eq!(compile(correct), [""; 0]);
     assert!(works(correct, "F6") && works(correct, "F9"));
 
@@ -609,7 +625,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     assert!(works(&broken, "w"), "the preset's keys stay");
 
     // A submode that doesn't inherit Normal loses only its own keys.
-    let separate = broken.replace("inherits: normal", "inherits: common");
+    let separate = broken.replace("inherits: text-normal", "inherits: common");
     assert!(works(&separate, "F6") && works(&separate, "F9"));
     let mut app = app_with(&separate, LINES);
     press(&mut app, "F6");
@@ -619,12 +635,12 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     // The same mistake in a mode of the preset takes out the changes to that
     // mode only.
     let preset = correct.replace(
-        "  normal:\n",
-        "  normal:\n    display-name: MINE\n    after-each: [{action: mode-enter, arg: insert}, select-line]\n",
+        "  text-normal:\n",
+        "  text-normal:\n    display-name: MINE\n    after-each: [{action: mode-enter, arg: insert}, select-line]\n",
     );
     let errors = compile(&preset);
     assert!(
-        errors.len() == 1 && errors[0].starts_with("tables.normal rejected: "),
+        errors.len() == 1 && errors[0].starts_with("tables.text-normal rejected: "),
         "{errors:?}"
     );
     assert!(works(&preset, "F6") && works(&preset, "F9") && works(&preset, "w"));
@@ -632,7 +648,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     press(&mut app, "F6");
     assert!(bound(&app, "F7") && bound(&app, "w"));
     press(&mut app, "F7");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 
     // An unknown action takes every change to the modes with it.
     let unknown = correct.replace("[yank, {", "[does-not-exist, {");
@@ -663,7 +679,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
         let errors = compile(&source);
         assert!(errors[0].starts_with(expected), "{errors:?}");
         let mut app = app_with(&source, LINES);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         assert!(!bound(&app, "F6") && bound(&app, "F9") && bound(&app, "w"));
         press(&mut app, "d");
         assert!(bound(&app, "F8") && bound(&app, "e"), "{errors:?}");
@@ -698,7 +714,7 @@ fn the_complete_examples_do_what_their_comments_say() {
         press(&mut app, keys);
         (text(&app), app.binding_mode_name())
     };
-    let normal = Some("vim-normal".to_string());
+    let normal = Some("text-normal".to_string());
     for (keys, expected) in [
         ("g c c", "// one();\ntwo();\n\nthree();\n"),
         ("g c j", "// one();\n// two();\n\nthree();\n"),
@@ -713,8 +729,7 @@ fn the_complete_examples_do_what_their_comments_say() {
         );
     }
     // What the text says about the preset without these lines.
-    let preset =
-        "keys: {preset: vim}\ntables: {normal: {bind: {F6: yank}}, select: {bind: {F7: yank}}}\n";
+    let preset = "keys: {preset: vim}\ntables: {text-normal: {bind: {F6: yank}}, text-select: {bind: {F7: yank}}}\n";
     let app = app_with(preset, LINES);
     let crate::keymap::Lookup::Exact(binding) =
         app.lookup_active_binding(&KeySequence::parse("g c").unwrap())
@@ -725,10 +740,15 @@ fn the_complete_examples_do_what_their_comments_say() {
         format!("{binding:?}").contains("WindowCenter"),
         "{binding:?}"
     );
+    // A key in `text-normal` or `text-select` works in text with this preset
+    // too, and in Visual line mode as well.
     let mut app = app_with(preset, LINES);
-    assert!(!bound(&app, "F6"));
+    assert!(bound(&app, "F6"));
     press(&mut app, "v");
-    assert!(!bound(&app, "F7"));
+    assert!(bound(&app, "F7"));
+    press(&mut app, "Esc V");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("visual-line"));
+    assert!(bound(&app, "F7") && !bound(&app, "F6"));
 }
 
 /// `docs/keymaps/runyte.yaml` shows the preset as ordinary configuration. The
@@ -764,8 +784,8 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
     // comments.
     let fixed = [
         ("modal", "Tab"),
-        ("git-merge-input", "Left"),
-        ("git-merge-input", "Right"),
+        ("git-merge-input-normal", "Left"),
+        ("git-merge-input-normal", "Right"),
     ];
     for (mode, table) in preset["tables"].as_mapping().unwrap() {
         let Some(keys) = table.get("bind") else {
@@ -851,28 +871,29 @@ fn the_action_sequences_do_what_the_text_says() {
         "macro-replay",
         "goto-word",
     ] {
-        let source = format!("tables: {{normal: {{bind: {{F6: [{last}, move-right]}}}}}}");
+        let source = format!("tables: {{text-normal: {{bind: {{F6: [{last}, move-right]}}}}}}");
         assert!(!compile(&source).is_empty(), "{last}");
     }
     for works in [
         "[pane-focus-right, move-left]",
         "[show-help, move-file-end]",
     ] {
-        let source = format!("tables: {{normal: {{bind: {{F6: {works}}}}}}}");
+        let source = format!("tables: {{text-normal: {{bind: {{F6: {works}}}}}}}");
         assert!(compile(&source).is_empty(), "{works}");
     }
     let list = |first: &str| {
         compile(&format!(
-            "tables: {{terminal: {{bind: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
+            "tables: {{terminal-normal: {{bind: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
         ))
     };
     assert!(
-        !compile("tables: {normal: {bind: {F6: [{action: pipe, arg: sort}, yank]}}}").is_empty()
+        !compile("tables: {text-normal: {bind: {F6: [{action: pipe, arg: sort}, yank]}}}")
+            .is_empty()
     );
     assert!(!list("terminal-rename").is_empty());
     assert!(list("terminal-rename, arg: build").is_empty());
 
-    let source = "tables: {normal: {bind: {F6: [yank, move-right, move-right], \
+    let source = "tables: {text-normal: {bind: {F6: [yank, move-right, move-right], \
                   F7: [delete-selection, {action: mode-enter, arg: insert}], \
                   F8: [select-inside-parentheses, move-right], F9: select-all}}}";
     for (keys, offset) in [("F6", 2), ("3 F6", 4), ("F8", 0)] {
@@ -937,7 +958,7 @@ fn a_binding_and_null_hide_what_the_table_says() {
         } else {
             format!("Space g: {written}")
         };
-        let source = format!("tables: {{normal: {{bind: {{{binding}}}}}}}");
+        let source = format!("tables: {{text-normal: {{bind: {{{binding}}}}}}}");
         assert!(compile(&source).is_empty(), "{binding}");
         let app = app_with(&source, LINES);
         assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");
@@ -949,8 +970,8 @@ fn a_binding_and_null_hide_what_the_table_says() {
 /// what ends `temporary: command`.
 #[test]
 fn a_temporary_mode_ends_as_the_text_says() {
-    let source = "tables: {normal: {bind: {F6: {if: {mode: select}, then: [delete-selection], else: []}}}, \
-                  insert: {bind: {Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}}}";
+    let source = "tables: {text-normal: {bind: {F6: {if: {mode: select}, then: [delete-selection], else: []}}}, \
+                  text-insert: {bind: {Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}}}";
     let mut app = app_with(source, LINES);
     press(&mut app, "x F6");
     assert_eq!(text(&app), LINES, "the temporary Select is not seen");
@@ -968,7 +989,7 @@ fn a_temporary_mode_ends_as_the_text_says() {
 /// right, and then its parent. A borrowed `null` counts.
 #[test]
 fn borrowed_tables_are_searched_in_the_order_the_text_gives() {
-    let source = "tables: {normal: {use-bindings: [a, b], bind: {F5: save}}, \
+    let source = "tables: {text-normal: {use-bindings: [a, b], bind: {F5: save}}, \
                   a: {inherits: c, bind: {F5: undo, F6: undo, F7: null}}, \
                   b: {bind: {F6: redo, F7: redo, F8: redo}}, c: {bind: {F9: redo}}, \
                   modal: {bind: {F7: yank, F8: yank, F10: yank}}}";
@@ -1085,7 +1106,7 @@ fn a_temporary_command_returns_to_insert() {
     let insert: serde_yaml::Value =
         serde_yaml::from_str("{Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}")
             .unwrap();
-    config["tables"]["insert"]["bind"] = insert;
+    config["tables"]["text-insert"]["bind"] = insert;
     let mut app = app_with(&serde_yaml::to_string(&config).unwrap(), LINES);
     press(&mut app, "i Ctrl-o d w");
     assert_eq!(
@@ -1184,20 +1205,20 @@ fn the_git_list_example_does_what_the_text_says() {
         assert_eq!(compiled.errors, [""; 0]);
         let runs = |mode: &str, key: &str| runs(&compiled.keymap, mode, key);
         for list in LISTS {
-            let select = format!("{list}-select");
+            let (normal, select) = (format!("{list}-normal"), format!("{list}-select"));
             let (normal_j, select_j) = match list {
                 "git-log" => ("git-log-next-page", log_select),
                 _ => ("move-down", "move-down"),
             };
-            assert_eq!(runs(list, "Alt-j").as_deref(), Some(normal_j), "{list}");
+            assert_eq!(runs(&normal, "Alt-j").as_deref(), Some(normal_j), "{list}");
             assert_eq!(runs(&select, "Alt-j").as_deref(), Some(select_j), "{list}");
-            for mode in [list, &select] {
+            for mode in [&normal, &select] {
                 assert_eq!(runs(mode, "Alt-k").as_deref(), Some("move-up"), "{mode}");
             }
             // Only the stash list has no Enter, and in the Vim preset Visual
             // has none in any of them.
             let enter = list != "git-stash";
-            assert_eq!(runs(list, "Enter").is_some(), enter, "{preset} {list}");
+            assert_eq!(runs(&normal, "Enter").is_some(), enter, "{preset} {list}");
             assert_eq!(
                 runs(&select, "Enter").is_some(),
                 enter && preset == "runyte",
@@ -1302,7 +1323,7 @@ fn the_inheritance_table_matches_both_presets() {
                     let rest = if name.ends_with("-select") {
                         "Every other `-select` mode"
                     } else if normal_modes.contains(&id) {
-                        "The `normal` mode of every other buffer type"
+                        "The Normal mode of every other buffer type"
                     } else {
                         return None;
                     };
@@ -1313,8 +1334,8 @@ fn the_inheritance_table_matches_both_presets() {
             let expected = match row[column] {
                 "not used" => continue,
                 "-" => None,
-                "the same name without `-select`" => {
-                    Some(name.strip_suffix("-select").unwrap().to_owned())
+                "the same name with `-normal` for `-select`" => {
+                    Some(format!("{}-normal", name.strip_suffix("-select").unwrap()))
                 }
                 // Several modes with as many parents are in the same order.
                 _ => {
@@ -1409,7 +1430,7 @@ fn the_vim_lookup_table_matches_the_preset() {
     }
     let app = app_with("keys: {preset: vim}", "");
     let graph = app.keymap.mode_graph().unwrap();
-    for (mode, listed) in ["vim-normal", "visual"].into_iter().zip(listed) {
+    for (mode, listed) in ["text-normal", "text-select"].into_iter().zip(listed) {
         let chain: Vec<_> = graph
             .binding_chain(graph.id(mode).unwrap())
             .map(|id| graph.get(id).unwrap().name().to_owned())
@@ -1427,12 +1448,20 @@ fn the_short_form_of_a_buffer_type_sets_all_four_roles() {
     for (source, expected) in [
         (
             full.clone(),
-            ["plain", "commit-message-select", "insert", "replace"],
+            [
+                "plain",
+                "commit-message-select",
+                "text-insert",
+                "text-replace",
+            ],
         ),
-        (short.clone(), ["plain", "select", "insert", "replace"]),
+        (
+            short.clone(),
+            ["plain", "text-select", "text-insert", "text-replace"],
+        ),
         (
             format!("{short}keys: {{preset: vim}}\n"),
-            ["plain", "select", "insert", "replace"],
+            ["plain", "text-select", "text-insert", "text-replace"],
         ),
     ] {
         let app = app_with(&source, "");

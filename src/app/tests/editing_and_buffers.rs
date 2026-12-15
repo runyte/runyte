@@ -4051,7 +4051,7 @@ fn context_launcher_remaps_releases_tab_and_keeps_native_choices() {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "abc");
     let map = launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {normal: {bind: {Tab: move-right}}}",
+        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {text-normal: {bind: {Tab: move-right}}}",
     );
     let map = (*map)
         .clone()
@@ -4077,7 +4077,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
     let (mut app, _, _queue) = super::language::rust_app("abcde");
     super::language::ready_language(&mut app, "rust", crate::lsp::Encoding::Utf16);
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {normal: {bind: {F8: move-right}}}",
+        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {text-normal: {bind: {F8: move-right}}}",
     ));
     assert!(app.has_language_server());
     press(&mut app, '2');
@@ -4091,7 +4091,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
 fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {normal: {bind: {F8: move-right}}}",
+        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\ntables: {text-normal: {bind: {F8: move-right}}}",
     ));
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(8), Modifiers::NONE);
@@ -4102,7 +4102,7 @@ fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() 
     assert_eq!(app.status, "expected a character");
     assert!(app.awaiting_character_command().is_none());
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: []}}\ntables: {normal: {bind: {Tab: move-right}}}",
+        "keys:\n  ui: {context-launcher: {open-actions: []}}\ntables: {text-normal: {bind: {Tab: move-right}}}",
     ));
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     assert_eq!(app.active().selection.primary().head, 1);
@@ -4521,7 +4521,7 @@ fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
             ("a", 0, "(\n", "(\na", 2),
         ] {
             let config: Config =
-                serde_yaml::from_str("tables: {insert: {bind: {Ctrl-r: insert-register}}}")
+                serde_yaml::from_str("tables: {text-insert: {bind: {Ctrl-r: insert-register}}}")
                     .unwrap();
             let mut app = App::new(config, None).unwrap();
             seed(&mut app, initial);
@@ -4617,7 +4617,7 @@ fn insert_register_refuses_hidden_text_and_read_only_documents() {
 #[test]
 fn insert_indentation_preserves_seams_between_tab_stops_on_each_row() {
     let mut config: Config =
-        serde_yaml::from_str("tables: {insert: {bind: {Ctrl-t: indent, Ctrl-d: unindent}}}")
+        serde_yaml::from_str("tables: {text-insert: {bind: {Ctrl-t: indent, Ctrl-d: unindent}}}")
             .unwrap();
     config.editor.tab_width = 2;
     config.editor.indent = crate::config::IndentStyle::Tabs;

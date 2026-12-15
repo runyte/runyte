@@ -488,7 +488,7 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
 fn configured_modal_terminal_binding_replaces_the_default() {
     for mode in ["normal", "select"] {
         let owner = if mode == "normal" {
-            "terminal"
+            "terminal-normal"
         } else {
             "terminal-select"
         };
@@ -888,7 +888,7 @@ fn counted_terminal_undo_consumes_line_gesture_without_restoring_mode() {
 #[test]
 fn terminal_input_refuses_missing_insert_role_before_discarding_review() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  preset: null\ntables:\n  normal: {bind: {F6: open-command-palette}}\n  select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal}\nkeys:\n  preset: null\ntables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
     ).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -957,7 +957,7 @@ fn terminal_configuration_rejects_document_editing_identities() {
         "enter-replace-mode",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  terminal:\n    bind:\n      F6: {name}\n"
+            "tables:\n  terminal-normal:\n    bind:\n      F6: {name}\n"
         ))
         .unwrap();
         let result = crate::keymap::configured::compile_configuration(
@@ -972,7 +972,7 @@ fn terminal_configuration_rejects_document_editing_identities() {
 #[test]
 fn terminal_undo_refusal_stops_its_program_before_leaving_the_terminal() {
     let config: Config = serde_yaml::from_str(
-        "tables: {terminal: {bind: {F6: [terminal-undo-paste, terminal-leave]}}}",
+        "tables: {terminal-normal: {bind: {F6: [terminal-undo-paste, terminal-leave]}}}",
     )
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -1007,7 +1007,7 @@ fn switching_terminal_sessions_discards_a_temporary_mode() {
 fn supplied_terminal_search_continues_only_after_a_match() {
     for (pattern, found) in [("foo", true), ("absent", false), ("[", false)] {
         let (mut app, terminal) = terminal_app(&format!(
-            "tables: {{terminal: {{bind: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}}}"
+            "tables: {{terminal-normal: {{bind: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1025,7 +1025,7 @@ fn supplied_terminal_search_continues_only_after_a_match() {
 #[test]
 fn a_typed_terminal_search_runs_the_steps_after_it() {
     let (mut app, terminal) = terminal_app(
-        "tables: {terminal: {bind: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}}",
+        "tables: {terminal-normal: {bind: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}}",
     );
     app.apply_terminal_output(TerminalOutput::Bytes {
         id: terminal,
@@ -1082,7 +1082,7 @@ fn a_typed_terminal_search_runs_the_steps_after_it() {
 fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
     for change in ["cancel", "review", "left"] {
         let (mut app, terminal) =
-            terminal_app("tables: {terminal: {bind: {F6: [terminal-search, toggle-zen]}}}");
+            terminal_app("tables: {terminal-normal: {bind: {F6: [terminal-search, toggle-zen]}}}");
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
             bytes: b"foo bar foo".to_vec(),
@@ -1108,7 +1108,7 @@ fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
 #[test]
 fn step_extension_and_register_overrides_apply_to_terminal_review() {
     let (mut app, terminal) = terminal_app(
-        "tables: {terminal: {bind: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}}",
+        "tables: {terminal-normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}}",
     );
     app.apply_terminal_output(TerminalOutput::Bytes {
         id: terminal,
@@ -1149,7 +1149,7 @@ fn conditions_read_terminal_review_instead_of_the_backing_buffer() {
         ("{buffer-type: terminal}", vec![Range::point(0)], true),
     ] {
         let (mut app, terminal) = terminal_app(&format!(
-            "tables: {{terminal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
+            "tables: {{terminal-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1259,9 +1259,9 @@ tables:
   shared:
     bind:
       F6: [{action: move-right, extend: true, exclusive: true}, toggle-zen]
-  normal: {use-bindings: [shared]}
-  terminal: {use-bindings: [shared], after-each: [toggle-zen]}
-  media: {use-bindings: [shared]}
+  text-normal: {use-bindings: [shared]}
+  terminal-normal: {use-bindings: [shared], after-each: [toggle-zen]}
+  media-normal: {use-bindings: [shared]}
 "#;
     let config: Config = serde_yaml::from_str(source).unwrap();
     let compiled =

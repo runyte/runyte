@@ -3,134 +3,134 @@
 # ordinary configuration, for the user guide; a test keeps the two equal.
 buffer-types:
   text:
-    normal: normal
-    select: select
-    insert: insert
-    replace: replace
+    normal: text-normal
+    select: text-select
+    insert: text-insert
+    replace: text-replace
   media:
-    normal: media
+    normal: media-normal
     select: media-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   pdf-pages:
-    normal: pdf-pages
+    normal: pdf-pages-normal
     select: pdf-pages-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   directory:
-    normal: directory
+    normal: directory-normal
     select: directory-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   directory-tree:
-    normal: directory-tree
+    normal: directory-tree-normal
     select: directory-tree-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   settings:
-    normal: settings
+    normal: settings-normal
     select: settings-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-status:
-    normal: git-status
+    normal: git-status-normal
     select: git-status-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-branches:
-    normal: git-branches
+    normal: git-branches-normal
     select: git-branches-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-conflicts:
-    normal: git-conflicts
+    normal: git-conflicts-normal
     select: git-conflicts-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-conflict-file:
-    normal: git-conflict-file
+    normal: git-conflict-file-normal
     select: git-conflict-file-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-conflict-markdown:
-    normal: git-conflict-markdown
+    normal: git-conflict-markdown-normal
     select: git-conflict-markdown-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-merge-review:
-    normal: git-merge-review
+    normal: git-merge-review-normal
     select: git-merge-review-select
   git-merge-detail:
-    normal: git-merge-detail
+    normal: git-merge-detail-normal
     select: git-merge-detail-select
   git-merge-input:
-    normal: git-merge-input
+    normal: git-merge-input-normal
     select: git-merge-input-select
   terminal:
-    normal: terminal
+    normal: terminal-normal
     select: terminal-select
     insert: terminal-insert
     replace: terminal-replace
   git-worktrees:
-    normal: git-worktrees
+    normal: git-worktrees-normal
     select: git-worktrees-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-comparison:
-    normal: git-comparison
+    normal: git-comparison-normal
     select: git-comparison-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-revision-diff:
-    normal: git-revision-diff
+    normal: git-revision-diff-normal
     select: git-revision-diff-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-log:
-    normal: git-log
+    normal: git-log-normal
     select: git-log-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-network:
-    normal: git-network
+    normal: git-network-normal
     select: git-network-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-blame:
-    normal: git-blame
+    normal: git-blame-normal
     select: git-blame-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   git-stash:
-    normal: git-stash
+    normal: git-stash-normal
     select: git-stash-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   workspace-search:
-    normal: workspace-search
+    normal: workspace-search-normal
     select: workspace-search-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   help:
-    normal: help
+    normal: help-normal
     select: help-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   commit-message:
-    normal: commit-message
+    normal: commit-message-normal
     select: commit-message-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   diff:
-    normal: diff
+    normal: diff-normal
     select: diff-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
   markdown:
-    normal: markdown
+    normal: markdown-normal
     select: markdown-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
 tables:
   common: {}
   modal:
@@ -933,25 +933,25 @@ tables:
       PageUp: view-page-up
       PageDown: view-page-down
       Ctrl-s: save
-  normal:
+  text-normal:
     motions: select
     display-name: NOR
     inherits: modal
-  select:
+  text-select:
     motions: extend
     display-name: SEL
-    inherits: normal
-  insert:
+    inherits: text-normal
+  text-insert:
     motions: move
     display-name: INS
     inherits: typing
     unbound-keys: pass-to-buffer
-  replace:
+  text-replace:
     motions: move
     display-name: REP
     inherits: typing
     unbound-keys: overwrite
-  media:
+  media-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1002,8 +1002,8 @@ tables:
   media-select:
     motions: extend
     display-name: SEL
-    inherits: media
-  pdf-pages:
+    inherits: media-normal
+  pdf-pages-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1026,8 +1026,8 @@ tables:
   pdf-pages-select:
     motions: extend
     display-name: SEL
-    inherits: pdf-pages
-  directory:
+    inherits: pdf-pages-normal
+  directory-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1041,8 +1041,8 @@ tables:
   directory-select:
     motions: extend
     display-name: SEL
-    inherits: directory
-  directory-tree:
+    inherits: directory-normal
+  directory-tree-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1182,8 +1182,8 @@ tables:
   directory-tree-select:
     motions: extend
     display-name: SEL
-    inherits: directory-tree
-  settings:
+    inherits: directory-tree-normal
+  settings-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1192,8 +1192,8 @@ tables:
   settings-select:
     motions: extend
     display-name: SEL
-    inherits: settings
-  git-status:
+    inherits: settings-normal
+  git-status-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1202,8 +1202,8 @@ tables:
   git-status-select:
     motions: extend
     display-name: SEL
-    inherits: git-status
-  git-branches:
+    inherits: git-status-normal
+  git-branches-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1212,8 +1212,8 @@ tables:
   git-branches-select:
     motions: extend
     display-name: SEL
-    inherits: git-branches
-  git-conflicts:
+    inherits: git-branches-normal
+  git-conflicts-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1222,24 +1222,24 @@ tables:
   git-conflicts-select:
     motions: extend
     display-name: SEL
-    inherits: git-conflicts
-  git-conflict-file:
+    inherits: git-conflicts-normal
+  git-conflict-file-normal:
     display-name: NOR
     motions: select
     inherits: modal
   git-conflict-file-select:
     motions: extend
     display-name: SEL
-    inherits: git-conflict-file
-  git-conflict-markdown:
+    inherits: git-conflict-file-normal
+  git-conflict-markdown-normal:
     display-name: NOR
     motions: select
-    inherits: markdown
+    inherits: markdown-normal
   git-conflict-markdown-select:
     motions: extend
     display-name: SEL
-    inherits: git-conflict-markdown
-  git-merge-review:
+    inherits: git-conflict-markdown-normal
+  git-merge-review-normal:
     display-name: NOR
     motions: select
     inherits: common
@@ -1258,8 +1258,8 @@ tables:
   git-merge-review-select:
     motions: extend
     display-name: SEL
-    inherits: git-merge-review
-  git-merge-detail:
+    inherits: git-merge-review-normal
+  git-merge-detail-normal:
     display-name: NOR
     motions: select
     inherits: common
@@ -1274,8 +1274,8 @@ tables:
   git-merge-detail-select:
     motions: extend
     display-name: SEL
-    inherits: git-merge-detail
-  git-merge-input:
+    inherits: git-merge-detail-normal
+  git-merge-input-normal:
     display-name: NOR
     motions: select
     inherits: common
@@ -1290,8 +1290,8 @@ tables:
   git-merge-input-select:
     motions: extend
     display-name: SEL
-    inherits: git-merge-input
-  terminal:
+    inherits: git-merge-input-normal
+  terminal-normal:
     display-name: NOR
     inherits: modal
     bind:
@@ -1322,7 +1322,7 @@ tables:
   terminal-select:
     motions: extend
     display-name: SEL
-    inherits: terminal
+    inherits: terminal-normal
   terminal-insert:
     motions: move
     display-name: INS
@@ -1360,7 +1360,7 @@ tables:
     inherits: typing
     unbound-keys: overwrite
     bind: *terminal-insert-keys
-  git-worktrees:
+  git-worktrees-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1369,8 +1369,8 @@ tables:
   git-worktrees-select:
     motions: extend
     display-name: SEL
-    inherits: git-worktrees
-  git-comparison:
+    inherits: git-worktrees-normal
+  git-comparison-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1379,16 +1379,16 @@ tables:
   git-comparison-select:
     motions: extend
     display-name: SEL
-    inherits: git-comparison
-  git-revision-diff:
+    inherits: git-comparison-normal
+  git-revision-diff-normal:
     display-name: NOR
     motions: select
     inherits: modal
   git-revision-diff-select:
     motions: extend
     display-name: SEL
-    inherits: git-revision-diff
-  git-log:
+    inherits: git-revision-diff-normal
+  git-log-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1399,8 +1399,8 @@ tables:
   git-log-select:
     motions: extend
     display-name: SEL
-    inherits: git-log
-  git-network:
+    inherits: git-log-normal
+  git-network-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1411,8 +1411,8 @@ tables:
   git-network-select:
     motions: extend
     display-name: SEL
-    inherits: git-network
-  git-blame:
+    inherits: git-network-normal
+  git-blame-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
@@ -1421,16 +1421,16 @@ tables:
   git-blame-select:
     motions: extend
     display-name: SEL
-    inherits: git-blame
-  git-stash:
+    inherits: git-blame-normal
+  git-stash-normal:
     display-name: NOR
     motions: select
     inherits: git-lists
   git-stash-select:
     motions: extend
     display-name: SEL
-    inherits: git-stash
-  workspace-search:
+    inherits: git-stash-normal
+  workspace-search-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1439,8 +1439,8 @@ tables:
   workspace-search-select:
     motions: extend
     display-name: SEL
-    inherits: workspace-search
-  help:
+    inherits: workspace-search-normal
+  help-normal:
     display-name: NOR
     motions: select
     inherits: modal
@@ -1449,33 +1449,33 @@ tables:
   help-select:
     motions: extend
     display-name: SEL
-    inherits: help
-  commit-message:
+    inherits: help-normal
+  commit-message-normal:
     display-name: NOR
     motions: select
     inherits: modal
   commit-message-select:
     motions: extend
     display-name: SEL
-    inherits: commit-message
-  diff:
+    inherits: commit-message-normal
+  diff-normal:
     display-name: NOR
     motions: select
     inherits: modal
   diff-select:
     motions: extend
     display-name: SEL
-    inherits: diff
-  markdown:
+    inherits: diff-normal
+  markdown-normal:
     display-name: NOR
     motions: select
-    inherits: normal
+    inherits: text-normal
     bind:
       '?': toggle-markdown-render
   markdown-select:
     motions: extend
     display-name: SEL
-    inherits: markdown
+    inherits: markdown-normal
   # The overlay lists, which have keys of their own and no buffer type.
   list:
     bind:

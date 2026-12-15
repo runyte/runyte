@@ -44,7 +44,7 @@ fn vim_preset_loads_with_custom_editing_role_exits() {
 #[test]
 fn headless_configuration_and_input_use_live_bindings_and_repeat() {
     let (_root, mut e) = editor(
-        "editor: {scratch_markdown: false}\ntables:\n  normal: {bind: {F6: cut-selection}}\n",
+        "editor: {scratch_markdown: false}\ntables:\n  text-normal: {bind: {F6: cut-selection}}\n",
         "abc",
     );
     press(&mut e, "F6");
@@ -360,7 +360,7 @@ fn extent_property_inherits_exports_and_keeps_runyte_defaults() {
     press(&mut e, "V j d");
     assert_eq!(e.active_text(), "third\n");
     let graph = runyte::keymap::default_keymap().mode_graph().unwrap();
-    for name in ["normal", "select", "insert", "replace"] {
+    for name in ["text-normal", "text-select", "text-insert", "text-replace"] {
         assert_eq!(
             graph.selection_extent(graph.id(name).unwrap()),
             runyte::keymap::mode_graph::SelectionExtent::Characterwise

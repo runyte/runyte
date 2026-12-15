@@ -19,7 +19,7 @@ fn supplied_arguments_validate_shapes_and_keep_valid_neighbors() {
         ("insert-text", "null"),
         ("insert-text", "42"),
     ] {
-        let config: Config = serde_yaml::from_str(&format!("tables:\n  normal:\n    bind:\n      F6: {{action: {action}, arg: {argument}}}\n      F7: yank\n")).unwrap();
+        let config: Config = serde_yaml::from_str(&format!("tables:\n  text-normal:\n    bind:\n      F6: {{action: {action}, arg: {argument}}}\n      F7: yank\n")).unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
         assert_eq!(
             compiled.errors.len(),
@@ -49,7 +49,7 @@ fn other_prompts_and_background_work_remain_last_only() {
         "{action: macro-replay, arg: a}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables: {{normal: {{bind: {{F6: [{step}, yank]}}}}}}"
+            "tables: {{text-normal: {{bind: {{F6: [{step}, yank]}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -79,18 +79,19 @@ fn search_filter_and_join_prompts_take_steps_after_them() {
             format!("[{step}, {step}, yank]"),
             format!("[{{if: selection-has-text, then: [{step}], else: []}}, yank]"),
         ] {
-            let config: Config =
-                serde_yaml::from_str(&format!("tables: {{normal: {{bind: {{F6: {steps}}}}}}}"))
-                    .unwrap();
+            let config: Config = serde_yaml::from_str(&format!(
+                "tables: {{text-normal: {{bind: {{F6: {steps}}}}}}}"
+            ))
+            .unwrap();
             let compiled = configured::compile_configuration(&config, default_keymap());
             assert!(compiled.errors.is_empty(), "{steps}: {:?}", compiled.errors);
         }
     }
     for (view, step, after) in [
-        ("terminal", "terminal-search", "yank"),
-        ("terminal", "terminal-search-regex", "yank"),
+        ("terminal-normal", "terminal-search", "yank"),
+        ("terminal-normal", "terminal-search-regex", "yank"),
         (
-            "directory-tree",
+            "directory-tree-normal",
             "directory-tree-search",
             "directory-tree-select-parent",
         ),
@@ -110,9 +111,10 @@ fn literal_requires_an_argument_and_temporary_search_restores_before_admission()
         "insert-text",
         "[{action: mode-enter, arg: select, temporary: true}, {action: search, arg: b}, move-right]",
     ] {
-        let config: Config =
-            serde_yaml::from_str(&format!("tables: {{insert: {{bind: {{F6: {steps}}}}}}}"))
-                .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "tables: {{text-insert: {{bind: {{F6: {steps}}}}}}}"
+        ))
+        .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
         assert!(!compiled.errors.is_empty(), "{steps}");
     }
@@ -138,7 +140,7 @@ fn literal_bounds_allow_newlines_and_tabs_but_reject_other_controls() {
         assert_eq!(invocation.is_ok(), valid);
         let value = serde_json::to_string(&text).unwrap();
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  normal:\n    bind:\n      F6: {{action: insert-text, arg: {}}}\n",
+            "tables:\n  text-normal:\n    bind:\n      F6: {{action: insert-text, arg: {}}}\n",
             value.trim()
         ))
         .unwrap();

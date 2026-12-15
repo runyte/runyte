@@ -502,7 +502,7 @@ fn the_held_key_that_opens_a_confirmation_does_not_accept_it() {
 #[test]
 fn a_held_key_approves_no_merge() {
     // Enter, a program, a condition and the last key of a sequence.
-    let yaml = "tables: {git-merge-review: {bind: {F7: [git-review-enter, git-review-next], F8: {if: recording-macro, then: [], else: [git-review-enter]}, F6 x: git-review-enter}}}";
+    let yaml = "tables: {git-merge-review-normal: {bind: {F7: [git-review-enter, git-review-next], F8: {if: recording-macro, then: [], else: [git-review-enter]}, F6 x: git-review-enter}}}";
     let review = || {
         let fixture = git_merges::MergeFixture::new(false, false);
         let (mut app, operations) = fixture.app();

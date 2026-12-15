@@ -1189,10 +1189,12 @@ pub(super) fn apply(
         ));
         return base;
     }
+    // Without named tables, the four tables are the text buffer type's.
+    let text_table = |mode| format!("text-{}", mode_name(mode));
     let mut rules = Vec::new();
     let mut seen = HashSet::new();
     for (name, mapping) in modes {
-        let mode = match name.as_str() {
+        let mode = match name.as_str().and_then(|name| name.strip_prefix("text-")) {
             Some("normal") => Mode::Normal,
             Some("select") => Mode::Select,
             Some("insert") => Mode::Insert,
@@ -1208,7 +1210,7 @@ pub(super) fn apply(
         let Some(mapping) = mapping.as_mapping() else {
             errors.push(format!(
                 "{} rejected: expected a mapping",
-                super::table_section::keys_path(mode_name(mode))
+                super::table_section::keys_path(&text_table(mode))
             ));
             continue;
         };
@@ -1230,11 +1232,11 @@ pub(super) fn apply(
                 Ok(rule) if seen.insert((mode, rule.sequence.clone())) => rules.push(rule),
                 Ok(_) => errors.push(format!(
                     "{} {source:?} rejected: duplicate normalized key",
-                    super::table_section::keys_path(mode_name(mode))
+                    super::table_section::keys_path(&text_table(mode))
                 )),
                 Err(reason) => errors.push(format!(
                     "{} {source:?} rejected: {reason}",
-                    super::table_section::keys_path(mode_name(mode))
+                    super::table_section::keys_path(&text_table(mode))
                 )),
             }
         }
@@ -1288,7 +1290,7 @@ pub(super) fn apply(
                 );
                 binding.source_paths = vec![vec![
                     "bind".into(),
-                    mode_name(rule.mode).into(),
+                    text_table(rule.mode),
                     rule.source.clone(),
                 ]];
                 binding.program = rule.program.clone();
@@ -1332,7 +1334,7 @@ pub(super) fn apply(
                 rejected = true;
                 errors.push(format!(
                     "{} {:?} rejected: {}",
-                    super::table_section::keys_path(mode_name(rule.mode)),
+                    super::table_section::keys_path(&text_table(rule.mode)),
                     rule.source,
                     violation.message
                 ));
@@ -1569,7 +1571,7 @@ mod tests {
         // Five letters after F12 per entry: distinct, equally long, and clear
         // of the count keys.
         let section = |count: usize| {
-            let mut source = String::from("tables:\n  normal:\n    bind:\n");
+            let mut source = String::from("tables:\n  text-normal:\n    bind:\n");
             for n in 0..count {
                 let letters = format!("{n:05}")
                     .bytes()
@@ -1602,10 +1604,10 @@ mod tests {
         let sections = [
             None,
             Some(
-                "keys:\n  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\ntables:\n  normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n  insert:\n    bind:\n      Ctrl-s: save\n",
+                "keys:\n  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "keys:\n  preset: null\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1645,7 +1647,7 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_without_the_preset() {
         use super::{BindingScope, Key, KeySequence, Mode, Value};
-        let source: Value = serde_yaml::from_str("keys:\n  preset: null\ntables:\n  normal:\n    bind:\n      ':': open-command-palette\n  select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let source: Value = serde_yaml::from_str("keys:\n  preset: null\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,
@@ -1708,7 +1710,7 @@ mod tests {
     #[test]
     fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
         let source: serde_yaml::Value = serde_yaml::from_str(
-            "tables:\n  normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
+            "tables:\n  text-normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
         )
         .unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();

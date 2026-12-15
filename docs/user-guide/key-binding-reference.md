@@ -28,44 +28,46 @@ guide](../plugins.md).
 
 Almost every buffer type has a mode for each of the four
 [roles](key-binding-syntax.md#what-a-role-is-for): Normal, Select, Insert and Replace. The
-last four columns show which one. In a directory listing, for example, Normal is the mode
-`directory` and Select is `directory-select`.
+last four columns show which one. A mode is named after its buffer type and its role: in
+a directory listing, Normal is the mode `directory-normal` and Select is
+`directory-select`. Insert and Replace are shared, so most buffer types type in
+`text-insert`.
 
 To bind a key, use the name of the mode as the name of the table, as in
-`tables.directory.bind`. The name of the buffer type goes under `buffer-types`.
+`tables.directory-normal.bind`. The name of the buffer type goes under `buffer-types`.
 
 | Buffer type | What it is | Mode in Normal | Mode in Select | Mode in Insert | Mode in Replace |
 | --- | --- | --- | --- | --- | --- |
-| `text` | Files and other text | `normal` | `select` | `insert` | `replace` |
-| `markdown` | Markdown files and their rendered page | `markdown` | `markdown-select` | `insert` | `replace` |
-| `commit-message` | A commit message you are writing | `commit-message` | `commit-message-select` | `insert` | `replace` |
-| `diff` | A diff, such as the changes you review before a commit | `diff` | `diff-select` | `insert` | `replace` |
-| `directory` | Directory listing | `directory` | `directory-select` | `insert` | `replace` |
-| `directory-tree` | Directory tree | `directory-tree` | `directory-tree-select` | `insert` | `replace` |
-| `media` | Images | `media` | `media-select` | `insert` | `replace` |
-| `pdf-pages` | The text of a PDF | `pdf-pages` | `pdf-pages-select` | `insert` | `replace` |
-| `settings` | The settings page | `settings` | `settings-select` | `insert` | `replace` |
-| `help` | Help pages | `help` | `help-select` | `insert` | `replace` |
-| `workspace-search` | Search results in the workspace | `workspace-search` | `workspace-search-select` | `insert` | `replace` |
-| `terminal` | Terminals | `terminal` | `terminal-select` | `terminal-insert` | `terminal-replace` |
-| `git-status` | Git status | `git-status` | `git-status-select` | `insert` | `replace` |
-| `git-branches` | Branches | `git-branches` | `git-branches-select` | `insert` | `replace` |
-| `git-worktrees` | Worktrees | `git-worktrees` | `git-worktrees-select` | `insert` | `replace` |
-| `git-log` | Commit log | `git-log` | `git-log-select` | `insert` | `replace` |
-| `git-network` | Commit network | `git-network` | `git-network-select` | `insert` | `replace` |
-| `git-blame` | Blame | `git-blame` | `git-blame-select` | `insert` | `replace` |
-| `git-stash` | Stashes | `git-stash` | `git-stash-select` | `insert` | `replace` |
-| `git-comparison` | Comparison of two revisions | `git-comparison` | `git-comparison-select` | `insert` | `replace` |
-| `git-revision-diff` | The diff of a commit | `git-revision-diff` | `git-revision-diff-select` | `insert` | `replace` |
-| `git-conflicts` | The list of files with conflicts | `git-conflicts` | `git-conflicts-select` | `insert` | `replace` |
-| `git-conflict-file` | A file with conflicts | `git-conflict-file` | `git-conflict-file-select` | `insert` | `replace` |
-| `git-conflict-markdown` | A Markdown file with conflicts | `git-conflict-markdown` | `git-conflict-markdown-select` | `insert` | `replace` |
-| `git-merge-review` | Merge review | `git-merge-review` | `git-merge-review-select` | - | - |
-| `git-merge-detail` | Merge review, details | `git-merge-detail` | `git-merge-detail-select` | - | - |
-| `git-merge-input` | Merge review, typing an answer | `git-merge-input` | `git-merge-input-select` | - | - |
+| `text` | Files and other text | `text-normal` | `text-select` | `text-insert` | `text-replace` |
+| `markdown` | Markdown files and their rendered page | `markdown-normal` | `markdown-select` | `text-insert` | `text-replace` |
+| `commit-message` | A commit message you are writing | `commit-message-normal` | `commit-message-select` | `text-insert` | `text-replace` |
+| `diff` | A diff, such as the changes you review before a commit | `diff-normal` | `diff-select` | `text-insert` | `text-replace` |
+| `directory` | Directory listing | `directory-normal` | `directory-select` | `text-insert` | `text-replace` |
+| `directory-tree` | Directory tree | `directory-tree-normal` | `directory-tree-select` | `text-insert` | `text-replace` |
+| `media` | Images | `media-normal` | `media-select` | `text-insert` | `text-replace` |
+| `pdf-pages` | The text of a PDF | `pdf-pages-normal` | `pdf-pages-select` | `text-insert` | `text-replace` |
+| `settings` | The settings page | `settings-normal` | `settings-select` | `text-insert` | `text-replace` |
+| `help` | Help pages | `help-normal` | `help-select` | `text-insert` | `text-replace` |
+| `workspace-search` | Search results in the workspace | `workspace-search-normal` | `workspace-search-select` | `text-insert` | `text-replace` |
+| `terminal` | Terminals | `terminal-normal` | `terminal-select` | `terminal-insert` | `terminal-replace` |
+| `git-status` | Git status | `git-status-normal` | `git-status-select` | `text-insert` | `text-replace` |
+| `git-branches` | Branches | `git-branches-normal` | `git-branches-select` | `text-insert` | `text-replace` |
+| `git-worktrees` | Worktrees | `git-worktrees-normal` | `git-worktrees-select` | `text-insert` | `text-replace` |
+| `git-log` | Commit log | `git-log-normal` | `git-log-select` | `text-insert` | `text-replace` |
+| `git-network` | Commit network | `git-network-normal` | `git-network-select` | `text-insert` | `text-replace` |
+| `git-blame` | Blame | `git-blame-normal` | `git-blame-select` | `text-insert` | `text-replace` |
+| `git-stash` | Stashes | `git-stash-normal` | `git-stash-select` | `text-insert` | `text-replace` |
+| `git-comparison` | Comparison of two revisions | `git-comparison-normal` | `git-comparison-select` | `text-insert` | `text-replace` |
+| `git-revision-diff` | The diff of a commit | `git-revision-diff-normal` | `git-revision-diff-select` | `text-insert` | `text-replace` |
+| `git-conflicts` | The list of files with conflicts | `git-conflicts-normal` | `git-conflicts-select` | `text-insert` | `text-replace` |
+| `git-conflict-file` | A file with conflicts | `git-conflict-file-normal` | `git-conflict-file-select` | `text-insert` | `text-replace` |
+| `git-conflict-markdown` | A Markdown file with conflicts | `git-conflict-markdown-normal` | `git-conflict-markdown-select` | `text-insert` | `text-replace` |
+| `git-merge-review` | Merge review | `git-merge-review-normal` | `git-merge-review-select` | - | - |
+| `git-merge-detail` | Merge review, details | `git-merge-detail-normal` | `git-merge-detail-select` | - | - |
+| `git-merge-input` | Merge review, typing an answer | `git-merge-input-normal` | `git-merge-input-select` | - | - |
 
-These are the modes of the Runyte preset. The Vim preset changes one line: `text` uses
-`vim-normal` in Normal and `visual` in Select.
+These are the modes of both presets. In the Vim preset, `text-normal` and `text-select`
+inherit `vim-normal` and `visual`, which hold the Vim keys.
 
 The last three are not buffers. A merge review opens over the buffer you are in, and these
 are its states: choosing what to do, reading the details, and typing the answer that a
@@ -80,14 +82,16 @@ This is the whole table:
 
 | Where the key should work | With Runyte's keys | With Vim's keys |
 | --- | --- | --- |
-| Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
-| Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
-| While typing text | `insert` | `insert` |
+| Normal mode in text | `text-normal`, in Markdown too | `text-normal` |
+| Normal mode in almost every buffer | - | `vim-normal` |
+| Only Select (Visual) mode in text | `text-select` | `text-select` |
+| Only Visual mode, in almost every buffer | - | `visual` |
+| While typing text | `text-insert` | `text-insert` |
 | While typing, in text and in terminals | `typing` | `typing` |
 | While typing in a terminal | `terminal-insert` | `terminal-insert` |
 | Everywhere you are not typing: text, directories, Git pages, help | `modal` | `modal`, for keys Vim doesn't use |
 | All the Git lists: status, branches, log and so on | `git-lists` | `git-lists` |
-| One kind of buffer, such as a directory listing | `directory` | `directory` |
+| One kind of buffer, such as a directory listing | `directory-normal` | `directory-normal` |
 | The overlay lists: the buffer list and other result lists | `list` | `list` |
 
 The tree in [Which keys they inherit](key-binding-syntax.md#which-keys-they-inherit)
@@ -99,23 +103,24 @@ shows how these fit together, and the next table gives the parent of every table
 | --- | --- | --- |
 | `common` | - | - |
 | `modal`, `typing` | `common` | `common` |
-| `normal` | `modal` | not used |
-| `select` | `normal` | not used |
+| `text-normal` | `modal` | `vim-normal` |
+| `text-select` | `text-normal` | `visual` |
 | `vim-normal` | - | `vim-nav`, which inherits `modal` |
 | `visual` | - | `vim-visual-objects`, which inherits `vim-visual-base`, which inherits `vim-nav` |
-| `insert`, `replace`, `terminal-insert`, `terminal-replace` | `typing` | `typing` |
-| `markdown` | `normal` | `vim-normal` |
-| `git-conflict-markdown` | `markdown` | `markdown` |
-| `media`, `pdf-pages` | `modal` | `modal` |
-| `git-merge-review`, `git-merge-detail`, `git-merge-input` | `common` | `common` |
+| `visual-line`, `visual-block` | - | `text-select` |
+| `text-insert`, `text-replace`, `terminal-insert`, `terminal-replace` | `typing` | `typing` |
+| `markdown-normal` | `text-normal` | `vim-normal` |
+| `git-conflict-markdown-normal` | `markdown-normal` | `markdown-normal` |
+| `media-normal`, `pdf-pages-normal` | `modal` | `modal` |
+| `git-merge-review-normal`, `git-merge-detail-normal`, `git-merge-input-normal` | `common` | `common` |
 | `git-lists` | `modal` | `vim-normal` |
-| `git-status`, `git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`, `git-stash`, `git-comparison`, `git-conflicts` | `git-lists` | `git-lists` |
-| The `normal` mode of every other buffer type | `modal` | `vim-normal` |
-| `media-select`, `pdf-pages-select` | `media`, `pdf-pages` | `media`, `pdf-pages` |
-| `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name without `-select` | the same name without `-select` |
+| `git-status-normal`, `git-branches-normal`, `git-worktrees-normal`, `git-log-normal`, `git-network-normal`, `git-blame-normal`, `git-stash-normal`, `git-comparison-normal`, `git-conflicts-normal` | `git-lists` | `git-lists` |
+| The Normal mode of every other buffer type | `modal` | `vim-normal` |
+| `media-select`, `pdf-pages-select` | `media-normal`, `pdf-pages-normal` | `media-normal`, `pdf-pages-normal` |
+| `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name with `-normal` for `-select` | the same name with `-normal` for `-select` |
 | `git-lists-visual` | - | `visual`, and borrows `git-lists` |
-| `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name without `-select` | `git-lists-visual` |
-| Every other `-select` mode | the same name without `-select` | `visual` |
+| `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name with `-normal` for `-select` | `git-lists-visual` |
+| Every other `-select` mode | the same name with `-normal` for `-select` | `visual` |
 
 `list` and `session-manager` are tables for the overlay lists, such as the buffer list.
 `session-manager` inherits `list`. They can't be used under `buffer-types`, and an
@@ -178,10 +183,10 @@ A short example:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     motions: move
     display-name: NAV
-  select:
+  text-select:
     motions: extend
     display-name: SELECT
 ```
@@ -406,7 +411,7 @@ too. Most of them are submodes, which you leave after a key or two. In others, s
 both:
 
 - It edits like the role mode it inherits from, or like Normal if it inherits from none.
-  `delete-pending` inherits `normal`, so it edits as Normal. Properties such as `motions`
+  `delete-pending` inherits `text-normal`, so it edits as Normal. Properties such as `motions`
   come from the submode and then from the modes it inherits.
 - If you have typed part of a key, a count or a character, the first `Esc` cancels that and
   the next one leaves. With `leave-on-failure: true`, one `Esc` does both. If you bind
@@ -797,10 +802,10 @@ keys:
 ```
 
 Document previews in the desktop window use some of your keys in the table
-`media`: moving and scrolling, pages and half pages, start and end, zoom, reset
-zoom, copy, and back to the source. Only a single action runs in the preview,
-or the program `Esc` runs by default in `media` or `pdf-pages`. Other keys go
-to the source buffer.
+`media-normal`: moving and scrolling, pages and half pages, start and end, zoom,
+reset zoom, copy, and back to the source. Only a single action runs in the
+preview, or the program `Esc` runs by default in `media-normal` or
+`pdf-pages-normal`. Other keys go to the source buffer.
 
 `native-preview` adds four actions:
 
@@ -811,8 +816,8 @@ to the source buffer.
 | `keep-open-and-continue` | `Space`, `:` and `Ctrl-w`, which reach the source while the preview stays open |
 | `forward-pane` | `Ctrl` with an arrow, and the fast pane keys |
 
-Replacing `back` or `copy` also drops the keys they take over from `media`,
-except ones you bound in `media` yourself. If a source command
+Replacing `back` or `copy` also drops the keys they take over from `media-normal`,
+except ones you bound in `media-normal` yourself. If a source command
 starts with a key the preview uses, that key returns to the source, so the
 whole command reaches the editor.
 
@@ -1016,7 +1021,7 @@ To find a key you use in text, look in these tables:
 | --- | --- |
 | `modal` | Normal and Select, in text and almost everywhere else |
 | `typing` | Insert and Replace, and typing in a terminal |
-| `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal` |
+| `directory-normal`, `git-log-normal`, `help-normal` and so on | One buffer type, on top of `modal` |
 | `list` | The overlay lists: the buffer list and the other result lists |
 
 As with the Vim preset, use it as a reference and write only your changes.

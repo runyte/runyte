@@ -47,7 +47,7 @@ fn assert_vim(config: Config, expected: &str) -> Vec<String> {
             !errors.iter().any(|error| error.contains("Runyte preset")),
             "{errors:?}"
         );
-        assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         assert_eq!(after(&mut app, "d w"), "two", "fast={fast}: {errors:?}");
     }
     App::new(config, None)
@@ -58,7 +58,7 @@ fn assert_vim(config: Config, expected: &str) -> Vec<String> {
 
 #[test]
 fn a_rejected_mode_keeps_the_vim_preset() {
-    let keys = format!("{ENTERS_PENDING}  normal: {{bind: {{F7: undo}}}}\n");
+    let keys = format!("{ENTERS_PENDING}  text-normal: {{bind: {{F7: undo}}}}\n");
     for (sections, reason) in [
         (
             format!(
@@ -71,7 +71,7 @@ fn a_rejected_mode_keeps_the_vim_preset() {
             "unknown field `motion`",
         ),
         (
-            "tables:\n  vim-normal: {after-each: [does-not-exist], bind: {F6: {action: mode-enter, arg: pending}}}\n  normal: {bind: {F7: undo}}\n".into(),
+            "tables:\n  vim-normal: {after-each: [does-not-exist], bind: {F6: {action: mode-enter, arg: pending}}}\n  text-normal: {bind: {F7: undo}}\n".into(),
             "unknown command: does-not-exist",
         ),
         (
@@ -192,8 +192,8 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
         ("directory", BindingScope::Directory, "directory-select"),
     ] {
         let source = format!(
-            "tables: {{mine: {{inherits: {kind}, after-each: [yank, insert-newline], bind: {{F7: move-right}}}}, modal: {{bind: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}, other: {{display-name: OTHER}}}}\n\
-             buffer-types: {{{kind}: {{normal: mine, select: {select}, insert: insert, replace: replace}}}}\n\
+            "tables: {{mine: {{inherits: {kind}-normal, after-each: [yank, insert-newline], bind: {{F7: move-right}}}}, modal: {{bind: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}, other: {{display-name: OTHER}}}}\n\
+             buffer-types: {{{kind}: {{normal: mine, select: {select}, insert: text-insert, replace: text-replace}}}}\n\
              keys: {{PRESET}}\n"
         );
         for preset in ["runyte", "vim"] {
@@ -221,7 +221,7 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
 #[test]
 fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
     use crate::keymap::BindingScope;
-    let source = "tables: {mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}, other: {inherits: settings, display-name: OTHER, bind: {F8: undo}}}\n\
+    let source = "tables: {mine: {inherits: help-normal, after-each: [yank, insert-newline], bind: {F7: move-right}}, other: {inherits: settings-normal, display-name: OTHER, bind: {F8: undo}}}\n\
         buffer-types: {help: mine, settings: other}\n\
         keys: {PRESET}\n";
     for preset in ["runyte", "vim"] {
@@ -244,8 +244,8 @@ fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
 #[test]
 fn a_mode_that_inherits_from_a_rejected_one_is_not_left_without_its_keys() {
     use crate::keymap::BindingScope;
-    let source = "tables: {mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}, modal: {bind: {F6: {action: mode-enter, arg: mine}}}, child: {inherits: mine}}\n\
-        buffer-types: {help: {normal: child, select: help-select, insert: insert, replace: replace}}\n\
+    let source = "tables: {mine: {inherits: help-normal, after-each: [yank, insert-newline], bind: {F7: move-right}}, modal: {bind: {F6: {action: mode-enter, arg: mine}}}, child: {inherits: mine}}\n\
+        buffer-types: {help: {normal: child, select: help-select, insert: text-insert, replace: text-replace}}\n\
         keys: {PRESET}\n";
     for preset in ["runyte", "vim"] {
         let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q"]);
@@ -368,7 +368,7 @@ fn tables_that_are_no_mapping_are_the_only_section_left_out() {
 #[test]
 fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
     // The layouts differ in how many keys of Normal there are to fail.
-    for (preset, mode) in [("vim", "vim-normal"), ("runyte", "normal")] {
+    for (preset, mode) in [("vim", "vim-normal"), ("runyte", "text-normal")] {
         let config: Config = serde_yaml::from_str(&format!(
             "tables:\n  \
              {mode}: {{after-each: [{{action: mode-enter, arg: insert}}, select-line], bind: {{F6: undo}}}}\n  \
@@ -503,8 +503,10 @@ fn a_rejected_mode_records_no_verification_marker() {
     ));
     for mut config in [
         config("tables: {pending: {motion: extend}}\n", ""),
-        serde_yaml::from_str("tables: {normal: {bind: {F6: undo}}, pending: {motion: extend}}\n")
-            .unwrap(),
+        serde_yaml::from_str(
+            "tables: {text-normal: {bind: {F6: undo}}, pending: {motion: extend}}\n",
+        )
+        .unwrap(),
     ] {
         config.verified_keymaps = Some(store.clone());
         let compiled = super::super::compile_configured_keymaps_uncached(&config);
@@ -514,7 +516,7 @@ fn a_rejected_mode_records_no_verification_marker() {
 }
 
 /// The presets with the mode a text buffer starts in.
-const NORMAL: [(&str, &str); 2] = [("vim", "vim-normal"), ("runyte", "normal")];
+const NORMAL: [(&str, &str); 2] = [("vim", "vim-normal"), ("runyte", "text-normal")];
 
 /// `tables` over a preset. The analysis that a verification marker spares
 /// must not matter.
@@ -568,7 +570,9 @@ fn a_table_that_is_no_mapping_leaves_the_presets_keys() {
         for value in ["oops", "3", "true", "[undo, redo]"] {
             let errors = assert_preset_keys(
                 preset,
-                &format!("{{{mode}: {{bind: {value}}}, insert: {{bind: {{F6: move-right}}}}}}"),
+                &format!(
+                    "{{{mode}: {{bind: {value}}}, text-insert: {{bind: {{F6: move-right}}}}}}"
+                ),
                 &["F6"],
             );
             assert_eq!(

@@ -2004,7 +2004,7 @@ fn directory_tree_configuration_uses_tree_search_identities() {
         ("directory-tree-search-previous", true),
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  directory-tree:\n    bind:\n      F6: {name}\n"
+            "tables:\n  directory-tree-normal:\n    bind:\n      F6: {name}\n"
         ))
         .unwrap();
         let result = crate::keymap::configured::compile_configuration(
@@ -2035,7 +2035,7 @@ fn temporary_mode_ends_at_tree_and_help_boundaries() {
         assert_eq!(app.line_select.is_some(), sequence == "x");
     }
     assert_eq!(app.key_binding_scope(), crate::keymap::BindingScope::Help);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("help"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("help-normal"));
     let enter = crate::keymap::KeySequence::parse("Enter").unwrap();
     if let crate::keymap::Lookup::Exact(binding) = app.lookup_active_binding(&enter) {
         assert_ne!(binding.target.name(), "directory-open-entry");
@@ -2083,7 +2083,7 @@ fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
     let (mut app, root) = isolated("supplied-tree-search");
     fs::write(root.join("alpha.txt"), "unchanged").unwrap();
     fs::write(root.join("beta.txt"), "unchanged").unwrap();
-    app.config.tables = Some(serde_yaml::from_str("directory-tree: {bind: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap());
+    app.config.tables = Some(serde_yaml::from_str("directory-tree-normal: {bind: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),
@@ -2116,7 +2116,7 @@ fn a_typed_tree_search_runs_the_steps_after_it() {
     for name in ["alpha.txt", "beta.txt"] {
         fs::write(root.join(name), "unchanged").unwrap();
     }
-    app.config.tables = Some(serde_yaml::from_str("directory-tree: {bind: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap());
+    app.config.tables = Some(serde_yaml::from_str("directory-tree-normal: {bind: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),

@@ -136,7 +136,7 @@ from `one two`, as in Helix, whether or not `editor.selecting_motions` is on.
 
 If you prefer motions that only move the caret, set
 `editor.selecting_motions: false` and select with `v` first: `v e d` deletes to
-the end of the word. An explicit `tables.normal.motions` setting takes priority,
+the end of the word. An explicit `tables.text-normal.motions` setting takes priority,
 see [Mode properties](key-binding-reference.md#mode-properties).
 
 #### Selecting whole lines

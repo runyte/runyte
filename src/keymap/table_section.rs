@@ -77,7 +77,7 @@ pub(crate) fn is_key_error(error: &str) -> bool {
         .is_some_and(|after| after.starts_with(['.', ' ', ':']))
 }
 
-/// An internal source path, such as `["bind", "normal", "F9"]`, as `tables`
+/// An internal source path, such as `["bind", "text-normal", "F9"]`, as `tables`
 /// and `keys` spell it.
 pub(crate) fn source_path(path: &[String]) -> String {
     match path {

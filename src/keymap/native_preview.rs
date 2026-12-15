@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn named_source_modes_keep_distinct_preview_forwarding_and_cached_help() {
         let config = serde_yaml::from_str(
-            "tables:\n  edit-nav: {inherits: normal, bind: {j: delete-selection, F8: pane-focus-right}}\n  view-nav: {inherits: normal, bind: {F9: pane-focus-left}}\n",
+            "tables:\n  edit-nav: {inherits: text-normal, bind: {j: delete-selection, F8: pane-focus-right}}\n  view-nav: {inherits: text-normal, bind: {F9: pane-focus-left}}\n",
         ).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,
@@ -623,7 +623,7 @@ mod tests {
     #[test]
     fn only_exact_effective_focus_bindings_grant_a_focus_handoff() {
         let map = configured(
-            "tables: {normal: {bind: {F8: pane-focus-right, 'F9 h': pane-focus-left, 'F9 x': pane-close}}}",
+            "tables: {text-normal: {bind: {F8: pane-focus-right, 'F9 h': pane-focus-left, 'F9 x': pane-close}}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -660,8 +660,9 @@ mod tests {
             factory.fallback_action(KeyStroke::plain(KeyCode::Escape)),
             Some(Action::Back)
         );
-        let map =
-            configured("tables:\n  media:\n    bind:\n      j: null\n      F8: media-move-down\n");
+        let map = configured(
+            "tables:\n  media-normal:\n    bind:\n      j: null\n      F8: media-move-down\n",
+        );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(preview.lookup(&sequence("j")), Lookup::None);
         assert_eq!(
@@ -691,7 +692,7 @@ mod tests {
                 (Mode::Select, BindingScope::Global, "visual"),
                 (Mode::Select, BindingScope::Global, "visual-line"),
                 (Mode::Select, BindingScope::Global, "visual-block"),
-                (Mode::Normal, BindingScope::Markdown, "markdown"),
+                (Mode::Normal, BindingScope::Markdown, "markdown-normal"),
                 (Mode::Select, BindingScope::Markdown, "markdown-select"),
             ] {
                 let id = map.mode_graph().unwrap().id(named);
@@ -770,7 +771,7 @@ mod tests {
 
         let steps = "{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}";
         let map = configured(&format!(
-            "tables: {{media: {{bind: {{F8: [{steps}], F9: [media-zoom-in, {steps}], F10: {{if: media-at-fit, then: [move-down], else: [view-scroll-down]}}, F11: [media-fit, media-leave], k: [move-up, move-up]}}}}}}"
+            "tables: {{media-normal: {{bind: {{F8: [{steps}], F9: [media-zoom-in, {steps}], F10: {{if: media-at-fit, then: [move-down], else: [view-scroll-down]}}, F11: [media-fit, media-leave], k: [move-up, move-up]}}}}}}"
         ));
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -783,7 +784,7 @@ mod tests {
 
         // Keys spelled out in a page list return to it without acting there.
         let map = configured(
-            "tables: {pdf-pages: {bind: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}}",
+            "tables: {pdf-pages-normal: {bind: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::PdfPages);
         for (key, action) in [("q", Action::Back), ("Esc", Action::DismissAndForward)] {
@@ -807,7 +808,7 @@ mod tests {
     #[test]
     fn preview_does_not_truncate_action_chains_or_steal_host_prefixes() {
         let map = configured(
-            "tables: {normal: {bind: {'g x': move-word-forward, F8: [move-down, move-up]}}}",
+            "tables: {text-normal: {bind: {'g x': move-word-forward, F8: [move-down, move-up]}}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -821,7 +822,7 @@ mod tests {
     #[test]
     fn preview_ui_replacement_suppresses_inherited_aliases_and_keeps_authored_media() {
         let map = configured(
-            "keys:\n  ui:\n    native-preview:\n      back:\n        - F8\n      copy: []\n      forward-pane: []\ntables:\n  media:\n    bind:\n      F7: media-back\n",
+            "keys:\n  ui:\n    native-preview:\n      back:\n        - F8\n      copy: []\n      forward-pane: []\ntables:\n  media-normal:\n    bind:\n      F7: media-back\n",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(

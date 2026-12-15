@@ -86,28 +86,28 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
 
 #[test]
 fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
-    let original = config("tables: {normal: {display-name: NAV, bind: {F9: save}}}\n");
+    let original = config("tables: {text-normal: {display-name: NAV, bind: {F9: save}}}\n");
     let (normalised, errors) = normalised(&original);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(normalised.tables.is_none());
     assert_eq!(
         normalised.table_properties,
-        Some(serde_yaml::from_str("normal: {display-name: NAV}").unwrap())
+        Some(serde_yaml::from_str("text-normal: {display-name: NAV}").unwrap())
     );
     assert_eq!(
         normalised.keys,
-        Some(serde_yaml::from_str("bind: {normal: {F9: save}}").unwrap())
+        Some(serde_yaml::from_str("bind: {text-normal: {F9: save}}").unwrap())
     );
     // What is written back is what the person wrote.
     assert!(original.tables.is_some() && original.table_properties.is_none());
     let written = original.to_yaml().unwrap();
-    assert!(written.contains("\ntables:\n  normal:\n"), "{written}");
+    assert!(written.contains("\ntables:\n  text-normal:\n"), "{written}");
     assert!(!written.contains("\nmodes:"), "{written}");
 }
 
 #[test]
 fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
-    let source = "tables:\n  normal:\n    bind:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
+    let source = "tables:\n  text-normal:\n    bind:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
     assert!(errors(source).is_empty(), "{:?}", errors(source));
     for (key, action) in [
         ("y", "yank"),
@@ -116,7 +116,7 @@ fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
         ("N", "search-previous"),
     ] {
         assert_eq!(
-            runs(source, "normal", key).as_deref(),
+            runs(source, "text-normal", key).as_deref(),
             Some(action),
             "{key}"
         );
@@ -245,33 +245,33 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
     let cases: &[(&str, &[&str])] = &[
         // An unknown action, and a key that cannot be read.
         (
-            "tables: {normal: {bind: {F9: no-such-action}}}",
-            &["tables.normal.bind.F9: unknown command: no-such-action"],
+            "tables: {text-normal: {bind: {F9: no-such-action}}}",
+            &["tables.text-normal.bind.F9: unknown command: no-such-action"],
         ),
         (
-            "tables: {normal: {bind: {Ctrl-Nope: save}}}",
-            &["tables.normal.bind.Ctrl-Nope: unknown key code \"Nope\""],
+            "tables: {text-normal: {bind: {Ctrl-Nope: save}}}",
+            &["tables.text-normal.bind.Ctrl-Nope: unknown key code \"Nope\""],
         ),
         (
             "keys: {preset: vim}\ntables: {vim-normal: {bind: {x: does-not-exist}}}",
             &["tables.vim-normal.bind.x: unknown command: does-not-exist"],
         ),
         (
-            "tables: {mine: {inherits: normal, bind: {F9: {action: mode-enter, arg: nowhere}}}}",
+            "tables: {mine: {inherits: text-normal, bind: {F9: {action: mode-enter, arg: nowhere}}}}",
             &["tables.mine.bind.F9: unknown editor mode \"nowhere\""],
         ),
         // A key and a longer sequence it begins.
         (
-            "tables: {normal: {bind: {F9: save, F9 a: save}}}",
+            "tables: {text-normal: {bind: {F9: save, F9 a: save}}}",
             &[
-                "tables.normal.bind.F9: F9 is executable and prefixes F9 a in table git-conflict-markdown",
-                "tables.normal.bind.F9 a: F9 is executable and prefixes F9 a in table git-conflict-markdown",
+                "tables.text-normal.bind.F9: F9 is executable and prefixes F9 a in table git-conflict-markdown-normal",
+                "tables.text-normal.bind.F9 a: F9 is executable and prefixes F9 a in table git-conflict-markdown-normal",
             ],
         ),
         // Keys that are no mapping.
         (
-            "tables: {normal: {bind: [save]}}",
-            &["tables.normal.bind: expected key mappings"],
+            "tables: {text-normal: {bind: [save]}}",
+            &["tables.text-normal.bind: expected key mappings"],
         ),
         // Mode properties.
         (
@@ -293,22 +293,22 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
             ],
         ),
         (
-            "tables: {normal: {display-name: ''}}",
+            "tables: {text-normal: {display-name: ''}}",
             &[
-                "table properties rejected; Runyte preset restored: tables.normal.display-name must be 1 through 64 bytes without control characters",
+                "table properties rejected; Runyte preset restored: tables.text-normal.display-name must be 1 through 64 bytes without control characters",
             ],
         ),
         (
-            "editor: {selecting_motions: false}\ntables: {normal: {motions: extend}}",
+            "editor: {selecting_motions: false}\ntables: {text-normal: {motions: extend}}",
             &[
-                "tables.normal.motions (extend) overrides the conflicting editor.selecting_motions shorthand (move)",
+                "tables.text-normal.motions (extend) overrides the conflicting editor.selecting_motions shorthand (move)",
             ],
         ),
         // A key removed that nothing binds is no mistake.
-        ("tables: {normal: {bind: {F12: null}}}", &[]),
+        ("tables: {text-normal: {bind: {F12: null}}}", &[]),
         // The way out that `keys.preset: null` needs.
         (
-            "keys: {preset: null}\ntables: {normal: {bind: {F9: save}}}",
+            "keys: {preset: null}\ntables: {text-normal: {bind: {F9: save}}}",
             &[
                 "preset: null rejected: no table has open-command-palette in normal; the built-in bindings were kept",
             ],
@@ -339,11 +339,12 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
     for (source, expected) in cases {
         assert_eq!(&errors(source), expected, "{source}");
     }
-    let unknown_property = errors("tables: {normal: {colour: red}}");
+    let unknown_property = errors("tables: {text-normal: {colour: red}}");
     assert_eq!(unknown_property.len(), 1);
     assert!(
-        unknown_property[0]
-            .starts_with(&format!("{restored}tables.normal: unknown field `colour`")),
+        unknown_property[0].starts_with(&format!(
+            "{restored}tables.text-normal: unknown field `colour`"
+        )),
         "{unknown_property:?}"
     );
 }
@@ -358,23 +359,23 @@ fn each_removed_member_is_reported_once_and_not_read() {
     let graph = keymap.mode_graph().unwrap();
     assert_eq!(
         graph
-            .get(graph.id("normal").unwrap())
+            .get(graph.id("text-normal").unwrap())
             .unwrap()
             .display_name(),
         "NOR"
     );
     let source = "keys: {bind: {normal: {F8: save}}}";
     assert_eq!(errors(source), [REMOVED_BIND]);
-    assert_eq!(runs(source, "normal", "F8"), None);
+    assert_eq!(runs(source, "text-normal", "F8"), None);
     // Beside `tables` and every other member that still applies.
     let source = "keys: {leader: Ctrl-x, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
                   modes: {normal: {display-name: X}}\n\
-                  tables: {normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help}}\n\
+                  tables: {text-normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help-normal}}\n\
                   buffer-types: {help: mine}\n";
     assert_eq!(errors(source), [REMOVED_MODES, REMOVED_BIND]);
-    assert_eq!(runs(source, "normal", "F9").as_deref(), Some("save"));
-    assert!(runs(source, "normal", "F7").is_some());
-    assert_eq!(runs(source, "normal", "F8"), None);
+    assert_eq!(runs(source, "text-normal", "F9").as_deref(), Some("save"));
+    assert!(runs(source, "text-normal", "F7").is_some());
+    assert_eq!(runs(source, "text-normal", "F8"), None);
     let keymap = compiled(source, false).keymap;
     assert_eq!(keymap.leader().to_string(), "Ctrl-x");
     let graph = keymap.mode_graph().unwrap();
@@ -425,7 +426,7 @@ fn what_a_removed_member_holds_is_never_read() {
     };
     let source = "keys: !t {bind: {mine: {F8: save}}}\nbuffer-types: {help: mine}\n";
     assert_eq!(errors(source)[0], REMOVED_BIND);
-    assert_eq!(starts_help(source).as_deref(), Some("help"));
+    assert_eq!(starts_help(source).as_deref(), Some("help-normal"));
     assert_eq!(
         errors("modes: !t {normal: {display-name: X}}"),
         [REMOVED_MODES]
@@ -437,7 +438,11 @@ fn what_a_removed_member_holds_is_never_read() {
         "tables: {mine: !t {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
     ] {
         assert!(!errors(source).is_empty(), "{source}");
-        assert_eq!(starts_help(source).as_deref(), Some("help"), "{source}");
+        assert_eq!(
+            starts_help(source).as_deref(),
+            Some("help-normal"),
+            "{source}"
+        );
     }
 }
 
@@ -453,7 +458,7 @@ fn too_many_tables_or_keys_are_rejected_whole() {
     assert_eq!(errors(&tables), ["tables rejected: at most 256 tables"]);
     crate::keymap::actions::with_max_bindings(2, || {
         assert_eq!(
-            errors("tables: {normal: {bind: {F7: save, F8: save, F9: save}}}"),
+            errors("tables: {text-normal: {bind: {F7: save, F8: save, F9: save}}}"),
             ["bindings in tables rejected: at most 2 keys and 256 tables"]
         );
     });
@@ -477,7 +482,7 @@ fn a_list_table_cannot_become_an_editing_mode() {
 #[test]
 fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
     for keys in ["5", "[]", "text"] {
-        let source = format!("keys: {keys}\ntables: {{normal: {{bind: {{F9: save}}}}}}\n");
+        let source = format!("keys: {keys}\ntables: {{text-normal: {{bind: {{F9: save}}}}}}\n");
         assert_eq!(
             errors(&source),
             ["keys section rejected: expected a mapping"],
@@ -485,7 +490,7 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
         );
         let keymap = compiled(&source, false).keymap;
         let graph = keymap.mode_graph().unwrap();
-        let normal = graph.id("normal").unwrap();
+        let normal = graph.id("text-normal").unwrap();
         assert!(
             matches!(
                 keymap.lookup_named(normal, &crate::keymap::KeySequence::parse("F9").unwrap()),
@@ -495,7 +500,7 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
         );
     }
     // An empty `keys:` is nothing to report.
-    assert!(errors("keys:\ntables: {normal: {bind: {F9: save}}}\n").is_empty());
+    assert!(errors("keys:\ntables: {text-normal: {bind: {F9: save}}}\n").is_empty());
 }
 
 /// A table left out for its mistake takes its keys and the buffer types that
@@ -503,8 +508,8 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
 #[test]
 fn a_rejected_table_is_named_once_with_its_keys() {
     let source = "tables:\n  \
-           mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}\n  \
-           other: {inherits: settings, display-name: OTHER, bind: {F8: undo}}\n\
+           mine: {inherits: help-normal, after-each: [yank, insert-newline], bind: {F7: move-right}}\n  \
+           other: {inherits: settings-normal, display-name: OTHER, bind: {F8: undo}}\n\
          buffer-types: {help: mine, settings: other}\n";
     let errors = compiled(source, false).errors;
     assert!(

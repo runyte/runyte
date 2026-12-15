@@ -8,8 +8,9 @@ and the other settings for all keys under `keys`. The [Configuration
 chapter](configuration.md#where-the-configuration-lives) says where that file is. After a
 change, run `:config-reload`.
 
-The examples are for the Runyte preset. With the [Vim preset](vim-preset.md), write
-`vim-normal` where they say `normal`, and `visual` where they say `select`.
+The examples are for the Runyte preset. With the [Vim preset](vim-preset.md), a key in
+`text-normal` or `text-select` works in text too, and `vim-normal` and `visual` hold the
+keys of Normal and Visual in almost every buffer.
 
 ### Presets
 
@@ -54,7 +55,7 @@ own](key-binding-advanced.md#presets-of-your-own).
 
    ```yaml
    tables:
-     normal:
+     text-normal:
        bind:
          Ctrl-p: open-file-picker
    ```
@@ -62,8 +63,9 @@ own](key-binding-advanced.md#presets-of-your-own).
 3. Run `:config-reload`.
 4. Press `Ctrl-p`. The Finder opens.
 
-`normal` is the **table** the key is in. A table holds keys, and a table the editor
-can be in is a **mode**: in Normal mode the editor is in `normal`. `bind` holds the
+`text-normal` is the **table** the key is in. A table holds keys, and a table the editor
+can be in is a **mode**: in Normal mode, in a text file, the editor is in `text-normal`.
+A mode is named after the kind of buffer and the role, here `text` and Normal. `bind` holds the
 table's keys.
 `Ctrl-p` is the **key**, and `open-file-picker` is the **action** it runs - one thing
 Runyte can do, with a name.
@@ -87,7 +89,7 @@ clipboard:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [select-all, clipboard-yank]
 ```
@@ -96,7 +98,7 @@ Add a description and Runyte shows it in help and key hints:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6:
         steps: [select-all, clipboard-yank]
@@ -110,7 +112,7 @@ lines with the `sort` program:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       Alt-s: { action: pipe, arg: sort }
 ```
@@ -122,7 +124,7 @@ Each of these is a single key:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F10: { action: theme, arg: mocha }      # switch to a theme
       F11: { action: open, arg: README.md }   # open a file
@@ -143,7 +145,7 @@ To remove a key, give it `null`. `J` joins lines, and now it does nothing:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       J: null
 ```
@@ -152,7 +154,7 @@ To move it, also bind its action to the new key:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       J: null
       Alt-j: join-lines
@@ -163,21 +165,22 @@ To move a whole menu at once, see [Rebind](#rebind).
 #### Where a key works
 
 Under `tables`, the name of the table says where the key works. So far that was
-`normal`. These are the ones you need most often:
+`text-normal`. These are the ones you need most often:
 
 | Where the key should work | With Runyte's keys | With Vim's keys |
 | --- | --- | --- |
-| Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
-| Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
-| While typing text | `insert` | `insert` |
+| Normal mode in text | `text-normal`, in Markdown too | `text-normal` |
+| Normal mode in almost every buffer | - | `vim-normal` |
+| Only Select (Visual) mode in text | `text-select` | `text-select` |
+| While typing text | `text-insert` | `text-insert` |
 | Everywhere you are not typing: text, directories, Git pages, help | `modal` | `modal`, for keys Vim doesn't use |
-| One kind of buffer, such as a directory listing | `directory` | `directory` |
+| One kind of buffer, such as a directory listing | `directory-normal` | `directory-normal` |
 
 The reference has [the complete
 table](key-binding-reference.md#where-a-key-works-in-full), with the names for
 terminals, the Git lists and the buffer list.
 
-`insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
+`text-insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
 inherit `typing`, so a key you bind there works in both. In a terminal, most other keys
 go to the program. `typing` is a **shared table**: no buffer uses it directly, so it is
 not a mode, and modes inherit its keys. `modal` and `git-lists` are shared tables too.
@@ -194,9 +197,9 @@ tables:
       F9: open-navigator
 ```
 
-A key in `normal` works in Select mode too, unless `select` has the same key. With the
-Vim preset this is different: a key in `vim-normal` doesn't work in Visual, so bind it in
-`visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and
+A key in `text-normal` works in Select mode too, unless `text-select` has the same key.
+With the Vim preset this is different: a key in `text-normal` or `vim-normal` doesn't work
+in Visual, so bind it in `text-select` or `visual` too. [How it works](key-binding-syntax.md#how-it-works) explains why, and
 [What the modes inherit](key-binding-reference.md#what-the-modes-inherit) shows every
 mode with the mode it inherits from.
 
@@ -214,7 +217,7 @@ tables:
     bind:
       Alt-j: move-down
       Alt-k: move-up
-  git-log:
+  git-log-normal:
     bind:
       Alt-j: git-log-next-page # only in the log
 ```
@@ -233,9 +236,9 @@ tables, and `git-lists` is one of them. The Finder has keys of its own, under
 A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
 and opens a commit in the log. If you bind `Enter` in `git-lists`, both stay as
 they are. Yours works only where there is no other `Enter`, as in the stash list. To
-change it in the log, bind it in `git-log`.
+change it in the log, bind it in `git-log-normal`.
 
-With the Vim preset, a key in `git-log` works in Normal only. For Visual, bind it in
+With the Vim preset, a key in `git-log-normal` works in Normal only. For Visual, bind it in
 `git-log-select` too. A key in `git-lists` also replaces Visual's own key of
 that name, such as `y` or `d`. [Vim modes](key-binding-syntax.md#vim-modes)
 explains why.
@@ -256,7 +259,7 @@ its menu:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F5 a: select-all
       F5 b: open-buffer-picker
@@ -275,7 +278,7 @@ type. In a shell, `Ctrl-w` deletes a word, and this makes it do the same in Inse
 
 ```yaml
 tables:
-  insert:
+  text-insert:
     bind:
       Ctrl-w: delete-word-backward
 ```
@@ -289,7 +292,7 @@ You can't keep some of the menu's keys:
 
 ```yaml
 tables:
-  insert:
+  text-insert:
     bind:
       Ctrl-w: delete-word-backward
       Ctrl-w l: pane-focus-right   # error, Ctrl-w already runs an action
@@ -452,7 +455,7 @@ You can make a menu that stays active on any key, with a mode of your own.
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F5: { action: mode-enter, arg: scrolling }
   scrolling:
@@ -482,7 +485,7 @@ moment, so it changes when you change those keys.
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F7: { macro-keys: "xd" }
 ```
@@ -499,7 +502,7 @@ keys:
       description: Insert a greeting
     next-word: "w"
 tables:
-  normal:
+  text-normal:
     bind:
       F6: { macro: greeting }
       F8: { macro: next-word }

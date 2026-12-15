@@ -20,8 +20,8 @@ Start from a preset and add to it. The [complete examples](#complete-examples) s
 what that looks like, for Runyte's and for Vim's keys. The exact rules and limits are
 in the [reference](key-binding-reference.md#programs).
 
-The other examples are for the Runyte preset. With the Vim preset, write `vim-normal`
-where they say `normal`, and `visual` where they say `select`.
+The other examples are for the Runyte preset. Their keys in `text-normal` and
+`text-select` work in text with the Vim preset too.
 
 ### Complete examples
 
@@ -45,7 +45,7 @@ keys:
   rebind:
     Space g: Leader G                  # the Git menu moves to Space G
 tables:
-  normal:                              # also in Select, which inherits Normal
+  text-normal:                              # also in Select, which inherits Normal
     bind:
       Ctrl-p: open-file-picker         # the Finder on one key
       J: null                          # J does nothing
@@ -53,11 +53,11 @@ tables:
         steps: [select-all, clipboard-yank]
         description: Copy the whole buffer to the clipboard
       F8: {action: mode-enter, arg: delete-pending} # wait for what to delete
-  insert:
+  text-insert:
     bind:
       Alt-l: pane-focus-right          # go to the pane on the right while typing
   delete-pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     display-name: DEL
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
@@ -67,14 +67,15 @@ tables:
 
 #### Vim's keys with a few changes
 
-The Vim preset has modes of its own, so many of your keys go in other tables. A
-key you bind in `normal` or `select` does nothing in text with this preset:
+The Vim preset has tables of its own, so many of your keys go in other tables. A key
+you bind in `text-normal` or `text-select` works in text only:
 
 | Table | Keys for |
 | --- | --- |
-| `vim-normal` | Normal |
-| `visual` | Visual |
-| `insert`, `replace` | Insert and Replace, as in the Runyte preset |
+| `vim-normal` | Normal, in almost every buffer |
+| `visual` | Visual, in almost every buffer |
+| `text-normal`, `text-select` | Normal and Visual in text |
+| `text-insert`, `text-replace` | Insert and Replace, as in the Runyte preset |
 | `op-motions` | Motions, in Normal, in Visual and after an operator such as `d` |
 | `delete-pending`, `change-pending` and so on | The second key of one operator |
 
@@ -110,7 +111,7 @@ A key can run several actions, one after another. Write them as a list:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [select-all, clipboard-yank]
 ```
@@ -147,7 +148,7 @@ and they don't ask:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [{action: find-next-char, arg: ":"}, move-right]
       F7: [{action: search-regex, arg: "TODO|FIXME"}, yank]
@@ -186,7 +187,7 @@ every match:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [search, cut-selection, {action: mode-enter, arg: normal}]
 ```
@@ -266,7 +267,7 @@ Write such a step in curly brackets:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6:
         - {action: move-right, count: 2, extend: true}
@@ -304,7 +305,7 @@ This starts a new line from Normal, and leaves you typing on it:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6: [{action: mode-enter, arg: insert}, insert-newline]
 ```
@@ -319,7 +320,7 @@ selection if there is one, and the whole buffer if there is none:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F7:
         if: selection-has-text
@@ -347,7 +348,7 @@ zooms back out if you have zoomed in, and leaves the image or PDF if you see all
 
 ```yaml
 tables:
-  media:
+  media-normal:
     bind:
       F6: {if: media-at-fit, then: [media-leave], else: [media-fit]}
 ```
@@ -364,7 +365,7 @@ this way. It selects the line and enters Select temporarily:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       F6:
         - select-line
@@ -390,7 +391,7 @@ selected.
 
 ```yaml
 tables:
-  insert:
+  text-insert:
     bind:
       Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
 ```
@@ -413,21 +414,21 @@ under `tables`, and say who uses it under `buffer-types`.
 
 #### A key only while you type Markdown
 
-Markdown shares `insert` with all other text. Give it an Insert mode of its own:
+Markdown shares `text-insert` with all other text. Give it an Insert mode of its own:
 
 ```yaml
 tables:
   markdown-insert:
-    inherits: insert             # everything else works as before
+    inherits: text-insert             # everything else works as before
     unbound-keys: pass-to-buffer # a key without a binding is typed
     bind:
       Alt-b: { action: insert-text, arg: "**" }
 buffer-types:
   markdown:
-    normal: markdown
+    normal: markdown-normal
     select: markdown-select
     insert: markdown-insert
-    replace: replace
+    replace: text-replace
 ```
 
 Write all four roles. What you write for a buffer type replaces everything the preset has
@@ -435,33 +436,32 @@ for it.
 
 #### Another Normal mode for one buffer type
 
-Here moving in a commit message doesn't select what you move over. Only `normal` is
-new. The other three are the ones the buffer type already had:
+Here moving in a commit message doesn't select what you move over. Only the mode for
+Normal is new. The other three are the ones the buffer type already had:
 
 ```yaml
 tables:
   plain:
-    inherits: commit-message
+    inherits: commit-message-normal
     motions: move
 buffer-types:
   commit-message:
     normal: plain
     select: commit-message-select
-    insert: insert
-    replace: replace
+    insert: text-insert
+    replace: text-replace
 ```
 
 There is a short form, `commit-message: plain`. Be careful with it: it doesn't keep the
-other three, but sets them to `select`, `insert` and `replace`. A commit message would
-lose its own Select mode, and with the Vim preset you would get Runyte's `select` and
-not Visual.
+other three, but sets them to the modes of text, `text-select`, `text-insert` and
+`text-replace`. A commit message would lose its own Select mode.
 
 You don't need a new mode to change a property of one that exists. Write the
 property in the table of that mode. This does the same for Markdown:
 
 ```yaml
 tables:
-  markdown:
+  markdown-normal:
     motions: move
 ```
 
@@ -531,11 +531,11 @@ of several more, without their properties and without what they inherit:
 tables:
   motions:
     bind: {h: move-left, l: move-right}
-  normal: {use-bindings: [motions]}
+  text-normal: {use-bindings: [motions]}
   operator: {use-bindings: [motions], motions: extend}
 ```
 
-`motions` is a table for keys that two modes need. `normal` only moves with them.
+`motions` is a table for keys that two modes need. `text-normal` only moves with them.
 `operator` selects with the same keys, because it has `motions: extend`.
 
 Runyte looks for a key in this order, and the first one it finds wins:
@@ -584,11 +584,11 @@ This configuration gives the Runyte preset a `d` that waits:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       d: {action: mode-enter, arg: delete-pending} # d enters the new mode
   delete-pending:                    # a new mode; the name is up to you
-    inherits: normal                 # it has all of Normal's keys...
+    inherits: text-normal                 # it has all of Normal's keys...
     motions: extend                  # ...and every motion selects, j and l too
     display-name: DEL                # the status line shows this
     after-each:                      # after each key that finishes here:
@@ -625,11 +625,11 @@ more lines add them:
 
 ```yaml
 tables:
-  normal:
+  text-normal:
     bind:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
   delete-pending:
-    inherits: normal
+    inherits: text-normal
     motions: extend
     display-name: DEL
     after-each: [cut-selection, {action: mode-enter, arg: normal}]
@@ -681,8 +681,8 @@ off many keys at once. If that happens after a change or an upgrade, open the
 
 | Mistake in `after-each` | What stops working |
 | --- | --- |
-| A step that can't run at that point, such as one for Normal after a step that enters Insert | Your keys that work in the submode: the ones you bound in it, and the ones you bound in the modes it inherits or borrows. If it inherits `normal`, that includes your keys for Normal. Keys that enter another mode keep working |
-| The same mistake in the `after-each` of a preset's mode, such as `normal` | The properties you wrote in the table of that mode. Your other tables and your keys stay |
+| A step that can't run at that point, such as one for Normal after a step that enters Insert | Your keys that work in the submode: the ones you bound in it, and the ones you bound in the modes it inherits or borrows. If it inherits `text-normal`, that includes your keys for Normal. Keys that enter another mode keep working |
+| The same mistake in the `after-each` of a preset's mode, such as `text-normal` | The properties you wrote in the table of that mode. Your other tables and your keys stay |
 | An action that doesn't exist | Every property you wrote in `tables`, and your `buffer-types`. Your submode keeps only the keys you bound in it: it inherits nothing, and no `after-each` runs |
 
 The preset's own keys keep working in all these cases. With the Vim preset, a
@@ -692,13 +692,14 @@ working too.
 
 #### What d w does in the Vim preset
 
-The Vim preset is built from the same parts. Text uses the mode `vim-normal` for Normal,
-so that is where `d` is looked up:
+The Vim preset is built from the same parts. Text uses the mode `text-normal` for
+Normal. It has no keys of its own and inherits `vim-normal`, so that is where `d` is
+found:
 
 ```yaml
 # From the Vim preset
 buffer-types:
-  text: {normal: vim-normal, select: visual, insert: insert, replace: replace}
+  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
 ```
 
 There, `d` enters a submode, and passes on a count and a register:
@@ -754,21 +755,21 @@ text are the ones you bind:
 keys:
   preset: null
 tables:
-  normal:
+  text-normal:
     bind:
       ":": open-command-palette
       i: [{action: mode-enter, arg: insert}, selection-collapse-start]
       h: move-left
       l: move-right
-  select:
+  text-select:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-  insert:
+  text-insert:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Enter: insert-newline
       Backspace: delete-char-backward
-  replace:
+  text-replace:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 ```
@@ -789,7 +790,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`keys.pointer`](key-binding-reference.md#mouse-gestures). |
 
 To change the keys that stay in directories and the other buffer types, bind them in
-`modal`, or in the buffer type's own mode, such as `directory`. `null` removes them.
+`modal`, or in the buffer type's own mode, such as `directory-normal`. `null` removes them.
 
 <a id="what-stays"></a>
 A few more things stay:
@@ -823,7 +824,7 @@ configuration file, and choose it by that name:
 keys:
   preset: runyte             # start from Runyte's keys
 tables:
-  normal:
+  text-normal:
     bind:
       n: move-down
       e: move-up
@@ -849,7 +850,7 @@ table more than once, the first of these wins:
 
 This only decides what is in each table. Which table a key comes from is decided when
 you press it, [as always](key-binding-syntax.md#when-two-tables-have-the-same-key). So
-your `Enter` in `modal` doesn't replace the preset's `Enter` in `directory`.
+your `Enter` in `modal` doesn't replace the preset's `Enter` in `directory-normal`.
 
 The settings page lists the presets in `presets.d`. Only the one you chose is read.
 Run `:config-reload` after you change or add one.

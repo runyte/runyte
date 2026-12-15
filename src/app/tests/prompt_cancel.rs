@@ -216,7 +216,7 @@ fn the_runyte_preset_keeps_its_selection() {
 
 #[test]
 fn any_mode_can_set_the_property_and_a_child_can_clear_it() {
-    let source = "editor: {scratch_markdown: false}\ntables:\n  normal:\n    bind: {F6: {action: mode-enter, arg: one}, F7: {action: mode-enter, arg: two}, F8: {action: mode-enter, arg: three}}\n  one: {inherits: select, collapse-on-prompt-cancel: true}\n  two: {inherits: one}\n  three: {inherits: one, collapse-on-prompt-cancel: false}\n";
+    let source = "editor: {scratch_markdown: false}\ntables:\n  text-normal:\n    bind: {F6: {action: mode-enter, arg: one}, F7: {action: mode-enter, arg: two}, F8: {action: mode-enter, arg: three}}\n  one: {inherits: text-select, collapse-on-prompt-cancel: true}\n  two: {inherits: one}\n  three: {inherits: one, collapse-on-prompt-cancel: false}\n";
     for (key, collapses) in [("F6", true), ("F7", true), ("F8", false)] {
         let mut app = open(serde_yaml::from_str(source).unwrap(), None);
         seed(&mut app, ROWS);
@@ -518,10 +518,10 @@ fn a_directory_listing_drops_the_selected_rows() {
         prepare(&mut app);
         assert_eq!(app.key_binding_scope(), BindingScope::Directory);
         keys(&mut app, visual);
-        assert_ne!(app.binding_mode_name().as_deref(), Some("directory"));
+        assert_ne!(app.binding_mode_name().as_deref(), Some("directory-normal"));
         keys(&mut app, ": Esc");
         assert_caret(&app, 0, visual);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("directory"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("directory-normal"));
         keys(&mut app, "d d");
         assert_eq!(text(&app), "b.txt\nc.txt\nd.txt\n", "{visual}");
     }

@@ -44,7 +44,7 @@ fn start(app: &mut App, text: &str) {
 fn editor(program: &str, text: &str) -> App {
     with(
         "runyte",
-        &format!("  normal:\n    bind:\n      F6: {program}\n"),
+        &format!("  text-normal:\n    bind:\n      F6: {program}\n"),
         text,
     )
 }
@@ -175,7 +175,7 @@ fn a_refused_pattern_ends_the_program() {
             .collect();
         let mut app = with(
             "runyte",
-            &format!("  normal:\n    bind:\n{binds}"),
+            &format!("  text-normal:\n    bind:\n{binds}"),
             "one two",
         );
         keys(&mut app, input);
@@ -220,7 +220,11 @@ fn state(app: &App) -> (Mode, Option<String>, Selection, bool, bool, char) {
 #[test]
 fn cancelling_leaves_what_cancelling_the_prompt_alone_leaves() {
     for (preset, mode, entries) in [
-        ("runyte", "normal", &["", "v l l", "x", "F5", "v F5"][..]),
+        (
+            "runyte",
+            "text-normal",
+            &["", "v l l", "x", "F5", "v F5"][..],
+        ),
         ("vim", "vim-normal", &["", "i Ctrl-o", "F5"][..]),
         (
             "vim",
@@ -448,7 +452,7 @@ fn cancelling_leaves_a_mode_that_is_left_on_failure() {
     let mut app = with(
         "runyte",
         &format!(
-            "  normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: normal\n    motions: extend\n    leave-on-failure: true\n    after-each: [cut-selection, {{action: mode-enter, arg: normal}}]\n    bind:\n{binds}"
+            "  text-normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: text-normal\n    motions: extend\n    leave-on-failure: true\n    after-each: [cut-selection, {{action: mode-enter, arg: normal}}]\n    bind:\n{binds}"
         ),
         "",
     );
@@ -459,7 +463,7 @@ fn cancelling_leaves_a_mode_that_is_left_on_failure() {
             assert_ended(&app, action);
             assert_eq!(
                 app.binding_mode_name().as_deref(),
-                Some("normal"),
+                Some("text-normal"),
                 "{action}"
             );
             assert!(app.submode_return.is_none(), "{action}");
@@ -500,7 +504,7 @@ fn a_join_that_joins_nothing_runs_no_hook() {
             let mut app = with(
                 "runyte",
                 &format!(
-                    "  normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: normal\n    after-each: [selection-collapse-start, {{action: insert-text, arg: '!'}}]\n    bind:\n      F6: {binding}\n"
+                    "  text-normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    inherits: text-normal\n    after-each: [selection-collapse-start, {{action: insert-text, arg: '!'}}]\n    bind:\n      F6: {binding}\n"
                 ),
                 "ab\ncd",
             );
@@ -536,13 +540,13 @@ fn a_prompt_closed_from_outside_does_not_claim_the_next_key() {
 
 #[test]
 fn a_hook_runs_once_a_prompt_is_accepted_in_its_mode() {
-    let binds = "  normal:\n    bind:\n      F5: {action: mode-enter, arg: pending}\n  pending:\n    inherits: normal\n    motions: extend\n    after-each: [{action: insert-text, arg: x}]\n    bind:\n      F6: selections-keep-matching\n      F7: search\n      F8: {action: mode-enter, arg: normal}\n";
+    let binds = "  text-normal:\n    bind:\n      F5: {action: mode-enter, arg: pending}\n  pending:\n    inherits: text-normal\n    motions: extend\n    after-each: [{action: insert-text, arg: x}]\n    bind:\n      F6: selections-keep-matching\n      F7: search\n      F8: {action: mode-enter, arg: normal}\n";
     for (input, expected, mode) in [
         ("F5 F6 [ e r ] Enter", "xone two xfour", "pending"),
         ("F5 F6 z Enter", "one two four", "pending"),
         ("F5 F6 o Esc", "one two four", "pending"),
         // A search ends in Select, which leaves the mode and skips its hook.
-        ("F5 F7 o Enter", "one two four", "select"),
+        ("F5 F7 o Enter", "one two four", "text-select"),
     ] {
         let mut app = with("runyte", binds, "one two four");
         ranges(&mut app, &[(2, 0), (5, 4), (11, 8)]);
@@ -576,7 +580,7 @@ fn default_prompt_keys_wait_for_nothing() {
     // A mode that leaves on failure has no steps of its own to run.
     let mut app = with(
         "runyte",
-        "  normal: {bind: {F5: {action: mode-enter, arg: leaving}}}\n  leaving: {inherits: normal, leave-on-failure: true, bind: {F6: search}}\n",
+        "  text-normal: {bind: {F5: {action: mode-enter, arg: leaving}}}\n  leaving: {inherits: text-normal, leave-on-failure: true, bind: {F6: search}}\n",
         "one",
     );
     keys(&mut app, "F5 F6");

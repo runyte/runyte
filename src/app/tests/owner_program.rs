@@ -231,7 +231,7 @@ fn replayed_input_never_gives_a_language_server_permission() {
 
     // Macros that open the question, alone and inside another.
     let mut app = configured(
-        "tables:\n  normal:\n    bind:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
+        "tables:\n  text-normal:\n    bind:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
     );
     for outer in [false, true] {
         app.lsp_workspace_allowed = false;
@@ -585,7 +585,7 @@ fn focus(app: &App) -> usize {
 #[test]
 fn merge_review_bindings_run_every_step() {
     let (_fixture, mut app, operations) = review(
-        "tables:\n  git-merge-review:\n    bind:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
+        "tables:\n  git-merge-review-normal:\n    bind:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
     );
     keys(&mut app, "F6 x");
     assert_eq!(focus(&app), 1);
@@ -606,7 +606,7 @@ fn merge_review_bindings_run_every_step() {
 
 #[test]
 fn only_a_first_step_approves_a_merge_review() {
-    let bindings = "tables:\n  git-merge-review:\n    bind:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
+    let bindings = "tables:\n  git-merge-review-normal:\n    bind:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
     let (_fixture, mut app, operations) = review(bindings);
     for key in ["F6", "F7", "F8"] {
         assert!(app.input_requires_presented_approval(&stroke(key)), "{key}");
@@ -639,7 +639,7 @@ fn only_a_first_step_approves_a_merge_review() {
 #[test]
 fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     let (_fixture, mut app, operations) = review(
-        "tables: {git-merge-review: {after-each: [git-review-previous]}, git-merge-detail: {after-each: [git-review-next]}}\n",
+        "tables: {git-merge-review-normal: {after-each: [git-review-previous]}, git-merge-detail-normal: {after-each: [git-review-next]}}\n",
     );
     keys(&mut app, "Up");
     assert_eq!(focus(&app), 1);
@@ -659,9 +659,10 @@ fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     let review = app.merge_ui.review.as_mut().unwrap();
     review.focus = 2;
     app.keymap = {
-        let config: Config =
-            serde_yaml::from_str("tables: {git-merge-review: {after-each: [git-review-enter]}}\n")
-                .unwrap();
+        let config: Config = serde_yaml::from_str(
+            "tables: {git-merge-review-normal: {after-each: [git-review-enter]}}\n",
+        )
+        .unwrap();
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap
     };
@@ -681,7 +682,7 @@ fn review_hints_name_the_one_action_a_key_would_run() {
         ),
     ] {
         let (_fixture, app, _operations) = review(&format!(
-            "tables: {{git-merge-review: {{bind: {{{binding}}}}}}}"
+            "tables: {{git-merge-review-normal: {{bind: {{{binding}}}}}}}"
         ));
         let snapshot = app.merge_review_snapshot().unwrap();
         assert_eq!(snapshot.actions[0].key_hint, hint, "{binding}");
@@ -859,7 +860,7 @@ fn a_macro_replays_the_steps_that_continue() {
 #[test]
 fn no_completion_program_follows_steps_that_continue() {
     let mut app = configured(
-        "tables: {list: {after-each: [list-next], bind: {F6: [list-close, {action: insert-text, arg: a}]}}, normal: {after-each: [{action: insert-text, arg: '!'}]}}\n",
+        "tables: {list: {after-each: [list-next], bind: {F6: [list-close, {action: insert-text, arg: a}]}}, text-normal: {after-each: [{action: insert-text, arg: '!'}]}}\n",
     );
     open(&mut app, 3);
     keys(&mut app, "F6");
@@ -887,7 +888,7 @@ fn a_binding_that_gives_permission_goes_on_in_the_editor() {
 #[test]
 fn steps_after_a_review_closes_run_in_the_editor() {
     let (_fixture, mut app, operations) = review(
-        "tables:\n  git-merge-review:\n    bind:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
+        "tables:\n  git-merge-review-normal:\n    bind:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
     );
     app.merge_ui.review.as_mut().unwrap().focus = 2;
     // Approving ends the binding.
@@ -898,7 +899,7 @@ fn steps_after_a_review_closes_run_in_the_editor() {
     assert!(operations.recv_timeout(Duration::from_secs(1)).is_ok());
 
     let (_fixture, mut app, _operations) = review(
-        "tables: {git-merge-review: {bind: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
+        "tables: {git-merge-review-normal: {bind: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
     );
     let before = app.active().selection.clone();
     keys(&mut app, "F7");
@@ -931,7 +932,7 @@ fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
     for fast in [false, true] {
         for source in [
             "{}",
-            "tables: {list: {bind: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}}, session-manager: {bind: {F5: [list-next, list-next]}}, git-merge-review: {bind: {F6: [git-review-previous, git-review-enter]}}}",
+            "tables: {list: {bind: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}}, session-manager: {bind: {F5: [list-next, list-next]}}, git-merge-review-normal: {bind: {F6: [git-review-previous, git-review-enter]}}}",
         ] {
             let mut config: Config = serde_yaml::from_str(source).unwrap();
             config.editor.fast_pane_keys = fast;

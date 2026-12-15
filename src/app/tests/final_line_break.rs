@@ -324,7 +324,7 @@ fn the_property_is_off_by_default_and_can_be_turned_off() {
 /// The last column, with the property turned on, shows that each one reads it.
 #[test]
 fn every_shared_path_reads_the_property() {
-    const ON: &str = "keys: {preset: runyte}\ntables:\n  normal: {stop-at-final-line-break: true}\n  select: {stop-at-final-line-break: true}\n";
+    const ON: &str = "keys: {preset: runyte}\ntables:\n  text-normal: {stop-at-final-line-break: true}\n  text-select: {stop-at-final-line-break: true}\n";
     for (start, source, off, on) in [
         // Motions, a row number and a window row.
         (3, "j", (6, 6), (3, 3)),

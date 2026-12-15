@@ -1,24 +1,62 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Shared tables renamed in 0.6, and the configuration that still names them.
+//! Tables renamed in 0.6, and the configuration that still names them.
 //!
-//! `modal-keys`, `insert-keys`, `git-browser-keys` and the Vim preset's
-//! `git-browser-visual` were renamed. A configuration that names one as a
-//! table under `tables`, or in `inherits` or `use-bindings`,
-//! has that part left out, and each old name is reported once with its new
-//! one. The rest of the configuration loads as it would without it. An old
-//! name anywhere else is an unknown mode like any other, and [`annotate`]
-//! adds the new name to the message that reports it.
+//! The shared tables `modal-keys`, `insert-keys`, `git-browser-keys` and the
+//! Vim preset's `git-browser-visual` were renamed, and every mode is named
+//! after its buffer type and role: `normal` became `text-normal`, `directory`
+//! became `directory-normal`. A configuration that names an old table under
+//! `tables`, or in `inherits` or `use-bindings`, has that part left out, and
+//! each old name is reported once with its new one. The rest of the
+//! configuration loads as it would without it. An old name anywhere else is an
+//! unknown table like any other, and [`annotate`] adds the new name to the
+//! message that reports it.
+//!
+//! Only table positions are renamed. `normal`, `select`, `insert` and
+//! `replace` are still the role keywords: under `buffer-types`, as a
+//! `mode-enter` argument and in `if: {mode: …}` they name a role, never a
+//! table, so they are never reported there. The other old names are buffer
+//! type names too, and stay valid wherever a buffer type is named.
 use crate::config::Config;
 use serde_yaml::{Mapping, Value};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Each old name, with the name it has now.
-pub(super) const RENAMED: [(&str, &str); 4] = [
+pub(super) const RENAMED: [(&str, &str); 34] = [
     ("modal-keys", "modal"),
     ("insert-keys", "typing"),
     ("git-browser-keys", "git-lists"),
     ("git-browser-visual", "git-lists-visual"),
+    ("normal", "text-normal"),
+    ("select", "text-select"),
+    ("insert", "text-insert"),
+    ("replace", "text-replace"),
+    ("directory", "directory-normal"),
+    ("directory-tree", "directory-tree-normal"),
+    ("terminal", "terminal-normal"),
+    ("markdown", "markdown-normal"),
+    ("git-conflict-markdown", "git-conflict-markdown-normal"),
+    ("commit-message", "commit-message-normal"),
+    ("diff", "diff-normal"),
+    ("media", "media-normal"),
+    ("pdf-pages", "pdf-pages-normal"),
+    ("settings", "settings-normal"),
+    ("help", "help-normal"),
+    ("workspace-search", "workspace-search-normal"),
+    ("git-conflict-file", "git-conflict-file-normal"),
+    ("git-revision-diff", "git-revision-diff-normal"),
+    ("git-status", "git-status-normal"),
+    ("git-branches", "git-branches-normal"),
+    ("git-worktrees", "git-worktrees-normal"),
+    ("git-log", "git-log-normal"),
+    ("git-network", "git-network-normal"),
+    ("git-blame", "git-blame-normal"),
+    ("git-stash", "git-stash-normal"),
+    ("git-comparison", "git-comparison-normal"),
+    ("git-conflicts", "git-conflicts-normal"),
+    ("git-merge-review", "git-merge-review-normal"),
+    ("git-merge-detail", "git-merge-detail-normal"),
+    ("git-merge-input", "git-merge-input-normal"),
 ];
 
 /// The old name `name` is, if it is one.
@@ -129,10 +167,12 @@ fn names_any(config: &Config) -> bool {
         })
 }
 
-/// Adds the new name to each error that names an old one in quotes and is
-/// not already a message of [`left_out`]: a `buffer-types` role, a
-/// `mode-enter` argument or a condition that names a renamed table is an
-/// unknown mode, and the person should learn why.
+/// Adds the new name to each error that quotes an old one as a table, mode
+/// or condition and is not already a message of [`left_out`]: a
+/// `buffer-types` role, a `mode-enter` argument or a condition that names a
+/// renamed table is an unknown table, and the person should learn why. A
+/// quoted buffer type or role, such as `buffer type "directory"` or
+/// `role "normal"`, is not an old table name.
 pub(super) fn annotate(errors: &mut [String]) {
     for error in errors {
         if error.contains(" was renamed to ") {
@@ -140,7 +180,11 @@ pub(super) fn annotate(errors: &mut [String]) {
         }
         let renamed = RENAMED
             .iter()
-            .filter(|(old, _)| error.contains(&format!("\"{old}\"")))
+            .filter(|(old, _)| {
+                ["table", "mode", "condition"]
+                    .iter()
+                    .any(|what| error.contains(&format!("{what} \"{old}\"")))
+            })
             .map(|(old, new)| format!("; {old} was renamed to {new} in 0.6"))
             .collect::<String>();
         error.push_str(&renamed);

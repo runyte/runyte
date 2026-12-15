@@ -139,8 +139,10 @@ impl EditingRole {
     }
 }
 
-/// Scalar shorthand supplies shared non-normal roles when those modes exist.
-/// An explicit mapping supplies exactly its roles; omissions are unavailable.
+/// Scalar shorthand names the Normal role and supplies the text buffer
+/// type's tables for the others (`text-select`, `text-insert` and
+/// `text-replace`) when those tables exist. An explicit mapping supplies
+/// exactly its roles; omissions are unavailable.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(untagged)]
 pub enum RoleNames {
@@ -559,8 +561,9 @@ impl ModeGraph {
                         EditingRole::Insert,
                         EditingRole::Replace,
                     ] {
-                        if graph.id(role.name()).is_some() {
-                            roles.insert(role, role.name().to_owned());
+                        let shared = format!("text-{}", role.name());
+                        if graph.id(&shared).is_some() {
+                            roles.insert(role, shared);
                         }
                     }
                     roles
@@ -762,38 +765,48 @@ mod tests {
     }
     #[test]
     fn explicit_and_implicit_modes_have_one_chain_and_own_unbound_policy() {
-        let graph = compile("common: {unbound-keys: pass-to-buffer}\nnormal: {inherits: common}\nselect: {inherits: normal}\ninsert: {unbound-keys: pass-to-buffer}\nreplace: {unbound-keys: overwrite}",
-            &["common", "terminal"], &["select"], "text: normal\nterminal: terminal").unwrap();
+        let graph = compile("common: {unbound-keys: pass-to-buffer}\ntext-normal: {inherits: common}\ntext-select: {inherits: text-normal}\ntext-insert: {unbound-keys: pass-to-buffer}\ntext-replace: {unbound-keys: overwrite}",
+            &["common", "terminal-normal"], &["text-select"], "text: text-normal\nterminal: terminal-normal").unwrap();
         assert_eq!(
             graph
-                .chain(graph.id("select").unwrap())
+                .chain(graph.id("text-select").unwrap())
                 .map(|id| graph.get(id).unwrap().name())
                 .collect::<Vec<_>>(),
-            ["select", "normal", "common"]
+            ["text-select", "text-normal", "common"]
         );
         assert_eq!(
             graph
-                .get(graph.id("select").unwrap())
+                .get(graph.id("text-select").unwrap())
                 .unwrap()
                 .unbound_keys(),
             UnboundKeys::Report
         );
         assert_eq!(
             graph
-                .get(graph.id("insert").unwrap())
+                .get(graph.id("text-insert").unwrap())
                 .unwrap()
                 .unbound_keys(),
             UnboundKeys::PassToBuffer
         );
         assert_eq!(
             graph
-                .get(graph.id("replace").unwrap())
+                .get(graph.id("text-replace").unwrap())
                 .unwrap()
                 .unbound_keys(),
             UnboundKeys::Overwrite
         );
-        assert_eq!(graph.starting_mode("text"), graph.id("normal"));
-        assert_eq!(graph.starting_mode("terminal"), graph.id("terminal"));
+        assert_eq!(graph.starting_mode("text"), graph.id("text-normal"));
+        assert_eq!(graph.starting_mode("terminal"), graph.id("terminal-normal"));
+        // The shorthand takes the text buffer type's tables for the roles
+        // it does not name.
+        assert_eq!(
+            graph.role_mode("text", EditingRole::Select),
+            graph.id("text-select")
+        );
+        assert_eq!(
+            graph.role_mode("terminal", EditingRole::Insert),
+            graph.id("text-insert")
+        );
     }
     #[test]
     fn missing_parents_starts_and_entered_only_typos_are_rejected() {
@@ -900,14 +913,14 @@ mod tests {
     #[test]
     fn buffer_roles_resolve_shared_entry_and_submode_semantics() {
         let graph = compile(
-            "normal: {}\nselect: {}\ninsert: {}\nreplace: {}\nmarkdown: {}\nmarkdown-select: {inherits: markdown}\nsubmode: {inherits: markdown-select}\nother: {}",
-            &[], &[], "text: normal\nterminal: {normal: markdown, select: markdown-select, insert: insert}",
+            "text-normal: {}\ntext-select: {}\ntext-insert: {}\ntext-replace: {}\nmarkdown-normal: {}\nmarkdown-select: {inherits: markdown-normal}\nsubmode: {inherits: markdown-select}\nother: {}",
+            &[], &[], "text: text-normal\nterminal: {normal: markdown-normal, select: markdown-select, insert: text-insert}",
         ).unwrap();
         assert_eq!(
             graph.entry_mode("terminal", "select"),
             graph.id("markdown-select")
         );
-        assert_eq!(graph.entry_mode("text", "select"), graph.id("select"));
+        assert_eq!(graph.entry_mode("text", "select"), graph.id("text-select"));
         assert_eq!(graph.entry_mode("terminal", "replace"), None);
         assert_eq!(graph.entry_mode("terminal", "submode"), graph.id("submode"));
         assert_eq!(

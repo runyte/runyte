@@ -736,7 +736,7 @@ fn a_large_indent_count_is_refused_before_building_text() {
 #[test]
 fn insert_mode_shifts_ignore_a_count() {
     let (mut app, _root, _) = editor(
-        "editor: {tab_width: 2}\ntables:\n  normal:\n    bind:\n      F5: {action: mode-enter, arg: insert, keep-count: true}\n  insert:\n    bind:\n      F6: indent\n      F7: {action: indent, count: 999999}\n      F8: {action: unindent, count: 3}\n",
+        "editor: {tab_width: 2}\ntables:\n  text-normal:\n    bind:\n      F5: {action: mode-enter, arg: insert, keep-count: true}\n  text-insert:\n    bind:\n      F6: indent\n      F7: {action: indent, count: 999999}\n      F8: {action: unindent, count: 3}\n",
     );
     assert!(app.key_configuration_errors().is_empty());
     seed(&mut app, "      a");

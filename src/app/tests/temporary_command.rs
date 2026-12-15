@@ -196,18 +196,18 @@ fn one_command_custom_entry_returns_only_at_entry_or_a_role_root() {
     let mut config: Config = serde_yaml::from_str(
         r#"
 tables:
-  insert:
+  text-insert:
     bind:
       F6: {action: mode-enter, arg: command-root, temporary: command}
   command-root:
-    inherits: normal
+    inherits: text-normal
     bind:
       F7: {action: mode-enter, arg: pending}
   history-mode:
-    inherits: normal
+    inherits: text-normal
     bind:
       F8: {action: mode-enter, arg: command-root}
-  pending: {inherits: normal, after-each: [{action: mode-enter, arg: command-root}]}
+  pending: {inherits: text-normal, after-each: [{action: mode-enter, arg: command-root}]}
 "#,
     )
     .unwrap();

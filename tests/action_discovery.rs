@@ -11,13 +11,13 @@ use std::fs;
 fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     let root = TestRuntimeRoot::new("discovery-sources").unwrap();
     let main = root.path().join("config.yaml");
-    fs::write(&main, "keys:\n  leader: Ctrl-x\ntables:\n  normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory: {bind: {F6: directory-open-parent}}\n").unwrap();
+    fs::write(&main, "keys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory-normal: {bind: {F6: directory-open-parent}}\n").unwrap();
     let (config, _) = Config::load(Some(&main)).unwrap();
     for (path, line) in [
-        (vec!["bind", "normal", "F6"], 6),
-        (vec!["bind", "normal", "F7"], 7),
-        (vec!["bind", "normal", "F9"], 9),
-        (vec!["bind", "directory", "F6"], 11),
+        (vec!["bind", "text-normal", "F6"], 6),
+        (vec!["bind", "text-normal", "F7"], 7),
+        (vec!["bind", "text-normal", "F9"], 9),
+        (vec!["bind", "directory-normal", "F6"], 11),
     ] {
         let path = path.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let location = config.key_sources.location(&path).unwrap();
@@ -32,7 +32,10 @@ fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     else {
         panic!()
     };
-    assert_eq!(binding.source_paths, vec![vec!["bind", "normal", "F6"]]);
+    assert_eq!(
+        binding.source_paths,
+        vec![vec!["bind", "text-normal", "F6"]]
+    );
     assert!(matches!(
         compiled
             .keymap
@@ -52,22 +55,22 @@ fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
 fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
     for (source, scope, key) in [
         (
-            "tables: {normal: {bind: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}}",
+            "tables: {text-normal: {bind: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "tables: {normal: {bind: {F6: [select-all, yank]}}}",
+            "tables: {text-normal: {bind: {F6: [select-all, yank]}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "tables: {normal: {bind: {F6: {action: help, arg: key-actions}}}}",
+            "tables: {text-normal: {bind: {F6: {action: help, arg: key-actions}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "tables:\n  directory:\n    bind:\n      F6: directory-open-parent\n",
+            "tables:\n  directory-normal:\n    bind:\n      F6: directory-open-parent\n",
             BindingScope::Directory,
             "F6",
         ),
@@ -101,7 +104,7 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
 #[test]
 fn rejected_scoped_overrides_and_rebinds_never_claim_builtin_provenance() {
     let section = serde_yaml::from_str(
-        "keys:\n  rebind:\n    w: d\ntables:\n  directory:\n    bind:\n      F6: not-an-action\n",
+        "keys:\n  rebind:\n    w: d\ntables:\n  directory-normal:\n    bind:\n      F6: not-an-action\n",
     )
     .unwrap();
     let compiled = configured::compile_configuration(&section, default_keymap());
@@ -132,7 +135,7 @@ fn generated_guide_contracts_match_the_shared_renderer() {
 fn composed_keys_are_listed_for_every_member_without_claiming_plain_binding() {
     use runyte::command::{CommandId, EditorCommand};
     let section = serde_yaml::from_str(
-        "tables: {normal: {bind: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}}",
+        "tables: {text-normal: {bind: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}}",
     )
     .unwrap();
     let compiled = configured::compile_configuration(&section, default_keymap());
@@ -322,7 +325,7 @@ fn discovery_explains_effect_and_argument_continuation() {
 #[test]
 fn literal_controls_stay_visible_in_discovery_and_round_trip_in_copy() {
     let section: Config = serde_yaml::from_str(
-        r#"tables: {normal: {bind: {F6: {action: insert-text, arg: "λ\n\t"}}}}"#,
+        r#"tables: {text-normal: {bind: {F6: {action: insert-text, arg: "λ\n\t"}}}}"#,
     )
     .unwrap();
     let compiled = configured::compile_configuration(&section, default_keymap());

@@ -2894,7 +2894,8 @@ mod tests {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         let mut config = Config::default().with_builtin_defaults();
-        config.tables = Some(serde_yaml::from_str("normal:\n  bind:\n    F5: save\n").unwrap());
+        config.tables =
+            Some(serde_yaml::from_str("text-normal:\n  bind:\n    F5: save\n").unwrap());
         config.themes.insert(
             "mine".into(),
             serde_yaml::from_str("accent: '#000002'\n").unwrap(),
@@ -2917,7 +2918,7 @@ mod tests {
         assert!(
             fs::read_to_string(&path)
                 .unwrap()
-                .contains("\ntables:\n  normal:\n    bind:\n      F5: save\n")
+                .contains("\ntables:\n  text-normal:\n    bind:\n      F5: save\n")
         );
         // A file it did not write is left where it was.
         assert_eq!(
@@ -2945,7 +2946,7 @@ mod tests {
         config.editor.selecting_motions_authored = true;
         config.tables = Some(
             serde_yaml::from_str(
-                "vim-normal:\n  bind:\n    F5: save\ndirectory: {motions: move}\n",
+                "vim-normal:\n  bind:\n    F5: save\ndirectory-normal: {motions: move}\n",
             )
             .unwrap(),
         );
