@@ -251,6 +251,7 @@ fn expected(
 fn built_in_tables_parse_validate_and_cover_every_owner() {
     let tables = Tables::built_in().unwrap();
     assert_eq!(TableId::ALL.len(), defaults::TABLES.len());
+    assert_eq!(TableId::ALL.len(), 38, "the proposal's 38 tables");
     for owner in Owner::ALL {
         let chain = tables.chain(owner);
         assert_eq!(chain[0], defaults::table_of(owner), "{owner:?}");
@@ -1068,33 +1069,99 @@ fn configured_lists_that_differ_from_0_5() {
 }
 
 /// A person's key never gives an approving action to a key they did not
-/// write.
+/// write: with the leader active or not, under leaders that sit on `Enter`,
+/// and with lists for one or two actions.
 #[test]
 fn a_person_s_key_cannot_widen_an_approval() {
-    for owner in Owner::ALL {
-        for &action in owner.actions() {
-            for spelling in [
-                "Shift-Enter",
-                "Ctrl-Enter",
-                "Alt-Esc",
-                "Ctrl-Tab",
-                "Super-Down",
-            ] {
-                let source = format!("{}: {{{}: [\"{spelling}\"]}}", owner.name(), action.name());
+    const APPROVING: [Action; 2] = [Accept, AcceptOrContinue];
+    for leader in ["Space", "Enter", "Shift-Enter"] {
+        let leader = key(leader);
+        let defaults = Bindings::with_leader(leader);
+        for owner in Owner::ALL
+            .into_iter()
+            .filter(|owner| owner.actions().iter().any(|a| APPROVING.contains(a)))
+        {
+            let others = owner
+                .actions()
+                .iter()
+                .filter(|action| !APPROVING.contains(action))
+                .collect::<Vec<_>>();
+            let mut sources = Vec::new();
+            for &action in owner.actions() {
+                for spelling in [
+                    "Shift-Enter",
+                    "Ctrl-Enter",
+                    "Alt-Esc",
+                    "Ctrl-Tab",
+                    "Super-Down",
+                ] {
+                    sources.push(format!(
+                        "{}: {{{}: [\"{spelling}\"]}}",
+                        owner.name(),
+                        action.name()
+                    ));
+                }
+            }
+            // Two actions at once: the first two that don't approve, or one
+            // of them beside an approving list of its own.
+            let second = others.get(1).map_or(
+                format!(
+                    "{}: [F8]",
+                    APPROVING
+                        .iter()
+                        .find(|a| owner.actions().contains(a))
+                        .unwrap()
+                        .name()
+                ),
+                |action| format!("{}: [Ctrl-Enter]", action.name()),
+            );
+            if let Some(first) = others.first() {
+                sources.push(format!(
+                    "{}: {{{}: [Shift-Enter], {second}}}",
+                    owner.name(),
+                    first.name()
+                ));
+            }
+            for source in sources {
                 let section = serde_yaml::from_str(&source).unwrap();
                 let mut errors = Vec::new();
-                let new = compile(Some(&section), KeyStroke::char(' '), &mut errors);
+                let new = compile(Some(&section), leader, &mut errors);
                 if !errors.is_empty() {
                     continue;
                 }
-                let defaults = Bindings::default();
+                let written = section
+                    .as_mapping()
+                    .unwrap()
+                    .values()
+                    .flat_map(|actions| actions.as_mapping().unwrap().iter())
+                    .flat_map(|(action, keys)| {
+                        keys.as_sequence().unwrap().iter().map(move |spelling| {
+                            (
+                                action.as_str().unwrap().to_owned(),
+                                control_key(key(spelling.as_str().unwrap())),
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>();
                 for key in grid() {
-                    let now = new.lookup(owner, key);
-                    if now == Some(Accept) && control_key(key) != control_key(self::key(spelling)) {
-                        assert_eq!(
-                            defaults.lookup(owner, key),
-                            Some(Accept),
-                            "{source} {key:?}"
+                    for active in [true, false] {
+                        let Some(now) = new
+                            .lookup_with_leader(owner, key, active)
+                            .filter(|action| APPROVING.contains(action))
+                        else {
+                            continue;
+                        };
+                        let named = written.iter().any(|(action, found)| {
+                            action == now.name() && *found == control_key(key)
+                        });
+                        // A list for cancel removes the leader, which gives
+                        // back what the leader covered, as in 0.5: still a
+                        // built-in approving key.
+                        let built_in = defaults.lookup_with_leader(owner, key, active) == Some(now)
+                            || defaults.lookup_with_leader(owner, key, false) == Some(now);
+                        assert!(
+                            named || built_in,
+                            "{source} {key:?} leader {leader:?} active {active}"
                         );
                     }
                 }

@@ -60,6 +60,21 @@ pub(crate) const GRID: [KeyCode; 42] = [
     KeyCode::Char(' '),
 ];
 
+fn is_provider(owner: Owner) -> bool {
+    matches!(owner, Owner::ProviderReload | Owner::ProviderOverwrite)
+}
+
+fn is_plugin_input(owner: Owner) -> bool {
+    matches!(
+        owner,
+        Owner::PluginConfirmation
+            | Owner::PluginPicker
+            | Owner::PluginForm
+            | Owner::PluginChoice
+            | Owner::PluginPathCompletion
+    )
+}
+
 pub(crate) fn inherits_leader(owner: Owner) -> bool {
     !matches!(
         owner,
@@ -78,7 +93,7 @@ pub(crate) fn inherits_leader(owner: Owner) -> bool {
             | Owner::NativePreview
             | Owner::GrammarPrefix
             | Owner::KeyHints
-    ) && !owner.is_plugin_input()
+    ) && !is_plugin_input(owner)
         && !owner.is_prompt()
         && !owner.is_session_navigation()
 }
@@ -183,8 +198,8 @@ impl Bindings {
         let bindings = self.owner_bindings(owner, leader_active);
         let canonical = key.canonical_for_binding();
         let action = bindings.keys.get(&canonical).copied()?;
-        if (owner.is_provider()
-            || owner.is_plugin_input()
+        if (is_provider(owner)
+            || is_plugin_input(owner)
             || matches!(owner, Owner::MacroReplay | Owner::KeyHints))
             && !bindings.configured.contains(&action)
             && bindings.inherited_leader != Some(canonical)
@@ -429,10 +444,10 @@ pub(crate) fn action(owner: Owner, key: KeyStroke) -> Option<Action> {
     if matches!(owner, Owner::MergeAcknowledgment | Owner::MergePrefix) {
         return merge_action(owner, key);
     }
-    if owner.is_plugin_input() {
+    if is_plugin_input(owner) {
         return plugin_input_action(owner, key);
     }
-    if owner.is_provider() || owner == Owner::ListClose {
+    if is_provider(owner) || owner == Owner::ListClose {
         return provider_action(owner, key);
     }
     if owner == Owner::ContextReview {
@@ -554,10 +569,10 @@ pub(crate) fn labels(owner: Owner, action: Action) -> &'static [&'static str] {
     if matches!(owner, Owner::MergeAcknowledgment | Owner::MergePrefix) {
         return merge_labels(action);
     }
-    if owner.is_plugin_input() {
+    if is_plugin_input(owner) {
         return plugin_input_labels(owner, action);
     }
-    if owner.is_provider() || owner == Owner::ListClose {
+    if is_provider(owner) || owner == Owner::ListClose {
         return provider_labels(action);
     }
     if owner == Owner::ContextReview {

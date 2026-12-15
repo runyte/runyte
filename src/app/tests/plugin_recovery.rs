@@ -118,6 +118,32 @@ fn provider_reload_choice_snapshot_is_metadata_only_and_physical_enter_is_requir
 }
 
 #[test]
+fn provider_reload_shift_enter_decides_only_through_the_enter_gates() {
+    // D25: the reload question inherits Any-Enter; a modified Enter passes
+    // the same gates as plain Enter.
+    let shift_enter = InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT));
+    let (mut app, _) = fixture(true);
+    let intent = queue(&mut app);
+    show(&mut app, intent);
+    key(&mut app, KeyCode::Up, Modifiers::NONE);
+    assert!(app.input_requires_presented_approval(&shift_enter));
+    app.handle_repeated_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_reload.is_some());
+    assert!(app.take_provider_reload_decisions().is_empty());
+    app.handle_replayed_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_reload.is_some());
+    assert!(app.take_provider_reload_decisions().is_empty());
+    app.handle_input(shift_enter).unwrap();
+    assert!(app.plugins.provider_reload.is_none());
+    let mut decisions = app.take_provider_reload_decisions();
+    assert_eq!(decisions.len(), 1);
+    let decision = decisions.pop().unwrap();
+    assert_eq!(decision.choice, Some(ProviderReloadChoice::KeepLocal));
+    assert!(decision.context.is_some());
+    assert!(app.take_provider_reload_decisions().is_empty());
+}
+
+#[test]
 fn provider_reload_navigation_cancel_and_host_clear_settle_once_without_adoption() {
     for cancel in ["escape", "row", "host"] {
         let (mut app, buffer) = fixture(true);

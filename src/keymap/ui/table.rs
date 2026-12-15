@@ -174,7 +174,7 @@ impl Tables {
     /// reach another table, or itself, by two paths. No built-in table has
     /// such a diamond; depth-first search would put the shared table after
     /// the first path only, which nobody would guess from the declaration.
-    pub(crate) fn check(&self) -> Result<(), String> {
+    pub(super) fn check(&self) -> Result<(), String> {
         fn visit(
             tables: &Tables,
             root: TableId,

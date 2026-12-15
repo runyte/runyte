@@ -283,23 +283,6 @@ impl Owner {
             Self::CommandPrompt | Self::TextPrompt | Self::PathPrompt | Self::ProgramPrompt
         )
     }
-    /// Used by the 0.5 oracle in tests.
-    #[cfg(test)]
-    pub(crate) fn is_provider(self) -> bool {
-        matches!(self, Self::ProviderReload | Self::ProviderOverwrite)
-    }
-    /// Used by the 0.5 oracle in tests.
-    #[cfg(test)]
-    pub(crate) fn is_plugin_input(self) -> bool {
-        matches!(
-            self,
-            Self::PluginConfirmation
-                | Self::PluginPicker
-                | Self::PluginForm
-                | Self::PluginChoice
-                | Self::PluginPathCompletion
-        )
-    }
     /// Whether an entry for this action applies to this owner. `pane-move`
     /// shares `pane-preview` with `pane-resize` and resolves every action of
     /// that table, as in 0.5; its executor ignores the ones it does not use.
