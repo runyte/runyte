@@ -445,6 +445,7 @@ mod keymap_compilation;
 mod own_presets;
 mod program_undo;
 mod renamed_tables;
+mod table_section;
 mod temporary_command;
 mod vim_preset_mistakes;
 

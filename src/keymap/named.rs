@@ -43,6 +43,14 @@ impl Section {
             Self::BufferTypes => "buffer-types",
         }
     }
+
+    /// The path of entry `name`, as the document being compiled spells it.
+    pub fn path(self, name: &str) -> String {
+        match self {
+            Self::Modes => super::table_section::Format::current().mode(name),
+            Self::BufferTypes => format!("{}.{name}", self.name()),
+        }
+    }
 }
 
 /// Whether `section` has an entry at `path`.
@@ -334,6 +342,7 @@ pub(super) fn configure_graph(
     let Some(tables) = &base.overrides.1 else {
         return Ok(base.clone());
     };
+    let format = super::table_section::Format::current();
     let mut definitions = tables.definitions.clone();
     let mut starts = tables.buffer_types.clone();
     if let Some(modes) = modes {
@@ -350,8 +359,8 @@ pub(super) fn configure_graph(
                 serde_yaml::to_value(definitions.get(name).cloned().unwrap_or_default())
                     .expect("mode schema");
             merged.as_mapping_mut().unwrap().extend(properties.clone());
-            let properties =
-                serde_yaml::from_value(merged).map_err(|e| format!("modes.{name}: {e}"))?;
+            let properties = serde_yaml::from_value(merged)
+                .map_err(|e| format!("{}: {e}", format.mode(name)))?;
             definitions.insert(name.into(), properties);
         }
     }
@@ -367,7 +376,10 @@ pub(super) fn configure_graph(
         .collect::<Vec<_>>();
     if let Some(bind) = bind.and_then(serde_yaml::Value::as_mapping) {
         for name in bind.keys() {
-            let name = name.as_str().ok_or("bind mode names must be strings")?;
+            let name = name.as_str().ok_or(match format {
+                super::table_section::Format::Sections => "bind mode names must be strings",
+                super::table_section::Format::Tables => "table names must be strings",
+            })?;
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -445,7 +457,10 @@ pub(super) fn configure_graph(
         }) && tables.contexts(id).iter().any(|(mode, scope)| {
             scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
         }) {
-            return Err(format!("modes.{}.after-each: {APPROVE_FIRST}", mode.name()));
+            return Err(format!(
+                "{}: {APPROVE_FIRST}",
+                format.property(mode.name(), "after-each")
+            ));
         }
     }
     drop_unreachable_aliases(&mut candidate);
@@ -550,7 +565,11 @@ pub(super) fn apply(
                         })
             });
             if let Some(violation) = violation {
-                let message = format!("bind.{owner}.{source}: {}", violation.message);
+                let message = format!(
+                    "{}: {}",
+                    super::table_section::Format::current().binding(&owner, &source),
+                    violation.message
+                );
                 if from_preset {
                     presets.push(((owner, source), message));
                     continue;
@@ -576,7 +595,11 @@ pub(super) fn apply(
         // Every retry removes at least one authored rule; the assignment cap
         // therefore bounds rollback, including conflicts exposed by a removal.
         if !rejected {
-            errors.push(format!("bind rejected: {}", violations[0].message));
+            errors.push(format!(
+                "{} rejected: {}",
+                super::table_section::Format::current().bindings(),
+                violations[0].message
+            ));
             return base;
         }
     }
@@ -603,11 +626,15 @@ fn apply_candidate(
     flow: &mut super::configured::FlowCheck,
 ) -> Result<super::Keymap, Box<(super::Keymap, Vec<super::validate::Violation>)>> {
     use super::{BindingTarget, actions};
+    let format = super::table_section::Format::current();
     let Some(section) = section else {
         return Ok(base);
     };
     let Some(modes) = section.as_mapping() else {
-        errors.push("bind rejected: expected named-mode mappings".into());
+        errors.push(format!(
+            "{} rejected: expected named-mode mappings",
+            format.bindings()
+        ));
         return Ok(base);
     };
     if modes.len() > super::mode_graph::MAX_MODES
@@ -619,7 +646,8 @@ fn apply_candidate(
             > actions::max_bindings()
     {
         errors.push(format!(
-            "bind rejected: at most {} assignments and {} modes",
+            "{} rejected: at most {} assignments and {} modes",
+            format.bindings(),
             actions::max_bindings(),
             super::mode_graph::MAX_MODES
         ));
@@ -633,7 +661,7 @@ fn apply_candidate(
             continue;
         };
         let Some(id) = tables.graph.id(name) else {
-            errors.push(format!("bind.{name}: unknown mode"));
+            errors.push(format!("{}: unknown mode", format.table(name)));
             continue;
         };
         // A layered preset's keys go under those of the person's that are
@@ -653,7 +681,7 @@ fn apply_candidate(
         });
         let entries = entries.as_mapping().filter(|_| authored);
         if authored && entries.is_none() {
-            errors.push(format!("bind.{name}: expected key mappings"));
+            errors.push(format!("{}: expected key mappings", format.table(name)));
         }
         let mut contexts = tables.contexts(id);
         let owners = tables
@@ -701,7 +729,8 @@ fn apply_candidate(
         {
             let Some(source) = source.as_str().filter(|s| s.len() <= 512) else {
                 errors.push(format!(
-                    "bind.{name}: key must be a string of at most 512 bytes"
+                    "{}: key must be a string of at most 512 bytes",
+                    format.table(name)
                 ));
                 continue;
             };
@@ -727,7 +756,7 @@ fn apply_candidate(
                         actions::validate_owner_binding(value, mode, scope).err()
                     })
             {
-                errors.push(format!("bind.{name}.{source}: {reason}"));
+                errors.push(format!("{}: {reason}", format.binding(name, source)));
                 continue;
             }
             // Parse without assuming the entry mode remains active. Completed
@@ -744,7 +773,7 @@ fn apply_candidate(
             let rule = match parsed {
                 Ok(rule) => rule,
                 Err(error) => {
-                    errors.push(format!("bind.{name}.{source}: {error}"));
+                    errors.push(format!("{}: {error}", format.binding(name, source)));
                     continue;
                 }
             };
@@ -754,11 +783,14 @@ fn apply_candidate(
                     .program
                     .runs_after_another(EditorCommand::MergeReviewApprove)
             {
-                errors.push(format!("bind.{name}.{source}: {APPROVE_FIRST}"));
+                errors.push(format!("{}: {APPROVE_FIRST}", format.binding(name, source)));
                 continue;
             }
             if !seen.insert(rule.sequence.clone()) {
-                errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
+                errors.push(format!(
+                    "{}: duplicate normalized key",
+                    format.binding(name, source)
+                ));
                 continue;
             }
             if !from_preset {

@@ -34,6 +34,7 @@ pub mod program;
 mod renamed;
 mod scopes;
 mod step;
+pub(crate) mod table_section;
 pub(crate) mod temporary;
 pub(crate) use scopes::admit as admits_scoped_action;
 pub mod terminal_input;

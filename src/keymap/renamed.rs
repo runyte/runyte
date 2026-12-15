@@ -39,15 +39,19 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let mut found = BTreeMap::<&'static str, Vec<String>>::new();
     let mut keys = config.keys.clone();
     let mut modes = config.modes.clone();
+    let format = super::table_section::Format::current();
     if let Some(Value::Mapping(bind)) = keys
         .as_mut()
         .and_then(|keys| keys.as_mapping_mut())
         .and_then(|keys| keys.get_mut("bind"))
     {
-        take_tables(bind, "keys.bind", &mut found);
+        take_tables(bind, &mut found, |name| match format {
+            super::table_section::Format::Sections => format!("keys.bind.{name}"),
+            super::table_section::Format::Tables => format.mode(name),
+        });
     }
     if let Some(Value::Mapping(modes)) = &mut modes {
-        take_tables(modes, "modes", &mut found);
+        take_tables(modes, &mut found, |name| format.mode(name));
         for (name, properties) in modes.iter_mut() {
             let (Some(name), Value::Mapping(properties)) = (name.as_str(), properties) else {
                 continue;
@@ -60,7 +64,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
                 found
                     .entry(parent)
                     .or_default()
-                    .push(format!("modes.{name}.inherits"));
+                    .push(format.property(name, "inherits"));
                 properties.remove("inherits");
             }
             if let Some(Value::Sequence(imports)) = properties.get_mut("use-bindings") {
@@ -70,7 +74,7 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
                         found
                             .entry(import)
                             .or_default()
-                            .push(format!("modes.{name}.use-bindings"));
+                            .push(format.property(name, "use-bindings"));
                         false
                     }
                     None => true,
@@ -147,14 +151,16 @@ pub(super) fn annotate(errors: &mut [String]) {
     }
 }
 
-/// Removes the tables of `section` named after a renamed table.
-fn take_tables(section: &mut Mapping, path: &str, found: &mut BTreeMap<&'static str, Vec<String>>) {
+/// Removes the tables of `section` named after a renamed table; `path` says
+/// where each was.
+fn take_tables(
+    section: &mut Mapping,
+    found: &mut BTreeMap<&'static str, Vec<String>>,
+    path: impl Fn(&str) -> String,
+) {
     section.retain(|name, _| match name.as_str().and_then(old) {
         Some(name) => {
-            found
-                .entry(name)
-                .or_default()
-                .push(format!("{path}.{name}"));
+            found.entry(name).or_default().push(path(name));
             false
         }
         None => true,

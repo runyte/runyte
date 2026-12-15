@@ -14,13 +14,54 @@ pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
 /// The Vim-style preset is ordinary configuration over the Runyte preset:
 /// modes, buffer-type roles and bindings, layered under the person's own.
 pub const VIM: &str = include_str!("presets/vim.yaml");
-static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| Overlay {
-    name: "Vim".into(),
-    document: std::sync::Arc::new(
-        serde_yaml::from_str(VIM).expect("embedded Vim-style preset YAML"),
-    ),
-    file_keys: None,
-});
+static VIM_OVERLAY: LazyLock<(Overlay, super::table_section::Format)> =
+    LazyLock::new(|| vim_overlay(VIM));
+
+/// The Vim-style preset from its text, with its `tables` split into `modes`
+/// and `keys.bind`, and the format it is written in.
+fn vim_overlay(source: &str) -> (Overlay, super::table_section::Format) {
+    let document = serde_yaml::from_str(source).expect("embedded Vim-style preset YAML");
+    let (document, format, errors) = super::table_section::normalised_document(document);
+    assert!(errors.is_empty(), "embedded Vim-style preset: {errors:?}");
+    let overlay = Overlay {
+        name: "Vim".into(),
+        document: std::sync::Arc::new(document),
+        file_keys: None,
+    };
+    (overlay, format)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A Vim-style preset to use on this thread in place of the embedded one,
+    /// as tests that rewrite it compile it.
+    static VIM_REPLACED: std::cell::RefCell<Option<Overlay>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `body` with the Vim-style preset read from `source` in place of the
+/// embedded one, on this thread.
+#[cfg(test)]
+pub(super) fn with_vim_preset<R>(source: &str, body: impl FnOnce() -> R) -> R {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            VIM_REPLACED.with(|replaced| replaced.borrow_mut().take());
+        }
+    }
+    let (overlay, _) = vim_overlay(source);
+    VIM_REPLACED.with(|replaced| *replaced.borrow_mut() = Some(overlay));
+    let _restore = Restore;
+    body()
+}
+
+fn vim_overlay_in_use() -> Overlay {
+    #[cfg(test)]
+    if let Some(overlay) = VIM_REPLACED.with(|replaced| replaced.borrow().clone()) {
+        return overlay;
+    }
+    VIM_OVERLAY.0.clone()
+}
 
 /// The `modes`, `buffer-types` and `keys` a preset layers over the Runyte
 /// preset and under the person's own.
@@ -72,7 +113,7 @@ impl Base {
     }
 
     pub(super) fn overlay(self) -> Option<Overlay> {
-        (self == Self::Vim).then(|| VIM_OVERLAY.clone())
+        (self == Self::Vim).then(vim_overlay_in_use)
     }
 
     /// The `preset` member that starts from this base.
@@ -118,10 +159,30 @@ pub(super) fn is_unknown(config: &crate::config::Config) -> bool {
             .is_some_and(|name| !NAMES.contains(&name))
 }
 
+/// How the preset the configuration is built on writes its tables: a file's
+/// own format, or that of the embedded preset it names.
+pub(crate) fn format(config: &crate::config::Config) -> super::table_section::Format {
+    match file(config) {
+        Some(file) => file.format,
+        None if base(config) == Base::Vim => VIM_OVERLAY.1,
+        None => DOCUMENT.format,
+    }
+}
+
+/// How the Vim-style preset writes its tables.
+pub(crate) fn vim_format() -> super::table_section::Format {
+    VIM_OVERLAY.1
+}
+
 /// What is wrong with the choice of a preset itself.
 pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
     let mut errors = config.preset_errors.clone();
     if let Some(file) = file(config) {
+        errors.extend(
+            file.table_errors
+                .iter()
+                .map(|error| format!("{}: {error}", file.path())),
+        );
         let preset = preset_member(file.document.get("keys"));
         if Base::named(preset).is_none() {
             errors.push(format!(
@@ -138,8 +199,9 @@ pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
             let name = key.as_str().unwrap_or("a key that is no string");
             if !matches!(name, "keys" | "modes" | "buffer-types") {
                 errors.push(format!(
-                    "{}: {name} is ignored; a preset has keys, modes and buffer-types",
-                    file.path()
+                    "{}: {name} is ignored; a preset has {}",
+                    file.path(),
+                    file.format.preset_members()
                 ));
             }
         }
@@ -354,7 +416,7 @@ pub(super) fn layer<'a>(
 /// The `keys` section of the Vim-style preset.
 pub(crate) fn vim_keys() -> Option<&'static Value> {
     static KEYS: LazyLock<Option<Value>> =
-        LazyLock::new(|| VIM_OVERLAY.document.get("keys").cloned());
+        LazyLock::new(|| VIM_OVERLAY.0.document.get("keys").cloned());
     KEYS.as_ref()
 }
 
@@ -437,12 +499,28 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
 }
 type ModeTable = Ordered<Ordered<BindingDef>>;
 #[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[serde(try_from = "RawPreset")]
 struct Preset {
+    keys: Tables,
+    modes: mode_graph::Definitions,
+    buffer_types: mode_graph::BufferTypes,
+    namespaces: Vec<Namespace>,
+    context_actions: Vec<Context>,
+    fast_pane: Tables,
+    /// How the preset writes its tables.
+    format: super::table_section::Format,
+}
+/// The embedded preset as written, with `tables` or with `modes` and
+/// `keys.bind`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct RawPreset {
     #[serde(default)]
     keys: Tables,
     #[serde(default)]
     modes: mode_graph::Definitions,
+    #[serde(default)]
+    tables: Option<Ordered<EmbeddedTable>>,
     #[serde(default)]
     buffer_types: mode_graph::BufferTypes,
     #[serde(default)]
@@ -451,6 +529,100 @@ struct Preset {
     context_actions: Vec<Context>,
     #[serde(default)]
     fast_pane: Tables,
+}
+/// One table of the embedded preset: the mode properties, which declare the
+/// mode, and the keys. A table with keys and nothing else declares its mode
+/// as a `bind` table does.
+struct EmbeddedTable {
+    properties: Option<mode_graph::Properties>,
+    bind: Option<Ordered<BindingDef>>,
+}
+impl<'de> Deserialize<'de> for EmbeddedTable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Members;
+        impl<'de> Visitor<'de> for Members {
+            type Value = EmbeddedTable;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("mode properties and bind")
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(EmbeddedTable {
+                    properties: Some(mode_graph::Properties::default()),
+                    bind: None,
+                })
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                // Mode properties are few and small; only the keys are parsed
+                // without going through a value.
+                let mut properties = Mapping::new();
+                let mut bind = None;
+                while let Some(member) = map.next_key::<String>()? {
+                    if member == "bind" {
+                        if bind.is_some() {
+                            return Err(serde::de::Error::custom("duplicate key bind"));
+                        }
+                        bind = Some(map.next_value::<Ordered<BindingDef>>()?);
+                    } else {
+                        let value = map.next_value::<Value>()?;
+                        if properties.insert(member.clone().into(), value).is_some() {
+                            return Err(serde::de::Error::custom(format!(
+                                "duplicate key {member}"
+                            )));
+                        }
+                    }
+                }
+                let properties = (bind.is_none() || !properties.is_empty())
+                    .then(|| {
+                        mode_graph::Properties::deserialize(Value::Mapping(properties))
+                            .map_err(serde::de::Error::custom)
+                    })
+                    .transpose()?;
+                Ok(EmbeddedTable { properties, bind })
+            }
+        }
+        deserializer.deserialize_any(Members)
+    }
+}
+impl TryFrom<RawPreset> for Preset {
+    type Error = String;
+    fn try_from(raw: RawPreset) -> Result<Self, String> {
+        let RawPreset {
+            mut keys,
+            mut modes,
+            tables,
+            buffer_types,
+            namespaces,
+            context_actions,
+            fast_pane,
+        } = raw;
+        let format = if tables.is_some() {
+            super::table_section::Format::Tables
+        } else {
+            super::table_section::Format::Sections
+        };
+        if let Some(tables) = tables {
+            if !modes.is_empty() || !keys.bind.0.is_empty() {
+                return Err("a preset with tables has no modes or keys.bind".into());
+            }
+            for (name, table) in tables.0 {
+                if let Some(properties) = table.properties {
+                    modes.insert(name.clone(), properties);
+                }
+                if let Some(bind) = table.bind {
+                    keys.bind.0.push((name, bind));
+                }
+            }
+        }
+        Ok(Self {
+            keys,
+            modes,
+            buffer_types,
+            namespaces,
+            context_actions,
+            fast_pane,
+            format,
+        })
+    }
 }
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -1446,4 +1618,4 @@ pub fn initialization_timings_ns() -> [u64; 3] {
 mod parity;
 
 #[cfg(test)]
-mod reference_dump;
+pub(in crate::keymap) mod reference_dump;

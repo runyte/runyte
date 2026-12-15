@@ -339,6 +339,25 @@ pub fn binding_yaml(
     config: Option<&Value>,
     map: &Keymap,
 ) -> Result<String, String> {
+    binding_yaml_as(
+        binding,
+        mode,
+        config,
+        map,
+        crate::keymap::table_section::Format::Sections,
+    )
+}
+
+/// [`binding_yaml`], written as `format` writes a table: under `keys.bind`,
+/// or under `tables`. `config` is the keys section the binding came from,
+/// with the keys of `tables` under `bind`.
+pub(crate) fn binding_yaml_as(
+    binding: &Binding,
+    mode: Mode,
+    config: Option<&Value>,
+    map: &Keymap,
+    format: crate::keymap::table_section::Format,
+) -> Result<String, String> {
     if matches!(binding.target, BindingTarget::Plugin(_)) {
         return Err("Plugin bindings use plugins[].bindings".into());
     }
@@ -373,8 +392,9 @@ pub fn binding_yaml(
         Value::Mapping(entries),
     );
     let mut section = Mapping::new();
-    section.insert(Value::String("bind".into()), Value::Mapping(modes));
-    let compiled = crate::keymap::configured::compile(&Value::Mapping(section.clone()), map);
+    section.insert(Value::String("bind".into()), Value::Mapping(modes.clone()));
+    let compiled =
+        format.scope(|| crate::keymap::configured::compile(&Value::Mapping(section.clone()), map));
     if !compiled.errors.is_empty() {
         return Err(format!(
             "This binding cannot be copied in the current configuration format: {}",
@@ -382,7 +402,22 @@ pub fn binding_yaml(
         ));
     }
     let mut document = Mapping::new();
-    document.insert(Value::String("keys".into()), Value::Mapping(section));
+    match format {
+        crate::keymap::table_section::Format::Sections => {
+            document.insert(Value::String("keys".into()), Value::Mapping(section));
+        }
+        crate::keymap::table_section::Format::Tables => {
+            let tables = modes
+                .into_iter()
+                .map(|(name, entries)| {
+                    let mut table = Mapping::new();
+                    table.insert(Value::String("bind".into()), entries);
+                    (name, Value::Mapping(table))
+                })
+                .collect();
+            document.insert(Value::String("tables".into()), Value::Mapping(tables));
+        }
+    }
     serde_yaml::to_string(&document).map_err(|e| e.to_string())
 }
 

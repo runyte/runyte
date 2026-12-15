@@ -1352,7 +1352,7 @@ pub fn write_config(
     })?;
     // Bindings may name modes that only `modes`, `buffer-types` or the
     // Vim-style preset declare, so they are checked as loading them does.
-    if prospective.keys.is_some() {
+    if prospective.keys.is_some() || prospective.tables.is_some() {
         for fast in [false, true] {
             let compiled = crate::keymap::configured::compile_configuration_bindings(
                 &prospective,

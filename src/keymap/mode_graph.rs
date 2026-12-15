@@ -379,6 +379,7 @@ impl ModeGraph {
         if declarations.len() > MAX_MODES || binding_modes.len() > MAX_MODES {
             return Err(format!("mode graph exceeds {MAX_MODES} modes"));
         }
+        let format = super::table_section::Format::current();
         let mut definitions = declarations.clone();
         for &name in binding_modes {
             valid_name(name)?;
@@ -403,7 +404,8 @@ impl ModeGraph {
                 name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control)
             }) {
                 return Err(format!(
-                    "modes.{name}.display-name must be 1 through {MAX_NAME_BYTES} bytes without control characters"
+                    "{} must be 1 through {MAX_NAME_BYTES} bytes without control characters",
+                    format.property(name, "display-name")
                 ));
             }
             let id = ModeId {
@@ -422,8 +424,9 @@ impl ModeGraph {
                     .filter(|v| !v.is_null())
                     .map(|value| {
                         let steps: Vec<super::step::StepDef> =
-                            serde_yaml::from_value(value.clone())
-                                .map_err(|e| format!("modes.{name}.after-each: {e}"))?;
+                            serde_yaml::from_value(value.clone()).map_err(|e| {
+                                format!("{}: {e}", format.property(name, "after-each"))
+                            })?;
                         let program = super::step::compile(&steps, 0, false)?;
                         program.validate_structure().map_err(str::to_owned)?;
                         Ok::<_, String>(program)
@@ -437,7 +440,10 @@ impl ModeGraph {
             let id = graph.names[name];
             if let Some(parent) = &properties.inherits {
                 let parent_id = graph.id(parent).ok_or_else(|| {
-                    format!("modes.{name}.inherits names missing mode {parent:?}")
+                    format!(
+                        "{} names missing mode {parent:?}",
+                        format.property(name, "inherits")
+                    )
                 })?;
                 graph.modes[id.index].parent = Some(parent_id);
             }
@@ -472,13 +478,15 @@ impl ModeGraph {
             let imports = properties.use_bindings.as_deref().unwrap_or_default();
             if imports.len() > MAX_BINDING_IMPORTS {
                 return Err(format!(
-                    "modes.{name}.use-bindings exceeds {MAX_BINDING_IMPORTS} tables"
+                    "{} exceeds {MAX_BINDING_IMPORTS} tables",
+                    format.property(name, "use-bindings")
                 ));
             }
             for imported in imports {
                 if graph.id(imported).is_none() {
                     return Err(format!(
-                        "modes.{name}.use-bindings names missing mode {imported:?}"
+                        "{} names missing mode {imported:?}",
+                        format.property(name, "use-bindings")
                     ));
                 }
             }

@@ -150,6 +150,7 @@ pub(crate) fn may_run_flow(config: &crate::config::Config) -> bool {
     // analysis and may record a verified marker.
     super::presets::base(config) == super::presets::Base::Vim
         || super::presets::file(config).is_some()
+        || config.tables.is_some()
         || config.modes.is_some()
         || config.buffer_types.is_some()
         || config
@@ -170,7 +171,8 @@ pub(crate) fn compile_configuration_bindings(
     config: &crate::config::Config,
     built_in: &Keymap,
 ) -> CompiledKeymap {
-    compile_bindings(config, built_in, &mut FlowCheck::verifying())
+    super::table_section::Format::of(config)
+        .scope(|| compile_bindings(config, built_in, &mut FlowCheck::verifying()))
 }
 
 pub(crate) fn compile_configuration_checked(
@@ -178,7 +180,15 @@ pub(crate) fn compile_configuration_checked(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let mut result = compile_bindings(config, built_in, flow);
+    super::table_section::Format::of(config).scope(|| {
+        let mut result = compile_bindings(config, built_in, flow);
+        report_configuration(config, &mut result);
+        result
+    })
+}
+
+/// Adds what load reports beside the bindings and the mode graph.
+fn report_configuration(config: &crate::config::Config, result: &mut CompiledKeymap) {
     for error in &mut result.errors {
         for (name, conflict) in &config.macro_conflicts {
             if error.contains(&format!("unknown macro {name:?}")) {
@@ -191,7 +201,6 @@ pub(crate) fn compile_configuration_checked(
     }
     result.errors.extend(config.macro_errors.clone());
     result.errors.extend(config.fragment_errors.clone());
-    result
 }
 
 fn compile_bindings(
@@ -214,9 +223,10 @@ fn compile_selected(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
-    let (config, renamed) = super::renamed::left_out(config);
+    let (config, mut errors) = super::table_section::normalised(config);
+    let (config, renamed) = super::renamed::left_out(config.as_ref());
     let config = config.as_ref();
-    let mut errors = super::presets::selection_errors(config);
+    errors.extend(super::presets::selection_errors(config));
     errors.extend(renamed);
     if !errors.is_empty() {
         flow.rejected();
@@ -230,9 +240,10 @@ fn compile_selected(
             // What is wrong outside `bind` is still in what the person's keys
             // go over, and was reported with the name of the file. The file's
             // wrong keys are gone, so the same error there is the person's.
+            let format = super::table_section::Format::current();
             compiled
                 .errors
-                .retain(|error| error.starts_with("bind.") || !own.contains(error));
+                .retain(|error| format.is_binding_error(error) || !own.contains(error));
             errors.extend(
                 own.into_iter()
                     .map(|error| format!("{}: {error}", file.path())),
@@ -266,6 +277,18 @@ const WHOLE_SECTION: &str = "keys section rejected: ";
 /// would. Returns what is left of it, to go under the person's keys, and what
 /// was wrong with it.
 fn compile_preset(
+    config: &crate::config::Config,
+    file: &crate::config::PresetFile,
+    base: Option<super::presets::Overlay>,
+    built_in: &Keymap,
+    flow: &mut FlowCheck,
+) -> (super::presets::Overlay, Vec<String>) {
+    file.format
+        .scope(|| compile_preset_alone(config, file, base, built_in, flow))
+}
+
+/// [`compile_preset`] in the format of the file, which its messages follow.
+fn compile_preset_alone(
     config: &crate::config::Config,
     file: &crate::config::PresetFile,
     base: Option<super::presets::Overlay>,
@@ -319,7 +342,13 @@ pub(crate) fn motion_shorthand_diagnostic(
                 return None;
             }
             let motions = graph.motions(graph.id(name)?);
-            (motions != shorthand).then(|| format!("modes.{name}.motions ({})", motions.name()))
+            (motions != shorthand).then(|| {
+                format!(
+                    "{} ({})",
+                    super::table_section::Format::current().property(name, "motions"),
+                    motions.name()
+                )
+            })
         })
         .collect::<Vec<_>>();
     (!conflicts.is_empty()).then(|| {
@@ -395,14 +424,24 @@ fn remove_unnamed_tables(config: &mut crate::config::Config) -> Vec<String> {
         return Vec::new();
     };
     let mut errors = Vec::new();
+    let format = super::table_section::Format::current();
     bind.retain(|name, _| {
         let error = match name {
             Value::String(name) => super::mode_graph::valid_name(name)
                 .err()
-                .map(|reason| format!("bind.{name}: {reason}")),
-            Value::Number(name) => Some(format!("bind.{name}: mode names must be strings")),
-            Value::Bool(name) => Some(format!("bind.{name}: mode names must be strings")),
-            _ => Some("bind: mode names must be strings".into()),
+                .map(|reason| format!("{}: {reason}", format.table(name))),
+            Value::Number(name) => Some(format!(
+                "{}: mode names must be strings",
+                format.table(&name.to_string())
+            )),
+            Value::Bool(name) => Some(format!(
+                "{}: mode names must be strings",
+                format.table(&name.to_string())
+            )),
+            _ => Some(format!(
+                "{}: mode names must be strings",
+                format.bindings_left_out()
+            )),
         };
         let valid = error.is_none();
         errors.extend(error);
@@ -599,8 +638,12 @@ impl Candidate {
                 .any(|binding| binding.configured_actions);
             // A preset from a file may bind no keys, or so few that the person
             // removed them all, so there it takes an error as well.
+            let all_bindings = format!(
+                "{} rejected: ",
+                super::table_section::Format::current().bindings()
+            );
             if starts(WHOLE_SECTION)
-                || (binds_none && (overlay.file_keys.is_none() || starts("bind rejected: ")))
+                || (binds_none && (overlay.file_keys.is_none() || starts(&all_bindings)))
             {
                 return Err(lost_preset(compiled.errors));
             }
@@ -664,7 +707,7 @@ impl Candidate {
                 person.keys.as_mut().and_then(|keys| keys.get_mut("bind"))
                 && tables.remove(mode.as_str()).is_some()
             {
-                left_out(format!("bind.{mode}"));
+                left_out(super::table_section::Format::current().table(mode));
             }
         }
         for section in [&mut person.modes, &mut person.buffer_types] {
@@ -733,7 +776,8 @@ impl Candidate {
             && let Some(Value::Mapping(keys)) = &mut next.person.keys
             && keys.remove("bind").is_some()
         {
-            return (next, "keys.bind".into());
+            let left_out = super::table_section::Format::current().bindings_left_out();
+            return (next, left_out.into());
         }
         if next.person.keys.take().is_some() {
             return (next, "keys section".into());
@@ -752,7 +796,10 @@ fn lost_preset(mut errors: Vec<String>) -> Rejection {
         if let Some(reason) = error.strip_prefix(WHOLE_SECTION) {
             return Some((index, Blame::Keys, reason.to_owned()));
         }
-        let reason = error.strip_prefix("bind rejected: ")?;
+        let all_bindings = super::table_section::Format::current().bindings();
+        let reason = error
+            .strip_prefix(all_bindings)
+            .and_then(|rest| rest.strip_prefix(" rejected: "))?;
         // Any other reason is a conflict, which the modes can cause as well.
         let whole = reason.starts_with("expected ") || reason.starts_with("at most ");
         let blame = if whole { Blame::Bind } else { Blame::Modes };
@@ -797,7 +844,7 @@ impl Mistake {
         let names = self
             .named
             .iter()
-            .map(|(section, name)| format!("{}.{name}", section.name()))
+            .map(|(section, name)| section.path(name))
             .collect::<Vec<_>>();
         (!names.is_empty()).then(|| format!("{} rejected: {}", names.join(" and "), self.text()))
     }
@@ -1145,7 +1192,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // What went wrong without the defaults often explains what is
         // missing, as when the entry meant to reach the palette was rejected.
         let mut reported = vec![format!(
-            "preset: null rejected: bind has no {missing}; the built-in bindings were kept"
+            "preset: null rejected: {}; the built-in bindings were kept",
+            super::table_section::Format::current().none_has(&missing)
         )];
         reported.extend(
             errors

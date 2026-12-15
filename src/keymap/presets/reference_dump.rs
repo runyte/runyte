@@ -308,7 +308,7 @@ fn binding_rows(map: &Keymap, id: ModeId, list: bool) -> BTreeSet<String> {
 }
 
 /// The sections of one compiled preset on one platform, each a set of rows.
-fn sections(map: &Keymap) -> BTreeMap<String, BTreeSet<String>> {
+pub(in crate::keymap) fn sections(map: &Keymap) -> BTreeMap<String, BTreeSet<String>> {
     let tables = map.overrides.1.as_ref().expect("named graph");
     let graph = &tables.graph;
     let mut result = BTreeMap::<String, BTreeSet<String>>::new();
@@ -495,8 +495,13 @@ fn title(preset: &str, fast: bool) -> String {
 
 /// The dump of one preset and fast-pane setting, merged over the platforms.
 fn dump(preset: &str, fast: bool) -> Dump {
+    dump_of(preset, fast, compile(preset, fast))
+}
+
+/// [`dump`] of the keymaps `compiled`, one per platform.
+fn dump_of(preset: &str, fast: bool, compiled: &Compiled) -> Dump {
     let mut merged = BTreeMap::<String, BTreeMap<String, Vec<&str>>>::new();
-    for (platform, map) in compile(preset, fast) {
+    for (platform, map) in compiled {
         for (section, rows) in sections(map) {
             let section = merged.entry(section).or_default();
             for row in rows {
@@ -824,11 +829,58 @@ fn check_preset(preset: &str, fast: bool) {
     let name = file_name(preset, fast);
     let actual = render(&dump(preset, fast));
     write(&name, &actual);
-    let expected = match MODE_RENAMES {
-        [] => recorded(&name),
-        renames => render(&rename(parse(&recorded(&name)), renames)),
-    };
-    compare(&name, &actual, &expected);
+    compare(&name, &actual, &expected(&name));
+}
+
+/// The recorded dump `name`, with the renames of this commit applied.
+fn expected(name: &str) -> String {
+    match MODE_RENAMES {
+        [] => recorded(name),
+        renames => render(&rename(parse(&recorded(name)), renames)),
+    }
+}
+
+/// Both presets rewritten into `tables` by the test rewriter compile to the
+/// keymaps the recorded dumps describe, on every platform, with fast pane
+/// keys off and on. SCAFFOLDING for sub-steps 2d to 2f of #329: once the
+/// presets are written in `tables`, the tests above prove the same.
+#[test]
+fn both_presets_rewritten_into_tables_match_their_reference_dumps() {
+    use super::super::table_section::{Format, rewrite};
+    let runyte = rewrite::text(super::RUNYTE).expect("the Runyte preset rewrites");
+    let vim = rewrite::text(super::VIM).expect("the Vim-style preset rewrites");
+    assert!(runyte.contains("\ntables:\n") && !runyte.contains("\nmodes:\n"));
+    assert!(vim.contains("\ntables:\n") && !vim.contains("\nmodes:\n"));
+    let document: &'static super::Preset = Box::leak(Box::new(
+        serde_yaml::from_str(&runyte).expect("the rewritten Runyte preset reads"),
+    ));
+    assert_eq!(document.format, Format::Tables);
+    for preset in ["runyte", "vim"] {
+        for fast in [false, true] {
+            let compiled: Compiled = PLATFORMS
+                .iter()
+                .map(|&(platform, name)| {
+                    let runyte =
+                        compile_for_platform(document, fast, platform).expect("Runyte preset");
+                    let map = if preset == "vim" {
+                        let config: crate::config::Config =
+                            serde_yaml::from_str("keys: {preset: vim}").expect("configuration");
+                        let compiled = super::with_vim_preset(&vim, || {
+                            super::super::configured::compile_configuration(&config, &runyte)
+                        });
+                        assert!(compiled.errors.is_empty(), "{name}: {:?}", compiled.errors);
+                        compiled.keymap
+                    } else {
+                        Arc::new(runyte)
+                    };
+                    (name, map)
+                })
+                .collect();
+            let name = file_name(preset, fast);
+            let actual = render(&dump_of(preset, fast, &compiled));
+            compare(&name, &actual, &expected(&name));
+        }
+    }
 }
 
 #[test]

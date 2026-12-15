@@ -24,7 +24,7 @@ impl Directory {
         directory
     }
 
-    fn path(&self, relative: &str) -> PathBuf {
+    pub(super) fn path(&self, relative: &str) -> PathBuf {
         self.0.path().join(relative)
     }
 
@@ -36,7 +36,7 @@ impl Directory {
         Config::load(Some(&self.path("config.yaml"))).unwrap().0
     }
 
-    fn app(&self) -> App {
+    pub(super) fn app(&self) -> App {
         let mut config = self.config();
         config.editor.scratch_markdown = false;
         let mut app = App::new(config, None).unwrap();
@@ -45,7 +45,7 @@ impl Directory {
     }
 
     /// The keymap and its errors, which both fast-pane variants share.
-    fn compiled(&self) -> (std::sync::Arc<Keymap>, Vec<String>) {
+    pub(super) fn compiled(&self) -> (std::sync::Arc<Keymap>, Vec<String>) {
         let config = self.config();
         let [plain, fast] = [false, true]
             .map(|fast| compile_configuration(&config, &crate::keymap::keymap_for(fast)));
@@ -54,7 +54,7 @@ impl Directory {
     }
 
     #[track_caller]
-    fn clean(&self) -> std::sync::Arc<Keymap> {
+    pub(super) fn clean(&self) -> std::sync::Arc<Keymap> {
         let (keymap, errors) = self.compiled();
         assert!(errors.is_empty(), "{errors:?}");
         keymap

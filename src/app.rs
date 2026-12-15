@@ -5752,6 +5752,7 @@ struct KeymapConfiguration {
     macro_conflicts: BTreeMap<String, String>,
     fragment_errors: Vec<String>,
     keys: Option<OrderedKeymapValue>,
+    tables: Option<OrderedKeymapValue>,
     modes: Option<OrderedKeymapValue>,
     buffer_types: Option<OrderedKeymapValue>,
 }
@@ -5776,6 +5777,7 @@ impl From<&Config> for KeymapConfiguration {
             macro_conflicts: config.macro_conflicts.clone(),
             fragment_errors: config.fragment_errors.clone(),
             keys: config.keys.clone().map(OrderedKeymapValue),
+            tables: config.tables.clone().map(OrderedKeymapValue),
             modes: config.modes.clone().map(OrderedKeymapValue),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
@@ -5865,6 +5867,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
         || config.keys.is_some()
+        || config.tables.is_some()
         || config.modes.is_some()
         || config.buffer_types.is_some()
         || !config.macro_errors.is_empty()

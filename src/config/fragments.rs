@@ -42,9 +42,14 @@ pub struct PresetFile {
     pub file: PathBuf,
     /// The text of the file, which `:write-config` writes back unchanged.
     pub source: String,
-    /// Its `keys`, `modes` and `buffer-types`.
+    /// Its `keys`, `modes` and `buffer-types`, with what `tables` holds
+    /// already split into `modes` and `keys.bind`.
     pub document: Value,
     pub key_sources: super::KeySources,
+    /// How the file writes its tables, which its messages follow.
+    pub(crate) format: crate::keymap::table_section::Format,
+    /// What was wrong with its `tables`, reported with the key errors.
+    pub(crate) table_errors: Vec<String>,
 }
 
 impl PresetFile {
@@ -65,6 +70,8 @@ impl PresetFile {
         if !document.is_mapping() {
             bail!("a preset is a mapping with keys, modes and buffer-types");
         }
+        let (document, format, table_errors) =
+            crate::keymap::table_section::normalised_document(document);
         let mut key_sources = super::KeySources::default();
         key_sources.merge(&source, file);
         Ok(Self {
@@ -73,6 +80,8 @@ impl PresetFile {
             source,
             document,
             key_sources,
+            format,
+            table_errors,
         })
     }
 }

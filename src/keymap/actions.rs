@@ -1164,11 +1164,15 @@ pub(super) fn apply(
     errors: &mut Vec<String>,
     defer_policy: bool,
 ) -> Keymap {
+    let format = super::table_section::Format::current();
     let Some(section) = section else {
         return base;
     };
     let Some(modes) = section.as_mapping() else {
-        errors.push("bind rejected: expected mode mappings".into());
+        errors.push(format!(
+            "{} rejected: expected mode mappings",
+            format.bindings()
+        ));
         return base;
     };
     if modes.len() > 4
@@ -1180,7 +1184,8 @@ pub(super) fn apply(
             > max_bindings()
     {
         errors.push(format!(
-            "bind rejected: at most 4 modes and {} assignments are allowed",
+            "{} rejected: at most 4 modes and {} assignments are allowed",
+            format.bindings(),
             max_bindings()
         ));
         return base;
@@ -1194,14 +1199,17 @@ pub(super) fn apply(
             Some("insert") => Mode::Insert,
             Some("replace") => Mode::Replace,
             _ => {
-                errors.push(format!("bind rejected: unknown mode {name:?}"));
+                errors.push(format!(
+                    "{} rejected: unknown mode {name:?}",
+                    format.bindings()
+                ));
                 continue;
             }
         };
         let Some(mapping) = mapping.as_mapping() else {
             errors.push(format!(
-                "bind.{} rejected: expected a mapping",
-                mode_name(mode)
+                "{} rejected: expected a mapping",
+                format.table(mode_name(mode))
             ));
             continue;
         };
@@ -1210,7 +1218,10 @@ pub(super) fn apply(
             .filter_map(|(key, value)| match key.as_str() {
                 Some(source) => Some((source, value)),
                 None => {
-                    errors.push("bind rejected: keys must be strings".into());
+                    errors.push(format!(
+                        "{} rejected: keys must be strings",
+                        format.bindings()
+                    ));
                     None
                 }
             })
@@ -1219,12 +1230,12 @@ pub(super) fn apply(
             match parse_rule(mode, source, value, &base) {
                 Ok(rule) if seen.insert((mode, rule.sequence.clone())) => rules.push(rule),
                 Ok(_) => errors.push(format!(
-                    "bind.{} {source:?} rejected: duplicate normalized key",
-                    mode_name(mode)
+                    "{} {source:?} rejected: duplicate normalized key",
+                    format.table(mode_name(mode))
                 )),
                 Err(reason) => errors.push(format!(
-                    "bind.{} {source:?} rejected: {reason}",
-                    mode_name(mode)
+                    "{} {source:?} rejected: {reason}",
+                    format.table(mode_name(mode))
                 )),
             }
         }
@@ -1321,15 +1332,18 @@ pub(super) fn apply(
                 active[index] = false;
                 rejected = true;
                 errors.push(format!(
-                    "bind.{} {:?} rejected: {}",
-                    mode_name(rule.mode),
+                    "{} {:?} rejected: {}",
+                    format.table(mode_name(rule.mode)),
                     rule.source,
                     violation.message
                 ));
             }
         }
         if !rejected {
-            errors.push("bind rejected: unable to validate effective keymap".into());
+            errors.push(format!(
+                "{} rejected: unable to validate effective keymap",
+                format.bindings()
+            ));
             return base;
         }
     }

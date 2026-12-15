@@ -86,6 +86,15 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub keys: Option<serde_yaml::Value>,
+    /// Each table's mode properties and its keys under `bind`. Raw for the
+    /// same reason as `keys`; the keymap compiler splits it into `modes` and
+    /// `keys.bind` (see `keymap::table_section`).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tables: Option<serde_yaml::Value>,
     #[serde(
         default,
         deserialize_with = "deserialize_present_yaml_value",
@@ -1279,6 +1288,7 @@ impl Default for Config {
             mcp: McpConfig::default(),
             plugins: Vec::new(),
             keys: None,
+            tables: None,
             modes: None,
             buffer_types: None,
             key_sources: KeySources::default(),
