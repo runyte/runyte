@@ -10865,7 +10865,7 @@ fn probe_insert_and_replace() {
 }
 
 /// #182 gap 5: Runyte keys showing through in Vim modes. Since the operator
-/// submodes stopped inheriting `modal-keys`, `d x` reports no binding.
+/// submodes stopped inheriting `modal`, `d x` reports no binding.
 #[test]
 #[ignore = "exploration probe; run with --ignored --nocapture"]
 fn probe_runyte_keys_in_vim_modes() {

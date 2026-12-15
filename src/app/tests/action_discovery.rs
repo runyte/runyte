@@ -276,7 +276,7 @@ fn describe_mode_shows_effective_values_and_inheritance_without_editing() {
     app.execute_command("describe-mode").unwrap();
     let text = app.active_buffer().text().to_string();
     assert!(text.contains("Describe mode: custom"), "{text}");
-    assert!(text.contains("custom → normal → modal-keys → common"));
+    assert!(text.contains("custom → normal → modal → common"));
     assert!(text.contains("display-name: Custom"));
     assert!(text.contains("selection-extent: linewise"));
     assert!(text.contains("configuration modes.normal.selection-extent"));

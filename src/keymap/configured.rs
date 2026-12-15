@@ -214,7 +214,10 @@ fn compile_selected(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> CompiledKeymap {
+    let (config, renamed) = super::renamed::left_out(config);
+    let config = config.as_ref();
     let mut errors = super::presets::selection_errors(config);
+    errors.extend(renamed);
     if !errors.is_empty() {
         flow.rejected();
     }
@@ -269,6 +272,10 @@ fn compile_preset(
     flow: &mut FlowCheck,
 ) -> (super::presets::Overlay, Vec<String>) {
     let alone = super::presets::alone(config, file);
+    let (alone, mut renamed) = super::renamed::left_out(&alone);
+    if !renamed.is_empty() {
+        flow.rejected();
+    }
     let mut settled = compile_layers(&alone, base, built_in, flow);
     // A mistake in the section as a whole left nothing of it in the keymap.
     // Under the person's keys it would take those with it.
@@ -286,7 +293,8 @@ fn compile_preset(
         &settled.candidate.person,
         &settled.compiled.keymap,
     );
-    (overlay, settled.compiled.errors)
+    renamed.append(&mut settled.compiled.errors);
+    (overlay, renamed)
 }
 
 pub(crate) fn motion_shorthand_diagnostic(
@@ -2277,7 +2285,7 @@ mod tests {
         value.insert("keys".into(), serde_yaml::from_str(WAY_OUT).unwrap());
         let mut value = Value::Mapping(value);
         value["modes"] =
-            serde_yaml::from_str("{child: {inherits: directory}, source: {inherits: modal-keys}}")
+            serde_yaml::from_str("{child: {inherits: directory}, source: {inherits: modal}}")
                 .unwrap();
         value["keys"]["bind"]["directory"] =
             serde_yaml::from_str("{F5: {action: mode-enter, arg: child}}").unwrap();
@@ -2306,7 +2314,7 @@ mod tests {
             Some(BindingTarget::Editor(C::MoveDown))
         );
         assert_eq!(named(&compiled, "source", "j"), None);
-        assert_eq!(named(&compiled, "modal-keys", "j"), None);
+        assert_eq!(named(&compiled, "modal", "j"), None);
     }
 
     #[test]
@@ -2339,7 +2347,7 @@ mod tests {
     }
 
     /// A standalone graph whose text modes inherit nothing of the preset, so
-    /// only specialized buffer types use `modal-keys`.
+    /// only specialized buffer types use `modal`.
     const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
          modes: {plain: {display-name: PLAIN}, plain-insert: {unbound-keys: pass-to-buffer}}\n\
          keys:\n  preset: null\n  bind:\n    \
@@ -2365,7 +2373,7 @@ mod tests {
             );
         }
         assert_eq!(named(&compiled, "plain", "j"), None);
-        // One binding in `modal-keys` instead of a copy in each of some twenty
+        // One binding in `modal` instead of a copy in each of some twenty
         // buffer types, which made validation and mode-flow analysis of such a
         // configuration many times slower than with the defaults.
         let j = KeySequence::parse("j").unwrap();
@@ -2376,14 +2384,14 @@ mod tests {
             .filter(|binding| binding.retained_default && binding.sequence == j)
             .map(|binding| binding.binding_mode.as_deref())
             .collect::<Vec<_>>();
-        assert_eq!(kept, [Some("modal-keys")]);
+        assert_eq!(kept, [Some("modal")]);
     }
 
     #[test]
     fn without_defaults_a_mode_bind_enters_under_a_shared_table_gets_no_built_in_keys() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(OWN_TEXT_MODES).unwrap();
-        value["modes"]["goto"] = serde_yaml::from_str("{inherits: modal-keys}").unwrap();
+        value["modes"]["goto"] = serde_yaml::from_str("{inherits: modal}").unwrap();
         value["keys"]["bind"]["plain"]["g"] =
             serde_yaml::from_str("{action: mode-enter, arg: goto}").unwrap();
         value["keys"]["bind"]["goto"] =
@@ -2439,7 +2447,7 @@ mod tests {
     fn without_defaults_shared_tables_still_reach_specialized_buffer_types() {
         use crate::command::EditorCommand as C;
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["bind"]["modal-keys"] =
+        value["bind"]["modal"] =
             serde_yaml::from_str("{j: move-up, Z: move-file-start, Alt-o: null, g: null}").unwrap();
         let compiled = compile(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
@@ -2524,7 +2532,7 @@ mod tests {
     #[test]
     fn a_graph_that_did_not_remove_the_palette_is_kept() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "modes: {normal: {display-name: NAV}}\nkeys: {bind: {modal-keys: {':': null}}}\n",
+            "modes: {normal: {display-name: NAV}}\nkeys: {bind: {modal: {':': null}}}\n",
         )
         .unwrap();
         let compiled = compile_configuration(&config, default_keymap());

@@ -549,7 +549,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 }
 
 /// The built-in keys a specialized buffer type inherits from the shared tables,
-/// such as `modal-keys`, kept so they outlast the defaults.
+/// such as `modal`, kept so they outlast the defaults.
 ///
 /// `keys.preset: null` empties the shared tables as well as Normal, Select,
 /// Insert and Replace, and a directory listing or a Git page would be left with
@@ -561,7 +561,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// [`terminal_copies`]. The copies are what was effective in the mode, so they
 /// never conflict with its own keys. `bind` replaces them through its named
 /// table, and what it assigns or removes in the tables they came from, such as
-/// `modal-keys`, takes their place there as it would with the defaults.
+/// `modal`, takes their place there as it would with the defaults.
 /// As with the dropped defaults, a moved leader or window prefix may take a
 /// key only a copy would use, and teaching entries for commands Runyte lacks
 /// go with the rest. A copy that the moved prefix would respell onto one of the
@@ -699,7 +699,7 @@ pub(super) fn copy_recipients(tables: &super::named::Tables) -> Vec<ModeId> {
     recipients
 }
 
-/// The shared tables, such as `modal-keys`, that can keep their built-in keys
+/// The shared tables, such as `modal`, that can keep their built-in keys
 /// without the defaults because only the recipients use them: no text mode
 /// inherits one, and every other mode under it, the table included, is under
 /// a recipient or is never entered, being neither a role's mode nor a

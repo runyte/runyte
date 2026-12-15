@@ -172,7 +172,7 @@ Runyte itself knows four **roles**: Normal, Select, Insert and Replace. Your key
 **modes**, and the preset declares those. This is how the two fit together in a text file,
 with the Vim preset:
 
-![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode vim-normal, Select in visual, Insert in insert and Replace in replace. The modes visual-line and visual-block have the role Select too, because they inherit visual. vim-normal and visual inherit vim-nav, which inherits modal-keys, which inherits common. Between visual and vim-nav are more modes. insert and replace inherit insert-keys, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
+![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode vim-normal, Select in visual, Insert in insert and Replace in replace. The modes visual-line and visual-block have the role Select too, because they inherit visual. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. insert and replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
 
 #### What a role is for
 
@@ -200,7 +200,7 @@ reasons:
 - Several modes can have the same role. In Vim, `V` and `Ctrl-v` select in other ways
   than `v`, so the preset has `visual-line` and `visual-block` beside `visual`. They
   **inherit** `visual`, which gives them its keys and its role.
-- Some modes only hold keys for others to inherit, such as `modal-keys` and `common`. A
+- Some modes only hold keys for others to inherit, such as `modal` and `common`. A
   key in `common` works in every mode in the diagram that has no such key of its own,
   because they all inherit it in the end.
 
@@ -222,11 +222,11 @@ Normal mode:
 keys:
   preset: vim
   bind:
-    modal-keys:
+    modal:
       F9: open-navigator
 ```
 
-![You are in a text file, in the Normal role, and press F9. Together they give the mode vim-normal. Runyte looks for F9 there, then in the mode it inherits from, vim-nav, and then in modal-keys, where it finds open-navigator. It does not get to the last one, common.](https://runyte.com/images/guide/key-lookup.svg)
+![You are in a text file, in the Normal role, and press F9. Together they give the mode vim-normal. Runyte looks for F9 there, then in the mode it inherits from, vim-nav, and then in modal, where it finds open-navigator. It does not get to the last one, common.](https://runyte.com/images/guide/key-lookup.svg)
 
 1. Runyte checks what is in the pane (its buffer type, here `text`) and which role you are
    in. Together they give the mode, here `vim-normal`.
@@ -238,7 +238,7 @@ keys:
 4. If no mode has the key, Normal and Select tell you it isn't bound. Insert and
    Replace type it.
 
-While you type, the list is shorter: `insert`, then `insert-keys`, then `common`.
+While you type, the list is shorter: `insert`, then `typing`, then `common`.
 
 `:describe-mode` (`Space h m`) shows this chain for the place you are in now.
 
@@ -257,7 +257,7 @@ keys:
       F6: clipboard-yank
 ```
 
-It works the same way with the preset's keys. If you bind `Enter` in `modal-keys`,
+It works the same way with the preset's keys. If you bind `Enter` in `modal`,
 `Enter` still opens the file in a directory listing, because `directory` has an
 `Enter` of its own.
 
@@ -345,7 +345,7 @@ These are the modes of the Runyte preset:
 
 ```text
 common
-├── modal-keys                      when you are not typing
+├── modal                           when you are not typing
 │   ├── normal                      Normal mode in text
 │   │   ├── select                  Select mode in text
 │   │   └── markdown                Normal mode in Markdown
@@ -356,13 +356,13 @@ common
 │   │   └── terminal-select
 │   ├── commit-message              Normal mode in a commit message
 │   │   └── commit-message-select
-│   ├── git-browser-keys            no keys yet: a place for yours
+│   ├── git-lists                   no keys yet: a place for yours
 │   │   ├── git-status              Normal mode in the Git status
 │   │   │   └── git-status-select
 │   │   └── ...                     the other Git lists
 │   └── ...                         diffs, help, settings and others
 │
-└── insert-keys                     when you are typing
+└── typing                          when you are typing
     ├── insert                      Insert mode
     ├── replace                     Replace mode
     ├── terminal-insert             typing in a terminal
@@ -370,22 +370,21 @@ common
 ```
 
 Read it from a mode up to the top. `select` inherits `normal`, so a key in `normal`
-works in Select mode too. `directory` inherits `modal-keys` and not `normal`, so a
+works in Select mode too. `directory` inherits `modal` and not `normal`, so a
 key in `normal` does not work in a directory listing, or in a commit message.
 
 | You bind a key in | It works in |
 | --- | --- |
 | `normal` | Normal and Select, in text and Markdown |
 | `select` | Select in text. Markdown has its own, `markdown-select`. |
-| `git-browser-keys` | Normal and Select in [all the Git lists](key-binding-basics.md#keys-for-all-the-git-lists) |
-| `modal-keys` | All of the above, and directories, other Git pages, help, terminals |
+| `git-lists` | Normal and Select in [all the Git lists](key-binding-basics.md#keys-for-all-the-git-lists) |
+| `modal` | All of the above, and directories, other Git pages, help, terminals |
 | `common` | Every buffer, also while typing |
 
-No buffer uses `common`, `modal-keys`, `insert-keys` or `git-browser-keys` directly.
-They exist so that other modes can inherit their keys. The `-keys` in their names is only
-a convention, and `common` is shared without it.
+No buffer uses `common`, `modal`, `typing` or `git-lists` directly. They are
+**shared tables**: they exist so that other modes can inherit their keys.
 
-The pages of a Git merge review inherit `common` and not `modal-keys`. Overlay lists,
+The pages of a Git merge review inherit `common` and not `modal`. Overlay lists,
 such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in
 `list`. The Git lists are buffers and use the modes above.
 
@@ -408,18 +407,18 @@ mode names as [in the Runyte preset](#runyte-modes).
 
 #### Inheriting and borrowing
 
-The Vim preset adds modes of its own below `modal-keys`. Vim's keys win over
+The Vim preset adds modes of its own below `modal`. Vim's keys win over
 Runyte's, and the `Space` and `Ctrl-w` menus still work. A `+` means that the mode
 also **borrows** the keys of another one:
 
 ```text
 common
-├── modal-keys
+├── modal
 │   └── vim-nav                     Normal and Visual mode    + op-motions
 │       ├── vim-normal              Normal mode in text
 │       │   ├── markdown            Normal mode in Markdown
 │       │   ├── directory           Normal mode in a directory listing
-│       │   ├── git-browser-keys    no keys yet: a place for yours
+│       │   ├── git-lists           no keys yet: a place for yours
 │       │   │   ├── git-status      Normal mode in the Git status
 │       │   │   └── ...             the other Git lists
 │       │   └── ...                 and so on
@@ -429,11 +428,11 @@ common
 │                   ├── visual-line     after V
 │                   ├── visual-block    after Ctrl-v
 │                   ├── markdown-select Visual mode in Markdown
-│                   ├── git-browser-visual                    + git-browser-keys
+│                   ├── git-lists-visual                      + git-lists
 │                   │   ├── git-status-select   Visual mode in the Git status
 │                   │   └── ...                 the other Git lists
 │                   └── ...
-└── insert-keys
+└── typing
     ├── insert                      Insert mode
     └── ...                         as in the Runyte preset
 
@@ -462,23 +461,23 @@ the parent. In a text file that makes:
 | 1 | `vim-normal` | `visual` |
 | 2 | `vim-nav` | `vim-visual-objects` |
 | 3 | `op-motions`, borrowed by `vim-nav` | `op-objects`, borrowed by `vim-visual-objects` |
-| 4 | `modal-keys` | `vim-visual-base` |
+| 4 | `modal` | `vim-visual-base` |
 | 5 | `common` | `vim-nav` |
 | 6 | | `op-motions`, borrowed by `vim-nav` |
-| 7 | | `modal-keys` |
+| 7 | | `modal` |
 | 8 | | `common` |
 
 Borrowing takes only the keys written in that mode itself, and not what it inherits.
 
 The Git lists show why that matters. Unlike Runyte's Select, Visual doesn't inherit
-Normal, so a key in `git-browser-keys` would not reach it. `git-browser-visual` sits
+Normal, so a key in `git-lists` would not reach it. `git-lists-visual` sits
 in between and borrows that one table:
 
 | | Normal in the log | Visual in the log |
 | --- | --- | --- |
 | 1 | `git-log` | `git-log-select` |
-| 2 | `git-browser-keys` | `git-browser-visual` |
-| 3 | `vim-normal`, and on as in text | `git-browser-keys`, borrowed by `git-browser-visual` |
+| 2 | `git-lists` | `git-lists-visual` |
+| 3 | `vim-normal`, and on as in text | `git-lists`, borrowed by `git-lists-visual` |
 | 4 | | `visual`, and on as in text |
 
 Visual gets your shared keys and nothing else of Normal. `git-log` is not in the right

@@ -166,7 +166,7 @@ These are the ones you need most often:
 | Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
 | Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
 | While typing text | `insert` | `insert` |
-| Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
+| Everywhere you are not typing: text, directories, Git pages, help | `modal` | `modal`, for keys Vim doesn't use |
 | One kind of buffer, such as a directory listing | `directory` | `directory` |
 
 The reference has [the complete
@@ -174,18 +174,18 @@ table](key-binding-reference.md#where-a-key-works-in-full), with the names for
 terminals, the Git lists and the buffer list.
 
 `insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
-inherit `insert-keys`, so a key you bind there works in both. In a terminal, most other
-keys go to the program. In the presets, a name that ends in `-keys` is a shared table
-like this: no buffer uses it directly, and other modes inherit its keys.
+inherit `typing`, so a key you bind there works in both. In a terminal, most other
+keys go to the program. `typing` is a **shared table**: no buffer uses it directly,
+and other modes inherit its keys. `modal` and `git-lists` are shared tables too.
 
 This opens the Navigator with `F9` from anywhere, terminals included:
 
 ```yaml
 keys:
   bind:
-    modal-keys:
+    modal:
       F9: open-navigator
-    insert-keys:
+    typing:
       F9: open-navigator
 ```
 
@@ -199,14 +199,14 @@ mode with the mode it inherits from.
 
 The Git status, the branch list, the log and six more are **Git lists**. Each one is a
 buffer in a pane, with a Normal and a Select mode of its own, and the keys of
-`modal-keys` work there too. `git-browser-keys` is one place for a key that should
+`modal` work there too. `git-lists` is one place for a key that should
 work in all of them. This adds `Alt-j` and `Alt-k` for moving, and gives `Alt-j`
 another use in the log:
 
 ```yaml
 keys:
   bind:
-    git-browser-keys:
+    git-lists:
       Alt-j: move-down
       Alt-k: move-up
     git-log:
@@ -221,16 +221,16 @@ The Git lists don't use the keys of `list`. That table is for the **overlay list
 such as the buffer list and the lists of symbols and diagnostics, which open in an
 overlay above the pane. An overlay list has no Normal or Select mode, and the letters
 you type there filter it. A Git list is a buffer like a file, so it takes its keys from
-modes, and `git-browser-keys` is one of them. The Finder has keys of its own, under
+modes, and `git-lists` is one of them. The Finder has keys of its own, under
 [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls).
 
 A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
-and opens a commit in the log. If you bind `Enter` in `git-browser-keys`, both stay as
+and opens a commit in the log. If you bind `Enter` in `git-lists`, both stay as
 they are. Yours works only where there is no other `Enter`, as in the stash list. To
 change it in the log, bind it in `git-log`.
 
 With the Vim preset, a key in `git-log` works in Normal only. For Visual, bind it in
-`git-log-select` too. A key in `git-browser-keys` also replaces Visual's own key of
+`git-log-select` too. A key in `git-lists` also replaces Visual's own key of
 that name, such as `y` or `d`. [Vim modes](key-binding-syntax.md#vim-modes)
 explains why.
 
@@ -428,7 +428,7 @@ beginning-of-line.
   character any more. (In the Vim preset's Insert mode, `Ctrl-w` deletes a word instead,
   as in Vim.)
 - It is the only prefix with key hints while you type. You can bind a prefix of
-  your own in `insert-keys`, and it works, but the hints don't appear after you press
+  your own in `typing`, and it works, but the hints don't appear after you press
   it.
 
 #### The Z prefix

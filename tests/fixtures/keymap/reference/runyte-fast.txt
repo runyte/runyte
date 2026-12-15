@@ -146,7 +146,6 @@ git-blame | display-name NOR | unbound-keys Report | motions Select | selection-
 git-blame-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-branches | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-branches-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
-git-browser-keys | display-name git-browser-keys | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-comparison | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-comparison-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-conflict-file | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
@@ -155,6 +154,7 @@ git-conflict-markdown | display-name NOR | unbound-keys Report | motions Select 
 git-conflict-markdown-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-conflicts | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-conflicts-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
+git-lists | display-name git-lists | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-log | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-log-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 git-merge-detail | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
@@ -176,13 +176,12 @@ git-worktrees-select | display-name SEL | unbound-keys Report | motions Extend |
 help | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 help-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 insert | display-name INS | unbound-keys PassToBuffer | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
-insert-keys | display-name insert-keys | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 list | display-name list | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 markdown | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 markdown-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 media | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 media-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
-modal-keys | display-name modal-keys | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
+modal | display-name modal | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 normal | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 pdf-pages | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 pdf-pages-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
@@ -195,6 +194,7 @@ terminal | display-name NOR | unbound-keys Report | motions Move | selection-ext
 terminal-insert | display-name INS | unbound-keys PassToBuffer | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 terminal-replace | display-name REP | unbound-keys Overwrite | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 terminal-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
+typing | display-name typing | unbound-keys Report | motions Move | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 workspace-search | display-name NOR | unbound-keys Report | motions Select | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 workspace-search-select | display-name SEL | unbound-keys Report | motions Extend | selection-extent Characterwise | include-empty-row-break false | stop-at-final-line-break false | leave-on-failure false | insert-exit-previous false | collapse-on-prompt-cancel false | escape-runs-after-count false | after-each none
 [bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, list, session-manager]
@@ -235,7 +235,7 @@ Left => move-left # Move left
 PageDown => view-page-down # Move one page down
 PageUp => view-page-up # Move one page up
 Right => move-right # Move right
-[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager]
+[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, typing]
 Ctrl-w Ctrl-s => pane-split-horizontal # Create a stacked split
 Ctrl-w Ctrl-v => pane-split-vertical # Create a side-by-side split
 Ctrl-w f => toggle-fullscreen # Toggle the active pane across the whole editor area
@@ -246,7 +246,7 @@ Ctrl-w z => toggle-zen # Toggle the centred, maximized writing view
 [bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, list, media, media-select, session-manager]
 Down => move-down # Move down
 Up => move-up # Move up
-[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal-insert, terminal-replace]
+[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal-insert, terminal-replace, typing]
 " => register-select # Select a register
 $ => move-line-end # Move to line end
 & => selections-align # Pad with spaces so every cursor shares the rightmost column
@@ -469,7 +469,7 @@ z z => view-align-center # Center the cursor line in the view
 ~ => [toggle-case, {action: mode-enter, arg: normal}] # Switch case of the selection
 [bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, list, media, media-select, pdf-pages, pdf-pages-select, session-manager]
 Esc => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
-[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select]
+[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select, typing]
 ( => selection-rotate-backward # Make the previous selection primary
 ) => selection-rotate-forward # Make the next selection primary
 A => insert-line-end # Insert at line end
@@ -482,9 +482,9 @@ a => append-after # Insert after the selection
 i => [{action: mode-enter, arg: insert}, selection-collapse-start] # Insert before the selection
 o => open-line-below # Open a line below
 u => undo # Undo the last change
-[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, media, media-select, replace, session-manager, terminal-insert, terminal-replace]
+[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, media, media-select, replace, session-manager, terminal-insert, terminal-replace, typing]
 % => [select-all, {action: mode-enter, arg: select}] # Select all text
-[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal-insert, terminal-replace]
+[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal-insert, terminal-replace, typing]
 Ctrl-b => view-page-up # Move one page up
 Ctrl-f => view-page-down # Move one page down
 G => move-file-end # Move to file end
@@ -537,19 +537,19 @@ m r => [surround-replace, {action: mode-enter, arg: normal}] # Replace the surro
 m s => [surround-add, {action: mode-enter, arg: normal}] # Surround selections with a pair
 r => [replace-char, {action: mode-enter, arg: normal}] # Replace selection with a character
 v => {if: {mode: select}, then: [selection-collapse, {action: mode-enter, arg: normal}], else: [{action: mode-enter, arg: select}]} # Toggle Select; collapse when leaving
-[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, media, media-select, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select]
+[bindings in every mode but: common, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, media, media-select, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select, typing]
 y => [yank, selection-collapse, {action: mode-enter, arg: normal}] # Yank the selection or character
-[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select]
+[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select, typing]
 / => search-regex # Search with a regular expression
 N => [search-previous, {action: mode-enter, arg: select}] # Select only the previous search match
 n => [search-next, {action: mode-enter, arg: select}] # Select only the next search match
 s => search # Search for text, ignoring case
-[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, media, media-select, replace, session-manager, terminal-insert, terminal-replace]
+[bindings in every mode but: common, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, media, media-select, replace, session-manager, terminal-insert, terminal-replace, typing]
 j => move-down # Move down
 k => move-up # Move up
-[bindings in every mode but: common, directory, directory-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select]
+[bindings in every mode but: common, directory, directory-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal, terminal-insert, terminal-replace, terminal-select, typing]
 p => [paste-after-or-replace, {action: mode-enter, arg: normal}] # Replace the selection, or paste after the caret
-[bindings in every mode but: common, directory, directory-select, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, insert-keys, list, replace, session-manager, terminal-insert, terminal-replace]
+[bindings in every mode but: common, directory, directory-select, directory-tree, directory-tree-select, git-merge-detail, git-merge-detail-select, git-merge-input, git-merge-input-select, git-merge-review, git-merge-review-select, insert, list, replace, session-manager, terminal-insert, terminal-replace, typing]
 . => repeat-last-change # Repeat the last text change
 [bindings in: git-blame, git-blame-select, git-log, git-log-select, git-network, git-network-select]
 Enter => git-open-commit # Open the commit on this log, network or blame row
@@ -560,7 +560,7 @@ Enter => git-review-enter # Inspect a change or activate the selected review act
 Left => git-review-left # Select Approve in the review footer
 Right => git-review-right # Select Cancel in the review footer
 Up => git-review-previous # Select the previous review row or action
-[bindings in: insert, insert-keys, replace, terminal-insert, terminal-replace]
+[bindings in: insert, replace, terminal-insert, terminal-replace, typing]
 Alt-Backspace => delete-word-backward # Delete the previous word
 Alt-Delete => delete-word-forward # Delete the next word
 Alt-v => clipboard-paste # Paste an image or text from the clipboard

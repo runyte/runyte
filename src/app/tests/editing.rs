@@ -3217,7 +3217,7 @@ fn explicit_empty_line_change_preserves_dev_separator_consumption() {
 fn insert_exit_previous_is_inherited_overridable_and_grapheme_safe() {
     for (property, expected) in [("null", 1), ("false", 3), ("true", 1)] {
         let config: Config = serde_yaml::from_str(&format!(
-            "modes:\n  insert-keys: {{insert-exit-previous: true}}\n  insert: {{insert-exit-previous: {property}}}\n"
+            "modes:\n  typing: {{insert-exit-previous: true}}\n  insert: {{insert-exit-previous: {property}}}\n"
         )).unwrap();
         let mut app = App::new(config, None).unwrap();
         assert!(app.key_configuration_errors().is_empty());

@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MPL-2.0
+//! The shared tables renamed in 0.6: a configuration that still names one has
+//! that part left out, and each old name is reported once with its new name.
+use super::own_presets::{Directory, runs};
+use crate::config::Config;
+use crate::keymap::{Keymap, configured::compile_configuration, keymap_for};
+use std::sync::Arc;
+
+/// The keymap and errors of `source`, which both fast-pane variants share.
+fn compiled(config: &Config) -> (Arc<Keymap>, Vec<String>) {
+    let [plain, fast] = [false, true].map(|fast| compile_configuration(config, &keymap_for(fast)));
+    assert_eq!(plain.errors, fast.errors);
+    (plain.keymap, plain.errors)
+}
+
+fn configuration(source: &str) -> Config {
+    serde_yaml::from_str(source).unwrap()
+}
+
+fn message(old: &str, new: &str, places: &str) -> String {
+    format!(
+        "{old} was renamed to {new} in 0.6; left out: {places} (see \"Migrating to 0.6\" in the user guide)"
+    )
+}
+
+#[test]
+fn a_table_with_an_old_name_is_left_out_and_reported_with_the_new_one() {
+    let (keymap, errors) = compiled(&configuration(
+        "keys: {bind: {modal-keys: {F6: undo}, normal: {F7: redo}}}",
+    ));
+    assert_eq!(
+        errors,
+        [message("modal-keys", "modal", "keys.bind.modal-keys")]
+    );
+    assert_eq!(runs(&keymap, "normal", "F6"), None);
+    assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("redo"));
+
+    // The new name is the table the old one was.
+    let (keymap, errors) = compiled(&configuration("keys: {bind: {modal: {F6: undo}}}"));
+    assert!(errors.is_empty(), "{errors:?}");
+    for mode in ["normal", "directory", "git-log"] {
+        assert_eq!(runs(&keymap, mode, "F6").as_deref(), Some("undo"), "{mode}");
+    }
+}
+
+#[test]
+fn each_old_name_is_reported_once_with_every_place_that_names_it() {
+    let config = configuration(
+        "modes:\n  scrolling: {inherits: modal-keys, use-bindings: [insert-keys, common]}\n  insert-keys: {display-name: TYPE}\n  normal: {use-bindings: [git-browser-keys]}\nkeys:\n  bind:\n    insert-keys: {F6: undo}\n    scrolling: {F7: redo}\n",
+    );
+    let (keymap, errors) = compiled(&config);
+    assert_eq!(
+        errors,
+        [
+            message("modal-keys", "modal", "modes.scrolling.inherits"),
+            message(
+                "insert-keys",
+                "typing",
+                "keys.bind.insert-keys, modes.insert-keys, modes.scrolling.use-bindings"
+            ),
+            message("git-browser-keys", "git-lists", "modes.normal.use-bindings"),
+        ]
+    );
+    // What the configuration has besides loads as it would without them.
+    assert_eq!(runs(&keymap, "scrolling", "F7").as_deref(), Some("redo"));
+    assert_eq!(runs(&keymap, "insert", "F6"), None);
+    let graph = keymap.mode_graph().unwrap();
+    assert_eq!(
+        graph
+            .get(graph.id("typing").unwrap())
+            .unwrap()
+            .display_name(),
+        "typing"
+    );
+}
+
+#[test]
+fn the_vim_presets_old_visual_table_is_reported_with_its_new_name() {
+    let (keymap, errors) = compiled(&configuration(
+        "keys: {preset: vim, bind: {git-browser-visual: {F6: undo}, git-lists-visual: {F7: redo}}}",
+    ));
+    assert_eq!(
+        errors,
+        [message(
+            "git-browser-visual",
+            "git-lists-visual",
+            "keys.bind.git-browser-visual"
+        )]
+    );
+    assert_eq!(runs(&keymap, "git-log-select", "F6"), None);
+    assert_eq!(
+        runs(&keymap, "git-log-select", "F7").as_deref(),
+        Some("redo")
+    );
+}
+
+#[test]
+fn a_preset_of_your_own_that_names_an_old_table_is_reported_with_its_file() {
+    let directory = Directory::new(
+        "keys: {preset: mine, bind: {normal: {F8: yank}}}\n",
+        &[(
+            "mine",
+            "keys: {bind: {modal-keys: {F6: undo}, normal: {F7: redo}}}\n",
+        )],
+    );
+    let (keymap, errors) = compiled(&directory.config());
+    assert_eq!(
+        errors,
+        [format!(
+            "presets.d/mine.yaml: {}",
+            message("modal-keys", "modal", "keys.bind.modal-keys")
+        )]
+    );
+    assert_eq!(runs(&keymap, "normal", "F6"), None);
+    assert_eq!(runs(&keymap, "normal", "F7").as_deref(), Some("redo"));
+    assert_eq!(runs(&keymap, "normal", "F8").as_deref(), Some("yank"));
+}

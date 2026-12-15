@@ -846,7 +846,7 @@ fn apply_candidate(
     }
     // Without the defaults, a specialized buffer type keeps the built-in keys
     // it inherited in its own table. What `bind` assigns in that table or one
-    // it inherits, such as `modal-keys`, takes their place as it would with
+    // it inherits, such as `modal`, takes their place as it would with
     // the defaults: the same key, and the keys it begins or ends. A null there
     // removes only that exact key, as it does with the defaults.
     if candidate
@@ -964,7 +964,7 @@ fn apply_candidate(
 }
 
 /// Without the defaults, a built-in key that every specialized buffer type
-/// under a shared table keeps can stay in that table, such as `modal-keys`,
+/// under a shared table keeps can stay in that table, such as `modal`,
 /// instead of being copied into each of them. What `bind` assigns or removes
 /// in a table under it, a buffer type's own among them, would have replaced
 /// that buffer type's copy alone, so the key is copied after all to the
@@ -1248,7 +1248,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null, bind: {normal: {':': open-command-palette}}}",
+            "modes: {source: {inherits: modal}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null, bind: {normal: {':': open-command-palette}}}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1350,7 +1350,7 @@ keys:
         use crate::keymap::BindingTarget;
         for window in ["Ctrl-w", "Ctrl-a"] {
             let source = format!(
-                "modes:\n  typing: {{inherits: insert, unbound-keys: pass-to-buffer}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: typing, replace: replace}}\nkeys:\n  window: {window}\n  bind:\n    typing: {{Ctrl-w: delete-word-backward}}\n"
+                "modes:\n  scribe: {{inherits: insert, unbound-keys: pass-to-buffer}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: scribe, replace: replace}}\nkeys:\n  window: {window}\n  bind:\n    scribe: {{Ctrl-w: delete-word-backward}}\n"
             );
             let compiled = compile(&source);
             assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

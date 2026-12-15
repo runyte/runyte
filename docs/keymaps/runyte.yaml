@@ -42,32 +42,32 @@ buffer-types:
 # The modes, where each gets more keys from (inherits), and how it behaves.
 modes:
   common: {}
-  modal-keys: {inherits: common}
-  git-browser-keys: {inherits: modal-keys} # no keys here: for your own in all the Git lists
-  insert-keys: {inherits: common}
-  normal: {inherits: modal-keys, motions: select, display-name: NOR}
+  modal: {inherits: common}
+  git-lists: {inherits: modal} # no keys here: for your own in all the Git lists
+  typing: {inherits: common}
+  normal: {inherits: modal, motions: select, display-name: NOR}
   select: {inherits: normal, motions: extend, display-name: SEL}
-  insert: {inherits: insert-keys, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  replace: {inherits: insert-keys, motions: move, display-name: REP, unbound-keys: overwrite}
+  insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
   list: {}
   session-manager: {inherits: list, display-name: LST}
-  media: {inherits: modal-keys, display-name: NOR, motions: select}
+  media: {inherits: modal, display-name: NOR, motions: select}
   media-select: {inherits: media, motions: extend, display-name: SEL}
-  pdf-pages: {inherits: modal-keys, display-name: NOR, motions: select}
+  pdf-pages: {inherits: modal, display-name: NOR, motions: select}
   pdf-pages-select: {inherits: pdf-pages, motions: extend, display-name: SEL}
-  directory: {inherits: modal-keys, display-name: NOR, motions: select}
+  directory: {inherits: modal, display-name: NOR, motions: select}
   directory-select: {inherits: directory, motions: extend, display-name: SEL}
-  directory-tree: {inherits: modal-keys, display-name: NOR, motions: select}
+  directory-tree: {inherits: modal, display-name: NOR, motions: select}
   directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
-  settings: {inherits: modal-keys, display-name: NOR, motions: select}
+  settings: {inherits: modal, display-name: NOR, motions: select}
   settings-select: {inherits: settings, motions: extend, display-name: SEL}
-  git-status: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-status: {inherits: git-lists, display-name: NOR, motions: select}
   git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
-  git-branches: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-branches: {inherits: git-lists, display-name: NOR, motions: select}
   git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
-  git-conflicts: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-conflicts: {inherits: git-lists, display-name: NOR, motions: select}
   git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
-  git-conflict-file: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-conflict-file: {inherits: modal, display-name: NOR, motions: select}
   git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
   git-conflict-markdown: {inherits: markdown, display-name: NOR, motions: select}
   git-conflict-markdown-select: {inherits: git-conflict-markdown, motions: extend, display-name: SEL}
@@ -77,31 +77,31 @@ modes:
   git-merge-detail-select: {inherits: git-merge-detail, motions: extend, display-name: SEL}
   git-merge-input: {inherits: common, display-name: NOR, motions: select}
   git-merge-input-select: {inherits: git-merge-input, motions: extend, display-name: SEL}
-  terminal: {inherits: modal-keys, display-name: NOR}
+  terminal: {inherits: modal, display-name: NOR}
   terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
-  terminal-insert: {inherits: insert-keys, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  terminal-replace: {inherits: insert-keys, motions: move, display-name: REP, unbound-keys: overwrite}
-  git-worktrees: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  terminal-insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  terminal-replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  git-worktrees: {inherits: git-lists, display-name: NOR, motions: select}
   git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
-  git-comparison: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-comparison: {inherits: git-lists, display-name: NOR, motions: select}
   git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
-  git-revision-diff: {inherits: modal-keys, display-name: NOR, motions: select}
+  git-revision-diff: {inherits: modal, display-name: NOR, motions: select}
   git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
-  git-log: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-log: {inherits: git-lists, display-name: NOR, motions: select}
   git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
-  git-network: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-network: {inherits: git-lists, display-name: NOR, motions: select}
   git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
-  git-blame: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-blame: {inherits: git-lists, display-name: NOR, motions: select}
   git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
-  git-stash: {inherits: git-browser-keys, display-name: NOR, motions: select}
+  git-stash: {inherits: git-lists, display-name: NOR, motions: select}
   git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
-  workspace-search: {inherits: modal-keys, display-name: NOR, motions: select}
+  workspace-search: {inherits: modal, display-name: NOR, motions: select}
   workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}
-  help: {inherits: modal-keys, display-name: NOR, motions: select}
+  help: {inherits: modal, display-name: NOR, motions: select}
   help-select: {inherits: help, motions: extend, display-name: SEL}
-  commit-message: {inherits: modal-keys, display-name: NOR, motions: select}
+  commit-message: {inherits: modal, display-name: NOR, motions: select}
   commit-message-select: {inherits: commit-message, motions: extend, display-name: SEL}
-  diff: {inherits: modal-keys, display-name: NOR, motions: select}
+  diff: {inherits: modal, display-name: NOR, motions: select}
   diff-select: {inherits: diff, motions: extend, display-name: SEL}
   markdown: {inherits: normal, display-name: NOR, motions: select}
   markdown-select: {inherits: markdown, motions: extend, display-name: SEL}
@@ -110,7 +110,7 @@ keys:
   preset: runyte
   bind:
     # Normal and Select, in almost every buffer type.
-    modal-keys:
+    modal:
       .: repeat-last-change
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -454,7 +454,7 @@ keys:
       m a t: [select-syntax-class, {action: mode-enter, arg: select}]
       m a a: [select-syntax-parameter, {action: mode-enter, arg: select}]
     # Insert, Replace and terminal input.
-    insert-keys:
+    typing:
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
       Ctrl-v: clipboard-paste

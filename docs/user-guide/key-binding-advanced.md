@@ -488,9 +488,9 @@ want it.
   they are in the preset.
 - Under `buffer-types` you write all the roles, or [the short
   form](#another-normal-mode-for-one-buffer-type).
-- If you set `inherits` for a mode of the Git lists, let it inherit `git-browser-keys`, or it
+- If you set `inherits` for a mode of the Git lists, let it inherit `git-lists`, or it
   won't get the keys you bind there. With the Vim preset, the mode for Visual, such as
-  `git-log-select`, has to inherit `git-browser-visual`. A complete keymap that you exported
+  `git-log-select`, has to inherit `git-lists-visual`. A complete keymap that you exported
   from an earlier version sets all of them.
 - Every mode has one parent at most, and it can't be its own parent in a roundabout way.
 - A mode name has up to 64 letters, digits, hyphens and underscores.
@@ -501,7 +501,7 @@ want it.
 #### Keys while you type in a terminal
 
 Most keys go to the program in the terminal. The ones you bind in `terminal-insert`
-or `insert-keys` don't:
+or `typing` don't:
 
 ```yaml
 keys:
@@ -788,7 +788,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`keys.pointer`](key-binding-reference.md#mouse-gestures). |
 
 To change the keys that stay in directories and the other buffer types, bind them in
-`modal-keys`, or in the buffer type's own mode, such as `directory`. `null` removes them.
+`modal`, or in the buffer type's own mode, such as `directory`. `null` removes them.
 
 <a id="what-stays"></a>
 A few more things stay:
@@ -847,7 +847,7 @@ mode more than once, the first of these wins:
 
 This only decides what is in each mode. Which mode a key comes from is decided when you
 press it, [as always](key-binding-syntax.md#when-two-modes-have-the-same-key). So
-your `Enter` in `modal-keys` doesn't replace the preset's `Enter` in `directory`.
+your `Enter` in `modal` doesn't replace the preset's `Enter` in `directory`.
 
 The settings page lists the presets in `presets.d`. Only the one you chose is read.
 Run `:config-reload` after you change or add one.

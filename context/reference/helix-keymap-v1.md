@@ -4,8 +4,8 @@ This register records the shipped Runyte preset, audited against the 0.5
 implementation on 2026-11-28. Custom assignments do not change the default-key
 comparison below. `keys.bind.<mode>` overrides effective bindings through one
 named inheritance chain; `buffer-types` selects each buffer type's role modes.
-`modal-keys` shares modal text bindings. `git-browser-keys` has no default keys;
-it sits between the Git browsers' modes and `modal-keys`, or `vim-normal` in the
+`modal` shares modal text bindings. `git-lists` has no default keys;
+it sits between the Git browsers' modes and `modal`, or `vim-normal` in the
 Vim-style preset, for keys a person wants in all of them. Prefix remaps and
 aliases remain configurable. `keys.preset: null` removes assignable global
 defaults while retaining specialized defaults and structural input; see the

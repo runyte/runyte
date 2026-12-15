@@ -1,3 +1,3 @@
 git-merge-input | Left | key is owned by structural input or an unmigrated UI action
 git-merge-input | Right | key is owned by structural input or an unmigrated UI action
-modal-keys | Tab | key is owned by structural input or an unmigrated UI action
+modal | Tab | key is owned by structural input or an unmigrated UI action

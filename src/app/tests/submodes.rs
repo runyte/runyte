@@ -336,12 +336,12 @@ fn exact_motion_witness_handles_input_eof_and_many_ranges() {
         r#"
 editor: {scratch_markdown: false}
 modes:
-  typing: {inherits: insert, unbound-keys: pass-to-buffer, after-each: [insert-newline]}
+  scribe: {inherits: insert, unbound-keys: pass-to-buffer, after-each: [insert-newline]}
 keys:
   bind:
     normal:
-      F6: {action: mode-enter, arg: typing}
-    typing:
+      F6: {action: mode-enter, arg: scribe}
+    scribe:
       F7: move-left
 "#,
     )

@@ -32,7 +32,7 @@ fn supplied_arguments_validate_shapes_and_keep_valid_neighbors() {
 
 #[test]
 fn shared_mode_guide_examples_compile_together() {
-    let config: Config = serde_yaml::from_str("keys:\n  bind:\n    common:\n      Ctrl-s: save\n    modal-keys:\n      F6: yank\n    insert-keys:\n      Alt-Left: move-left\n").unwrap();
+    let config: Config = serde_yaml::from_str("keys:\n  bind:\n    common:\n      Ctrl-s: save\n    modal:\n      F6: yank\n    typing:\n      Alt-Left: move-left\n").unwrap();
     let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 }

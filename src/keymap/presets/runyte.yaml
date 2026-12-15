@@ -133,17 +133,17 @@ buffer-types:
     replace: replace
 modes:
   common: {}
-  modal-keys:
+  modal:
     inherits: common
   # No keys here: a person's keys for every Git browser go in this table.
-  git-browser-keys:
-    inherits: modal-keys
-  insert-keys:
+  git-lists:
+    inherits: modal
+  typing:
     inherits: common
   normal:
     motions: select
     display-name: NOR
-    inherits: modal-keys
+    inherits: modal
   select:
     motions: extend
     display-name: SEL
@@ -151,12 +151,12 @@ modes:
   insert:
     motions: move
     display-name: INS
-    inherits: insert-keys
+    inherits: typing
     unbound-keys: pass-to-buffer
   replace:
     motions: move
     display-name: REP
-    inherits: insert-keys
+    inherits: typing
     unbound-keys: overwrite
   list: {}
   session-manager:
@@ -165,7 +165,7 @@ modes:
   media:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   media-select:
     motions: extend
     display-name: SEL
@@ -173,7 +173,7 @@ modes:
   pdf-pages:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   pdf-pages-select:
     motions: extend
     display-name: SEL
@@ -181,7 +181,7 @@ modes:
   directory:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   directory-select:
     motions: extend
     display-name: SEL
@@ -189,7 +189,7 @@ modes:
   directory-tree:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   directory-tree-select:
     motions: extend
     display-name: SEL
@@ -197,7 +197,7 @@ modes:
   settings:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   settings-select:
     motions: extend
     display-name: SEL
@@ -205,7 +205,7 @@ modes:
   git-status:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-status-select:
     motions: extend
     display-name: SEL
@@ -213,7 +213,7 @@ modes:
   git-branches:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-branches-select:
     motions: extend
     display-name: SEL
@@ -221,7 +221,7 @@ modes:
   git-conflicts:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-conflicts-select:
     motions: extend
     display-name: SEL
@@ -229,7 +229,7 @@ modes:
   git-conflict-file:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   git-conflict-file-select:
     motions: extend
     display-name: SEL
@@ -268,7 +268,7 @@ modes:
     inherits: git-merge-input
   terminal:
     display-name: NOR
-    inherits: modal-keys
+    inherits: modal
   terminal-select:
     motions: extend
     display-name: SEL
@@ -276,17 +276,17 @@ modes:
   terminal-insert:
     motions: move
     display-name: INS
-    inherits: insert-keys
+    inherits: typing
     unbound-keys: pass-to-buffer
   terminal-replace:
     motions: move
     display-name: REP
-    inherits: insert-keys
+    inherits: typing
     unbound-keys: overwrite
   git-worktrees:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-worktrees-select:
     motions: extend
     display-name: SEL
@@ -294,7 +294,7 @@ modes:
   git-comparison:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-comparison-select:
     motions: extend
     display-name: SEL
@@ -302,7 +302,7 @@ modes:
   git-revision-diff:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   git-revision-diff-select:
     motions: extend
     display-name: SEL
@@ -310,7 +310,7 @@ modes:
   git-log:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-log-select:
     motions: extend
     display-name: SEL
@@ -318,7 +318,7 @@ modes:
   git-network:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-network-select:
     motions: extend
     display-name: SEL
@@ -326,7 +326,7 @@ modes:
   git-blame:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-blame-select:
     motions: extend
     display-name: SEL
@@ -334,7 +334,7 @@ modes:
   git-stash:
     display-name: NOR
     motions: select
-    inherits: git-browser-keys
+    inherits: git-lists
   git-stash-select:
     motions: extend
     display-name: SEL
@@ -342,7 +342,7 @@ modes:
   workspace-search:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   workspace-search-select:
     motions: extend
     display-name: SEL
@@ -350,7 +350,7 @@ modes:
   help:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   help-select:
     motions: extend
     display-name: SEL
@@ -358,7 +358,7 @@ modes:
   commit-message:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   commit-message-select:
     motions: extend
     display-name: SEL
@@ -366,7 +366,7 @@ modes:
   diff:
     display-name: NOR
     motions: select
-    inherits: modal-keys
+    inherits: modal
   diff-select:
     motions: extend
     display-name: SEL
@@ -381,7 +381,7 @@ modes:
     inherits: markdown
 keys:
   bind:
-    modal-keys:
+    modal:
       .: repeat-last-change
       Esc:
         steps:
@@ -1049,7 +1049,7 @@ keys:
         - select-syntax-parameter
         - action: mode-enter
           arg: select
-    insert-keys:
+    typing:
       Ctrl-C: clipboard-yank
       Super-c:
         steps:
@@ -2799,7 +2799,7 @@ context-actions:
     context: buffer
 fast-pane:
   bind:
-    modal-keys:
+    modal:
       Ctrl-h:
         steps:
           - pane-focus-left
@@ -2820,7 +2820,7 @@ fast-pane:
           - pane-focus-right
         role: fast
         alias: Ctrl-w l
-    insert-keys:
+    typing:
       Ctrl-h:
         steps:
           - pane-focus-left

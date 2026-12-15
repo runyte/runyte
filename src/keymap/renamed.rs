@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Shared tables renamed in 0.6, and the configuration that still names them.
+//!
+//! `modal-keys`, `insert-keys`, `git-browser-keys` and the Vim preset's
+//! `git-browser-visual` were renamed. A configuration that names one as a
+//! table under `keys.bind` or `modes`, or in `inherits` or `use-bindings`,
+//! has that part left out, and each old name is reported once with its new
+//! one. The rest of the configuration loads as it would without it.
+use crate::config::Config;
+use serde_yaml::{Mapping, Value};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+/// Each old name, with the name it has now.
+pub(super) const RENAMED: [(&str, &str); 4] = [
+    ("modal-keys", "modal"),
+    ("insert-keys", "typing"),
+    ("git-browser-keys", "git-lists"),
+    ("git-browser-visual", "git-lists-visual"),
+];
+
+/// The old name `name` is, if it is one.
+fn old(name: &str) -> Option<&'static str> {
+    RENAMED
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map(|(old, _)| *old)
+}
+
+/// `config` without the parts that name a renamed table, and one message per
+/// old name it used. Borrowed when it names none.
+pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
+    // Each old name, with the places that named it, in the order found.
+    let mut found = BTreeMap::<&'static str, Vec<String>>::new();
+    let mut keys = config.keys.clone();
+    let mut modes = config.modes.clone();
+    if let Some(Value::Mapping(bind)) = keys
+        .as_mut()
+        .and_then(|keys| keys.as_mapping_mut())
+        .and_then(|keys| keys.get_mut("bind"))
+    {
+        take_tables(bind, "keys.bind", &mut found);
+    }
+    if let Some(Value::Mapping(modes)) = &mut modes {
+        take_tables(modes, "modes", &mut found);
+        for (name, properties) in modes.iter_mut() {
+            let (Some(name), Value::Mapping(properties)) = (name.as_str(), properties) else {
+                continue;
+            };
+            if let Some(parent) = properties
+                .get("inherits")
+                .and_then(Value::as_str)
+                .and_then(old)
+            {
+                found
+                    .entry(parent)
+                    .or_default()
+                    .push(format!("modes.{name}.inherits"));
+                properties.remove("inherits");
+            }
+            if let Some(Value::Sequence(imports)) = properties.get_mut("use-bindings") {
+                let before = imports.len();
+                imports.retain(|import| match import.as_str().and_then(old) {
+                    Some(import) => {
+                        found
+                            .entry(import)
+                            .or_default()
+                            .push(format!("modes.{name}.use-bindings"));
+                        false
+                    }
+                    None => true,
+                });
+                if before != imports.len() && imports.is_empty() {
+                    properties.remove("use-bindings");
+                }
+            }
+        }
+    }
+    if found.is_empty() {
+        return (Cow::Borrowed(config), Vec::new());
+    }
+    let messages = RENAMED
+        .iter()
+        .filter_map(|(old, new)| {
+            let mut places = found.remove(old)?;
+            places.dedup();
+            Some(format!(
+                "{old} was renamed to {new} in 0.6; left out: {} (see \"Migrating to 0.6\" in the user guide)",
+                places.join(", ")
+            ))
+        })
+        .collect();
+    let mut config = config.clone();
+    config.keys = keys;
+    config.modes = modes;
+    (Cow::Owned(config), messages)
+}
+
+/// Removes the tables of `section` named after a renamed table.
+fn take_tables(section: &mut Mapping, path: &str, found: &mut BTreeMap<&'static str, Vec<String>>) {
+    section.retain(|name, _| match name.as_str().and_then(old) {
+        Some(name) => {
+            found
+                .entry(name)
+                .or_default()
+                .push(format!("{path}.{name}"));
+            false
+        }
+        None => true,
+    });
+}

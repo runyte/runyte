@@ -180,7 +180,7 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
         let source = format!(
             "modes: {{mine: {{inherits: {kind}, after-each: [yank, insert-newline]}}, other: {{display-name: OTHER}}}}\n\
              buffer-types: {{{kind}: {{normal: mine, select: {select}, insert: insert, replace: replace}}}}\n\
-             keys: {{PRESET, bind: {{mine: {{F7: move-right}}, modal-keys: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}}}\n"
+             keys: {{PRESET, bind: {{mine: {{F7: move-right}}, modal: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}}}\n"
         );
         for preset in ["runyte", "vim"] {
             let keys = [":", "j", "q", "Esc", "F9", "F7", "F6"];
@@ -194,7 +194,7 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
             for expected in [
                 format!("buffer-types.{kind} rejected: mode \"mine\" was left out"),
                 "bind.mine rejected: mode \"mine\" was left out".into(),
-                "bind.modal-keys.F6: unknown editor mode \"mine\"".into(),
+                "bind.modal.F6: unknown editor mode \"mine\"".into(),
             ] {
                 assert!(errors.contains(&expected), "{expected}: {errors:?}");
             }
@@ -230,7 +230,7 @@ fn a_mode_that_inherits_from_a_rejected_one_is_not_left_without_its_keys() {
     use crate::keymap::BindingScope;
     let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, child: {inherits: mine}}\n\
         buffer-types: {help: {normal: child, select: help-select, insert: insert, replace: replace}}\n\
-        keys: {PRESET, bind: {mine: {F7: move-right}, modal-keys: {F6: {action: mode-enter, arg: mine}}}}\n";
+        keys: {PRESET, bind: {mine: {F7: move-right}, modal: {F6: {action: mode-enter, arg: mine}}}}\n";
     for preset in ["runyte", "vim"] {
         let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q"]);
         assert_eq!(bound, [true; 3], "{errors:?}");
@@ -364,7 +364,7 @@ fn an_invalid_mode_name_in_bind_loses_only_its_own_table() {
             };
             let config: Config = serde_yaml::from_str(&format!(
                 "modes: {{mine: {{display-name: MINE}}}}\n\
-                 keys: {{preset: {preset}, bind: {{{name}: {{F5: undo}}, modal-keys: {{F6: undo, F7: yank}}, mine: {{F8: undo}}}}}}\n"
+                 keys: {{preset: {preset}, bind: {{{name}: {{F5: undo}}, modal: {{F6: undo, F7: yank}}, mine: {{F8: undo}}}}}}\n"
             ))
             .unwrap();
             let app = App::new(config, None).unwrap();

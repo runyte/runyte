@@ -6,7 +6,7 @@
 # Vim's behaviour. This file is ordinary configuration. Its three sections
 # (buffer-types, modes, keys.bind) are layered under the person's own, so a
 # mode or key they define replaces the preset's. Built-in keys stay on:
-# vim-nav inherits Runyte's shared modal-keys table, so the Space and Ctrl-w
+# vim-nav inherits Runyte's shared modal table, so the Space and Ctrl-w
 # menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep working. Runyte
 # keys that Vim leaves free still work.
 #
@@ -14,8 +14,8 @@
 # vim-normal and visual. Each specialized buffer type keeps its own preset
 # mode (directory, directory-tree, help, the Git pages, terminal review,
 # markdown, ...), but that mode now inherits vim-normal, and its Select mode
-# inherits visual. The Git browsers do so through git-browser-keys and
-# git-browser-visual, which give them one shared table. The buffer type's own
+# inherits visual. The Git lists do so through git-lists and
+# git-lists-visual, which give them one shared table. The buffer type's own
 # keys, such as Enter or - in a directory listing, take precedence over the Vim
 # keys. Insert and Replace are Runyte's own modes. Every program enters modes by
 # role (normal, select, insert, replace), so a key returns to the current buffer
@@ -32,7 +32,7 @@ buffer-types:
 
 modes:
   # A final line break ends the last row; commands do not move past it.
-  vim-nav: {inherits: modal-keys, use-bindings: [op-motions], stop-at-final-line-break: true}
+  vim-nav: {inherits: modal, use-bindings: [op-motions], stop-at-final-line-break: true}
   vim-normal: {inherits: vim-nav, motions: move, display-name: NORMAL}
   vim-visual-base: {inherits: vim-nav}
   vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
@@ -99,10 +99,10 @@ modes:
   insert: {display-name: INSERT, insert-exit-previous: true}
   replace: {display-name: REPLACE}
 
-  # A person's keys for every Git browser go in git-browser-keys, which has
+  # A person's keys for every Git list go in git-lists, which has
   # none here. Visual doesn't inherit Normal, so it borrows that one table.
-  git-browser-keys: {inherits: vim-normal}
-  git-browser-visual: {inherits: visual, use-bindings: [git-browser-keys]}
+  git-lists: {inherits: vim-normal}
+  git-lists-visual: {inherits: visual, use-bindings: [git-lists]}
 
   # Specialized buffer types: Vim keys underneath their own.
   markdown: {inherits: vim-normal, motions: move, display-name: NORMAL}
@@ -110,17 +110,17 @@ modes:
   directory: {inherits: vim-normal, motions: move, display-name: NORMAL}
   directory-tree: {inherits: vim-normal, motions: move, display-name: NORMAL}
   settings: {inherits: vim-normal, motions: move, display-name: NORMAL}
-  git-status: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-branches: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-conflicts: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
+  git-status: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-branches: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-conflicts: {inherits: git-lists, motions: move, display-name: NORMAL}
   git-conflict-file: {inherits: vim-normal, motions: move, display-name: NORMAL}
-  git-worktrees: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-comparison: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
+  git-worktrees: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-comparison: {inherits: git-lists, motions: move, display-name: NORMAL}
   git-revision-diff: {inherits: vim-normal, motions: move, display-name: NORMAL}
-  git-log: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-network: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-blame: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
-  git-stash: {inherits: git-browser-keys, motions: move, display-name: NORMAL}
+  git-log: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-network: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-blame: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-stash: {inherits: git-lists, motions: move, display-name: NORMAL}
   workspace-search: {inherits: vim-normal, motions: move, display-name: NORMAL}
   help: {inherits: vim-normal, motions: move, display-name: NORMAL}
   commit-message: {inherits: vim-normal, motions: move, display-name: NORMAL}
@@ -130,17 +130,17 @@ modes:
   directory-select: {inherits: visual, display-name: VISUAL}
   directory-tree-select: {inherits: visual, display-name: VISUAL}
   settings-select: {inherits: visual, display-name: VISUAL}
-  git-status-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-branches-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-conflicts-select: {inherits: git-browser-visual, display-name: VISUAL}
+  git-status-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-branches-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-conflicts-select: {inherits: git-lists-visual, display-name: VISUAL}
   git-conflict-file-select: {inherits: visual, display-name: VISUAL}
-  git-worktrees-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-comparison-select: {inherits: git-browser-visual, display-name: VISUAL}
+  git-worktrees-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-comparison-select: {inherits: git-lists-visual, display-name: VISUAL}
   git-revision-diff-select: {inherits: visual, display-name: VISUAL}
-  git-log-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-network-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-blame-select: {inherits: git-browser-visual, display-name: VISUAL}
-  git-stash-select: {inherits: git-browser-visual, display-name: VISUAL}
+  git-log-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-network-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-blame-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-stash-select: {inherits: git-lists-visual, display-name: VISUAL}
   workspace-search-select: {inherits: visual, display-name: VISUAL}
   help-select: {inherits: visual, display-name: VISUAL}
   commit-message-select: {inherits: visual, display-name: VISUAL}

@@ -169,10 +169,10 @@ fn a_key_replaces_those_it_begins_or_that_begin_it_in_the_layer_below() {
 #[test]
 fn the_persons_shared_key_does_not_beat_the_presets_key_in_one_mode() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    modal-keys: {F6: undo}\n",
+        "keys:\n  preset: mine\n  bind:\n    modal: {F6: undo}\n",
         &[(
             "mine",
-            "keys:\n  bind:\n    directory: {F6: yank}\n    modal-keys: {F6: redo}\n",
+            "keys:\n  bind:\n    directory: {F6: yank}\n    modal: {F6: redo}\n",
         )],
     );
     let keymap = directory.clean();
@@ -563,9 +563,7 @@ fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
             "keys: {preset: mine, leader: 12}\n",
             &[(
                 "mine",
-                &format!(
-                    "keys: {{preset: {base}, leader: F9, bind: {{modal-keys: {{F6: yank}}}}}}\n"
-                ),
+                &format!("keys: {{preset: {base}, leader: F9, bind: {{modal: {{F6: yank}}}}}}\n"),
             )],
         );
         let (keymap, errors) = directory.compiled();
@@ -674,7 +672,7 @@ fn a_null_in_the_preset_removes_a_key_of_its_base() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "keys: {preset: vim, bind: {vim-normal: {K: null, x: null}, modal-keys: {Ctrl-s: null}}}\n",
+            "keys: {preset: vim, bind: {vim-normal: {K: null, x: null}, modal: {Ctrl-s: null}}}\n",
         )],
     );
     let keymap = directory.clean();

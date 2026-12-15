@@ -39,5 +39,37 @@ keys:
 `:write-config` now writes your keys in the configuration file too, and
 doesn't write the built-in keys as comments any more.
 
+### Shared tables have new names
+
+The presets' shared tables have names without `-keys`:
+
+| 0.5 | 0.6 |
+| --- | --- |
+| `modal-keys` | `modal` |
+| `insert-keys` | `typing` |
+| `git-browser-keys` | `git-lists` |
+| `git-browser-visual` (Vim preset) | `git-lists-visual` |
+
+Change the name wherever you wrote it: as a table under `keys.bind` or
+`modes`, in `inherits` and `use-bindings`, and in `mode-enter`. Runyte leaves
+out a table under an old name, and an `inherits` or `use-bindings` that names
+one, and tells you the new name.
+
+```yaml
+# 0.5
+keys:
+  bind:
+    modal-keys:
+      F9: open-navigator
+```
+
+```yaml
+# 0.6
+keys:
+  bind:
+    modal:
+      F9: open-navigator
+```
+
 <!-- navigation -->
 [Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)

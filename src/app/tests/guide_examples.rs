@@ -223,22 +223,12 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
             .collect()
     };
     for (mode, role, starts, inherits) in [
-        ("vim-normal", Normal, true, "vim-nav modal-keys common"),
-        ("visual", Select, true, "vim-nav modal-keys common"),
-        (
-            "visual-line",
-            Select,
-            false,
-            "visual vim-nav modal-keys common",
-        ),
-        (
-            "visual-block",
-            Select,
-            false,
-            "visual vim-nav modal-keys common",
-        ),
-        ("insert", Insert, true, "insert-keys common"),
-        ("replace", Replace, true, "insert-keys common"),
+        ("vim-normal", Normal, true, "vim-nav modal common"),
+        ("visual", Select, true, "vim-nav modal common"),
+        ("visual-line", Select, false, "visual vim-nav modal common"),
+        ("visual-block", Select, false, "visual vim-nav modal common"),
+        ("insert", Insert, true, "typing common"),
+        ("replace", Replace, true, "typing common"),
     ] {
         let id = graph.id(mode).unwrap();
         assert_eq!(graph.editing_role("text", id), Some(role), "{mode}");
@@ -348,7 +338,7 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
             );
         let mode = match left.trim() {
             "inherits" | "normal" => "normal",
-            "use-bindings" => "insert-keys",
+            "use-bindings" => "typing",
             role => role,
         };
         let right = right.replace("MODE", mode);
@@ -475,11 +465,11 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     };
     assert!(!reaches_the_program("{}"));
     assert!(!reaches_the_program(
-        "{bind: {insert-keys: {Ctrl-w: null}, terminal-insert: {Ctrl-w: null}}}"
+        "{bind: {typing: {Ctrl-w: null}, terminal-insert: {Ctrl-w: null}}}"
     ));
     assert!(reaches_the_program("{window: F2}"));
 
-    let mut app = app_with("keys: {bind: {insert-keys: {F5 a: save}}}", "");
+    let mut app = app_with("keys: {bind: {typing: {F5 a: save}}}", "");
     press(&mut app, "i");
     for (key, hints) in [("F5", false), ("Ctrl-w", true)] {
         let key = KeySequence::parse(key).unwrap().as_slice()[0];
@@ -749,7 +739,7 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
     // A configuration can't bind these, so the readable file has them as
     // comments.
     let fixed = [
-        ("modal-keys", "Tab"),
+        ("modal", "Tab"),
         ("git-merge-input", "Left"),
         ("git-merge-input", "Right"),
     ];
@@ -951,7 +941,7 @@ fn borrowed_tables_are_searched_in_the_order_the_text_gives() {
     let source = "modes: {a: {inherits: c}, b: {}, c: {}, normal: {use-bindings: [a, b]}}\n\
                   keys: {bind: {normal: {F5: save}, a: {F5: undo, F6: undo, F7: null}, \
                   b: {F6: redo, F7: redo, F8: redo}, c: {F9: redo}, \
-                  modal-keys: {F7: yank, F8: yank, F10: yank}}}";
+                  modal: {F7: yank, F8: yank, F10: yank}}}";
     assert!(compile(source).is_empty());
     let app = app_with(source, "");
     for (key, action) in [

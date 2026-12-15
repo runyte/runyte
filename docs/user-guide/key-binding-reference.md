@@ -84,10 +84,10 @@ This is the whole table:
 | Normal mode | `normal`, in text and Markdown | `vim-normal`, in almost every buffer |
 | Only Select (Visual) mode | `select`, in text | `visual`, in almost every buffer |
 | While typing text | `insert` | `insert` |
-| While typing, in text and in terminals | `insert-keys` | `insert-keys` |
+| While typing, in text and in terminals | `typing` | `typing` |
 | While typing in a terminal | `terminal-insert` | `terminal-insert` |
-| Everywhere you are not typing: text, directories, Git pages, help | `modal-keys` | `modal-keys`, for keys Vim doesn't use |
-| All the Git lists: status, branches, log and so on | `git-browser-keys` | `git-browser-keys` |
+| Everywhere you are not typing: text, directories, Git pages, help | `modal` | `modal`, for keys Vim doesn't use |
+| All the Git lists: status, branches, log and so on | `git-lists` | `git-lists` |
 | One kind of buffer, such as a directory listing | `directory` | `directory` |
 | The overlay lists: the buffer list and other result lists | `list` | `list` |
 
@@ -99,23 +99,23 @@ shows how these fit together, and the next table gives the parent of every mode.
 | Mode | Runyte preset | Vim preset |
 | --- | --- | --- |
 | `common` | - | - |
-| `modal-keys`, `insert-keys` | `common` | `common` |
-| `normal` | `modal-keys` | not used |
+| `modal`, `typing` | `common` | `common` |
+| `normal` | `modal` | not used |
 | `select` | `normal` | not used |
-| `vim-normal` | - | `vim-nav`, which inherits `modal-keys` |
+| `vim-normal` | - | `vim-nav`, which inherits `modal` |
 | `visual` | - | `vim-visual-objects`, which inherits `vim-visual-base`, which inherits `vim-nav` |
-| `insert`, `replace`, `terminal-insert`, `terminal-replace` | `insert-keys` | `insert-keys` |
+| `insert`, `replace`, `terminal-insert`, `terminal-replace` | `typing` | `typing` |
 | `markdown` | `normal` | `vim-normal` |
 | `git-conflict-markdown` | `markdown` | `markdown` |
-| `media`, `pdf-pages` | `modal-keys` | `modal-keys` |
+| `media`, `pdf-pages` | `modal` | `modal` |
 | `git-merge-review`, `git-merge-detail`, `git-merge-input` | `common` | `common` |
-| `git-browser-keys` | `modal-keys` | `vim-normal` |
-| `git-status`, `git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`, `git-stash`, `git-comparison`, `git-conflicts` | `git-browser-keys` | `git-browser-keys` |
-| The `normal` mode of every other buffer type | `modal-keys` | `vim-normal` |
+| `git-lists` | `modal` | `vim-normal` |
+| `git-status`, `git-branches`, `git-worktrees`, `git-log`, `git-network`, `git-blame`, `git-stash`, `git-comparison`, `git-conflicts` | `git-lists` | `git-lists` |
+| The `normal` mode of every other buffer type | `modal` | `vim-normal` |
 | `media-select`, `pdf-pages-select` | `media`, `pdf-pages` | `media`, `pdf-pages` |
 | `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name without `-select` | the same name without `-select` |
-| `git-browser-visual` | - | `visual`, and borrows `git-browser-keys` |
-| `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name without `-select` | `git-browser-visual` |
+| `git-lists-visual` | - | `visual`, and borrows `git-lists` |
+| `git-status-select`, `git-branches-select`, `git-worktrees-select`, `git-log-select`, `git-network-select`, `git-blame-select`, `git-stash-select`, `git-comparison-select`, `git-conflicts-select` | the same name without `-select` | `git-lists-visual` |
 | Every other `-select` mode | the same name without `-select` | `visual` |
 
 `list` and `session-manager` are tables for the overlay lists, such as the buffer list.
@@ -131,8 +131,8 @@ editing mode can't inherit them.
 | `indent-pending`, `unindent-pending`, `reindent-pending` | After `>`, `<` and `=` |
 | `case-pending`, `lowercase-pending`, `uppercase-pending` | After `g ~`, `g u` and `g U` |
 | `operator-pending` | Never. The modes after an operator inherit it. |
-| `vim-nav`, `vim-visual-base`, `vim-visual-objects` | Never. They sit between `modal-keys` and the modes above. |
-| `git-browser-visual` | Never. It brings the keys of `git-browser-keys` to Visual mode in the Git lists. |
+| `vim-nav`, `vim-visual-base`, `vim-visual-objects` | Never. They sit between `modal` and the modes above. |
+| `git-lists-visual` | Never. It brings the keys of `git-lists` to Visual mode in the Git lists. |
 | `op-motions`, `op-objects` | Never. They hold the motions and the text objects that other modes borrow. |
 
 ### Reserved keys
@@ -356,7 +356,7 @@ the program stops there.
 <a id="options-in-shared-tables"></a>
 #### Programs in shared tables
 
-A table such as `modal-keys` reaches many buffer types, and not every action works in all
+A table such as `modal` reaches many buffer types, and not every action works in all
 of them. If a step can't run where you are, the program stops there, and `after-each`
 doesn't run. If the first action can't run, the key isn't shown in help and key hints.
 
@@ -997,9 +997,9 @@ To find a key you use in text, look in these tables under `keys.bind`:
 
 | Table | Keys for |
 | --- | --- |
-| `modal-keys` | Normal and Select, in text and almost everywhere else |
-| `insert-keys` | Insert and Replace, and typing in a terminal |
-| `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal-keys` |
+| `modal` | Normal and Select, in text and almost everywhere else |
+| `typing` | Insert and Replace, and typing in a terminal |
+| `directory`, `git-log`, `help` and so on | One buffer type, on top of `modal` |
 | `list` | The overlay lists: the buffer list and the other result lists |
 
 As with the Vim preset, use it as a reference and write only your changes.

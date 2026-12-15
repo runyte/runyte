@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Keys that every Git browser shares: `keys.bind.git-browser-keys`.
+//! Keys that every Git browser shares: `keys.bind.git-lists`.
 
 use super::git_merges::MergeFixture;
 use super::late_answers::git_app;
@@ -48,7 +48,7 @@ static SHARED: std::sync::LazyLock<[(&str, std::sync::Arc<Keymap>); 2]> =
 keys:
   preset: {preset}
   bind:
-    git-browser-keys:
+    git-lists:
       F6: {{steps: [move-down], description: Shared row}}
       F7 a: yank
       Alt-j: move-down
@@ -125,7 +125,7 @@ fn former_parents(vim: bool) -> serde_yaml::Value {
         modes.push_str(&if vim {
             format!("{name}: {{inherits: vim-normal}}\n{name}-select: {{inherits: visual}}\n")
         } else {
-            format!("{name}: {{inherits: modal-keys}}\n")
+            format!("{name}: {{inherits: modal}}\n")
         });
     }
     serde_yaml::from_str(&modes).unwrap()
@@ -150,7 +150,7 @@ fn the_presets_keys_are_those_without_the_shared_table() {
             false,
             inline(
                 "editor: {selecting_motions: false}\n\
-                 keys: {leader: F9, bind: {modal-keys: {j: null, x: undo}}}",
+                 keys: {leader: F9, bind: {modal: {j: null, x: undo}}}",
             ),
         ),
         (false, true, inline(&format!("keys: {{{EMPTY}}}"))),
@@ -194,8 +194,7 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
     for preset in PRESETS {
         let mut source: serde_yaml::Value =
             serde_yaml::from_str(&format!("keys: {{{preset}}}")).unwrap();
-        source["keys"]["bind"]["git-browser-keys"] =
-            serde_yaml::from_str("{F6: move-down}").unwrap();
+        source["keys"]["bind"]["git-lists"] = serde_yaml::from_str("{F6: move-down}").unwrap();
         let keymap = compiled(&serde_yaml::from_value(source).unwrap(), false);
         for &scope in BindingScope::ALL {
             for mode in [
@@ -215,9 +214,9 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
             }
         }
         // Nor any mode a key can enter by name, such as an operator's.
-        let mut expected = BTreeSet::from(["git-browser-keys".to_owned()]);
+        let mut expected = BTreeSet::from(["git-lists".to_owned()]);
         if preset.contains("vim") {
-            expected.insert("git-browser-visual".into());
+            expected.insert("git-lists-visual".into());
         }
         for name in BROWSERS.map(BindingScope::name) {
             expected.extend([name.to_owned(), format!("{name}-select")]);
@@ -251,8 +250,8 @@ fn a_shared_key_reaches_the_git_browsers_and_nothing_else() {
 fn a_buffer_types_own_keys_win_over_the_shared_ones() {
     const BIND: &str = "
   bind:
-    modal-keys: {F8: yank}
-    git-browser-keys: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}
+    modal: {F8: yank}
+    git-lists: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}
     git-log: {F6: redo, F7: null, F9: redo}
 ";
     let runyte = keymap(&format!("keys:\n  preset: runyte{BIND}"));
@@ -263,7 +262,7 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
         ("F6", Some("redo"), Some("redo"), Some("yank"), Some("yank")),
         ("F7", None, None, Some("yank"), Some("yank")),
         ("F9 a", None, None, Some("yank"), Some("yank")),
-        // The shared table wins over `modal-keys` and over Vim's keys.
+        // The shared table wins over `modal` and over Vim's keys.
         ("F8", Some("undo"), Some("undo"), Some("undo"), Some("undo")),
         ("Ctrl-d", None, None, None, None),
         ("g g", None, None, None, None),
@@ -315,7 +314,7 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
     }
     // Visual can have keys and nulls of its own.
     let vim = keymap(
-        "keys: {preset: vim, bind: {git-browser-keys: {F6: yank, F7: yank}, git-log-select: {F6: redo, F7: null}}}",
+        "keys: {preset: vim, bind: {git-lists: {F6: yank, F7: yank}, git-log-select: {F6: redo, F7: null}}}",
     );
     assert_eq!(runs(&vim, "git-log-select", "F6").as_deref(), Some("redo"));
     assert_eq!(runs(&vim, "git-log-select", "F7"), None);
@@ -325,8 +324,8 @@ fn a_buffer_types_own_keys_win_over_the_shared_ones() {
 #[test]
 fn vims_visual_takes_the_shared_keys_and_nothing_else_of_normal() {
     let keymap = keymap(
-        "modes: {git-browser-keys: {selection-extent: linewise, display-name: MINE}}\n\
-         keys: {preset: vim, bind: {vim-normal: {F5: yank}, git-browser-keys: {F6: yank}, visual: {F7: yank}}}",
+        "modes: {git-lists: {selection-extent: linewise, display-name: MINE}}\n\
+         keys: {preset: vim, bind: {vim-normal: {F5: yank}, git-lists: {F6: yank}, visual: {F7: yank}}}",
     );
     let graph = keymap.mode_graph().unwrap();
     let visual = graph.id("visual").unwrap();
@@ -337,7 +336,7 @@ fn vims_visual_takes_the_shared_keys_and_nothing_else_of_normal() {
         let mut lines = behaviour(&keymap, id);
         let shared = lines
             .iter()
-            .position(|line| line.starts_with("F6 in git-browser-keys: "))
+            .position(|line| line.starts_with("F6 in git-lists: "))
             .unwrap();
         lines.remove(shared);
         assert_eq!(lines, behaviour(&keymap, visual), "{select}");
@@ -462,12 +461,12 @@ fn a_merge_review_and_a_conflict_file_do_not_take_the_shared_keys() {
 #[test]
 fn help_hints_and_discovery_show_the_shared_keys() {
     const RUNYTE: [&str; 2] = [
-        "git-branches → git-browser-keys → modal-keys → common",
-        "git-branches-select → git-branches → git-browser-keys → modal-keys → common",
+        "git-branches → git-lists → modal → common",
+        "git-branches-select → git-branches → git-lists → modal → common",
     ];
     const VIM: [&str; 2] = [
-        "git-branches → git-browser-keys → vim-normal → vim-nav → modal-keys → common",
-        "git-branches-select → git-browser-visual → visual → vim-visual-objects → vim-visual-base → vim-nav → modal-keys → common",
+        "git-branches → git-lists → vim-normal → vim-nav → modal → common",
+        "git-branches-select → git-lists-visual → visual → vim-visual-objects → vim-visual-base → vim-nav → modal → common",
     ];
     let fixture = MergeFixture::new(true, false);
     let (mut app, _operations) = fixture.app();
@@ -495,10 +494,10 @@ fn help_hints_and_discovery_show_the_shared_keys() {
                 key(app, KeyCode::Function(6), Modifiers::NONE);
             });
             assert!(
-                text.contains("Supplying mode: git-browser-keys\n"),
+                text.contains("Supplying mode: git-lists\n"),
                 "{preset} {keys:?}: {text}"
             );
-            assert!(text.contains("keys.bind.git-browser-keys.F6"), "{text}");
+            assert!(text.contains("keys.bind.git-lists.F6"), "{text}");
 
             let text = in_branches(|app| app.open_help());
             assert!(
@@ -532,14 +531,14 @@ fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
     for preset in PRESETS {
         let mut source: serde_yaml::Value =
             serde_yaml::from_str(&format!("keys: {{{preset}}}")).unwrap();
-        source["keys"]["bind"]["git-browser-keys"] =
+        source["keys"]["bind"]["git-lists"] =
             serde_yaml::from_str("{F6: yank, Tab: yank, F7: {action: mode-enter, arg: missing}}")
                 .unwrap();
         let config = serde_yaml::from_value(source).unwrap();
         let compiled = compile_configuration(&config, crate::keymap::default_keymap());
         assert_eq!(compiled.errors.len(), 2, "{:?}", compiled.errors);
         for key in ["Tab", "F7"] {
-            let start = format!("bind.git-browser-keys.{key}: ");
+            let start = format!("bind.git-lists.{key}: ");
             assert!(
                 compiled
                     .errors
@@ -563,14 +562,12 @@ fn a_mistake_in_the_shared_table_leaves_out_that_key_alone() {
 #[test]
 fn modes_a_configuration_already_has_keep_working() {
     // Modes given another parent leave the shared table.
-    let map = keymap(
-        "modes: {git-log: {inherits: modal-keys}}\nkeys: {bind: {git-browser-keys: {F6: yank}}}",
-    );
+    let map = keymap("modes: {git-log: {inherits: modal}}\nkeys: {bind: {git-lists: {F6: yank}}}");
     assert_eq!(runs(&map, "git-log", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6"), None);
     assert_eq!(runs(&map, "git-status", "F6").as_deref(), Some("yank"));
     let map = keymap(
-        "modes: {git-log: {inherits: vim-normal}}\nkeys: {preset: vim, bind: {git-browser-keys: {F6: yank}}}",
+        "modes: {git-log: {inherits: vim-normal}}\nkeys: {preset: vim, bind: {git-lists: {F6: yank}}}",
     );
     assert_eq!(runs(&map, "git-log", "F6"), None);
     assert_eq!(runs(&map, "git-log-select", "F6").as_deref(), Some("yank"));
@@ -578,8 +575,8 @@ fn modes_a_configuration_already_has_keep_working() {
     // A mode of that name is now the presets' own, with what it has on top.
     for (preset, declared) in [("runyte", "{}"), ("vim", "{inherits: vim-normal}")] {
         let map = keymap(&format!(
-            "modes: {{git-browser-keys: {declared}, git-log: {{inherits: git-browser-keys}}}}\n\
-             keys: {{preset: {preset}, bind: {{git-browser-keys: {{F6: yank}}}}}}"
+            "modes: {{git-lists: {declared}, git-log: {{inherits: git-lists}}}}\n\
+             keys: {{preset: {preset}, bind: {{git-lists: {{F6: yank}}}}}}"
         ));
         for mode in ["git-log", "git-log-select", "git-status"] {
             assert_eq!(
@@ -597,7 +594,7 @@ fn modes_a_configuration_already_has_keep_working() {
 
     // One below a Git browser can't be its parent too. The keys stay.
     let config: Config = serde_yaml::from_str(
-        "modes: {git-browser-keys: {inherits: git-log}}\nkeys: {bind: {git-browser-keys: {F6: yank}}}",
+        "modes: {git-lists: {inherits: git-log}}\nkeys: {bind: {git-lists: {F6: yank}}}",
     )
     .unwrap();
     let compiled = compile_configuration(&config, crate::keymap::default_keymap());
@@ -621,11 +618,11 @@ fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
         ("null", "normal"),
     ] {
         let directory = Directory::new(
-            "keys: {preset: mine, bind: {git-browser-keys: {F7: undo}}}\n",
+            "keys: {preset: mine, bind: {git-lists: {F7: undo}}}\n",
             &[(
                 "mine",
                 &format!(
-                    "keys:\n  preset: {base}\n  bind:\n    git-browser-keys: {{F6: yank, F7: yank}}\n    {normal}: {{':': open-command-palette}}\n"
+                    "keys:\n  preset: {base}\n  bind:\n    git-lists: {{F6: yank, F7: yank}}\n    {normal}: {{':': open-command-palette}}\n"
                 ),
             )],
         );
@@ -658,7 +655,7 @@ fn the_shared_table_changes_the_keys_kept_without_a_preset() {
     let kept = keymap(&format!("keys: {{{EMPTY}}}"));
     let map = keymap(
         "keys: {preset: null, bind: {normal: {':': open-command-palette}, \
-         git-browser-keys: {j: undo, k: null}, git-log: {k: redo}}}",
+         git-lists: {j: undo, k: null}, git-log: {k: redo}}}",
     );
     for name in BROWSERS.map(BindingScope::name) {
         for mode in [name.to_owned(), format!("{name}-select")] {
