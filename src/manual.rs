@@ -135,7 +135,7 @@ impl ManualTopic {
                 "The complete reference is assembled from docs/user-guide/ at build time."
             }
             Self::Modes => {
-                "Editing modes and their properties come from the preset. :describe-mode shows the active mode, its inheritance chain and property sources."
+                "Editing modes and their properties come from the preset's tables. A table holds keys under bind and properties, and a table the editor can be in is a mode. These are what a table can have. :describe-mode shows the active mode, its inheritance chain and property sources."
             }
             Self::KeyActions => {
                 "Action names and eligibility are generated from the command registry."

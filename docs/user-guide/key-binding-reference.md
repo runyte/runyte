@@ -150,16 +150,17 @@ the key it had before stays.
 ### Mode properties
 
 Each mode has properties that decide how it behaves. You write them in its
-table, beside `bind`. The Runyte preset gives Normal, Select, Insert and
-Replace the same properties you can use. `:help modes` shows these properties
-in the editor. `Space h m` (`:describe-mode`) shows the current mode's values
+table, beside `bind`, which holds the table's keys and is the first row below.
+The Runyte preset gives Normal, Select, Insert and Replace the same properties
+you can use. `:help modes` shows this table in the editor. `Space h m` (`:describe-mode`) shows the current mode's values
 and where each comes from, and `Space h k` shows which mode supplied a key.
 
 <!-- mode-schema:start -->
 | Property | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `inherits` | A declared mode name, or null | none | Parent binding table searched after this mode's own bindings. |
-| `use-bindings` | Up to 64 declared mode names; null or [] imports none | none | Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports. |
+| `bind` | Keys, each with what it runs; null removes a key | none | The table's own keys. They come before the keys of the tables it borrows from and inherits. |
+| `inherits` | A table name, or null | none | Parent table searched after this table's own keys. |
+| `use-bindings` | Up to 64 table names; null or [] imports none | none | Tables whose own keys are searched in order after this table's keys and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
 | `motions` | move, select, extend; null inherits | inherited value, or move | Move carets, select crossed spans for supported motions, or extend every motion. A step’s extend flag overrides this property. |
 | `selection-extent` | characterwise, linewise, block; null inherits | inherited value, or characterwise | Linewise modes operate on whole rows while retaining reversible motion endpoints. Block modes select a rectangle of display columns, one range per row; motions move its active corner. Block applies only over text. Independent of motions and per-step extend. |
@@ -170,7 +171,7 @@ and where each comes from, and `Space h k` shows which mode supplied a key.
 | `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
 | `escape-runs-after-count` | true, false; null inherits | inherited value, or false | Escape after a count runs its binding. Otherwise the first Escape only drops the count. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
-| `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the mode name | the mode name | Label shown in the status line. This property is not inherited. |
+| `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the table name | the table name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
 
 A short example:

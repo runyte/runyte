@@ -64,12 +64,18 @@ The rest of `keys`, such as `preset`, `leader`, `rebind` and `macros`, stays
 where it is, and so does `buffer-types`. Do the same in a preset of your own
 in `presets.d/`.
 
-A file has one or the other. If it has `tables`, and `modes` or `keys.bind`
-too, Runyte leaves out the old ones and tells you:
+Runyte 0.6 doesn't read `modes`, or `bind` under `keys`. If your file still
+has one, Runyte loads the rest of it, the `tables` included, and tells you
+about each in the `Key bindings` notification:
 
 ```text
-modes and keys.bind left out: tables replaces modes and keys.bind, and a file has one or the other; move them into tables (see "Migrating to 0.6" in the user guide)
+modes was removed in 0.6 and is not read; write each mode's properties in its table under tables (see "Migrating to 0.6" in the user guide)
+keys.bind was removed in 0.6 and is not read; write each table's keys under bind in the table under tables (see "Migrating to 0.6" in the user guide)
 ```
+
+In a preset of your own, the message starts with the name of the file, such
+as `presets.d/mine.yaml:`. `:write-config` writes `modes` and `keys.bind`
+back as they are; it doesn't move them for you.
 
 Messages and `:describe-key` name a place as `tables` writes it, so a key is
 `tables.normal.bind.F6` and a property is `tables.normal.display-name`:
