@@ -212,8 +212,20 @@ name. A table under an old name is not read as a new table of your own:
 normal was renamed to text-normal in 0.6; left out: tables.normal (see "Migrating to 0.6" in the user guide)
 ```
 
-In the other places the old name is a mistake like any unknown table, and the message
-adds the new name.
+A buffer type under `buffer-types` that uses an old name for one of its modes is left
+out as a whole, so it keeps the preset's modes, and the message names it. This catches
+`insert: insert, replace: replace`, which [Migrating to 0.5](migrating-to-0.5.md) showed:
+
+```text
+insert was renamed to text-insert in 0.6; left out: buffer-types.directory (see "Migrating to 0.6" in the user guide)
+```
+
+In `mode-enter` and in a condition the old name is a mistake like any unknown table, and
+the message adds the new name.
+
+The short form of a buffer type, such as `commit-message: plain`, now takes the modes of
+text for the other three roles: `text-select`, `text-insert` and `text-replace`. With the
+Vim preset that makes Select the Visual mode of text, where 0.5 gave Runyte's Select.
 
 `normal`, `select`, `insert` and `replace` are still the names of the four roles. On the
 left under `buffer-types`, as in `text: {normal: text-normal}`, and in `mode-enter` and
@@ -243,8 +255,24 @@ tables:
 
 With the Vim preset, text now starts in `text-normal` and `text-select`. They have no keys
 of their own and inherit `vim-normal` and `visual`, so the keys you bound there still work.
-`visual-line` and `visual-block` inherit `text-select`. A key you bind in `text-normal`
-works in text with either preset.
+`visual-line` and `visual-block` inherit `text-select`, and Markdown's modes inherit the
+modes of text, as in the Runyte preset. A key you bind in `text-normal` works in text and
+Markdown with either preset.
+
+A mode of your own gets its role from the mode of text it inherits. If it inherited
+`visual`, it was in the Select role in text. Now it is in Normal, because text starts in
+`text-select`. Let it inherit `text-select` to keep Select, and `text-normal` in place of
+`vim-normal` for Normal:
+
+```yaml
+tables:
+  my-visual:
+    inherits: text-select    # was: visual
+```
+
+The 30 new names are the names of built-in tables. If you made a mode of your own with
+one of them, such as `text-normal`, rename it first. Otherwise your properties change the
+built-in table, and its keys work in every mode that inherits it.
 
 ### Keys in menus, prompts and confirmations
 

@@ -5,11 +5,12 @@
 //! Vim preset's `git-browser-visual` were renamed, and every mode is named
 //! after its buffer type and role: `normal` became `text-normal`, `directory`
 //! became `directory-normal`. A configuration that names an old table under
-//! `tables`, or in `inherits` or `use-bindings`, has that part left out, and
-//! each old name is reported once with its new one. The rest of the
-//! configuration loads as it would without it. An old name anywhere else is an
-//! unknown table like any other, and [`annotate`] adds the new name to the
-//! message that reports it.
+//! `tables`, in `inherits` or `use-bindings`, or as a mode under
+//! `buffer-types`, has that part left out, and each old name is reported once
+//! with its new one. A buffer type is left out whole, so it keeps the preset's
+//! modes. The rest of the configuration loads as it would without it. An old
+//! name anywhere else is an unknown table like any other, and [`annotate`] adds
+//! the new name to the message that reports it.
 //!
 //! Only table positions are renamed. `normal`, `select`, `insert` and
 //! `replace` are still the role keywords: under `buffer-types`, as a
@@ -119,6 +120,23 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
             }
         }
     }
+    // A buffer type that names an old table goes back to the preset's modes
+    // as a whole: what is left of its roles would assign the wrong modes.
+    let mut buffer_types = config.buffer_types.clone();
+    if let Some(Value::Mapping(kinds)) = &mut buffer_types {
+        kinds.retain(|kind, modes| {
+            let mut names = old_modes(modes);
+            names.sort_unstable();
+            names.dedup();
+            for name in &names {
+                found.entry(name).or_default().push(format!(
+                    "buffer-types.{}",
+                    kind.as_str().unwrap_or_default()
+                ));
+            }
+            names.is_empty()
+        });
+    }
     if found.is_empty() {
         return (Cow::Borrowed(config), Vec::new());
     }
@@ -136,7 +154,20 @@ pub(super) fn left_out(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let mut config = config.clone();
     config.keys = keys;
     config.table_properties = modes;
+    config.buffer_types = buffer_types;
     (Cow::Owned(config), messages)
+}
+
+/// The old names a buffer type's modes use, in role order: the one mode of
+/// the short form, or each role's.
+fn old_modes(modes: &Value) -> Vec<&'static str> {
+    match modes {
+        Value::Mapping(roles) => roles
+            .values()
+            .filter_map(|mode| mode.as_str().and_then(old))
+            .collect(),
+        mode => mode.as_str().and_then(old).into_iter().collect(),
+    }
 }
 
 /// Whether `config` names a renamed table where [`left_out`] looks, so that a
@@ -149,9 +180,10 @@ fn names_any(config: &Config) -> bool {
             .flat_map(Mapping::iter)
     }
     let bind = config.keys.as_ref().and_then(|keys| keys.get("bind"));
-    tables(bind)
-        .chain(tables(config.table_properties.as_ref()))
-        .any(|(name, _)| name.as_str().and_then(old).is_some())
+    tables(config.buffer_types.as_ref()).any(|(_, modes)| !old_modes(modes).is_empty())
+        || tables(bind)
+            .chain(tables(config.table_properties.as_ref()))
+            .any(|(name, _)| name.as_str().and_then(old).is_some())
         || tables(config.table_properties.as_ref()).any(|(_, properties)| {
             properties
                 .get("inherits")
@@ -168,9 +200,9 @@ fn names_any(config: &Config) -> bool {
 }
 
 /// Adds the new name to each error that quotes an old one as a table, mode
-/// or condition and is not already a message of [`left_out`]: a
-/// `buffer-types` role, a `mode-enter` argument or a condition that names a
-/// renamed table is an unknown table, and the person should learn why. A
+/// or condition and is not already a message of [`left_out`]: a `mode-enter`
+/// argument or a condition that names a renamed table is an unknown table, and
+/// the person should learn why. A
 /// quoted buffer type or role, such as `buffer type "directory"` or
 /// `role "normal"`, is not an old table name.
 pub(super) fn annotate(errors: &mut [String]) {

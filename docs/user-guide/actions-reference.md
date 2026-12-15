@@ -19,8 +19,8 @@ when the configuration loads:
 | `extend` | `extend: true` or `false` | `yes` is a motion that can extend from the anchor or move a caret for this step; `—` cannot. |
 | `arg` | `{action: name, arg: text}` | What the argument supplies: one or two operand characters, a search pattern, literal text, a delimiter, a path, a mode name, or palette text. `—` takes no argument. |
 
-The `extend` column describes ordinary text buffers. Bindings under
-`directory-tree` and `session-manager` reject `extend`, and `media` accepts it
+The `extend` column describes ordinary text buffers. In a directory tree and
+the session manager, a binding can't use `extend`. In an image, it can use it
 only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 

@@ -126,15 +126,15 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
     for (source, expected) in [
         (
             "buffer-types: {directory: {normal: modal-keys}}",
-            "table properties rejected; Runyte preset restored: buffer-types.directory.normal names missing table \"modal-keys\"; modal-keys was renamed to modal in 0.6",
+            message("modal-keys", "modal", "buffer-types.directory"),
         ),
         (
             "tables: {text-normal: {bind: {F6: {action: mode-enter, arg: insert-keys}}}}",
-            "tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6",
+            "tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6".into(),
         ),
         (
             "tables: {text-normal: {bind: {F6: [{if: {mode: git-browser-keys}, then: [undo], else: [redo]}]}}}",
-            "tables.text-normal.bind.F6: unknown editor mode condition \"git-browser-keys\"; git-browser-keys was renamed to git-lists in 0.6",
+            "tables.text-normal.bind.F6: unknown editor mode condition \"git-browser-keys\"; git-browser-keys was renamed to git-lists in 0.6".into(),
         ),
     ] {
         let (_, errors) = compiled(&configuration(source));
@@ -209,10 +209,6 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
             "tables: {text-normal: {bind: {F6: [{if: {mode: markdown}, then: [undo], else: [redo]}]}}}",
             "tables.text-normal.bind.F6: unknown editor mode condition \"markdown\"; markdown was renamed to markdown-normal in 0.6",
         ),
-        (
-            "buffer-types: {text: {normal: normal, select: text-select, insert: text-insert, replace: text-replace}}",
-            "table properties rejected; Runyte preset restored: buffer-types.text.normal names missing table \"normal\"; normal was renamed to text-normal in 0.6",
-        ),
     ] {
         let (_, errors) = compiled(&configuration(source));
         assert_eq!(errors, [expected], "{source}");
@@ -229,6 +225,173 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
         errors.iter().all(|error| !error.contains("was renamed")),
         "{errors:?}"
     );
+}
+
+/// A buffer type whose modes include an old name keeps the preset's modes,
+/// and each old name is reported once with every buffer type that used it.
+/// The rest of the person's tables load. These lines are what "Migrating to
+/// 0.5" taught and what the Vim preset had for text.
+#[test]
+fn a_buffer_type_with_an_old_mode_keeps_the_presets_and_the_rest_loads() {
+    let source = "tables:\n  my-dir: {inherits: directory-normal, display-name: MYDIR, bind: {F6: undo}}\n  text-normal: {display-name: XX}\n\
+                  buffer-types:\n  directory: {normal: my-dir, select: directory-select, insert: insert, replace: replace}\n  \
+                  text: {normal: vim-normal, select: visual, insert: insert, replace: replace}\n  help: settings\n\
+                  keys: {preset: vim}\n";
+    let (keymap, errors) = compiled(&configuration(source));
+    assert_eq!(
+        errors,
+        [
+            message(
+                "insert",
+                "text-insert",
+                "buffer-types.directory, buffer-types.text"
+            ),
+            message(
+                "replace",
+                "text-replace",
+                "buffer-types.directory, buffer-types.text"
+            ),
+            message("settings", "settings-normal", "buffer-types.help"),
+        ]
+    );
+    let graph = keymap.mode_graph().unwrap();
+    let name = |id| graph.get(id).unwrap().name().to_owned();
+    for (kind, mode) in [
+        ("directory", "directory-normal"),
+        ("text", "text-normal"),
+        ("help", "help-normal"),
+    ] {
+        assert_eq!(graph.starting_mode(kind).map(name).as_deref(), Some(mode));
+    }
+    // The person's tables are still read.
+    let mine = graph.id("my-dir").unwrap();
+    assert_eq!(graph.get(mine).unwrap().display_name(), "MYDIR");
+    assert_eq!(
+        graph.get(mine).unwrap().parent().map(name).as_deref(),
+        Some("directory-normal")
+    );
+    assert_eq!(runs(&keymap, "my-dir", "F6").as_deref(), Some("undo"));
+    let text = graph.id("text-normal").unwrap();
+    assert_eq!(graph.get(text).unwrap().display_name(), "XX");
+}
+
+/// A key in `text-normal` works in text and in Markdown with either preset:
+/// Markdown's modes inherit the text modes in both.
+#[test]
+fn a_key_in_text_normal_reaches_text_and_markdown_with_either_preset() {
+    use crate::command::Mode;
+    use crate::keymap::{BindingScope, KeySequence, Lookup};
+    let key = KeySequence::parse("F6").unwrap();
+    for preset in ["runyte", "vim"] {
+        let (keymap, errors) = compiled(&configuration(&format!(
+            "keys: {{preset: {preset}}}\ntables: {{text-normal: {{bind: {{F6: undo}}}}}}"
+        )));
+        assert!(errors.is_empty(), "{errors:?}");
+        for scope in [
+            BindingScope::Global,
+            BindingScope::Markdown,
+            BindingScope::GitConflictMarkdown,
+        ] {
+            assert!(
+                matches!(
+                    keymap.lookup_in(Mode::Normal, scope, &key),
+                    Lookup::Exact(_)
+                ),
+                "{preset} {scope:?}"
+            );
+        }
+        assert!(
+            !matches!(
+                keymap.lookup_in(Mode::Normal, BindingScope::Directory, &key),
+                Lookup::Exact(_)
+            ),
+            "{preset}"
+        );
+        // A key in `text-select` works in Select in text. Markdown's Select
+        // inherits it in the Vim preset; in the Runyte preset it inherits
+        // `markdown-normal`, as Select inherits Normal there.
+        let (keymap, _) = compiled(&configuration(&format!(
+            "keys: {{preset: {preset}}}\ntables: {{text-select: {{bind: {{F6: undo}}}}}}"
+        )));
+        for (scope, bound) in [
+            (BindingScope::Global, true),
+            (BindingScope::Markdown, preset == "vim"),
+        ] {
+            assert_eq!(
+                matches!(
+                    keymap.lookup_in(Mode::Select, scope, &key),
+                    Lookup::Exact(_)
+                ),
+                bound,
+                "{preset} {scope:?}"
+            );
+        }
+    }
+}
+
+/// The Vim preset's `text-normal` and `text-select` are layered over the
+/// Runyte preset's tables of the same name, so those must stay without keys:
+/// a key there would reach text with the Vim preset too.
+#[test]
+fn the_runyte_presets_text_normal_and_text_select_have_no_keys() {
+    let preset: serde_yaml::Value = serde_yaml::from_str(crate::keymap::presets::RUNYTE).unwrap();
+    for name in ["text-normal", "text-select"] {
+        assert!(preset["tables"][name].get("bind").is_none(), "{name}");
+        assert!(
+            crate::keymap::default_keymap()
+                .bindings()
+                .iter()
+                .all(|binding| binding.binding_mode.as_deref() != Some(name)),
+            "{name}"
+        );
+    }
+}
+
+/// With the Vim preset, a mode of the person's own has the role of the text
+/// mode it inherits. In 0.5 text started in `visual`, so inheriting it gave
+/// Select; now text starts in `text-select`, which a mode inherits for that.
+#[test]
+fn a_mode_of_your_own_takes_its_role_from_the_text_mode_it_inherits() {
+    use crate::keymap::mode_graph::EditingRole;
+    let (keymap, errors) = compiled(&configuration(
+        "keys: {preset: vim}\n\
+         tables:\n  \
+         old-select: {inherits: visual}\n  \
+         new-select: {inherits: text-select}\n  \
+         old-normal: {inherits: vim-normal}\n  \
+         new-normal: {inherits: text-normal}\n  \
+         modal: {bind: {F5: {action: mode-enter, arg: old-select}, F6: {action: mode-enter, arg: new-select}, F7: {action: mode-enter, arg: old-normal}, F8: {action: mode-enter, arg: new-normal}}}\n",
+    ));
+    assert!(errors.is_empty(), "{errors:?}");
+    let graph = keymap.mode_graph().unwrap();
+    let role = |name: &str| graph.editing_role("text", graph.id(name).unwrap());
+    // Without a text mode in its chain, a mode edits as Normal.
+    assert_eq!(role("old-select"), Some(EditingRole::Normal));
+    assert_eq!(role("new-select"), Some(EditingRole::Select));
+    assert_eq!(role("old-normal"), Some(EditingRole::Normal));
+    assert_eq!(role("new-normal"), Some(EditingRole::Normal));
+}
+
+/// The short form of a buffer type takes the text buffer type's modes for
+/// Select, Insert and Replace, which with the Vim preset is Visual.
+#[test]
+fn the_short_form_takes_the_text_modes_with_the_vim_preset() {
+    use crate::keymap::mode_graph::EditingRole;
+    let (keymap, errors) = compiled(&configuration(
+        "keys: {preset: vim}\ntables: {plain: {inherits: commit-message-normal}}\nbuffer-types: {commit-message: plain}\n",
+    ));
+    assert!(errors.is_empty(), "{errors:?}");
+    let graph = keymap.mode_graph().unwrap();
+    let mode = |role| {
+        graph
+            .get(graph.role_mode("commit-message", role).unwrap())
+            .unwrap()
+    };
+    assert_eq!(mode(EditingRole::Normal).name(), "plain");
+    assert_eq!(mode(EditingRole::Select).name(), "text-select");
+    assert_eq!(mode(EditingRole::Select).display_name(), "VISUAL");
+    assert_eq!(mode(EditingRole::Insert).name(), "text-insert");
+    assert_eq!(mode(EditingRole::Replace).name(), "text-replace");
 }
 
 /// No production code, preset, guide chapter or example names an old table
@@ -376,7 +539,7 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
             .collect::<Vec<_>>()
             .join("|");
         regex::Regex::new(&format!(
-            r"(?:tables\.|inherits: |use-bindings: \[)({names})(?:[^\w-]|$)"
+            r"(?:tables\.|inherits: |use-bindings: \[|\bin `|\bunder `|\btable `)({names})(?:[^\w-]|$)"
         ))
         .unwrap()
     });
@@ -409,6 +572,8 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
             }
             match &mut block {
                 None if line.trim_start().starts_with("```yaml") => block = Some(String::new()),
+                // A theme's `terminal` section is no table.
+                None if name == "themes.md" && line.contains("under `terminal`:") => {}
                 None => assert!(renaming || !PROSE.is_match(line), "{name}: {line}"),
                 Some(source) if line.trim_start().starts_with("```") => {
                     let indent = line.len() - line.trim_start().len();
@@ -450,7 +615,7 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
         };
         let (all, tables) = (names(false), names(true));
         regex::Regex::new(&format!(
-            r#"(?:tables\.|inherits: |graph\.id\("|binding_mode(?:_name\(\))?\.as_deref\(\) == Some\(")({all})(?:[^\w-]|$)|(?:arg: |\{{ ?mode: )({tables})(?:[^\w-]|$)"#
+            r#"(?:tables\.|inherits: |graph\.id\("|binding_mode(?:_name\(\))?\.as_deref\(\) == Some\(")({all})(?:[^\w-]|$)|(?:arg: |\{{ ?mode: |enter_named_binding_mode\("|restore_binding_mode\([^,]*, Some\("|entry_mode\([^,]*, ")({tables})(?:[^\w-]|$)"#
         ))
         .unwrap()
     });

@@ -17,7 +17,7 @@ reference](actions-reference.md#action-reference).
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `keys.pointer` | Action: gestures | see [the list](#mouse-gestures) | [Mouse gestures](#mouse-gestures). |
 | `tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
-| `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. |
+| `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
 
 `tables` and `buffer-types` are beside `keys`, at the top of the file.
 
@@ -109,13 +109,14 @@ shows how these fit together, and the next table gives the parent of every table
 | `visual` | - | `vim-visual-objects`, which inherits `vim-visual-base`, which inherits `vim-nav` |
 | `visual-line`, `visual-block` | - | `text-select` |
 | `text-insert`, `text-replace`, `terminal-insert`, `terminal-replace` | `typing` | `typing` |
-| `markdown-normal` | `text-normal` | `vim-normal` |
+| `markdown-normal` | `text-normal` | `text-normal` |
 | `git-conflict-markdown-normal` | `markdown-normal` | `markdown-normal` |
 | `media-normal`, `pdf-pages-normal` | `modal` | `modal` |
 | `git-merge-review-normal`, `git-merge-detail-normal`, `git-merge-input-normal` | `common` | `common` |
 | `git-lists` | `modal` | `vim-normal` |
 | `git-status-normal`, `git-branches-normal`, `git-worktrees-normal`, `git-log-normal`, `git-network-normal`, `git-blame-normal`, `git-stash-normal`, `git-comparison-normal`, `git-conflicts-normal` | `git-lists` | `git-lists` |
 | The Normal mode of every other buffer type | `modal` | `vim-normal` |
+| `markdown-select`, `git-conflict-markdown-select` | the same name with `-normal` for `-select` | `text-select` |
 | `media-select`, `pdf-pages-select` | `media-normal`, `pdf-pages-normal` | `media-normal`, `pdf-pages-normal` |
 | `git-merge-review-select`, `git-merge-detail-select`, `git-merge-input-select` | the same name with `-normal` for `-select` | the same name with `-normal` for `-select` |
 | `git-lists-visual` | - | `visual`, and borrows `git-lists` |
@@ -411,8 +412,9 @@ too. Most of them are submodes, which you leave after a key or two. In others, s
 both:
 
 - It edits like the role mode it inherits from, or like Normal if it inherits from none.
-  `delete-pending` inherits `text-normal`, so it edits as Normal. Properties such as `motions`
-  come from the submode and then from the modes it inherits.
+  In the Vim preset, `delete-pending` inherits `operator-pending`, which inherits no role
+  mode, so it edits as Normal. Properties such as `motions` come from the submode and then
+  from the modes it inherits.
 - If you have typed part of a key, a count or a character, the first `Esc` cancels that and
   the next one leaves. With `leave-on-failure: true`, one `Esc` does both. If you bind
   `Esc` in the submode, your key runs and you don't leave, but a half-typed key is still

@@ -478,9 +478,11 @@ tables:
       g ~: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
 
   # ── The text buffer type's Normal and Select modes add no keys: a key
-  #    bound in text-normal or text-select works in text documents under
+  #    bound in text-normal or text-select works in text and Markdown under
   #    either preset. V-LINE and V-BLOCK inherit text-select, so a key bound
-  #    there works in every Visual mode.
+  #    there works in every Visual mode. These two are layered over the
+  #    Runyte preset's tables of the same name, which therefore have no keys:
+  #    a key added there would reach Vim's text too.
   text-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
   text-select: {inherits: visual, display-name: VISUAL}
 
@@ -520,7 +522,8 @@ tables:
   git-lists-visual: {inherits: visual, use-bindings: [git-lists]}
 
   # Specialized buffer types: Vim keys underneath their own.
-  markdown-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  # Markdown inherits text, as in the Runyte preset.
+  markdown-normal: {inherits: text-normal, motions: move, display-name: NORMAL}
   git-conflict-markdown-normal: {inherits: markdown-normal, motions: move, display-name: NORMAL}
   directory-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
   settings-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
@@ -540,7 +543,7 @@ tables:
   commit-message-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
   diff-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
   terminal-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
-  markdown-select: {inherits: visual, display-name: VISUAL}
+  markdown-select: {inherits: text-select, display-name: VISUAL}
   directory-select: {inherits: visual, display-name: VISUAL}
   directory-tree-select: {inherits: visual, display-name: VISUAL}
   settings-select: {inherits: visual, display-name: VISUAL}
@@ -560,7 +563,7 @@ tables:
   commit-message-select: {inherits: visual, display-name: VISUAL}
   diff-select: {inherits: visual, display-name: VISUAL}
   terminal-select: {inherits: visual, display-name: VISUAL}
-  git-conflict-markdown-select: {inherits: visual, display-name: VISUAL}
+  git-conflict-markdown-select: {inherits: text-select, display-name: VISUAL}
 
 # ── Accepted differences are listed in docs/user-guide/vim-preset.md. Named
 #    marks (m, ', `) are one of them; gv and gi use marks the buffer keeps.

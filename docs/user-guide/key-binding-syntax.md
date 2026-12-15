@@ -428,7 +428,7 @@ common
 │   └── vim-nav                     Normal and Visual mode    + op-motions
 │       ├── vim-normal              the keys of Normal mode
 │       │   ├── text-normal             Normal mode in text
-│       │   ├── markdown-normal         Normal mode in Markdown
+│       │   │   └── markdown-normal     Normal mode in Markdown
 │       │   ├── directory-normal        Normal mode in a directory listing
 │       │   ├── git-lists               no keys yet: a place for yours
 │       │   │   ├── git-status-normal   Normal mode in the Git status
@@ -439,8 +439,8 @@ common
 │               └── visual
 │                   ├── text-select     Visual mode in text
 │                   │   ├── visual-line     after V
-│                   │   └── visual-block    after Ctrl-v
-│                   ├── markdown-select Visual mode in Markdown
+│                   │   ├── visual-block    after Ctrl-v
+│                   │   └── markdown-select Visual mode in Markdown
 │                   ├── git-lists-visual                      + git-lists
 │                   │   ├── git-status-select   Visual mode in the Git status
 │                   │   └── ...                 the other Git lists

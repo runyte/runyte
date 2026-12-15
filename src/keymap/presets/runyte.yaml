@@ -933,6 +933,8 @@ tables:
       PageUp: view-page-up
       PageDown: view-page-down
       Ctrl-s: save
+  # No keys in these two: the Vim preset layers its own text-normal and
+  # text-select over them, and a key here would reach its text too.
   text-normal:
     motions: select
     display-name: NOR
