@@ -741,6 +741,19 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   preset.
 - The scalar `buffer-types` form takes `text-select`, `text-insert` and
   `text-replace` for the other roles, so under the Vim preset it gives Visual.
+- The provider overwrite and provider reload decisions take sequences: every
+  key of one is fresh, physical and on a presented frame, and a repeat that
+  arrives while a prefix is pending is read by nobody. The plugin controls
+  and the context review take single keys only, until the plugin input
+  handler is split and the context review declares its own scrolling keys.
+- The stack signature holds each routed control's own identity; the shared
+  confirmation revision is not part of it. A control that joins the
+  compound-capable owners hashes what it acts on.
+- The native window takes the path menu's option keys from the host in the
+  editor snapshot (private protocol 107). Sequences in the native window's
+  and the native preview's own controls are deferred until asked for.
+- The Runyte preset's `markdown-select` keeps inheriting `markdown-normal`,
+  as in the approved tree.
 - A `keys` section with a YAML tag is to be rejected whole, including its
   `preset` member (stage 4).
 - Stage 8 records a release startup measurement for the preset layout of
