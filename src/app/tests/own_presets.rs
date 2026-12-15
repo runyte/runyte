@@ -80,18 +80,18 @@ fn press(app: &mut App, keys: &str) {
 }
 
 /// A way to the command palette and back to Normal, for a preset over nothing.
-const WAY_OUT: &str = "    normal: {':': open-command-palette, x: move-left}\n    select: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}\n    insert: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}\n    replace: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}\n";
+const WAY_OUT: &str = "  normal: {bind: {':': open-command-palette, x: move-left}}\n  select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n";
 
 #[test]
 fn a_preset_goes_over_its_base_and_under_the_persons_keys() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    normal: {F7: undo, F8: redo}\n",
+        "keys:\n  preset: mine\ntables:\n  normal: {bind: {F7: undo, F8: redo}}\n",
         &[
             (
                 "mine",
-                "keys:\n  bind:\n    normal: {F6: yank, F7: yank, J: null}\n",
+                "tables:\n  normal: {bind: {F6: yank, F7: yank, J: null}}\n",
             ),
-            ("other", "keys: {bind: {normal: {F9: yank}}}\n"),
+            ("other", "tables: {normal: {bind: {F9: yank}}}\n"),
         ],
     );
     let keymap = directory.clean();
@@ -115,10 +115,10 @@ fn a_preset_goes_over_its_base_and_under_the_persons_keys() {
 #[test]
 fn a_preset_can_build_on_vim() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    vim-normal: {F7: undo}\n",
+        "keys:\n  preset: mine\ntables:\n  vim-normal: {bind: {F7: undo}}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal: {K: save, Leader x: yank}\n    delete-pending: {x: select-lines-for-operator}\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {K: save, Leader x: yank}}\n  delete-pending: {bind: {x: select-lines-for-operator}}\n",
         )],
     );
     directory.clean();
@@ -147,10 +147,10 @@ fn a_preset_can_build_on_vim() {
 #[test]
 fn a_key_replaces_those_it_begins_or_that_begin_it_in_the_layer_below() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    vim-normal: {F5: undo, Space F6: redo}\n",
+        "keys:\n  preset: mine\ntables:\n  vim-normal: {bind: {F5: undo, Space F6: redo}}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal: {Z: save, F5 a: yank, F5 b: yank, Leader F6: yank}\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {Z: save, F5 a: yank, F5 b: yank, Leader F6: yank}}\n",
         )],
     );
     let keymap = directory.clean();
@@ -169,10 +169,10 @@ fn a_key_replaces_those_it_begins_or_that_begin_it_in_the_layer_below() {
 #[test]
 fn the_persons_shared_key_does_not_beat_the_presets_key_in_one_mode() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    modal: {F6: undo}\n",
+        "keys:\n  preset: mine\ntables:\n  modal: {bind: {F6: undo}}\n",
         &[(
             "mine",
-            "keys:\n  bind:\n    directory: {F6: yank}\n    modal: {F6: redo}\n",
+            "tables:\n  directory: {bind: {F6: yank}}\n  modal: {bind: {F6: redo}}\n",
         )],
     );
     let keymap = directory.clean();
@@ -182,9 +182,9 @@ fn the_persons_shared_key_does_not_beat_the_presets_key_in_one_mode() {
 
 #[test]
 fn a_preset_over_nothing_starts_without_the_built_in_keys() {
-    let preset = format!("keys:\n  preset: null\n  bind:\n{WAY_OUT}");
+    let preset = format!("keys:\n  preset: null\ntables:\n{WAY_OUT}");
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    normal: {F6: yank}\n",
+        "keys:\n  preset: mine\ntables:\n  normal: {bind: {F6: yank}}\n",
         &[("mine", &preset)],
     );
     let keymap = directory.clean();
@@ -198,13 +198,16 @@ fn a_preset_over_nothing_starts_without_the_built_in_keys() {
     // Without a way out, Runyte's keys stay underneath, as for a person.
     let directory = Directory::new(
         "keys: {preset: mine}\n",
-        &[("mine", "keys: {preset: null, bind: {normal: {x: yank}}}\n")],
+        &[(
+            "mine",
+            "keys: {preset: null}\ntables: {normal: {bind: {x: yank}}}\n",
+        )],
     );
     let (keymap, errors) = directory.compiled();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
         errors[0].starts_with(
-            "presets.d/mine.yaml: preset: null rejected: bind has no open-command-palette"
+            "presets.d/mine.yaml: preset: null rejected: no table has open-command-palette"
         ),
         "{errors:?}"
     );
@@ -214,20 +217,18 @@ fn a_preset_over_nothing_starts_without_the_built_in_keys() {
 
 #[test]
 fn a_preset_can_set_everything_under_keys() {
-    let preset = "\
-keys:
-  leader: Ctrl-x
-  window: F2
-  rebind: {Space g: Leader G}
-  macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}
-  bind: {normal: {F6: {macro: hello}, F7: {macro: bye}}}
-  ui: {completion: {next: [F3], previous: [F4]}}
-  pointer: {copy: [MiddleClick]}
-modes:
-  mine: {inherits: normal, display-name: MINE}
-buffer-types:
-  text: {normal: mine, select: select, insert: insert, replace: replace}
-";
+    let preset = "keys:\n  \
+leader: Ctrl-x\n  \
+window: F2\n  \
+rebind: {Space g: Leader G}\n  \
+macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}\n  \
+ui: {completion: {next: [F3], previous: [F4]}}\n  \
+pointer: {copy: [MiddleClick]}\n\
+tables:\n  \
+normal: {bind: {F6: {macro: hello}, F7: {macro: bye}}}\n  \
+mine: {inherits: normal, display-name: MINE}\n\
+buffer-types:\n  \
+text: {normal: mine, select: select, insert: insert, replace: replace}\n";
     let directory = Directory::new("keys: {preset: mine}\n", &[("mine", preset)]);
     let keymap = directory.clean();
     assert!(runs(&keymap, "normal", "Ctrl-x G g").is_some());
@@ -240,7 +241,7 @@ buffer-types:
     // The person changes one of each and keeps the rest.
     directory.write(
         "config.yaml",
-        "keys:\n  preset: mine\n  leader: Ctrl-a\n  rebind: {Space f: Leader F}\n  macros: {bye: 'iciao<Esc>'}\n  ui: {completion: {next: [F8]}}\nmodes: {mine: {display-name: OURS}}\n",
+        "keys:\n  preset: mine\n  leader: Ctrl-a\n  rebind: {Space f: Leader F}\n  macros: {bye: 'iciao<Esc>'}\n  ui: {completion: {next: [F8]}}\ntables: {mine: {display-name: OURS}}\n",
     );
     let keymap = directory.clean();
     assert!(runs(&keymap, "normal", "Ctrl-a G g").is_some());
@@ -265,10 +266,10 @@ buffer-types:
 #[test]
 fn mistakes_in_a_preset_name_its_file_and_leave_out_only_themselves() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    vim-normal: {F8: redo}\n",
+        "keys:\n  preset: mine\ntables:\n  vim-normal: {bind: {F8: redo}}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal: {F6: yank, F7: no-such-action, d: no-such-action}\nmodes:\n  pending: {inherits: operator-pending, after-each: [no-such-action]}\neditor: {tab_width: 2}\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {F6: yank, F7: no-such-action, d: no-such-action}}\n  pending: {inherits: operator-pending, after-each: [no-such-action]}\neditor: {tab_width: 2}\n",
         )],
     );
     let (keymap, errors) = directory.compiled();
@@ -279,10 +280,10 @@ fn mistakes_in_a_preset_name_its_file_and_leave_out_only_themselves() {
         "{errors:?}"
     );
     for expected in [
-        "editor is ignored; a preset has keys, modes and buffer-types",
+        "editor is ignored; a preset has keys, tables and buffer-types",
         "mode graph rejected; Vim preset restored: ",
-        "bind.vim-normal.F7: ",
-        "bind.vim-normal.d: ",
+        "tables.vim-normal.bind.F7: ",
+        "tables.vim-normal.bind.d: ",
     ] {
         assert_eq!(
             errors
@@ -305,10 +306,10 @@ fn mistakes_in_a_preset_name_its_file_and_leave_out_only_themselves() {
 #[test]
 fn the_persons_mistakes_leave_the_preset_as_it_is() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind:\n    vim-normal: {K: no-such-action}\nmodes:\n  broken: {inherits: missing}\n",
+        "keys:\n  preset: mine\ntables:\n  vim-normal: {bind: {K: no-such-action}}\n  broken: {inherits: missing}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal: {K: save}\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {K: save}}\n",
         )],
     );
     let (keymap, errors) = directory.compiled();
@@ -317,7 +318,10 @@ fn the_persons_mistakes_leave_the_preset_as_it_is() {
         errors[0].starts_with("mode graph rejected; mine preset restored: "),
         "{errors:?}"
     );
-    assert!(errors[1].starts_with("bind.vim-normal.K: "), "{errors:?}");
+    assert!(
+        errors[1].starts_with("tables.vim-normal.bind.K: "),
+        "{errors:?}"
+    );
     assert_eq!(runs(&keymap, "vim-normal", "K").as_deref(), Some("save"));
 }
 
@@ -357,7 +361,7 @@ fn a_preset_that_cannot_be_used_gives_the_runyte_preset() {
         ),
     ] {
         let directory = Directory::new(
-            &format!("keys:\n  preset: {name}\n  bind: {{normal: {{F6: yank}}}}\n"),
+            &format!("keys:\n  preset: {name}\ntables: {{normal: {{bind: {{F6: yank}}}}}}\n"),
             &[],
         );
         if let Some(source) = source {
@@ -374,7 +378,7 @@ fn a_preset_that_cannot_be_used_gives_the_runyte_preset() {
     // The names of the built-in presets stay theirs.
     let directory = Directory::new(
         "keys: {preset: vim}\n",
-        &[("vim", "keys: {bind: {vim-normal: {F6: yank}}}\n")],
+        &[("vim", "tables: {vim-normal: {bind: {F6: yank}}}\n")],
     );
     let (keymap, errors) = directory.compiled();
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -392,14 +396,14 @@ fn describe_key_names_the_file_that_supplies_a_key() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: yank\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal:\n    bind:\n      F6: yank\n",
         )],
     );
     let mut app = directory.app();
     for (key, expected) in [
         (
             "F6",
-            "presets.d/mine.yaml:5 (keys.bind.vim-normal.F6)".to_owned(),
+            "presets.d/mine.yaml:6 (tables.vim-normal.bind.F6)".to_owned(),
         ),
         ("x", "Vim-style preset (keys.bind.".to_owned()),
     ] {
@@ -420,7 +424,7 @@ fn the_settings_page_lists_and_chooses_presets() {
     let directory = Directory::new(
         "keys: {}\n",
         &[
-            ("colemak", "keys: {bind: {normal: {F6: yank}}}\n"),
+            ("colemak", "tables: {normal: {bind: {F6: yank}}}\n"),
             ("1", "keys: {}\n"),
             ("no spaces", "keys: {}\n"),
             ("null", "keys: {}\n"),
@@ -463,13 +467,13 @@ fn the_settings_page_lists_and_chooses_presets() {
 fn reloading_reads_the_preset_again() {
     let directory = Directory::new(
         "keys: {preset: mine}\n",
-        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+        &[("mine", "tables: {normal: {bind: {F6: yank}}}\n")],
     );
     let mut app = directory.app();
     assert_eq!(runs(&app.keymap, "normal", "F6").as_deref(), Some("yank"));
     directory.write(
         "presets.d/mine.yaml",
-        "keys: {bind: {normal: {F6: undo}}}\n",
+        "tables: {normal: {bind: {F6: undo}}}\n",
     );
     app.reload_configuration();
     assert_eq!(runs(&app.keymap, "normal", "F6").as_deref(), Some("undo"));
@@ -477,9 +481,9 @@ fn reloading_reads_the_preset_again() {
 
 #[test]
 fn a_written_configuration_takes_the_preset_with_it() {
-    let source = "# My preset\nkeys:\n  bind: {normal: {F6: yank}}\n";
+    let source = "# My preset\ntables: {normal: {bind: {F6: yank}}}\n";
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind: {normal: {F7: undo}}\n",
+        "keys:\n  preset: mine\ntables: {normal: {bind: {F7: undo}}}\n",
         &[("mine", source), ("other", "keys: {}\n")],
     );
     let target = OwnedTempDir::new().unwrap();
@@ -508,7 +512,7 @@ fn the_remembered_verification_depends_on_the_text_of_the_preset() {
     use crate::{keymap::configured::FlowCheck, verified_keymaps::Store};
     let directory = Directory::new(
         "keys: {preset: mine}\n",
-        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+        &[("mine", "tables: {normal: {bind: {F6: yank}}}\n")],
     );
     let check = |config: &Config| {
         let mut flow = FlowCheck::verifying();
@@ -523,7 +527,7 @@ fn the_remembered_verification_depends_on_the_text_of_the_preset() {
     assert!(check(&before));
     directory.write(
         "presets.d/mine.yaml",
-        "keys: {bind: {normal: {F6: no-such-action}}}\n",
+        "tables: {normal: {bind: {F6: no-such-action}}}\n",
     );
     let after = directory.config();
     let key = |config| Store::key(config).expect("a build with an identity");
@@ -537,11 +541,11 @@ fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
     for base in ["runyte", "vim", "null"] {
         for mistake in ["leeder: Space", "leader: 12", "window: [F2]"] {
             let directory = Directory::new(
-                "keys:\n  preset: mine\n  bind: {normal: {F7: undo}}\n",
+                "keys:\n  preset: mine\ntables: {normal: {bind: {F7: undo}}}\n",
                 &[(
                     "mine",
                     &format!(
-                        "keys: {{preset: {base}, {mistake}, bind: {{normal: {{F6: yank}}}}}}\n"
+                        "keys: {{preset: {base}, {mistake}}}\ntables: {{normal: {{bind: {{F6: yank}}}}}}\n"
                     ),
                 )],
             );
@@ -563,7 +567,9 @@ fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
             "keys: {preset: mine, leader: 12}\n",
             &[(
                 "mine",
-                &format!("keys: {{preset: {base}, leader: F9, bind: {{modal: {{F6: yank}}}}}}\n"),
+                &format!(
+                    "keys: {{preset: {base}, leader: F9}}\ntables: {{modal: {{bind: {{F6: yank}}}}}}\n"
+                ),
             )],
         );
         let (keymap, errors) = directory.compiled();
@@ -585,7 +591,7 @@ fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
 #[test]
 fn each_mistake_outside_bind_is_reported_once_with_the_file() {
     let directory = Directory::new(
-        "keys:\n  preset: mine\n  bind: {normal: {F7: undo}}\n",
+        "keys:\n  preset: mine\ntables: {normal: {bind: {F7: undo}}}\n",
         &[(
             "mine",
             "keys:\n  leader: g l\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {no-such-owner: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
@@ -602,29 +608,31 @@ fn each_mistake_outside_bind_is_reported_once_with_the_file() {
 /// The same mistake in both files is two mistakes.
 #[test]
 fn the_persons_own_copy_of_a_mistake_is_reported_too() {
-    let bind = "bind: {normal: {F6: no-such-action}}";
+    let table = "tables: {normal: {bind: {F6: no-such-action}}}";
     let directory = Directory::new(
-        &format!("keys: {{preset: mine, {bind}}}\n"),
-        &[("mine", &format!("keys: {{{bind}}}\n"))],
+        &format!("keys: {{preset: mine}}\n{table}\n"),
+        &[("mine", &format!("{table}\n"))],
     );
     let (_, errors) = directory.compiled();
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(
-        errors[0].starts_with("presets.d/mine.yaml: bind.normal.F6: "),
+        errors[0].starts_with("presets.d/mine.yaml: tables.normal.bind.F6: "),
         "{errors:?}"
     );
-    assert!(errors[1].starts_with("bind.normal.F6: "), "{errors:?}");
+    assert!(
+        errors[1].starts_with("tables.normal.bind.F6: "),
+        "{errors:?}"
+    );
 
     // Without a table of keys at all, the preset's keys stay.
     let directory = Directory::new(
-        "keys: {preset: mine, bind: oops}\n",
-        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+        "keys: {preset: mine}\ntables: oops\n",
+        &[("mine", "tables: {normal: {bind: {F6: yank}}}\n")],
     );
     let (keymap, errors) = directory.compiled();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        errors[0].starts_with("keys.bind rejected; mine preset restored: "),
-        "{errors:?}"
+    assert_eq!(
+        errors,
+        ["tables rejected: expected a mapping of table names"]
     );
     assert_eq!(runs(&keymap, "normal", "F6").as_deref(), Some("yank"));
 }
@@ -634,9 +642,9 @@ fn the_person_can_remove_every_key_of_a_small_preset() {
     for person in ["F6: null", "F6: null, F7: undo"] {
         let directory = Directory::new(
             &format!(
-                "keys: {{preset: mine, bind: {{normal: {{{person}}}}}}}\nmodes: {{extra: {{inherits: normal}}}}\n"
+                "keys: {{preset: mine}}\ntables: {{normal: {{bind: {{{person}}}}}, extra: {{inherits: normal}}}}\n"
             ),
-            &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+            &[("mine", "tables: {normal: {bind: {F6: yank}}}\n")],
         );
         let keymap = directory.clean();
         assert_eq!(runs(&keymap, "normal", "F6"), None, "{person}");
@@ -649,7 +657,7 @@ fn a_preset_can_bind_the_persons_macros() {
         "keys:\n  preset: mine\n  macros: {inline: 'iin<Esc>', bad: '<NoSuchKey>', 'bad name': x}\n",
         &[(
             "mine",
-            "keys: {bind: {normal: {F6: {macro: recorded}, F7: {macro: inline}}}}\n",
+            "tables: {normal: {bind: {F6: {macro: recorded}, F7: {macro: inline}}}}\n",
         )],
     );
     fs::create_dir(directory.path("macros.d")).unwrap();
@@ -672,7 +680,7 @@ fn a_null_in_the_preset_removes_a_key_of_its_base() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "keys: {preset: vim, bind: {vim-normal: {K: null, x: null}, modal: {Ctrl-s: null}}}\n",
+            "keys: {preset: vim}\ntables: {vim-normal: {bind: {K: null, x: null}}, modal: {bind: {Ctrl-s: null}}}\n",
         )],
     );
     let keymap = directory.clean();
@@ -688,7 +696,7 @@ fn the_presets_leader_keys_follow_the_persons_leader() {
         "keys: {preset: mine, leader: Ctrl-a}\n",
         &[(
             "mine",
-            "keys: {leader: Ctrl-x, bind: {normal: {Leader F6: yank, Window F6: undo}}}\n",
+            "keys: {leader: Ctrl-x}\ntables: {normal: {bind: {Leader F6: yank, Window F6: undo}}}\n",
         )],
     );
     let keymap = directory.clean();
@@ -709,10 +717,10 @@ fn the_presets_leader_keys_follow_the_persons_leader() {
 fn writing_in_place_leaves_the_preset_file_alone() {
     let directory = Directory::new(
         "keys: {preset: mine}\n",
-        &[("mine", "keys: {bind: {normal: {F6: yank}}}\n")],
+        &[("mine", "tables: {normal: {bind: {F6: yank}}}\n")],
     );
     let config = directory.config();
-    let edited = "# edited since\nkeys: {bind: {normal: {F6: undo}}}\n";
+    let edited = "# edited since\ntables: {normal: {bind: {F6: undo}}}\n";
     directory.write("presets.d/mine.yaml", edited);
     let path = directory.path("config.yaml");
     let written = write_config(&path, &config, true).unwrap();
@@ -733,7 +741,7 @@ fn names_and_empty_files() {
     let directory = Directory::new(
         "keys: {preset: '2'}\n",
         &[
-            ("2", "keys: {bind: {normal: {F6: yank}}}\n"),
+            ("2", "tables: {normal: {bind: {F6: yank}}}\n"),
             ("my keys", ""),
         ],
     );
@@ -769,7 +777,7 @@ fn describe_key_does_not_name_the_file_for_a_key_of_its_base() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "keys: {preset: vim, bind: {vim-normal: {x: no-such-action}}}\n",
+            "keys: {preset: vim}\ntables: {vim-normal: {bind: {x: no-such-action}}}\n",
         )],
     );
     let mut app = directory.app();

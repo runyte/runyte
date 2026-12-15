@@ -6,11 +6,13 @@
 use super::*;
 use crate::{config::Config, input::InputEvent, keymap::KeySequence};
 
-const ENTERS_PENDING: &str = "    vim-normal:\n      F6: {action: mode-enter, arg: pending}\n";
+const ENTERS_PENDING: &str = "  vim-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n";
 
-fn config(modes: &str, keys: &str) -> Config {
+/// The person's `sections`, `tables` among them, and the rest of their `keys`
+/// over the Vim preset.
+fn config(sections: &str, keys: &str) -> Config {
     serde_yaml::from_str(&format!(
-        "editor: {{scratch_markdown: false}}\n{modes}keys:\n  preset: vim\n{keys}"
+        "editor: {{scratch_markdown: false}}\n{sections}keys:\n  preset: vim\n{keys}"
     ))
     .unwrap()
 }
@@ -56,25 +58,29 @@ fn assert_vim(config: Config, expected: &str) -> Vec<String> {
 
 #[test]
 fn a_rejected_mode_keeps_the_vim_preset() {
-    let bind = format!("  bind:\n{ENTERS_PENDING}    normal: {{F7: undo}}\n");
-    for (modes, reason) in [
+    let keys = format!("{ENTERS_PENDING}  normal: {{bind: {{F7: undo}}}}\n");
+    for (sections, reason) in [
         (
-            "modes:\n  pending: {inherits: operator-pending, after-each: [does-not-exist]}\n",
+            format!(
+                "tables:\n{keys}  pending: {{inherits: operator-pending, after-each: [does-not-exist]}}\n"
+            ),
             "unknown command: does-not-exist",
         ),
         (
-            "modes:\n  pending: {inherits: operator-pending, motion: extend}\n",
+            format!("tables:\n{keys}  pending: {{inherits: operator-pending, motion: extend}}\n"),
             "unknown field `motion`",
         ),
         (
-            "modes:\n  vim-normal: {after-each: [does-not-exist]}\n",
+            "tables:\n  vim-normal: {after-each: [does-not-exist], bind: {F6: {action: mode-enter, arg: pending}}}\n  normal: {bind: {F7: undo}}\n".into(),
             "unknown command: does-not-exist",
         ),
-        ("modes: oops\n", "modes must be a mapping"),
-        ("buffer-types:\n  text: {normal: missing}\n", "missing"),
+        (
+            format!("buffer-types:\n  text: {{normal: missing}}\ntables:\n{keys}"),
+            "missing",
+        ),
     ] {
         let errors = assert_vim(
-            config(modes, &bind),
+            config(&sections, ""),
             "mode graph rejected; Vim preset restored: ",
         );
         assert!(errors[0].contains(reason), "{errors:?}");
@@ -82,10 +88,19 @@ fn a_rejected_mode_keeps_the_vim_preset() {
         assert!(
             errors
                 .iter()
-                .any(|error| error.starts_with("bind.vim-normal.F6: ")),
+                .any(|error| error.starts_with("tables.vim-normal.bind.F6: ")),
             "{errors:?}"
         );
     }
+    // A table that is no mapping is left out alone, with the key that enters it.
+    let errors = assert_vim(
+        config(&format!("tables:\n{keys}  pending: oops\n"), ""),
+        "tables.pending: expected a mapping of mode properties and bind",
+    );
+    assert_eq!(
+        errors[1..],
+        ["tables.vim-normal.bind.F6: unknown editor mode \"pending\""]
+    );
 }
 
 #[test]
@@ -103,18 +118,17 @@ fn a_hook_that_cannot_run_takes_no_key_from_the_vim_preset() {
         ),
     ] {
         // The other modes of the person's have nothing to do with it.
-        let modes = format!("modes:\n  {modes}\n  visual: {{display-name: MINE}}\n");
-        let config = config(
-            &modes,
-            &format!("  bind:\n{ENTERS_PENDING}    op-motions: {{F8: move-word-end}}\n"),
+        let tables = format!(
+            "tables:\n{ENTERS_PENDING}  op-motions: {{bind: {{F8: move-word-end}}}}\n  {modes}\n  visual: {{display-name: MINE}}\n"
         );
-        let errors = assert_vim(config.clone(), &format!("modes.{mode} rejected: "));
+        let config = config(&tables, "");
+        let errors = assert_vim(config.clone(), &format!("tables.{mode} rejected: "));
         // One mistake is one error, however many keys meet it.
         assert!(errors[0].ends_with(" more keys"), "{errors:?}");
         assert!(
             errors[1..]
                 .iter()
-                .all(|error| error == "bind.vim-normal.F6: unknown editor mode \"pending\""),
+                .all(|error| error == "tables.vim-normal.bind.F6: unknown editor mode \"pending\""),
             "{errors:?}"
         );
         let mut app = App::new(config.clone(), None).unwrap();
@@ -133,10 +147,10 @@ fn a_hook_that_cannot_run_takes_no_key_from_the_vim_preset() {
 fn different_mistakes_are_different_errors() {
     let errors = assert_vim(
         config(
-            "modes:\n  one: {inherits: operator-pending, after-each: [{action: mode-enter, arg: normal}, insert-newline]}\n  two: {inherits: operator-pending, after-each: [yank, {action: mode-enter, arg: insert}, select-line]}\n  three: {inherits: one}\n",
-            "  bind:\n    vim-normal:\n      F6: {action: mode-enter, arg: one}\n      F7: {action: mode-enter, arg: two}\n      F8: {action: mode-enter, arg: three}\n",
+            "tables:\n  vim-normal:\n    bind:\n      F6: {action: mode-enter, arg: one}\n      F7: {action: mode-enter, arg: two}\n      F8: {action: mode-enter, arg: three}\n  one: {inherits: operator-pending, after-each: [{action: mode-enter, arg: normal}, insert-newline]}\n  two: {inherits: operator-pending, after-each: [yank, {action: mode-enter, arg: insert}, select-line]}\n  three: {inherits: one}\n",
+            "",
         ),
-        "modes.one rejected: ",
+        "tables.one rejected: ",
     );
     let about = |text: &str| errors.iter().filter(|error| error.contains(text)).count();
     // `three` inherits the mistake in `one`, which is named once.
@@ -145,7 +159,7 @@ fn different_mistakes_are_different_errors() {
     assert!(
         errors
             .iter()
-            .any(|error| error.starts_with("modes.two rejected: ")),
+            .any(|error| error.starts_with("tables.two rejected: ")),
         "{errors:?}"
     );
 }
@@ -178,9 +192,9 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
         ("directory", BindingScope::Directory, "directory-select"),
     ] {
         let source = format!(
-            "modes: {{mine: {{inherits: {kind}, after-each: [yank, insert-newline]}}, other: {{display-name: OTHER}}}}\n\
+            "tables: {{mine: {{inherits: {kind}, after-each: [yank, insert-newline], bind: {{F7: move-right}}}}, modal: {{bind: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}, other: {{display-name: OTHER}}}}\n\
              buffer-types: {{{kind}: {{normal: mine, select: {select}, insert: insert, replace: replace}}}}\n\
-             keys: {{PRESET, bind: {{mine: {{F7: move-right}}, modal: {{F6: {{action: mode-enter, arg: mine}}, F9: undo}}}}}}\n"
+             keys: {{PRESET}}\n"
         );
         for preset in ["runyte", "vim"] {
             let keys = [":", "j", "q", "Esc", "F9", "F7", "F6"];
@@ -190,11 +204,13 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
             assert_eq!(bound[..4], default, "{preset}, {kind}: {errors:?}");
             assert!(bound[..2].iter().all(|bound| *bound), "{preset}, {kind}");
             assert_eq!(bound[4..], [true, false, false], "{errors:?}");
-            assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+            assert!(
+                errors[0].starts_with("tables.mine rejected: "),
+                "{errors:?}"
+            );
             for expected in [
                 format!("buffer-types.{kind} rejected: mode \"mine\" was left out"),
-                "bind.mine rejected: mode \"mine\" was left out".into(),
-                "bind.modal.F6: unknown editor mode \"mine\"".into(),
+                "tables.modal.bind.F6: unknown editor mode \"mine\"".into(),
             ] {
                 assert!(errors.contains(&expected), "{expected}: {errors:?}");
             }
@@ -205,19 +221,19 @@ fn a_rejected_mode_goes_with_its_keys_and_the_buffer_types_that_use_it() {
 #[test]
 fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
     use crate::keymap::BindingScope;
-    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, other: {inherits: settings, display-name: OTHER}}\n\
+    let source = "tables: {mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}, other: {inherits: settings, display-name: OTHER, bind: {F8: undo}}}\n\
         buffer-types: {help: mine, settings: other}\n\
-        keys: {PRESET, bind: {mine: {F7: move-right}, other: {F8: undo}}}\n";
+        keys: {PRESET}\n";
     for preset in ["runyte", "vim"] {
         let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q", "F7"]);
         assert_eq!(bound, [true, true, true, false], "{errors:?}");
-        assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+        assert!(
+            errors[0].starts_with("tables.mine rejected: "),
+            "{errors:?}"
+        );
         assert_eq!(
             errors[1..],
-            [
-                "buffer-types.help rejected: mode \"mine\" was left out",
-                "bind.mine rejected: mode \"mine\" was left out",
-            ]
+            ["buffer-types.help rejected: mode \"mine\" was left out"]
         );
         // The other mode keeps its keys and its buffer type.
         let (_, bound) = bound_in(preset, source, BindingScope::Settings, &[":", "j", "F8"]);
@@ -228,16 +244,19 @@ fn a_buffer_type_that_names_only_a_rejected_mode_goes_with_it() {
 #[test]
 fn a_mode_that_inherits_from_a_rejected_one_is_not_left_without_its_keys() {
     use crate::keymap::BindingScope;
-    let source = "modes: {mine: {inherits: help, after-each: [yank, insert-newline]}, child: {inherits: mine}}\n\
+    let source = "tables: {mine: {inherits: help, after-each: [yank, insert-newline], bind: {F7: move-right}}, modal: {bind: {F6: {action: mode-enter, arg: mine}}}, child: {inherits: mine}}\n\
         buffer-types: {help: {normal: child, select: help-select, insert: insert, replace: replace}}\n\
-        keys: {PRESET, bind: {mine: {F7: move-right}, modal: {F6: {action: mode-enter, arg: mine}}}}\n";
+        keys: {PRESET}\n";
     for preset in ["runyte", "vim"] {
         let (errors, bound) = bound_in(preset, source, BindingScope::Help, &[":", "j", "q"]);
         assert_eq!(bound, [true; 3], "{errors:?}");
-        assert!(errors[0].starts_with("modes.mine rejected: "), "{errors:?}");
+        assert!(
+            errors[0].starts_with("tables.mine rejected: "),
+            "{errors:?}"
+        );
         assert!(
             errors.iter().any(|error| error
-                .contains("preset restored: modes.child.inherits names missing mode \"mine\"")),
+                .contains("preset restored: tables.child.inherits names missing mode \"mine\"")),
             "{errors:?}"
         );
     }
@@ -260,13 +279,13 @@ fn every_entry_that_is_left_out_is_named() {
         .collect::<String>();
     let errors = assert_vim(
         config(
-            &format!("modes:\n{modes}"),
-            &format!("  bind:\n    vim-normal:\n{keys}"),
+            &format!("tables:\n  vim-normal:\n    bind:\n{keys}{modes}"),
+            "",
         ),
-        "modes.m0 rejected: ",
+        "tables.m0 rejected: ",
     );
     for name in names {
-        let line = format!("modes.{name} rejected: ");
+        let line = format!("tables.{name} rejected: ");
         assert!(
             errors.iter().any(|error| error.starts_with(&line)),
             "{name}: {errors:?}"
@@ -278,15 +297,18 @@ fn every_entry_that_is_left_out_is_named() {
 fn a_rejected_key_of_a_valid_mode_is_still_rejected_alone() {
     let app = App::new(
         config(
-            "modes:\n  pending: {display-name: PENDING, inherits: operator-pending}\n",
-            &format!("  bind:\n{ENTERS_PENDING}    pending: {{F8: [{{action: mode-enter, arg: normal}}, insert-newline]}}\n"),
+            &format!("tables:\n{ENTERS_PENDING}  pending: {{display-name: PENDING, inherits: operator-pending, bind: {{F8: [{{action: mode-enter, arg: normal}}, insert-newline]}}}}\n"),
+            "",
         ),
         None,
     )
     .unwrap();
     let errors = app.key_configuration_errors();
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].starts_with("bind.pending.F8: "), "{errors:?}");
+    assert!(
+        errors[0].starts_with("tables.pending.bind.F8: "),
+        "{errors:?}"
+    );
     let graph = app.keymap.mode_graph().unwrap();
     let pending = graph.get(graph.id("pending").unwrap()).unwrap();
     assert_eq!(pending.display_name(), "PENDING");
@@ -294,22 +316,25 @@ fn a_rejected_key_of_a_valid_mode_is_still_rejected_alone() {
 
 #[test]
 fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
-    let modes = "modes:\n  pending: {inherits: operator-pending, display-name: PENDING}\n";
-    for (keys, expected) in [
+    let pending = "  pending: {inherits: operator-pending, display-name: PENDING";
+    for (tables, keys, expected) in [
         (
-            "  leader: F12\n  bind: oops\n",
-            "keys.bind rejected; Vim preset restored: expected named-mode mappings",
+            format!("tables:\n{pending}, bind: oops}}\n"),
+            "  leader: F12\n",
+            "tables.pending.bind: expected key mappings",
         ),
         (
-            "  mystery: 1\n  bind: {vim-normal: {F6: undo}}\n",
+            format!("tables:\n  vim-normal: {{bind: {{F6: undo}}}}\n{pending}}}\n"),
+            "  mystery: 1\n",
             "keys section rejected; Vim preset restored: unknown member \"mystery\"",
         ),
         (
-            "  bind: {vim-normal: {F6: undo}}\n  rebind: {'Space g': 'F5 F5 F5 F5 F5 F5 F5 F5'}\n",
+            format!("tables:\n  vim-normal: {{bind: {{F6: undo}}}}\n{pending}}}\n"),
+            "  rebind: {'Space g': 'F5 F5 F5 F5 F5 F5 F5 F5'}\n",
             "keys section rejected; Vim preset restored: resolved sequence F5",
         ),
     ] {
-        let config = config(modes, keys);
+        let config = config(&tables, keys);
         let errors = assert_vim(config.clone(), expected);
         assert_eq!(errors.len(), 1, "{errors:?}");
         let app = App::new(config, None).unwrap();
@@ -330,14 +355,16 @@ fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
     // The layouts differ in how many keys of Normal there are to fail.
     for (preset, mode) in [("vim", "vim-normal"), ("runyte", "normal")] {
         let config: Config = serde_yaml::from_str(&format!(
-            "modes:\n  {mode}: {{after-each: [{{action: mode-enter, arg: insert}}, select-line]}}\n  mine: {{display-name: MINE}}\n\
-             keys: {{preset: {preset}, bind: {{{mode}: {{F6: undo}}, mine: {{F7: undo}}}}}}\n"
+            "tables:\n  \
+             {mode}: {{after-each: [{{action: mode-enter, arg: insert}}, select-line], bind: {{F6: undo}}}}\n  \
+             mine: {{display-name: MINE, bind: {{F7: undo}}}}\n\
+             keys: {{preset: {preset}}}\n"
         ))
         .unwrap();
         let app = App::new(config, None).unwrap();
         let errors = app.key_configuration_errors();
         assert!(
-            errors[0].starts_with(&format!("modes.{mode} rejected: ")),
+            errors[0].starts_with(&format!("tables.{mode} rejected: ")),
             "{errors:?}"
         );
         assert!(
@@ -354,8 +381,8 @@ fn a_mistake_in_a_preset_mode_is_one_error_for_both_pane_key_layouts() {
 fn an_invalid_mode_name_in_bind_loses_only_its_own_table() {
     for preset in ["vim", "runyte"] {
         for (name, expected) in [
-            ("my mode", "bind.my mode: invalid mode name \"my mode\""),
-            ("1", "bind.1: mode names must be strings"),
+            ("my mode", "tables.my mode: invalid mode name \"my mode\""),
+            ("1", "tables.1: table names must be strings"),
         ] {
             let name = if name == "1" {
                 name.into()
@@ -363,8 +390,8 @@ fn an_invalid_mode_name_in_bind_loses_only_its_own_table() {
                 format!("{name:?}")
             };
             let config: Config = serde_yaml::from_str(&format!(
-                "modes: {{mine: {{display-name: MINE}}}}\n\
-                 keys: {{preset: {preset}, bind: {{{name}: {{F5: undo}}, modal: {{F6: undo, F7: yank}}, mine: {{F8: undo}}}}}}\n"
+                "tables: {{{name}: {{bind: {{F5: undo}}}}, modal: {{bind: {{F6: undo, F7: yank}}}}, mine: {{display-name: MINE, bind: {{F8: undo}}}}}}\n\
+                 keys: {{preset: {preset}}}\n"
             ))
             .unwrap();
             let app = App::new(config, None).unwrap();
@@ -394,7 +421,7 @@ fn a_normal_mode_without_the_palette_is_rejected_even_if_the_presets_has_none() 
         root.path().join("keymaps"),
     ));
     let mut config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\nmodes: {bare: {}}\nbuffer-types: {text: {normal: bare}}\nkeys: {preset: vim, bind: {bare: {F6: undo}, vim-normal: {':': null}}}\n",
+        "editor: {scratch_markdown: false}\ntables: {bare: {bind: {F6: undo}}, vim-normal: {bind: {':': null}}}\nbuffer-types: {text: {normal: bare}}\nkeys: {preset: vim}\n",
     )
     .unwrap();
     let errors = assert_vim(
@@ -409,9 +436,12 @@ fn a_normal_mode_without_the_palette_is_rejected_even_if_the_presets_has_none() 
 
 #[test]
 fn removing_the_palette_key_keeps_the_vim_preset_and_the_persons_keys() {
-    for modes in ["", "modes:\n  pending: {inherits: operator-pending}\n"] {
+    for pending in ["", "  pending: {inherits: operator-pending}\n"] {
         let mut app = App::new(
-            config(modes, "  bind:\n    vim-normal: {':': null, F6: undo}\n"),
+            config(
+                &format!("tables:\n  vim-normal: {{bind: {{':': null, F6: undo}}}}\n{pending}"),
+                "",
+            ),
             None,
         )
         .unwrap();
@@ -456,11 +486,9 @@ fn a_rejected_mode_records_no_verification_marker() {
         root.path().join("keymaps"),
     ));
     for mut config in [
-        config("modes: {pending: {motion: extend}}\n", ""),
-        serde_yaml::from_str(
-            "modes: {pending: {motion: extend}}\nkeys: {bind: {normal: {F6: undo}}}\n",
-        )
-        .unwrap(),
+        config("tables: {pending: {motion: extend}}\n", ""),
+        serde_yaml::from_str("tables: {normal: {bind: {F6: undo}}, pending: {motion: extend}}\n")
+            .unwrap(),
     ] {
         config.verified_keymaps = Some(store.clone());
         let compiled = super::super::compile_configured_keymaps_uncached(&config);
@@ -472,13 +500,13 @@ fn a_rejected_mode_records_no_verification_marker() {
 /// The presets with the mode a text buffer starts in.
 const NORMAL: [(&str, &str); 2] = [("vim", "vim-normal"), ("runyte", "normal")];
 
-/// `keys.bind` over a preset. The analysis that a verification marker spares
+/// `tables` over a preset. The analysis that a verification marker spares
 /// must not matter.
 #[track_caller]
-fn bind(preset: &str, bind: &str) -> (Vec<String>, Arc<crate::keymap::Keymap>) {
+fn bind(preset: &str, tables: &str) -> (Vec<String>, Arc<crate::keymap::Keymap>) {
     use crate::keymap::configured::{FlowCheck, compile_configuration_checked};
     let config: Config =
-        serde_yaml::from_str(&format!("keys: {{preset: {preset}, bind: {bind}}}")).unwrap();
+        serde_yaml::from_str(&format!("keys: {{preset: {preset}}}\ntables: {tables}")).unwrap();
     let built_in = crate::keymap::default_keymap();
     let mut flow = FlowCheck::verifying();
     let compiled = compile_configuration_checked(&config, built_in, &mut flow);
@@ -524,17 +552,23 @@ fn a_table_that_is_no_mapping_leaves_the_presets_keys() {
         for value in ["oops", "3", "true", "[undo, redo]"] {
             let errors = assert_preset_keys(
                 preset,
-                &format!("{{{mode}: {value}, insert: {{F6: move-right}}}}"),
+                &format!("{{{mode}: {{bind: {value}}}, insert: {{bind: {{F6: move-right}}}}}}"),
                 &["F6"],
             );
-            assert_eq!(errors, [format!("bind.{mode}: expected key mappings")]);
+            assert_eq!(
+                errors,
+                [format!("tables.{mode}.bind: expected key mappings")]
+            );
         }
     }
     // An empty table is no mistake with the Vim preset.
-    assert_eq!(assert_preset_keys("vim", "{vim-normal: ~}", &[]), [""; 0]);
-    let config = config("", "  bind: {vim-normal: oops}\n");
     assert_eq!(
-        assert_vim(config, "bind.vim-normal: expected key mappings").len(),
+        assert_preset_keys("vim", "{vim-normal: {bind: ~}}", &[]),
+        [""; 0]
+    );
+    let config = config("tables: {vim-normal: {bind: oops}}\n", "");
+    assert_eq!(
+        assert_vim(config, "tables.vim-normal.bind: expected key mappings").len(),
         1
     );
 }
@@ -566,20 +600,21 @@ fn an_invalid_value_leaves_the_presets_binding_for_the_key() {
                 .collect::<String>();
             let errors = assert_preset_keys(
                 preset,
-                &format!("{{{mode}: {{{entries}F6: undo}}}}"),
+                &format!("{{{mode}: {{bind: {{{entries}F6: undo}}}}}}"),
                 &["F6"],
             );
             assert_eq!(errors.len(), mistakes.len(), "{errors:?}");
             for (error, (key, _, reason)) in errors.iter().zip(mistakes) {
                 assert!(
-                    error.starts_with(&format!("bind.{mode}.{key}: ")) && error.contains(reason),
+                    error.starts_with(&format!("tables.{mode}.bind.{key}: "))
+                        && error.contains(reason),
                     "{key}: {errors:?}"
                 );
             }
         }
     }
-    let config = config("", "  bind: {vim-normal: {d: does-not-exist}}\n");
-    assert_eq!(assert_vim(config, "bind.vim-normal.d: ").len(), 1);
+    let config = config("tables: {vim-normal: {bind: {d: does-not-exist}}}\n", "");
+    assert_eq!(assert_vim(config, "tables.vim-normal.bind.d: ").len(), 1);
 }
 
 #[test]
@@ -589,9 +624,9 @@ fn a_valid_spelling_replaces_the_presets_key_beside_an_invalid_one() {
             "'g  g': does-not-exist, g g: undo",
             "g g: undo, 'g  g': does-not-exist",
         ] {
-            let (errors, map) = bind(preset, &format!("{{{mode}: {{{entries}}}}}"));
+            let (errors, map) = bind(preset, &format!("{{{mode}: {{bind: {{{entries}}}}}}}"));
             assert_eq!(errors.len(), 1, "{errors:?}");
-            assert!(errors[0].starts_with(&format!("bind.{mode}.g  g: ")));
+            assert!(errors[0].starts_with(&format!("tables.{mode}.bind.g  g: ")));
             let rows = map
                 .bindings()
                 .iter()
@@ -610,7 +645,10 @@ fn a_valid_spelling_replaces_the_presets_key_beside_an_invalid_one() {
 #[test]
 fn null_still_removes_the_presets_key() {
     for (preset, mode) in NORMAL {
-        let (errors, map) = bind(preset, &format!("{{{mode}: {{d: null, i: nothing}}}}"));
+        let (errors, map) = bind(
+            preset,
+            &format!("{{{mode}: {{bind: {{d: null, i: nothing}}}}}}"),
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
         let bound = |key: &str| {
             map.lookup(Mode::Normal, &KeySequence::parse(key).unwrap())
@@ -630,7 +668,7 @@ fn a_rejected_rebind_or_prefix_leaves_the_vim_presets_keys() {
         "leader: h",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "keys: {{preset: vim, {keys}, bind: {{vim-normal: {{d: does-not-exist}}}}}}"
+            "keys: {{preset: vim, {keys}}}\ntables: {{vim-normal: {{bind: {{d: does-not-exist}}}}}}"
         ))
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
@@ -638,7 +676,7 @@ fn a_rejected_rebind_or_prefix_leaves_the_vim_presets_keys() {
             crate::keymap::default_keymap(),
         );
         assert_eq!(compiled.errors.len(), 2, "{keys}: {:?}", compiled.errors);
-        assert!(compiled.errors[1].starts_with("bind.vim-normal.d: "));
+        assert!(compiled.errors[1].starts_with("tables.vim-normal.bind.d: "));
         for binding in clean.bindings().iter().filter(|row| row.from_preset) {
             assert!(
                 compiled.keymap.bindings().contains(binding),
@@ -658,7 +696,7 @@ fn a_mistake_in_the_file_leaves_the_presets_key_at_load_and_reload() {
             std::fs::write(
                 &path,
                 format!(
-                    "editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}, bind: {{{mode}: {bind}}}}}\n"
+                    "editor: {{scratch_markdown: false}}\nkeys: {{preset: {preset}}}\ntables: {{{mode}: {{bind: {bind}}}}}\n"
                 ),
             )
             .unwrap();
@@ -682,7 +720,7 @@ fn a_mistake_in_the_file_leaves_the_presets_key_at_load_and_reload() {
         let check = |app: &App| {
             let errors = app.key_configuration_errors();
             assert_eq!(errors.len(), 1, "{errors:?}");
-            assert!(errors[0].starts_with(&format!("bind.{mode}.x: ")));
+            assert!(errors[0].starts_with(&format!("tables.{mode}.bind.x: ")));
             assert_eq!(target(app, "x"), default.program, "{preset}");
             assert_ne!(target(app, "F6"), target(app, "F7"));
         };
