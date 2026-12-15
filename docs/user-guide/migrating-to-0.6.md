@@ -104,16 +104,18 @@ confirmations, share the same keys. These keys changed:
   move by a word only on their own.
 - When you type a branch or worktree name to confirm, `Ctrl-b`, `Ctrl-f`,
   `Ctrl-a` and `Ctrl-e` move the cursor, as they do in prompts.
-- `Ctrl-c` cancels every confirmation, the stash confirmation and the
-  directory tree's pane-number question included, whatever other modifiers
-  you hold.
+- `Ctrl-c` cancels every confirmation except the directory tree's delete
+  question, the stash confirmation and the tree's pane-number question
+  included, whatever other modifiers you hold.
 - Overwriting a plugin's remote document accepts `Enter` with any modifiers.
   A held key still never accepts it.
-- In plugin forms, `Enter`, `Esc`, `Ctrl-c` and the arrow keys work whatever
-  modifiers you hold, and `Ctrl-b`, `Ctrl-f`, `Ctrl-a` and `Ctrl-e` move the
-  cursor. In a choice field, `Left` and `Right` take any modifiers, and
-  `Ctrl-b` and `Ctrl-f` change the choice. In a plugin picker, `Tab` moves to
-  the next row. A plugin's own confirmation still takes only a plain `Enter`.
+- In plugin forms, pickers, choice fields and confirmations, `Enter`, `Esc`,
+  `Ctrl-c` and the arrow keys work whatever modifiers you hold, so
+  `Shift-Enter` submits or confirms. A held key still never does. In forms,
+  `Ctrl-b`, `Ctrl-f`, `Ctrl-a` and `Ctrl-e` move the cursor. In a choice
+  field, `Ctrl-b` and `Ctrl-f` change the choice. In a plugin picker,
+  `Ctrl-n` and `Ctrl-p` move with any modifiers, and `Tab` moves to the next
+  row.
 - In the review of a directory edit, `Shift-Tab` moves up.
 - In the session list, `Tab` moves to the next session.
 - In the Finder, `Tab` still switches the mode, and `Ctrl-Tab` and the other
@@ -124,6 +126,11 @@ confirmations, share the same keys. These keys changed:
 - In the directory tree's delete question, `Enter` and `Esc` cancel whatever
   modifiers you hold. `y`, `Y`, `n` and `N` answer only on their own:
   `Meta-y` and `Hyper-y` no longer delete.
+
+If you write plugins: forms, confirmations and remote-document overwrites
+are now accepted by a physical `Enter` with or without modifiers. What makes
+the press count is unchanged. It has to be physical and fresh, on a frame the
+person has seen, and generated input still can't approve.
 
 `Shift-Tab` and `BackTab` are now one key in `keys.ui`. Either spelling
 matches what your terminal sends when you press Shift-Tab. In 0.5 a

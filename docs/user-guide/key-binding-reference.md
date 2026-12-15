@@ -534,8 +534,8 @@ and Runyte tells you. Each key is a single keystroke, up to 32 per action.
 Modifiers you write must match exactly.
 
 The default keys follow one rule: a key either works whatever other modifiers
-you hold, or it works only as written. `Shift` never counts on a letter, and
-`Shift-Tab` and `BackTab` are one key.
+you hold, or it works only as written. `Shift` never counts on a character
+key, such as a letter or `Space`, and `Shift-Tab` and `BackTab` are one key.
 
 | Default keys | How they match |
 | --- | --- |
@@ -763,6 +763,8 @@ their `toggle-selection`. Text fields keep `Space` as text. In a plugin
 picker, `Tab` moves to the next row. Path completion takes keys only while it has
 candidates. `accept` is `Tab`, and `accept-or-continue` is `Enter`, which
 completes an unfinished path and otherwise lets the form have `Enter`.
+`Shift-Enter` skips completion and submits the form, even with an unfinished
+path.
 `Up`/`Down` cycle candidates. Repeating `Tab` can complete a path, but a
 repeated key can't submit a form.
 

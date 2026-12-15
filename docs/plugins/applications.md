@@ -838,8 +838,9 @@ for checking the submitted path's existence, type and application-specific use.
 ### Asynchronous field validation
 
 A field may declare `validate: true` and an optional static `validation_message`
-(up to 160 plain UTF-8 bytes). After a physical Enter, with or without modifiers, passes all local
-field checks, the host sends `ui.validate {surface, revision, fields, values}`.
+(up to 160 plain UTF-8 bytes). After a physical Enter, with or without
+modifiers, passes all local field checks, the host sends
+`ui.validate {surface, revision, fields, values}`.
 `fields` contains exactly the opted-in IDs. `values` contains every nonsecret
 field for cross-field checks, plus only those secret fields with `validate: true`.
 Typing, moving between fields, copying snapshots and cancellation send no values.
