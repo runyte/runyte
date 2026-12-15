@@ -172,6 +172,27 @@ builds on.
 - The shared tables are renamed: `modal-keys` to `modal`, `insert-keys` to
   `typing`, `git-browser-keys` to `git-lists`, and the Vim preset's
   `git-browser-visual` to `git-lists-visual`. `common` stays.
+- Table names put the specific part first, with a hyphen, and never encode
+  the inheritance chain: the same table has different parents in different
+  presets. The text modes lose their bare names: `normal`, `select`, `insert`
+  and `replace` become `text-normal`, `text-select`, `text-insert` and
+  `text-replace`. Under `buffer-types`, `normal`, `select`, `insert` and
+  `replace` remain the keywords for the four roles.
+- The typing tables form two symmetrical families:
+
+  ```text
+  common
+  ├── modal
+  │   └── text-normal
+  │       └── text-select
+  └── typing                  everywhere you type, terminals included
+      ├── text-typing         typing text into a buffer
+      │   ├── text-insert
+      │   └── text-replace
+      └── terminal-typing     typing into a program
+          ├── terminal-insert
+          └── terminal-replace
+  ```
 
 ### Key variables
 
@@ -208,16 +229,24 @@ configuration can change or remove:
 | The leader cancels 19 controls | A `Leader: cancel` entry in those control tables, with a condition where the role has one |
 | The leader is read as `Esc` in lists and merge reviews | Entries in `list` and the merge tables |
 | The leader cannot be bound alone in Normal or Select | An ordinary conflict between a key and a prefix |
-| The window key is withheld from the program in a terminal | An explicit mechanism that any key or prefix can use, written in the configuration |
+| The window key is withheld from the program in a terminal | One rule for every key: in a terminal's typing mode, a key the current table binds goes to the editor, and every other key goes to the program |
 | Only the window key has key hints while typing | Hints for any prefix in a typing table |
 | Both must be one key | A sequence, like any variable |
-| Both exist under `keys.preset: null` | No. The way-out checks decide what a preset-less keymap needs |
+| Both exist under `keys.preset: null` | The variables stay declared, and nothing depends on them. The way-out checks decide what a preset-less keymap needs, and gain the terminal's typing and Normal modes |
 
-What the window key does today must be available to any key: a person can
-give a key or a prefix of their choice the same reach while typing and in a
-terminal. The preset uses that mechanism for `Window` and nothing else
-distinguishes it. The design favours a coherent mechanism over reproducing
-0.5 behaviour exactly; every difference is listed in the migration chapter.
+What the window key does today is available to any key by binding it: in
+`typing` for text and terminals, in `text-typing` for text only, in
+`terminal-typing` for terminals only. The presets keep in `typing` only the
+keys meant everywhere (the `Window` menu, the way to Normal, copy) and move
+the text-editing keys to `text-typing`, which terminals do not inherit; that
+reproduces today's defaults without naming a key in the code. The action
+`terminal-send-key` sends a key the editor has taken on to the program, as in
+`Window Window`. The full design, with every behaviour change, is in
+[the leader and window design](key-tables/design-leader-window.md); the
+changes are listed in the migration chapter. Per that design, a preset's
+variables stay declared under `keys.preset: null`, the leader's entries in
+control tables belong to the preset, and editing tables accept the same small
+set of conditions as control tables.
 
 ### Menu titles
 
@@ -585,6 +614,14 @@ Made on 2026-12-15.
   closes are a possible follow-up.
 - **D21.** What the window key does is offered to any key through an explicit
   mechanism. A solid design takes precedence over compatibility with 0.5.
+
+- **D22.** The window key's reach is a rule, not an action: bound in the
+  current typing table means the editor takes the key. `terminal-send-key` is
+  added.
+- **D23.** Names: `text-typing` and `terminal-typing` under `typing`; the text
+  modes become `text-normal`, `text-select`, `text-insert` and `text-replace`.
+  The renames of the four text modes happen while stage 2 converts the
+  fixtures, so each literal is rewritten once.
 
 Chosen by the orchestrator from the inventories' recommendations, open to
 correction:
