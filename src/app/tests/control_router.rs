@@ -902,6 +902,15 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
         // The plugin controls' layered and filtered states (5f).
         ("plugin-path-completion", vec![plugin_path_completion]),
         ("plugin-picker+filter", vec![plugin_picker_filtered]),
+        // A character with Meta or Hyper typed into a list's filter (5h).
+        (
+            "buffer-list+meta-x",
+            vec![buffer_list, |app, _| stroke(app, "Meta-x")],
+        ),
+        (
+            "buffer-list+hyper-x",
+            vec![buffer_list, |app, _| stroke(app, "Hyper-x")],
+        ),
     ]
 }
 
