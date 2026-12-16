@@ -27,6 +27,23 @@ const CONFIRMATION: &[Decl] = &[
     Decl::new("F5", Some(Accept)).then(&[Cancel]),
 ];
 
+const TREE_DELETE: &[Decl] = &[
+    Decl::new("y", Some(Yes)),
+    Decl::new("n", Some(No)),
+    Decl::new("Any-Enter", Some(Cancel)),
+    Decl::new("Any-Esc", Some(Cancel)),
+    Decl::new("Ctrl-y Ctrl-y", Some(Yes)),
+    Decl::new("Ctrl-y Ctrl-n", Some(No)),
+];
+
+const QUESTION: &[Decl] = &[
+    Decl::new("Any-Tab", Some(Next)),
+    Decl::new("Any-Enter", Some(Accept)),
+    Decl::new("Any-Esc", Some(Cancel)),
+    Decl::new("Ctrl-y Ctrl-y", Some(Accept)),
+    Decl::new("Ctrl-y Ctrl-n", Some(Cancel)),
+];
+
 fn project(label: &str) -> (App, TestRuntimeRoot) {
     let root = TestRuntimeRoot::new(label).unwrap();
     let mut app = App::new_in_isolated_project(
@@ -38,18 +55,15 @@ fn project(label: &str) -> (App, TestRuntimeRoot) {
     .unwrap();
     app.programs = crate::external_open::ProgramCache::load(Some(root.join("programs")));
     seed(&mut app, "alpha\n");
-    // The confirmations that inherit `confirmation` do not take sequences
-    // yet, so they are detached from it here.
+    // Every confirmation that inherits `confirmation` takes its sequences;
+    // the tree's delete question and the close question get theirs.
     let ui = Bindings::with_test_entries(
-        &[
-            (TableId::FilesystemConfirmation, &[TableId::Navigation]),
-            (TableId::TreeDestination, &[]),
-            (TableId::ProviderOverwrite, &[]),
-            (TableId::PluginConfirmation, &[]),
-        ],
+        &[],
         &[
             (TableId::ProgramActions, PROGRAM),
             (TableId::Confirmation, CONFIRMATION),
+            (TableId::TreeDelete, TREE_DELETE),
+            (TableId::Question, QUESTION),
         ],
         KeyStroke::char(' '),
     )
@@ -451,6 +465,73 @@ fn a_control_retargeted_in_place_is_another_instance() {
     assert_eq!(app.buffer_discard_confirmation, Some(second));
 }
 
+/// The confirmations of 5d retargeted in place between a prefix and the
+/// key that would complete it: another plan, path or close target, put in
+/// by a bare assignment that bumps no epoch, is another instance.
+#[test]
+fn a_confirmation_retargeted_in_place_drops_the_prefix() {
+    fn prefix(app: &mut App) -> u64 {
+        stroke(app, "Ctrl-y");
+        assert!(app.live_pending_display().is_some());
+        app.control_epoch
+    }
+    fn refused(app: &mut App, epoch: u64, name: &str) {
+        assert_eq!(app.control_epoch, epoch, "{name}: no setter ran");
+        assert_eq!(app.live_pending_display(), None, "{name}");
+        assert!(!app.key_accepts_decision(KeyStroke::ctrl('y')), "{name}");
+        stroke(app, "Ctrl-y");
+        assert!(a_routed_confirmation_is_open(app), "{name}: still asking");
+    }
+    // Another plan at the filesystem confirmation.
+    let (mut app, root) = project("control-sequence-retarget-filesystem");
+    super::control_router::filesystem(&mut app, &root);
+    let other = root.join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("other.txt"), "kept").unwrap();
+    let plan = crate::fs_plan::FsPlan::build(
+        other.clone(),
+        crate::fs_plan::DirectorySnapshot::read(&other).unwrap(),
+        vec![],
+    )
+    .unwrap();
+    let epoch = prefix(&mut app);
+    app.fs_confirmation.as_mut().unwrap().plan = plan;
+    refused(&mut app, epoch, "filesystem");
+    // Another file's plan at the tree's delete question.
+    let (mut app, root) = project("control-sequence-retarget-tree-delete");
+    let other = root.join("other.txt");
+    fs::write(&other, "kept").unwrap();
+    app.set_trash_backend(Box::new(super::control_router::Trash));
+    app.open_file(other).unwrap();
+    for key in ["Space", "d", "d", "d"] {
+        stroke(&mut app, key);
+    }
+    let first = app.directory_tree_delete.take().unwrap();
+    super::control_router::tree_delete(&mut app, &root);
+    let epoch = prefix(&mut app);
+    app.directory_tree_delete = Some(first);
+    refused(&mut app, epoch, "tree-delete");
+    // Another path at the pane destination.
+    let (mut app, root) = project("control-sequence-retarget-destination");
+    super::control_router::tree_destination(&mut app, &root);
+    let epoch = prefix(&mut app);
+    app.directory_tree_destination.as_mut().unwrap().path = root.join("other.txt");
+    refused(&mut app, epoch, "tree-destination");
+    // Another buffer's close question.
+    let (mut app, _root) = project("control-sequence-retarget-close");
+    let first = app.active().buffer;
+    app.open_scratch_buffer();
+    assert!(app.edit(Transaction::insert(0, "edited")));
+    let second = app.active().buffer;
+    app.request_buffer_close(second);
+    let other = app.list_close.take().unwrap();
+    app.request_buffer_close(first);
+    assert!(app.list_close.is_some());
+    let epoch = prefix(&mut app);
+    app.list_close = Some(other);
+    refused(&mut app, epoch, "list-close");
+}
+
 /// Every routed control is opened through its setter, which bumps the
 /// control epoch: no other assignment exists in the editor's source.
 #[test]
@@ -583,6 +664,16 @@ fn routed_confirmations() -> Vec<(&'static str, Open)> {
                 behind: 1,
             });
         }),
+        ("filesystem", super::control_router::filesystem),
+        ("tree-delete", super::control_router::tree_delete),
+        ("tree-destination", super::control_router::tree_destination),
+        ("list-close", |app, _| {
+            app.open_buffer_picker();
+            stroke(app, "Delete");
+            // `Save and close`, so that an accepting key would act.
+            stroke(app, "Tab");
+            assert!(app.list_close.is_some());
+        }),
         ("file-reload", |app, root| {
             let path = root.join("reloaded.txt");
             fs::write(&path, "on disk\n").unwrap();
@@ -602,6 +693,10 @@ fn a_routed_confirmation_is_open(app: &App) -> bool {
         || app.git_discard_confirmation.is_some()
         || app.git_pull_rebase.is_some()
         || app.file_reload_confirmation.is_some()
+        || app.fs_confirmation.is_some()
+        || app.directory_tree_delete.is_some()
+        || app.directory_tree_destination.is_some()
+        || app.list_close.is_some()
 }
 
 #[test]

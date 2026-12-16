@@ -6,10 +6,10 @@
 //! position from every other source and check that none completes a
 //! binding.
 //!
-//! No built-in table has a sequence. `provider-overwrite` takes test
-//! entries through the checked seam; `provider-reload` shares `question`
-//! with `list-close`, which does not take sequences yet, so its entries go
-//! in unchecked.
+//! No built-in table has a sequence. `provider-overwrite` and the
+//! `question` table `provider-reload` shares with `list-close` take test
+//! entries through the checked seam; one test puts in, unchecked, an
+//! approving later step that validation refuses.
 
 use super::*;
 use crate::{
@@ -27,6 +27,12 @@ const QUESTION: &[Decl] = &[
     Decl::new("Any-Tab", Some(Next)),
     Decl::new("Ctrl-g Ctrl-n", Some(Next)).then(&[Next]),
     Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+];
+
+/// `question` with an approving later step, which only the unchecked seam
+/// lets in.
+const LATER_STEP: &[Decl] = &[
+    Decl::new("Any-Tab", Some(Next)),
     Decl::new("F6", Some(Next)).then(&[Accept]),
 ];
 
@@ -57,12 +63,17 @@ fn overwrite(label: &str) -> (App, TestRuntimeRoot) {
     (app, root)
 }
 
-/// A provider reload open over an unchecked `question` table.
+/// A provider reload open over a checked test `question` table.
 fn reload(label: &str) -> (App, TestRuntimeRoot) {
+    reload_with(
+        label,
+        Bindings::with_test_entries(&[], &[(TableId::Question, QUESTION)], KeyStroke::char(' '))
+            .unwrap(),
+    )
+}
+
+fn reload_with(label: &str, ui: Bindings) -> (App, TestRuntimeRoot) {
     let (mut app, root) = project(label);
-    let ui =
-        Bindings::with_unchecked_entries(&[(TableId::Question, QUESTION)], KeyStroke::char(' '))
-            .unwrap();
     app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
     super::control_router::provider_reload(&mut app, &root);
     (app, root)
@@ -245,7 +256,19 @@ fn an_approving_first_step_ends_the_binding_and_a_later_one_is_refused() {
         .is_err()
     );
     // The router refuses one in a table that escaped validation.
-    let (mut app, _root) = reload("control-decision-later-step");
+    assert!(
+        Bindings::with_test_entries(
+            &[],
+            &[(TableId::Question, LATER_STEP)],
+            KeyStroke::char(' ')
+        )
+        .is_err()
+    );
+    let (mut app, _root) = reload_with(
+        "control-decision-later-step",
+        Bindings::with_unchecked_entries(&[(TableId::Question, LATER_STEP)], KeyStroke::char(' '))
+            .unwrap(),
+    );
     stroke(&mut app, "F6");
     assert!(app.plugins.provider_reload_decision.is_none());
     assert_eq!(app.plugins.provider_reload.as_ref().unwrap().selected, 0);

@@ -298,7 +298,7 @@ pub(super) fn filesystem(app: &mut App, root: &std::path::Path) {
     });
 }
 
-fn tree_delete(app: &mut App, root: &std::path::Path) {
+pub(super) fn tree_delete(app: &mut App, root: &std::path::Path) {
     let file = root.join("file.txt");
     fs::write(&file, "kept").unwrap();
     app.set_trash_backend(Box::new(Trash));
