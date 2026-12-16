@@ -1009,3 +1009,34 @@ Stage 4d (typing tables, the window key, `terminal-send-key`), 2026-12-16:
 - Known and left: the way-out report writes dotted paths, not YAML that can
   be pasted as it stands; a prefix written as `Ctrl-\ x` and received as
   `Ctrl-4` shows a hint title with no rows.
+
+Stage 5h (overlay lists take sequences and menu titles), 2026-12-17:
+
+- A list entry has at most 4 keys. No key of it may be a character the
+  filter would type, except an entry of one key with `when: input-empty`.
+  The rule holds in every list table. Characters with Meta or Hyper do not
+  type into a filter and can be bound, digits included.
+- A preset list entry that the variables in effect break is left out alone
+  and the variable stays. It is reported as advice, which an entry for the
+  same keys in the same table of the configuration silences.
+- Under a pending prefix a key that alone closes the list drops only the
+  prefix, the plugin manager's return key included; a key that types drops
+  the prefix and does what it does alone; another key is reported as not
+  bound. A held key starts no prefix and completes no sequence that
+  approves or decides.
+- A pending prefix belongs to the list instance and its rows. The session
+  manager and the plugin manager keep their identity when rebuilt with rows
+  that stand for the same things; session rows are compared by the session
+  they name, other rows by their action, or by label and detail.
+- A step that acts on the selected row is refused when the rows changed
+  after the keys were typed. Once the list closes, the remaining steps run
+  in the editor, as for one key. When the list changes partway through a
+  binding the rest is dropped without a message, as in other controls.
+- A list accept that allows a language server ends the binding, whether or
+  not the step counts as failed. Declining goes on.
+- The approval gates look a key up with the pending prefix; the legend and
+  the other display code look up single keys. The prefix hints leave out
+  continuations whose `when:` does not hold.
+- Known and left: advice computed for a `presets.d` file alone is silenced
+  only in that file. The list's prefix hints are built apart from the
+  editor's key hint state.
