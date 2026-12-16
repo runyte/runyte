@@ -1426,3 +1426,34 @@ fn a_held_key_runs_no_step_of_a_list_sequence_that_approves() {
     keys(&mut app, "F5 F6");
     assert!(app.lsp_workspace_allowed);
 }
+
+/// An unbound `Ctrl-4`, as a legacy terminal reports `Ctrl-\`, reaches a
+/// list's `Ctrl-\` entry alone and in a sequence, as in the other tables.
+#[test]
+fn a_list_reads_an_unbound_ctrl_4_as_ctrl_backslash() {
+    let mut app = list(
+        "      'Ctrl-\\': [list-last]\n      'F5 Ctrl-\\': [list-first]\n",
+        9,
+    );
+    keys(&mut app, "Ctrl-4");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "F5 Ctrl-4");
+    assert_eq!(selected(&app), 0);
+    assert_eq!(pending(&app), None);
+}
+
+/// Sequences and titles in a list table give no advice about keys the
+/// preset hides, nor do they in a table inheriting it.
+#[test]
+fn list_sequences_give_no_advice() {
+    let config: Config = serde_yaml::from_str(
+        "key-tables:\n  list:\n    bind:\n      F5: {menu: Rows}\n      F5 F6: list-last\n      F5 F7: {steps: [list-first], when: input-empty}\n  session-manager:\n    bind:\n      F8 F9: list-next\n",
+    )
+    .unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(compiled.errors, [""; 0]);
+    assert_eq!(compiled.advice, [""; 0]);
+}
