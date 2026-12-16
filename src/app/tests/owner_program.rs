@@ -1387,3 +1387,42 @@ fn list_prefix_hints_leave_out_what_would_not_run() {
     keys(&mut app, "F5");
     assert_eq!(rows(&app), ["F5 F6"]);
 }
+
+/// A grant ends the binding even when the step counts as failed: the
+/// language server manager refused the work the grant started, and
+/// `continue-on-failure` would otherwise run the rest after the grant.
+#[test]
+fn a_grant_the_language_server_manager_refuses_still_ends_the_binding() {
+    let config: Config = serde_yaml::from_str(
+        "key-tables:\n  list:\n    bind:\n      F6: [{action: list-accept, continue-on-failure: true}, {action: insert-text, arg: a}]\n",
+    )
+    .unwrap();
+    let (mut app, _path, queue) = super::language::configured_rust_app(config, "");
+    // Nothing reads the manager's queue any more, so it refuses work.
+    drop(queue);
+    ask_for_lsp(&mut app);
+    let unavailable = app.unavailable_revision;
+    keys(&mut app, "Down F6");
+    assert!(app.lsp_workspace_allowed);
+    // The manager's refusal made the step count as failed.
+    assert_ne!(app.unavailable_revision, unavailable);
+    assert_eq!(document(&app), "");
+    assert_idle(&app);
+}
+
+/// A held key that would complete a list sequence giving a language server
+/// permission runs none of it: the accept would refuse the held key, but
+/// `continue-on-failure` would then run the steps after it.
+#[test]
+fn a_held_key_runs_no_step_of_a_list_sequence_that_approves() {
+    let mut app =
+        editor("      F5 F6: [{action: list-accept, continue-on-failure: true}, list-previous]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down F5");
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    assert_eq!(selected(&app), 1);
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F5 F6");
+    assert!(app.lsp_workspace_allowed);
+}

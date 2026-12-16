@@ -98,12 +98,21 @@ impl App {
                             self.selected_list_action(),
                             Some(ListAction::LspTrust { allowed: true, .. })
                         );
-                    if self.owner_step_succeeds(owner, target, count, follows)? {
-                        // Giving a language server permission ends the
-                        // binding, as approving does at every other control;
-                        // keeping it off goes on.
-                        goes_on &= !grants;
-                    } else {
+                    let asked = self.list.as_ref().map(ListPicker::id);
+                    let succeeded = self.owner_step_succeeds(owner, target, count, follows)?;
+                    // Giving a language server permission ends the binding, as
+                    // approving does at every other control, also when the
+                    // step counts as failed because the language server
+                    // manager then refused work. The grant answered the list;
+                    // a refused accept leaves it open and grants nothing.
+                    // Keeping it off goes on.
+                    if grants
+                        && self.lsp_workspace_allowed
+                        && self.list.as_ref().map(ListPicker::id) != asked
+                    {
+                        goes_on = false;
+                    }
+                    if !succeeded {
                         if self.macro_replay_aborted() || !cursor.continue_after_failure() {
                             break;
                         }
