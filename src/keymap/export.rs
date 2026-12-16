@@ -541,10 +541,8 @@ key-tables:
                                     binding.role,
                                     binding.configured_actions,
                                     mode == Mode::List
-                                        && map.list_key_is_configured(
-                                            scope,
-                                            binding.sequence.as_slice()[0],
-                                        ),
+                                        && map
+                                            .list_sequence_is_configured(scope, &binding.sequence),
                                     serde_yaml::to_string(
                                         &super::super::program_yaml(&binding.program).unwrap(),
                                     )
@@ -589,9 +587,9 @@ key-tables:
             ("Ctrl-p", false),
         ] {
             assert_eq!(
-                map.list_key_is_configured(
+                map.list_sequence_is_configured(
                     BindingScope::Global,
-                    crate::input::KeyStroke::parse(key).unwrap()
+                    &crate::input::KeyStroke::parse(key).unwrap().into()
                 ),
                 configured,
                 "{key}"

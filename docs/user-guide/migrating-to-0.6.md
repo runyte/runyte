@@ -530,6 +530,20 @@ buffer-types:
 
 See [Roles a buffer type leaves out](key-binding-reference.md#roles-a-buffer-type-leaves-out).
 
+### Overlay lists take sequences
+
+In 0.5 a key in an overlay list, such as the buffer list, was one key. In 0.6 it can be
+a sequence of up to 4 keys, and a prefix can have a menu title:
+
+| What you do | 0.5 | 0.6 |
+| --- | --- | --- |
+| `list: {bind: {F5 Down: list-last}}` | Refused | Works |
+| `list: {bind: {F5: {menu: Rows}}}` | Not possible | Gives `F5` its title in the key hints |
+| `list: {bind: {x: list-next}}` | Works, and `x` no longer typed | Refused. Write `x: { steps: [list-next], when: input-empty }`, or use a key that doesn't type. |
+| Type `Meta-x` or `Hyper-x` in a list's filter | Types `x` | Types nothing, so you can bind it |
+
+The rules are in [Keys in lists](key-binding-reference.md#keys-in-lists).
+
 ### Keys in menus, prompts and confirmations
 
 The built-in keys of menus, prompts and confirmations now follow two rules.

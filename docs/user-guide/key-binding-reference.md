@@ -231,7 +231,7 @@ declare more, and your configuration goes over it.
 | Variables in `keys.variables` | 256 |
 | Length of a name | 32 bytes |
 | Keys in a sequence, with every variable in it replaced by its keys | 8 |
-| `Leader` | One key for now, because an overlay list reads one key at a time and the list's `Leader` entry would break. `Leader: g l` is reported and the preset's key put back. |
+| `Leader` | Several keys. If one of them types, such as `x` in `F12 x`, the list's `Leader` entry is reported and left out, because that key is filter text in a list. The leader works everywhere else. |
 | `Window` | One key. It can't be a character you type, such as `a`. |
 | The other variables | Several keys |
 
@@ -257,7 +257,7 @@ A `{ menu: TEXT }` entry gives a prefix its title. These are its rules:
 | Characters | At least one character that shows. No control characters, such as a tab or a line break, no invisible format characters, such as a zero-width space or a right-to-left override, and no blanks, such as the Hangul filler. |
 | Members | Only `menu`. It can't have a description or steps. `capability` belongs to the built-in presets. |
 | Width | The key hints shorten a title that doesn't fit and end it with `…`. |
-| Where | Any table except `list` and `session-manager`. The overlay lists have no menus. |
+| Where | Any table, the overlay lists' `list` and `session-manager` included |
 | Key | A key that starts a key of its table, or of a table that inherits it, and runs nothing there |
 
 A title that breaks a rule is reported in the `Key bindings` notification and left out.
@@ -574,9 +574,37 @@ modes you can be in, and a list has actions of its own:
 | `list-toggle-preview` | Shows or hides the preview |
 | `list-open-actions` | Opens the menu of other actions for the row |
 
-A key here is one key, not a sequence, and modifiers have to match exactly. The numbers
-that choose a session, and the menus inside a list, have keys of their own. The question
-before something is closed is under [`keys.ui.list-close`](#the-owners).
+A key here can be a sequence, and modifiers have to match exactly. The numbers that choose
+a session, and the menus inside a list, have keys of their own. The question before
+something is closed is under [`keys.ui.list-close`](#the-owners).
+
+<a id="keys-in-lists"></a>
+#### Keys in lists
+
+What you type in a list filters it, so a key that types can't be part of a list key:
+
+| Rule | What it means |
+| --- | --- |
+| Length | Up to 4 keys |
+| A key that types, such as `x` or `Space` | Only alone, with [`when: input-empty`](key-binding-syntax.md#an-entry-that-is-there-only-sometimes), so that it works while the filter is empty. Never in a sequence. |
+| The digits `1` to `9` | Not at all, because they choose a session |
+| A character with Ctrl, Alt, Super, Meta or Hyper | Doesn't type, so you can bind it anywhere in a sequence |
+| `Esc` and `Backspace` | Only as the first key |
+| `{ menu: TEXT }` | Gives a prefix its title, as in the other tables |
+
+While you type a sequence, the keys so far show on the message line under the name of
+the table, and the key hints show what can follow:
+
+| You press next | What happens |
+| --- | --- |
+| A key that goes on with the sequence | The sequence goes on, or runs |
+| `Esc`, or another key that closes the list alone, such as the leader | The keys so far are dropped. The list stays open. |
+| A key that types, or a paste | The keys so far are dropped, and the text goes into the filter |
+| Any other key | The keys so far are dropped, and the message line says the sequence isn't bound |
+
+A held key doesn't start a sequence. If the rows of the list change while you type, the
+keys so far are dropped, so a key never acts on a row you didn't see. The plugin
+manager's return key works at once, also in the middle of a sequence.
 
 #### Programs in lists and merge reviews
 

@@ -493,8 +493,9 @@ like any other key:
   notification tells you so. In `modal`, where the menu's keys are, it is a conflict
   and is reported. If you want `Space` to run an action, give `Leader` another key
   first.
-- For now it is one key, because an overlay list reads one key at a time.
-  `Leader: g l` is reported, and the leader stays on `Space`.
+- It can be several keys. If one of them types, such as `x` in `F12 x`, the entry in
+  `list` is reported and left out, because that key is filter text in a list. The leader
+  works everywhere else.
 
 #### The window key
 

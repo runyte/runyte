@@ -1584,20 +1584,29 @@ impl Keymap {
     }
 
     /// What one key does in an open list with `scope`.
-    ///
-    /// A list reads one key at a time: it has no prefixes, counts, or
-    /// operands, so it needs no input grammar between the key and the
-    /// registry.
     pub fn list_binding(&self, scope: BindingScope, key: Key) -> Option<&Binding> {
-        match self.lookup_in(Mode::List, scope, &KeySequence::from(key)) {
+        match self.list_lookup(scope, &KeySequence::from(key)) {
             Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
             Lookup::Prefix(_) | Lookup::NoMatch => None,
         }
     }
 
-    pub(crate) fn list_key_is_configured(&self, scope: BindingScope, key: Key) -> bool {
-        self.overrides
-            .affects(Mode::List, scope, &KeySequence::from(key), false)
+    /// What the keys typed in an open list with `scope` resolve to: a
+    /// binding, or the bindings they begin. A list has prefixes, but no
+    /// counts or operands, so it needs no input grammar between the keys and
+    /// the registry; the input router holds its pending prefix.
+    pub fn list_lookup(&self, scope: BindingScope, sequence: &KeySequence) -> Lookup<'_> {
+        self.lookup_in(Mode::List, scope, sequence)
+    }
+
+    /// Whether the configuration binds `sequence` in an open list with
+    /// `scope`.
+    pub(crate) fn list_sequence_is_configured(
+        &self,
+        scope: BindingScope,
+        sequence: &KeySequence,
+    ) -> bool {
+        self.overrides.affects(Mode::List, scope, sequence, false)
     }
 
     pub fn lookup(&self, mode: Mode, sequence: &KeySequence) -> Lookup<'_> {

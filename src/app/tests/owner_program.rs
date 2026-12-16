@@ -968,3 +968,196 @@ fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
         }
     }
 }
+
+// Sequences in the overlay lists (stage 5h).
+
+/// The message line's pending keys, if any.
+fn pending(app: &App) -> Option<String> {
+    app.pending_control_display()
+}
+
+#[test]
+fn a_list_runs_a_sequence_and_shows_its_prefix_with_hints() {
+    let mut app = list(
+        "      F5: {menu: Rows}\n      F5 F6: [list-last]\n      F5 Down: [list-next, list-next]\n      F5 F7: {menu: More rows}\n      F5 F7 Down: [list-first]\n",
+        9,
+    );
+    keys(&mut app, "F5");
+    assert_eq!(selected(&app), 0);
+    assert_eq!(
+        pending(&app).as_deref(),
+        Some("F5 … (list; Esc drops the keys)")
+    );
+    let hints = app.list_prefix_hints().unwrap();
+    assert_eq!(hints.title, "Keys: F5 …");
+    assert!(
+        hints.rows.iter().any(|row| row.label == "F5 F6"),
+        "{:?}",
+        hints.rows
+    );
+    // A menu under the prefix shows with its title.
+    assert!(
+        hints
+            .rows
+            .iter()
+            .any(|row| row.label == "F5 F7" && row.detail.starts_with("More rows")),
+        "{:?}",
+        hints.rows
+    );
+    assert!(
+        app.overlay_snapshots()
+            .iter()
+            .any(|overlay| overlay.kind == crate::snapshot::OverlayKind::KeyHints)
+    );
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 8);
+    assert_eq!(pending(&app), None);
+    assert!(app.list_prefix_hints().is_none());
+    keys(&mut app, "F5 Down");
+    assert_eq!(selected(&app), 1);
+}
+
+#[test]
+fn under_a_list_prefix_esc_and_the_leader_drop_only_the_prefix() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    for key in ["Esc", "Space", "Ctrl-c"] {
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{key}");
+        keys(&mut app, key);
+        assert!(app.list.is_some(), "{key}");
+        assert_eq!(pending(&app), None, "{key}");
+        assert!(!app.status_error, "{key}: {}", app.status);
+    }
+    // Without a prefix they close the list, as before.
+    keys(&mut app, "Esc");
+    assert!(app.list.is_none());
+}
+
+#[test]
+fn under_a_list_prefix_text_is_typed_and_other_keys_are_reported() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    keys(&mut app, "F5 a");
+    assert_eq!(pending(&app), None);
+    assert_eq!(app.list.as_ref().unwrap().filter, "a");
+    // With text in the filter, Space is text too.
+    keys(&mut app, "F5 Space");
+    assert_eq!(app.list.as_ref().unwrap().filter, "a ");
+    keys(&mut app, "F5 F8");
+    assert_eq!(pending(&app), None);
+    assert!(app.list.is_some());
+    assert!(
+        app.status.contains("F5 F8 is not bound here"),
+        "{}",
+        app.status
+    );
+    // A paste drops the prefix and goes into the filter.
+    keys(&mut app, "F5");
+    app.handle_input(InputEvent::Text("b".into())).unwrap();
+    assert_eq!(pending(&app), None);
+}
+
+#[test]
+fn a_held_key_starts_no_list_prefix_and_is_read_by_nobody_after_one() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    app.handle_repeated_input(stroke("F5")).unwrap();
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F5");
+    app.handle_repeated_input(stroke("Down")).unwrap();
+    assert_eq!(selected(&app), 0);
+    assert_eq!(pending(&app), None);
+}
+
+#[test]
+fn rows_replaced_under_a_list_prefix_drop_it() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    keys(&mut app, "F5");
+    assert!(pending(&app).is_some());
+    app.list.as_mut().unwrap().items[3].label = "another row".into();
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 0);
+}
+
+#[test]
+fn a_typed_step_on_the_selection_is_refused_when_the_rows_changed() {
+    let mut app = list("      F5 F6: [list-next, list-accept]\n", 9);
+    let binding = app
+        .list_sequence_binding(&crate::keymap::KeySequence::parse("F5 F6").unwrap())
+        .cloned()
+        .unwrap();
+    let instance = app.control_instance(super::super::control_input::Surface::List, None);
+    let rows = app.list_rows();
+    app.run_typed_list_program(&binding, instance, rows.wrapping_add(1))
+        .unwrap();
+    assert_eq!(selected(&app), 1);
+    assert!(app.list.is_some());
+    assert!(
+        app.status
+            .contains("the list changed while the keys were typed"),
+        "{}",
+        app.status
+    );
+}
+
+#[test]
+fn a_held_key_completes_no_list_sequence_that_approves() {
+    let mut app = editor("      F5 Enter: [list-accept]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down F5");
+    app.handle_repeated_input(stroke("Enter")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    keys(&mut app, "F5 Enter");
+    assert!(app.lsp_workspace_allowed);
+}
+
+#[test]
+fn meta_hyper_and_super_characters_can_be_bound_in_a_list() {
+    let mut app = list(
+        "      Meta-x: [list-last]\n      Hyper-x: [list-first]\n      Super-x: [list-next]\n",
+        9,
+    );
+    keys(&mut app, "Meta-x");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "Hyper-x");
+    assert_eq!(selected(&app), 0);
+    keys(&mut app, "Super-x");
+    assert_eq!(selected(&app), 1);
+    assert_eq!(app.list.as_ref().unwrap().filter, "");
+}
+
+#[test]
+fn a_list_entry_follows_the_text_rule_and_the_limit() {
+    for (entry, error) in [
+        (
+            "x: list-next",
+            "key-tables.list.bind.x: x is filter text in a list; write { steps: [...], when: input-empty } so the entry holds only while the filter is empty, or null to remove the preset's entry",
+        ),
+        (
+            "F5 x: list-next",
+            "key-tables.list.bind.F5 x: x is filter text in a list, so an entry of several keys can't have it",
+        ),
+        (
+            "\"x F5\": {steps: [list-next], when: input-empty}",
+            "key-tables.list.bind.x F5: x is filter text in a list, so an entry of several keys can't have it",
+        ),
+        (
+            "F5 F6 F7 F8 F9: list-next",
+            "key-tables.list.bind.F5 F6 F7 F8 F9: a list entry has at most 4 keys",
+        ),
+        (
+            "F5 Esc: list-next",
+            "key-tables.list.bind.F5 Esc: key is owned by overlay dismissal or prefix cancellation",
+        ),
+    ] {
+        let config: Config =
+            serde_yaml::from_str(&format!("key-tables: {{list: {{bind: {{{entry}}}}}}}")).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            &crate::keymap::keymap_for(false),
+        );
+        assert_eq!(compiled.errors, [error], "{entry}");
+    }
+    // One key that types holds only while the filter is empty.
+    configured("key-tables: {list: {bind: {x: {steps: [list-next], when: input-empty}}}}");
+    configured("key-tables: {list: {bind: {F5 F6 F7 F8: list-next}}}");
+}

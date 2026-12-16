@@ -1117,10 +1117,6 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             errors.push(overrides.restore(name, &reason));
             continue;
         }
-        if let Some((name, reason)) = long_list_entry(&overrides.current, &candidate) {
-            errors.push(overrides.restore(name, &reason));
-            continue;
-        }
         let mut violations = validate::with_input_policy(
             &candidate.bindings,
             &candidate.namespaces,
@@ -1184,6 +1180,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         }
     };
     let variables = Arc::new(overrides.current);
+    let mut resolution = resolution;
+    errors.extend(leave_out_broken_list_entries(&mut resolution.bindings));
     // The keys the preset itself binds alone in each table, under the
     // variables in effect: a menu one of them hides is the preset's choice.
     let preset_exact = resolution
@@ -1533,27 +1531,45 @@ fn with_own<'a>(
     }
 }
 
-/// The first list entry a moved variable makes longer than one key, with the
-/// variable to blame: an overlay list reads one key at a time until lists
-/// take sequences (stage 5h), so `Leader: g l` breaks the list's `Leader`
-/// entry and is left out by the ordinary rule of a failing override.
-fn long_list_entry(variables: &Variables, candidate: &Resolution) -> Option<(Arc<str>, String)> {
-    candidate.bindings.iter().find_map(|binding| {
-        if binding.sequence.len() < 2 || !binding.modes.contains(&Mode::List) {
-            return None;
+/// Leaves out each entry of a list table that the variables in effect make
+/// break the list rule (`scopes::list_entry_rule`), such as the preset's
+/// `Leader` entry under a leader of several keys one of which types, and
+/// says so. The variable stays: elsewhere its keys are fine.
+fn leave_out_broken_list_entries(bindings: &mut Vec<Binding>) -> Vec<String> {
+    let mut errors = Vec::new();
+    bindings.retain(|binding| {
+        let Some(authored) = binding.authored.as_ref() else {
+            return true;
+        };
+        if !binding.modes.contains(&Mode::List) {
+            return true;
         }
-        let authored = binding.authored.as_ref()?;
-        let moved = variables
-            .moved_by(authored)
-            .into_iter()
-            .collect::<Provenance>();
+        let input_empty = binding.when == Some(super::program::EntryCondition::InputEmpty);
+        let keys = binding.sequence.as_slice();
+        let reason = super::scopes::list_entry_rule(&binding.sequence, input_empty)
+            .err()
+            .or_else(|| {
+                keys.iter()
+                    .skip(1)
+                    .any(|key| {
+                        matches!(
+                            key.code,
+                            crate::input::KeyCode::Escape | crate::input::KeyCode::Backspace
+                        )
+                    })
+                    .then(|| "key is owned by overlay dismissal or prefix cancellation".to_owned())
+            });
+        let Some(reason) = reason else {
+            return true;
+        };
         let table = binding.binding_mode.as_deref().unwrap_or("list");
-        let reason = format!(
-            "{authored} in table {table} would be {}; an overlay list reads one key",
+        errors.push(format!(
+            "{authored} in table {table} would be {}: {reason}; the entry was left out",
             binding.sequence
-        );
-        Some((blamed_for(authored, &moved)?, reason))
-    })
+        ));
+        false
+    });
+    errors
 }
 
 /// The variable to blame for keys written as `authored`: the one they start
@@ -3865,15 +3881,39 @@ mod tests {
     }
 
     #[test]
-    fn a_leader_of_several_keys_is_left_out_while_lists_read_one_key() {
-        let compiled = configured("keys: {variables: {Leader: g l}}\n");
+    fn a_leader_of_several_keys_closes_a_list_unless_one_of_them_types() {
+        // Lists take sequences: the list's leader entry is the whole leader.
+        let compiled = configured("keys: {variables: {Leader: F12 F11}}\n");
+        assert_eq!(compiled.errors, [""; 0]);
+        let sequence = KeySequence::parse("F12 F11").unwrap();
+        match compiled.keymap.list_lookup(BindingScope::Global, &sequence) {
+            Lookup::Exact(binding) => {
+                assert!(binding.runs(crate::command::EditorCommand::ListClose));
+                assert_eq!(
+                    binding.when,
+                    Some(super::super::program::EntryCondition::InputEmpty)
+                );
+            }
+            _ => panic!("no list entry for the leader"),
+        }
+        // A key of it that types is filter text: the list's entry is left
+        // out, and the leader stays everywhere else.
+        let compiled = configured("keys: {variables: {Leader: F12 x}}\n");
         assert_eq!(
             compiled.errors,
             [
-                "keys.variables.Leader rejected; the preset's Space was restored: Leader in table list would be g l; an overlay list reads one key"
+                "Leader in table list would be F12 x: x is filter text in a list, so an entry of several keys can't have it; the entry was left out"
             ]
         );
-        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        let sequence = KeySequence::parse("F12 x").unwrap();
+        assert!(matches!(
+            compiled.keymap.list_lookup(BindingScope::Global, &sequence),
+            Lookup::NoMatch
+        ));
+        assert!(compiled.keymap.bindings().iter().any(|binding| {
+            binding.sequence.as_slice().starts_with(sequence.as_slice())
+                && binding.modes.contains(&Mode::Normal)
+        }));
     }
 
     #[test]

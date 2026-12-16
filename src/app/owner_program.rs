@@ -25,15 +25,35 @@ enum Owner {
 impl App {
     /// Runs a binding of the open list.
     pub(super) fn run_list_program(&mut self, binding: &Binding) -> Result<()> {
-        self.run_owner_program(Owner::List, binding)
+        self.run_owner_program(Owner::List, binding, None)
+    }
+
+    /// Runs a binding of several keys typed at the list `instance`, whose
+    /// rows were `rows` at its first key: a step in a list only while that
+    /// same list reads keys, and a step that acts on the selected row only
+    /// while its rows are those, so that it never acts on a row the person
+    /// did not see. Once the list closes, the rest run in the editor, as for
+    /// a binding of one key.
+    pub(super) fn run_typed_list_program(
+        &mut self,
+        binding: &Binding,
+        instance: super::control_input::ControlInstance,
+        rows: u64,
+    ) -> Result<()> {
+        self.run_owner_program(Owner::List, binding, Some((instance, rows)))
     }
 
     /// Runs a binding of the open merge review.
     pub(super) fn run_merge_program(&mut self, binding: &Binding) -> Result<()> {
-        self.run_owner_program(Owner::Review, binding)
+        self.run_owner_program(Owner::Review, binding, None)
     }
 
-    fn run_owner_program(&mut self, owner: Owner, binding: &Binding) -> Result<()> {
+    fn run_owner_program(
+        &mut self,
+        owner: Owner,
+        binding: &Binding,
+        typed: Option<(super::control_input::ControlInstance, u64)>,
+    ) -> Result<()> {
         let list = self.list.as_ref().map(ListPicker::id);
         let mode = self.owner_mode(owner);
         let hook = mode.and_then(|mode| self.keymap.mode_graph()?.after_each(mode));
@@ -62,6 +82,15 @@ impl App {
                 Progress::Action(action, options) => {
                     let count = step_count(&action, options, &mut None, None).unwrap_or(1);
                     let target = action.target();
+                    if let Some((_, rows)) = typed
+                        && super::language_workflows::acts_on_list_selection(target)
+                        && rows != self.list_rows()
+                    {
+                        self.action_failed(
+                            "the list changed while the keys were typed; choose again",
+                        );
+                        break;
+                    }
                     let goes_on = self.owner_step_goes_on(owner, target);
                     if !self.owner_step_succeeds(owner, target, count, follows)? {
                         if self.macro_replay_aborted() || !cursor.continue_after_failure() {
@@ -80,6 +109,14 @@ impl App {
                         )
                     );
                     if goes_on && self.owner_reads_keys(owner, list) {
+                        // A list that reads keys runs the rest only if it is
+                        // the one the keys were typed at.
+                        if let Some((instance, _)) = typed
+                            && self.control_instance(super::control_input::Surface::List, None)
+                                != instance
+                        {
+                            break;
+                        }
                         continue;
                     }
                     if goes_on
@@ -210,13 +247,7 @@ impl App {
             return Some(format!("{} is unavailable here", target.name()));
         }
         let approves = match owner {
-            Owner::List => {
-                target == BindingTarget::Editor(EditorCommand::ListAccept)
-                    && self
-                        .list_actions
-                        .iter()
-                        .any(|action| matches!(action, ListAction::LspTrust { .. }))
-            }
+            Owner::List => self.list_step_approves(target),
             Owner::Review => self.approves_merge(target),
         };
         approves.then(|| {
@@ -225,6 +256,31 @@ impl App {
                 target.name()
             )
         })
+    }
+
+    /// Whether `target` approves at the open list: accepting a row of the
+    /// language server permission list grants or refuses it with no
+    /// further question. Only ever a first step.
+    fn list_step_approves(&self, target: BindingTarget) -> bool {
+        target == BindingTarget::Editor(EditorCommand::ListAccept)
+            && self
+                .list_actions
+                .iter()
+                .any(|action| matches!(action, ListAction::LspTrust { .. }))
+    }
+
+    /// Whether `binding`'s first step approves or decides at the open list:
+    /// it accepts a language server permission or a plugin lifecycle row. A
+    /// held key does not complete such a binding of several keys.
+    pub(super) fn list_binding_approves(&self, binding: &Binding) -> bool {
+        self.list_binding_first_action(binding)
+            .is_some_and(|target| self.list_step_approves(target))
+            || self.list_binding_first_action(binding)
+                == Some(BindingTarget::Editor(EditorCommand::ListAccept))
+                && matches!(
+                    self.selected_list_action(),
+                    Some(ListAction::PluginLifecycle(_))
+                )
     }
 
     fn approves_merge(&self, target: BindingTarget) -> bool {
@@ -329,7 +385,7 @@ impl App {
         if !self.list_input_active() || !self.list_actions.iter().any(decides) {
             return false;
         }
-        let Some(binding) = self.list_binding_for(key) else {
+        let Some(binding) = self.list_key_binding(key) else {
             return false;
         };
         let accept = BindingTarget::Editor(EditorCommand::ListAccept);

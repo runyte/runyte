@@ -814,7 +814,7 @@ fn apply_candidate(
             };
             if is_menu(value) {
                 let path = super::table_section::key_path(name, source);
-                match menu_entry(value, source, name, &base) {
+                match menu_entry(value, source, &base) {
                     Err(reason) => errors.push(format!("{path}: {reason}")),
                     // A layered preset's title goes under the person's entry
                     // for the same key.
@@ -1179,12 +1179,10 @@ fn is_menu(value: &serde_yaml::Value) -> bool {
         .is_some_and(|mapping| mapping.contains_key("menu"))
 }
 
-/// The keys and the title of the menu entry `value` on key `source` in
-/// table `table`.
+/// The keys and the title of the menu entry `value` on key `source`.
 fn menu_entry(
     value: &serde_yaml::Value,
     source: &str,
-    table: &str,
     keymap: &super::Keymap,
 ) -> Result<(KeySequence, String), String> {
     let mapping = value.as_mapping().expect("a menu entry is a mapping");
@@ -1198,11 +1196,6 @@ fn menu_entry(
         .get("menu")
         .and_then(serde_yaml::Value::as_str)
         .ok_or("menu must be the menu's title, a text")?;
-    // An overlay list reads one key at a time, so it has no prefixes to
-    // title. Revisit this if lists ever take sequences.
-    if matches!(table, "list" | "session-manager") {
-        return Err("the overlay lists have no menus".into());
-    }
     valid_title(title)?;
     let sequence = super::actions::parse_sequence(source, keymap)?;
     Ok((sequence, title.to_owned()))

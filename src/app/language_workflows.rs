@@ -42,7 +42,7 @@ impl<'a> ListInputAction<'a> {
 
 /// Whether a list action acts on the selected row, so that a row the selection
 /// fell back to must not receive it.
-fn acts_on_list_selection(target: BindingTarget) -> bool {
+pub(super) fn acts_on_list_selection(target: BindingTarget) -> bool {
     matches!(
         target,
         BindingTarget::Editor(
@@ -2970,6 +2970,107 @@ impl App {
     pub(super) fn list_binding_for(&self, key: KeyStroke) -> Option<&Binding> {
         self.list_input_action(key)
             .and_then(ListInputAction::binding)
+    }
+
+    /// The binding `key` completes in the open list now: after the prefix
+    /// pending there, if any, otherwise alone. The approval gates classify a
+    /// key by this, so that a sequence meets them as a single key does.
+    pub(super) fn list_key_binding(&self, key: KeyStroke) -> Option<&Binding> {
+        match self.live_list_pending() {
+            Some(keys) => self.list_sequence_binding(&crate::keymap::KeySequence::new(
+                keys.iter().copied().chain([key]),
+            )),
+            None => self.list_binding_for(key),
+        }
+    }
+
+    /// The binding `sequence` runs in the open list, if its condition holds.
+    /// A key alone that returns to the plugin manager runs none.
+    pub(super) fn list_sequence_binding(
+        &self,
+        sequence: &crate::keymap::KeySequence,
+    ) -> Option<&Binding> {
+        use crate::keymap::Lookup;
+        if let [key] = sequence.as_slice()
+            && self.list_input_action(*key) == Some(ListInputAction::ReturnToManager)
+        {
+            return None;
+        }
+        match self.keymap.list_lookup(self.list_binding_scope(), sequence) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
+            Lookup::Prefix(_) | Lookup::NoMatch => None,
+        }
+        .filter(|binding| self.list_entry_holds(binding))
+    }
+
+    /// Whether `sequence` begins a binding of the open list whose condition
+    /// holds.
+    pub(super) fn list_sequence_pending(&self, sequence: &crate::keymap::KeySequence) -> bool {
+        use crate::keymap::Lookup;
+        match self.keymap.list_lookup(self.list_binding_scope(), sequence) {
+            Lookup::Prefix(bindings)
+            | Lookup::ExactAndPrefix {
+                continuations: bindings,
+                ..
+            } => bindings
+                .iter()
+                .any(|binding| self.list_entry_holds(binding)),
+            Lookup::Exact(_) | Lookup::NoMatch => false,
+        }
+    }
+
+    /// The open list's identity and its rows in order, each by what it
+    /// stands for (`ListAction`) where it has that, otherwise by its label
+    /// and detail; not the filter or the selection. Part of the control
+    /// signature, so that rows replaced under a pending prefix drop it, and
+    /// compared before a step of a binding of several keys acts on the
+    /// selected row. Computed only while a prefix is pending or a control
+    /// that runs compound bindings reads a key.
+    pub(super) fn list_rows(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let Some(list) = self.list.as_ref() else {
+            return 0;
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        list.id().hash(&mut hasher);
+        for item in &list.items {
+            match self.list_actions.get(item.index) {
+                Some(action) => format!("{action:?}").hash(&mut hasher),
+                None => (&item.label, &item.detail).hash(&mut hasher),
+            }
+        }
+        hasher.finish()
+    }
+
+    /// Runs a binding of several keys typed at the open list: its
+    /// refusals of a lost selection, then its steps, each only while the list
+    /// it was typed at reads keys (`run_typed_list_program`).
+    pub(super) fn run_list_sequence(
+        &mut self,
+        binding: &Binding,
+        last: KeyStroke,
+        instance: super::control_input::ControlInstance,
+        rows: u64,
+    ) -> Result<()> {
+        let activating = binding
+            .program
+            .iter()
+            .any(|action| acts_on_list_selection(action.target()));
+        if self.refuse_lost_destination(activating) {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        if self.refuse_lost_session(activating, false) {
+            return Ok(());
+        }
+        let closing = self.list_close.is_some();
+        self.run_typed_list_program(binding, instance, rows)?;
+        // The key that completed the binding does not answer the question it
+        // opened, as the key of a single-key binding does not.
+        if !closing && let Some(close) = self.list_close.as_mut() {
+            close.opened_by = Some(last);
+        }
+        Ok(())
     }
 
     pub(super) fn list_input_action(&self, key: KeyStroke) -> Option<ListInputAction<'_>> {

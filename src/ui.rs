@@ -949,6 +949,13 @@ fn render_editor_frame(
         } else {
             draw_list(frame, &app, editor_area);
         }
+        // The keys that continue a prefix pending at the list.
+        if let Some(hints) = overlays
+            .iter()
+            .find(|overlay| overlay.kind == OverlayKind::KeyHints)
+        {
+            draw_snapshot_overlay(frame, &app.theme, hints, snapshot);
+        }
     } else if let Some(choice) = overlays.iter().find(|overlay| {
         overlay.kind == OverlayKind::ResultList
             && overlay.purpose == crate::snapshot::OverlayPurpose::Choice

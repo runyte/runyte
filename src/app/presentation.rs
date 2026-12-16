@@ -903,7 +903,7 @@ impl App {
                 .filter(|binding| {
                     does(binding)
                         && self
-                            .list_binding_for(binding.sequence.as_slice()[0])
+                            .list_sequence_binding(&binding.sequence)
                             .is_some_and(does)
                 })
                 .collect::<Vec<_>>()
@@ -1871,7 +1871,7 @@ impl App {
                 .any(|action| matches!(action, super::ListAction::LspTrust { .. }))
         {
             return self
-                .list_binding_for(*key)
+                .list_key_binding(*key)
                 .is_some_and(|binding| binding.runs(crate::command::EditorCommand::ListAccept));
         }
         if let Some(accepts) = self.confirmation_accepts(*key) {
@@ -3905,7 +3905,81 @@ impl App {
             }
             overlays.push(snapshot);
         }
+        // The keys that continue a prefix pending at a list, over the list.
+        if let Some(hints) = self.list_prefix_hints() {
+            overlays.push(hints);
+        }
         overlays
+    }
+
+    /// The key hints for the prefix pending at the open list: the keys of
+    /// its list table that continue it, with their menu titles. The key
+    /// hints a frontend keeps follow the editor, not a list, so the list's
+    /// come from here.
+    pub(crate) fn list_prefix_hints(&self) -> Option<crate::snapshot::OverlaySnapshot> {
+        use crate::key_hints::{KeyHintState, key_hint_description, key_hint_keys};
+        use crate::snapshot::{
+            OverlayAction, OverlayIdentity, OverlayInput, OverlayKind, OverlayLayout,
+            OverlayPurpose, OverlayRow, OverlaySnapshot,
+        };
+        const ROW_LIMIT: usize = 512;
+        let keys = self.live_list_pending()?;
+        let mut state = KeyHintState::default();
+        for key in keys {
+            state.push(*key);
+        }
+        let scope = self.list_binding_scope();
+        let named = self.keymap.named_mode_for(Mode::List, scope);
+        let capabilities = self.command_capabilities();
+        let mut hints = state.rows_named(&self.keymap, Mode::List, scope, named);
+        for hint in &mut hints {
+            hint.apply_capabilities(&capabilities);
+        }
+        if hints.is_empty() {
+            return None;
+        }
+        let total_rows = hints.len();
+        let rows = hints
+            .into_iter()
+            .take(ROW_LIMIT)
+            .map(|hint| OverlayRow {
+                heading: false,
+                identity: OverlayIdentity::Text(hint.sequence.to_string()),
+                label: key_hint_keys(&hint),
+                detail: key_hint_description(&hint),
+                trailing_detail: String::new(),
+                available: hint.availability.is_implemented() && hint.unavailable_reason.is_none(),
+                dimmed: false,
+                muted: Vec::new(),
+                emphasis: Vec::new(),
+                detail_emphasis: Vec::new(),
+                tints: Vec::new(),
+                elide_from: None,
+            })
+            .collect::<Vec<_>>();
+        Some(OverlaySnapshot {
+            kind: OverlayKind::KeyHints,
+            purpose: OverlayPurpose::Context,
+            input: OverlayInput::None,
+            layout: OverlayLayout::Bottom,
+            legend: Vec::new(),
+            actions: vec![OverlayAction::new("Esc", "drop the keys")],
+            title: format!("Keys: {} …", state.display_pending()),
+            query: String::new(),
+            query_placeholder: String::new(),
+            column_header: None,
+            rows,
+            selected: None,
+            scroll_anchor: Some(0),
+            row_offset: 0,
+            message: None,
+            omitted_rows: total_rows.saturating_sub(ROW_LIMIT),
+            total_rows,
+            query_cursor: None,
+            show_preview: false,
+            preview_title: None,
+            preview: None,
+        })
     }
 }
 

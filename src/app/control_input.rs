@@ -390,7 +390,9 @@ impl Surface {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ControlInstance {
     surface: Surface,
-    owner: Owner,
+    /// The control table; `None` for an overlay list with no menu over it,
+    /// which reads its keys from the editing keymap's list table.
+    owner: Option<Owner>,
     epoch: u64,
     signature: u64,
 }
@@ -401,7 +403,8 @@ pub(crate) struct ControlInstance {
 pub(crate) struct PendingControl {
     instance: ControlInstance,
     keys: Vec<KeyStroke>,
-    /// `App::picker_rows` when the first key was typed.
+    /// The rows when the first key was typed: `App::picker_rows` at a
+    /// picker, `App::list_rows` at an overlay list.
     picker_items: u64,
 }
 
@@ -605,12 +608,10 @@ impl App {
     /// plugin. `confirmation_revision` is not part of it: a control that
     /// joins `Owner::runs_compound` must hash its own identity here.
     ///
-    /// What it does not see, for the controls that cannot take a compound
-    /// binding yet: list rows replaced at the same length. Sub-step 5h
-    /// (lists) must add them, or open the list anew, before its owners join
-    /// `Owner::runs_compound`. A picker's rows are not part of it either:
-    /// they arrive while it reads keys, and `picker_rows` guards the steps
-    /// that open a row instead.
+    /// An overlay list's rows are part of it (`list_rows`), so rows replaced
+    /// under a pending prefix drop it. A picker's rows are not: they arrive
+    /// while it reads keys, and `picker_rows` guards the steps that open a
+    /// row instead.
     /// Together with `control_epoch`, which the opening of every routed
     /// control bumps, it tells one control instance from another of the same
     /// kind.
@@ -673,10 +674,9 @@ impl App {
         // redraws through it, and every routed control's request is hashed
         // below, with the epoch its opening bumps.
         self.session_navigation.generation.hash(&mut hasher);
-        self.list
-            .as_ref()
-            .map(|list| (list.id(), list.items.len()))
-            .hash(&mut hasher);
+        // The list and its rows, so that rows replaced under a pending prefix
+        // make another instance; not its filter or selection.
+        self.list_rows().hash(&mut hasher);
         // The request a decision surface was opened for: a provider's job
         // and document, a plugin surface's owner, handle, fields and captured
         // context, a grant's identity and attachment; not what its steps or
@@ -845,7 +845,11 @@ impl App {
     }
 
     /// The instance of `surface` reading keys now.
-    fn control_instance(&self, surface: Surface, owner: Owner) -> ControlInstance {
+    pub(super) fn control_instance(
+        &self,
+        surface: Surface,
+        owner: Option<Owner>,
+    ) -> ControlInstance {
         ControlInstance {
             surface,
             owner,
@@ -866,8 +870,21 @@ impl App {
     fn live_pending(&self) -> Option<&PendingControl> {
         let pending = self.pending_control.as_ref()?;
         let surface = self.reading_surface()?;
-        let owner = self.surface_owner(surface)?;
+        // Only an overlay list reads keys with no control table.
+        let owner = self.surface_owner(surface);
+        if owner.is_none() && surface != Surface::List {
+            return None;
+        }
         (pending.instance == self.control_instance(surface, owner)).then_some(pending)
+    }
+
+    /// The keys pending at the overlay list that reads keys now, if any: a
+    /// prefix of its list table.
+    pub(super) fn live_list_pending(&self) -> Option<&[KeyStroke]> {
+        self.live_pending()
+            .filter(|pending| pending.instance.surface == Surface::List)
+            .filter(|pending| pending.instance.owner.is_none())
+            .map(|pending| pending.keys.as_slice())
     }
 
     /// `lookup_when` with the conditions that hold for `owner` now: the one
@@ -886,7 +903,7 @@ impl App {
     pub(super) fn control_action(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
         match self
             .live_pending()
-            .filter(|pending| pending.instance.owner == owner)
+            .filter(|pending| pending.instance.owner == Some(owner))
         {
             Some(pending) => {
                 let mut keys = pending.keys.clone();
@@ -923,7 +940,7 @@ impl App {
     /// such key to the presented-frame gate, a prefix's included.
     pub(super) fn control_key_in_sequence(&self, owner: Owner, key: KeyStroke) -> bool {
         self.live_pending()
-            .is_some_and(|pending| pending.instance.owner == owner)
+            .is_some_and(|pending| pending.instance.owner == Some(owner))
             || matches!(
                 self.keymap
                     .ui()
@@ -1079,10 +1096,17 @@ impl App {
             });
         }
         let pending = self.live_pending()?;
+        // A list's prefix is shown under its table's name.
+        let table = match pending.instance.owner {
+            Some(owner) => owner.name(),
+            None if self.list_binding_scope() == crate::keymap::BindingScope::SessionManager => {
+                "session-manager"
+            }
+            None => "list",
+        };
         Some(format!(
-            "{} … ({}; Esc drops the keys)",
+            "{} … ({table}; Esc drops the keys)",
             spell(&pending.keys),
-            pending.instance.owner.name()
         ))
     }
 
@@ -1092,25 +1116,32 @@ impl App {
     pub(super) fn route_control_key(&mut self, surface: Surface, key: KeyStroke) -> Result<bool> {
         let live = self.live_pending().is_some();
         let pending = self.pending_control.take().filter(|_| live);
+        // The plugin manager's return key is read raw, ahead of the list
+        // and of a menu over it: it neither starts nor continues a sequence.
+        // Held after a prefix, it is read by nobody, as an option key is:
+        // read raw it would choose what the person was not typing.
+        if surface == Surface::List
+            && self.list_input_action(key)
+                == Some(super::language_workflows::ListInputAction::ReturnToManager)
+        {
+            return Ok(pending.is_some() && self.repeated_key);
+        }
         let Some(owner) = self.surface_owner(surface) else {
+            // An overlay list with no menu over it reads its list table.
+            if surface == Surface::List {
+                return self.route_list_key(key, pending);
+            }
             return Ok(false);
         };
         // A menu's choice key is read raw: it neither starts nor continues
-        // a sequence. So is the plugin manager's return key, which the
-        // list reads ahead of a menu over it.
-        if self.menu_choice_key(owner, key)
-            || surface == Surface::List
-                && self.list_input_action(key)
-                    == Some(super::language_workflows::ListInputAction::ReturnToManager)
-        {
-            // Held after a prefix, it is read by nobody, as an option key
-            // is: read raw it would choose what the person was not typing.
+        // a sequence. Held after a prefix, it is read by nobody.
+        if self.menu_choice_key(owner, key) {
             return Ok(pending.is_some() && self.repeated_key);
         }
         if pending.is_none() && !self.keymap.ui().has_compound(owner) {
             return Ok(false);
         }
-        let instance = self.control_instance(surface, owner);
+        let instance = self.control_instance(surface, Some(owner));
         // The picker's rows at the first key, read only for a binding of
         // several keys or steps: when this key leaves a prefix, or completes
         // a compound binding alone.
@@ -1203,6 +1234,73 @@ impl App {
         }
     }
 
+    /// Resolves `key` at an overlay list with no menu over it, through its
+    /// list table (`Keymap::list_lookup`), by the rules of the other
+    /// controls. Returns whether the key was consumed; otherwise the list
+    /// reads it alone, as it did before lists took sequences.
+    ///
+    /// A held key starts no prefix. A binding of one key goes to the list as
+    /// before; a longer one runs through `run_list_sequence`, unless a held
+    /// key completes one that approves or decides. After a prefix, a key
+    /// that does not continue it drops only the prefix: one that alone
+    /// closes the list (`Esc`, the leader) does nothing else, text and a
+    /// session number are read as usual, and any other is reported. A held
+    /// key after a prefix is read by nobody.
+    fn route_list_key(&mut self, key: KeyStroke, pending: Option<PendingControl>) -> Result<bool> {
+        use crate::command::EditorCommand;
+        use crate::keymap::{BindingTarget, KeySequence};
+        let started = pending.is_some();
+        let first_rows = pending.as_ref().map(|pending| pending.picker_items);
+        let mut keys = pending.map(|pending| pending.keys).unwrap_or_default();
+        keys.push(key);
+        let sequence = KeySequence::new(keys.iter().copied());
+        if let Some(binding) = self.list_sequence_binding(&sequence).cloned() {
+            if !started {
+                return Ok(false);
+            }
+            // A held key completes no binding that approves or decides: read
+            // alone it would choose what the person was not typing.
+            if self.repeated_key && self.list_binding_approves(&binding) {
+                return Ok(true);
+            }
+            let instance = self.control_instance(Surface::List, None);
+            let rows = first_rows.unwrap_or_else(|| self.list_rows());
+            self.run_list_sequence(&binding, key, instance, rows)?;
+            return Ok(true);
+        }
+        if self.list_sequence_pending(&sequence) {
+            if !started && self.repeated_key {
+                return Ok(true);
+            }
+            let picker_items = first_rows.unwrap_or_else(|| self.list_rows());
+            self.pending_control = Some(PendingControl {
+                instance: self.control_instance(Surface::List, None),
+                keys,
+                picker_items,
+            });
+            return Ok(true);
+        }
+        if !started {
+            return Ok(false);
+        }
+        if self.repeated_key {
+            return Ok(true);
+        }
+        let closes = self.list_binding_for(key).is_some_and(|binding| {
+            self.list_binding_first_action(binding)
+                == Some(BindingTarget::Editor(EditorCommand::ListClose))
+        });
+        if closes {
+            return Ok(true);
+        }
+        if crate::keymap::ui::typed_character(key).is_some() {
+            return Ok(false);
+        }
+        self.status(format!("{} is not bound here", spell(&keys)));
+        self.report_input_feedback();
+        Ok(true)
+    }
+
     /// Runs the steps of a binding typed at `instance`, each only while that
     /// same instance reads keys.
     /// `picker_items` is `picker_rows` when the binding's first key was
@@ -1216,6 +1314,9 @@ impl App {
         picker_items: Option<u64>,
     ) -> Result<()> {
         let ControlInstance { surface, owner, .. } = instance;
+        let Some(owner) = owner else {
+            return Ok(());
+        };
         for (index, &action) in steps.iter().enumerate() {
             let approving = self.step_approves(owner, action);
             if index > 0 {
@@ -1230,7 +1331,7 @@ impl App {
                 // The step before may have closed, covered or replaced it.
                 if self.reading_surface() != Some(surface)
                     || self.surface_owner(surface) != Some(owner)
-                    || self.control_instance(surface, owner) != instance
+                    || self.control_instance(surface, Some(owner)) != instance
                 {
                     break;
                 }

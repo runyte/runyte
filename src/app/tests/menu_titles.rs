@@ -228,10 +228,16 @@ fn a_title_that_cannot_be_one_is_reported_and_the_rest_loads() {
             "{source}"
         );
     }
-    let (_, errors) = compiled("key-tables: {list: {bind: {F5: {menu: Rows}, F5 a: list-accept}}}");
-    assert!(
-        errors.contains(&"key-tables.list.bind.F5: the overlay lists have no menus".to_owned()),
-        "{errors:?}"
+    // The overlay lists take sequences, so their prefixes take titles too.
+    let keymap = clean("key-tables: {list: {bind: {F5: {menu: Rows}, F5 Down: list-accept}}}");
+    assert_eq!(
+        keymap.menu_title(
+            Mode::List,
+            BindingScope::Global,
+            None,
+            &KeySequence::parse("F5").unwrap()
+        ),
+        Some("Rows")
     );
     // The longest title there can be.
     let keymap = clean(&format!(

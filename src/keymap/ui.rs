@@ -169,7 +169,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, OnceLock};
 use table::{Candidates, PersonKey, Tables, When, control_key};
 pub use table::{Condition, Conditions};
-pub(crate) use table::{Origin, Resolution};
+pub(crate) use table::{MAX_SEQUENCE, Origin, Resolution};
 
 #[cfg(test)]
 #[path = "../tests/ui_tables.rs"]

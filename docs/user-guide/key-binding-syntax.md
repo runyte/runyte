@@ -177,8 +177,9 @@ key-tables:
       Leader: { steps: [list-close], when: input-empty }
 ```
 
-Once you type in the filter, `Space` is text again. In an overlay list, `Space`
-can only be bound with `when: input-empty`, or removed with `null`.
+Once you type in the filter, `Space` is text again. In an overlay list, a key that types,
+such as `Space` or `x`, can only be bound alone and with `when: input-empty`, or removed
+with `null`. See [Keys in lists](key-binding-reference.md#keys-in-lists).
 
 <a id="fixed-words-beside-an-action"></a>
 #### Keywords beside an action

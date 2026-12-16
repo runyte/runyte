@@ -95,7 +95,7 @@ impl App {
                     self.list
                         .as_ref()
                         .is_some_and(|list| list.accepts_filter_input())
-                        && self.list_binding_for(key).is_none()
+                        && self.list_key_binding(key).is_none()
                         && crate::keymap::ui::typed_character(key).is_some()
                 }
                 surface => self

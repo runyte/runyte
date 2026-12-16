@@ -754,14 +754,19 @@ impl App {
         };
         let plain_enter = key.code == KeyCode::Enter && key.modifiers.is_empty();
         if self.list_input_active() {
-            return match self.list_input_action(*key) {
-                Some(super::language_workflows::ListInputAction::Binding(binding))
-                    if binding.can_start_with(EditorCommand::ListAccept) =>
-                {
-                    plain_enter
-                        || self
-                            .keymap
-                            .list_key_is_configured(self.list_binding_scope(), *key)
+            // A sequence is classified by the binding its last key completes.
+            if self.list_input_action(*key)
+                == Some(super::language_workflows::ListInputAction::ReturnToManager)
+            {
+                return false;
+            }
+            return match self.list_key_binding(*key) {
+                Some(binding) if binding.can_start_with(EditorCommand::ListAccept) => {
+                    (plain_enter && self.live_list_pending().is_none())
+                        || self.keymap.list_sequence_is_configured(
+                            self.list_binding_scope(),
+                            &binding.sequence,
+                        )
                 }
                 _ => false,
             };

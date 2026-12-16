@@ -180,6 +180,44 @@ pub(super) fn reference() -> String {
 #[path = "../tests/scoped_bindings.rs"]
 mod tests;
 
+/// The rule for the keys of an entry in a list table, `list` and
+/// `session-manager` and the tables that inherit them: at most
+/// [`super::ui::MAX_SEQUENCE`] keys, the controls' limit, and no key that
+/// types filter text (`ui::typed_character`), but for an entry of one key
+/// that holds only while the filter is empty (`when: input-empty`). `Esc`
+/// and `Backspace` after the first key are refused as in the other tables.
+pub(super) fn list_entry_rule(
+    sequence: &super::KeySequence,
+    input_empty: bool,
+) -> Result<(), String> {
+    let keys = sequence.as_slice();
+    if keys.len() > super::ui::MAX_SEQUENCE {
+        return Err(format!(
+            "a list entry has at most {} keys",
+            super::ui::MAX_SEQUENCE
+        ));
+    }
+    let Some(text) = keys
+        .iter()
+        .find(|key| super::ui::typed_character(**key).is_some())
+    else {
+        return Ok(());
+    };
+    let text = text.label();
+    if keys.len() == 1 {
+        if input_empty {
+            return Ok(());
+        }
+        return Err(format!(
+            "{text} is filter text in a list; write {{ steps: [...], when: input-empty }} so the \
+             entry holds only while the filter is empty, or null to remove the preset's entry"
+        ));
+    }
+    Err(format!(
+        "{text} is filter text in a list, so an entry of several keys can't have it"
+    ))
+}
+
 pub(super) fn validate_keys(
     scope: BindingScope,
     mode: Mode,
@@ -188,14 +226,6 @@ pub(super) fn validate_keys(
     base: &super::Keymap,
 ) -> Result<(), String> {
     use crate::input::{KeyCode, Modifiers};
-    // Stage 5h, when lists take sequences: lift this for `list` and
-    // `session-manager`, drop `long_list_entry` in `configured.rs` so that
-    // `Leader` may be several keys, and refuse any text key, not only Space,
-    // as the first key of an entry without `when: input-empty` in a list that
-    // takes filter text.
-    if mode == Mode::List && sequence.len() != 1 {
-        return Err("list bindings require one key".into());
-    }
     let first = sequence.as_slice()[0];
 
     if matches!(mode, Mode::Normal | Mode::Select)
@@ -226,21 +256,18 @@ pub(super) fn validate_keys(
         return Err("key is owned by overlay dismissal or prefix cancellation".into());
     }
 
-    // A list takes Space as filter text, so an entry on it holds only while
-    // the filter is empty, and `null` removes one; digits are the structural
-    // session numbers.
-    let space_allowed = value.is_null()
-        || value.get("when").and_then(serde_yaml::Value::as_str)
-            == Some(super::program::EntryCondition::InputEmpty.name());
+    // Digits are the structural session numbers.
     let unmodified = !first
         .modifiers
         .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
-    if mode == Mode::List && first.code == KeyCode::Char(' ') && unmodified && !space_allowed {
-        return Err(
-            "Space is filter text in a list; write { steps: [...], when: input-empty } so the \
-             entry holds only while the filter is empty, or null to remove the preset's entry"
-                .into(),
-        );
+    if mode == Mode::List && matches!(first.code, KeyCode::Char('1'..='9')) && unmodified {
+        return Err("key is owned by structural input or an unmigrated UI action".into());
+    }
+    // A list takes a key that types as filter text; `null` removes an entry.
+    if mode == Mode::List && !value.is_null() {
+        let input_empty = value.get("when").and_then(serde_yaml::Value::as_str)
+            == Some(super::program::EntryCondition::InputEmpty.name());
+        list_entry_rule(sequence, input_empty)?;
     }
     if (mode == Mode::List
                     && matches!(first.code, KeyCode::Char('1'..='9'))
