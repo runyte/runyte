@@ -713,12 +713,18 @@ fn plugin_manager_return_defaults_and_filter_reservations_match_transparent_owne
         map.lookup_with_leader(Owner::PluginManagerActions, KeyStroke::char(' '), false),
         None
     );
-    for spelling in ["a", "Meta-a", "\\u0001"] {
+    for spelling in ["a", "\\u0001"] {
         let (_, errors) = configured(&format!(
             "plugin-manager-actions: {{cancel: [\"{spelling}\"]}}"
         ));
         assert_eq!(errors.len(), 1, "{spelling}");
     }
+    // A key with Meta types nothing (the text rule), so it may be bound.
+    assert!(
+        configured("plugin-manager-actions: {cancel: [Meta-a]}")
+            .1
+            .is_empty()
+    );
 }
 
 #[test]
@@ -779,14 +785,17 @@ fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
                 );
             }
         }
-        for spelling in ["a", "Meta-a", "\\u0001"] {
+        for spelling in ["a", "\\u0001"] {
             let (_, errors) =
                 configured(&format!("{}: {{accept: [\"{spelling}\"]}}", owner.name()));
             assert_eq!(errors.len(), 1, "{owner:?} {spelling}");
         }
-        // A key with Super types nothing (the text rule), so it may be bound.
-        let (_, errors) = configured(&format!("{}: {{accept: [Super-a]}}", owner.name()));
-        assert!(errors.is_empty(), "{owner:?} {errors:?}");
+        // A key with Super or Meta types nothing (the text rule), so it may
+        // be bound.
+        for spelling in ["Super-a", "Meta-a"] {
+            let (_, errors) = configured(&format!("{}: {{accept: [{spelling}]}}", owner.name()));
+            assert!(errors.is_empty(), "{owner:?} {spelling} {errors:?}");
+        }
         let (map, errors) = configured(&format!(
             "{}: {{accept: [F8], cancel: [], next: [Ctrl-F6]}}",
             owner.name()

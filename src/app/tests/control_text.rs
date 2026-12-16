@@ -460,3 +460,28 @@ fn a_typed_confirmation_takes_sequences_but_not_without_the_name() {
     };
     assert_eq!(app.live_pending_display(), None);
 }
+
+/// The text rule: a key with Meta or Hyper types nothing, as one with
+/// Super does not.
+#[test]
+fn meta_and_hyper_type_nothing() {
+    let (mut app, root) = project("control-text-meta");
+    stroke(&mut app, ":");
+    for modifiers in [Modifiers::META, Modifiers::HYPER, Modifiers::SUPER] {
+        app.handle_input(InputEvent::Key(KeyStroke::new(
+            KeyCode::Char('x'),
+            modifiers,
+        )))
+        .unwrap();
+    }
+    typed(&mut app, "y");
+    assert_eq!(app.command, "y");
+    stroke(&mut app, "Esc");
+    picker(&mut app, &root);
+    app.handle_input(InputEvent::Key(KeyStroke::new(
+        KeyCode::Char('x'),
+        Modifiers::META,
+    )))
+    .unwrap();
+    assert_eq!(app.picker.as_ref().unwrap().query, "");
+}

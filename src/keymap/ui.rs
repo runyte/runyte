@@ -708,7 +708,8 @@ impl Owner {
 }
 
 /// The character `key` types in a prompt, a picker, a session picker or a
-/// typed confirmation: that of a character key without Ctrl, Alt or Super.
+/// typed confirmation: that of a character key without Ctrl, Alt, Super,
+/// Hyper or Meta.
 /// Shift belongs to the character. This is the text rule of those controls:
 /// such a key is text there, so validation keeps it out of every literal
 /// entry at any position (the leader's conditional entry excepted), and one
@@ -720,9 +721,13 @@ impl Owner {
 pub(crate) fn typed_character(key: KeyStroke) -> Option<char> {
     match key.code {
         KeyCode::Char(character)
-            if !key
-                .modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
+            if !key.modifiers.intersects(
+                Modifiers::CONTROL
+                    | Modifiers::ALT
+                    | Modifiers::SUPER
+                    | Modifiers::HYPER
+                    | Modifiers::META,
+            ) =>
         {
             Some(character)
         }
