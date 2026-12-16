@@ -1652,8 +1652,23 @@ fn control_entries_are_validated_when_tables_are_built() {
     refused(TableId::Prompt, EMPTY, "text or a choice");
     const EMPTY_SINGLE: &[Decl] = &[Decl::new("a", Some(Accept)).when(Condition::InputEmpty)];
     refused(TableId::Prompt, EMPTY_SINGLE, "text or a choice");
-    const OPTION: &[Decl] = &[Decl::new("Ctrl-x P", Some(Accept))];
-    refused(TableId::FilesystemConfirmation, OPTION, "text or a choice");
+    // An option key is whatever the table binds alone to an option action:
+    // no sequence continues with it, and a key no option uses is free.
+    const OPTION: &[Decl] = &[
+        Decl::new("P", Some(AcceptPermanent)),
+        Decl::new("Ctrl-x P", Some(Accept)),
+    ];
+    refused(TableId::FilesystemConfirmation, OPTION, "option key");
+    const REBOUND: &[Decl] = &[
+        Decl::new("Q", Some(AcceptPermanent)),
+        Decl::new("Ctrl-x Q", Some(Accept)),
+    ];
+    refused(TableId::FilesystemConfirmation, REBOUND, "option key");
+    const FREE: &[Decl] = &[
+        Decl::new("Q", Some(AcceptPermanent)),
+        Decl::new("Ctrl-x P", Some(Accept)),
+    ];
+    tables_with(TableId::FilesystemConfirmation, FREE).unwrap();
     // The leader's own entry is the one character-key entry a text control
     // may have.
     const LEADER_TEXT: &[Decl] = &[Decl::new("Leader", Some(Cancel)).when(Condition::InputEmpty)];

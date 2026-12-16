@@ -984,6 +984,8 @@ impl Candidates {
     /// - In a control that takes text, no literal entry uses a key that
     ///   types a character there, at any position; the leader's own entry is
     ///   the one exception. Elsewhere no key of a sequence is a choice key.
+    /// - No key after a sequence's first is an option key: one that resolves
+    ///   alone to an option action (`Owner::option_actions`).
     /// - No sequence starts with the key of a variable entry, which would
     ///   hide it.
     /// - Only a first step may approve.
@@ -1019,6 +1021,25 @@ impl Candidates {
                 {
                     return Err(format!(
                         "{}: a key of this entry is text or a choice here",
+                        first.label()
+                    ));
+                }
+                // An option key is read alone: no key after a sequence's
+                // first resolves alone to an option action. One that starts
+                // a sequence is no option key, its entry being shadowed or
+                // refused above.
+                let options = owner.option_actions();
+                if !options.is_empty()
+                    && first.rest.iter().any(|key| {
+                        matches!(
+                            self.resolve(&[key.key], When::ALL),
+                            Resolution::Bound(candidate)
+                                if candidate.action.is_some_and(|action| options.contains(&action))
+                        )
+                    })
+                {
+                    return Err(format!(
+                        "{}: a key of this entry is an option key here",
                         first.label()
                     ));
                 }

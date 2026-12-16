@@ -462,6 +462,20 @@ impl Owner {
     pub(crate) fn takes_conditions(self) -> bool {
         !self.single_key() && self != Self::ContextReview
     }
+    /// The actions of this control's option keys, which answer by a key of
+    /// their own rather than through the selection: `yes` and `no` at the
+    /// tree's delete question, `accept-permanent` at the filesystem
+    /// confirmation. A key whose entry of one key runs one is an option
+    /// key (`Bindings::option_key`): validation keeps it out of every
+    /// sequence, and one read after a prefix it does not continue is read
+    /// alone.
+    pub(crate) fn option_actions(self) -> &'static [Action] {
+        match self {
+            Self::TreeDelete => &[Action::Yes, Action::No],
+            Self::FilesystemConfirmation => &[Action::AcceptPermanent],
+            _ => &[],
+        }
+    }
     /// Whether this action approves a decision in this control: it commits
     /// a confirmation, a provider or plugin decision, a context grant, or a
     /// prompt's physical handoff. Such an action may only be a binding's
@@ -649,20 +663,16 @@ impl Owner {
             | Self::ProgramActions
             | Self::BufferActions
             | Self::TerminalActions => false,
-            Self::FilesystemConfirmation => {
-                matches!(key.code, KeyCode::Char(c) if c.is_control())
-                    || key.code == KeyCode::Char('P') && key.modifiers.is_empty()
-            }
             Self::TreeDestination => {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
                     || matches!(key.code, KeyCode::Char('0'..='9')) && key.modifiers.is_empty()
             }
-            Self::TreeDelete => {
-                matches!(key.code, KeyCode::Char(c) if c.is_control())
-                    || matches!(key.code, KeyCode::Char('y' | 'Y' | 'n' | 'N'))
-                        && key.canonical_for_binding().modifiers.is_empty()
-            }
-            Self::Confirmation | Self::StashConfirmation => {
+            // Their option keys are entries, not structural: which keys they
+            // are comes from the table (`Bindings::option_key`).
+            Self::TreeDelete
+            | Self::FilesystemConfirmation
+            | Self::Confirmation
+            | Self::StashConfirmation => {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
             }
             Self::SessionActions => matches!(key.code, KeyCode::Char(c) if c.is_control()),
@@ -1123,6 +1133,18 @@ impl Bindings {
         self.owners[&owner]
             .candidates
             .resolve(&control[..keys.len()], When::conditions(conditions))
+    }
+
+    /// Whether `key` is an option key of `owner`: an entry of that one key
+    /// runs one of `Owner::option_actions`.
+    pub(crate) fn option_key(&self, owner: Owner, key: KeyStroke) -> bool {
+        let options = owner.option_actions();
+        !options.is_empty()
+            && matches!(
+                self.resolve(owner, &[key], Conditions::ALL),
+                Resolution::Bound(binding)
+                    if binding.action.is_some_and(|action| options.contains(&action))
+            )
     }
 
     /// Whether some binding of `owner` is a sequence or runs several steps:

@@ -102,7 +102,7 @@ impl App {
                 }
                 surface => self
                     .surface_owner(surface)
-                    .is_some_and(|owner| owner.structural(key)),
+                    .is_some_and(|owner| self.control_structural(owner, key)),
             };
         }
         if self.jump.is_some() {

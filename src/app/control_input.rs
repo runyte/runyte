@@ -724,7 +724,7 @@ impl App {
                     Resolution::Bound(binding) => binding.action,
                     // An option key the prefix does not continue is read
                     // alone (`route_control_key`), so it is classified alone.
-                    Resolution::Unbound if owner.structural(key.canonical_for_binding()) => {
+                    Resolution::Unbound if self.control_structural(owner, key) => {
                         self.control_lookup(owner, key)
                     }
                     Resolution::Pending | Resolution::Unbound => None,
@@ -732,6 +732,15 @@ impl App {
             }
             None => self.control_lookup(owner, key),
         }
+    }
+
+    /// Whether `key` is text or a choice key of `owner` (`Owner::structural`)
+    /// or one of its option keys (`Bindings::option_key`): such a key never
+    /// starts or continues a sequence, and one read after a prefix it does
+    /// not continue is read alone.
+    pub(super) fn control_structural(&self, owner: Owner, key: KeyStroke) -> bool {
+        let key = key.canonical_for_binding();
+        owner.structural(key) || self.keymap.ui().option_key(owner, key)
     }
 
     /// Whether `key` would start, extend or complete a sequence of `owner`
@@ -874,7 +883,7 @@ impl App {
                 self.status(format!("{} is not bound here", spell(&keys)));
                 self.report_input_feedback();
                 // Typed text stays text, and a choice key still chooses.
-                Ok(!owner.structural(key.canonical_for_binding()))
+                Ok(!self.control_structural(owner, key))
             }
             // An entry whose condition does not hold leaves the key unbound,
             // where an executor's lookup without conditions would find it.

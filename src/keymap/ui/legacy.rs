@@ -355,7 +355,7 @@ pub(crate) fn compile(
                         return Err("key spelling exceeds 64 bytes".into());
                     }
                     let key = KeyStroke::parse(source)?.canonical_for_binding();
-                    if owner.structural(key) {
+                    if owner.structural(key) || option_key_0_5(owner, key) {
                         return Err("key belongs to structural text or a menu choice".into());
                     }
                     if parsed.contains(&key) {
@@ -1159,4 +1159,15 @@ fn picker_labels(owner: Owner, action: Action) -> &'static [&'static str] {
         ToggleMode => &["Tab"],
         _ => &[],
     }
+}
+
+/// The option keys 0.5 matched in the executors, which its `keys.ui`
+/// refused as structural.
+fn option_key_0_5(owner: Owner, key: KeyStroke) -> bool {
+    key.modifiers.is_empty()
+        && match owner {
+            Owner::TreeDelete => matches!(key.code, KeyCode::Char('y' | 'Y' | 'n' | 'N')),
+            Owner::FilesystemConfirmation => key.code == KeyCode::Char('P'),
+            _ => false,
+        }
 }
