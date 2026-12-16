@@ -754,6 +754,32 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   and the native preview's own controls are deferred until asked for.
 - The Runyte preset's `markdown-select` keeps inheriting `markdown-normal`,
   as in the approved tree.
+- Menu titles (stage 3): a person writes `{ menu: TITLE }` and nothing else;
+  `capability` belongs to the built-in presets, and a person's title on the
+  same prefix keeps it. A title is 1 through 64 bytes with at least one
+  character that shows, no control, format or separator characters, and the
+  same rule holds for a mode's `display-name`; hints shorten a title to the
+  row width. A title on a key that runs an action, or that no key begins, is
+  a per-entry error. Titles follow the named mode the editor is in; the help
+  window stays on the buffer type's starting tables. `:keymap-export` writes
+  every effective title. The `list` and `session-manager` tables take no
+  titles while lists read one key at a time (revisit in 5h). `namespaces` is
+  a removed member.
+- A `null` removes only the exact key it names, under every preset. With the
+  Vim preset 0.5 removed every preset key the null began. A `null` that
+  removes nothing stays silent, because an export writes nulls for keys that
+  exist only on some platforms.
+- Text a person writes is never read for key-spelling markers, and a marker
+  that does not resolve is shown as written outside debug builds.
+- An exported row unchanged from the preset's loads as the preset's row in
+  every table, so an export reloads to the same keymap on top of its preset.
+  Loading an export with `preset: null` is not supported.
+- Option keys of confirmations are table entries with their own actions
+  (`yes`, `no`, `accept-permanent`), exact as written, and never part of a
+  sequence. The plugin confirmation has its own table and does not inherit
+  `confirmation`.
+- A replayed key still answers a confirmation, as in 0.5: a macro is the
+  person's own keys.
 - A `keys` section with a YAML tag is to be rejected whole, including its
   `preset` member (stage 4).
 - Stage 8 records a release startup measurement for the preset layout of
