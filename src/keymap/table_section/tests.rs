@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! `tables`: the split the compiler reads, the messages a `tables` document
 //! gets, and the members removed in 0.6.
-use super::{REMOVED_BIND, REMOVED_MODES, REMOVED_NAMESPACES, normalised, normalised_document};
+use super::{
+    REMOVED_BIND, REMOVED_MODES, REMOVED_NAMESPACES, TAGGED_KEYS, normalised, normalised_document,
+};
 use crate::config::Config;
 use crate::keymap::{
     configured::{CompiledKeymap, compile_configuration},
@@ -78,13 +80,17 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
         document,
         serde_yaml::from_str::<Value>("keys: {preset: vim}").unwrap()
     );
-    // Through a YAML tag on `keys` as well.
-    let (document, _, removed) = normalised_document(
+    // A YAML tag on `keys` leaves all of it out, reported once.
+    let (document, errors, removed) = normalised_document(
         serde_yaml::from_str("keys: !t {preset: vim, bind: {a: {F9: save}}}\ntables: {b: {}}")
             .unwrap(),
     );
-    assert_eq!(removed, [REMOVED_BIND]);
-    assert!(document["keys"].get("bind").is_none(), "{document:?}");
+    assert!(removed.is_empty(), "{removed:?}");
+    assert_eq!(errors, [TAGGED_KEYS]);
+    assert!(
+        document.get("keys").is_none_or(Value::is_null),
+        "{document:?}"
+    );
 }
 
 #[test]
@@ -271,8 +277,8 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "tables: {text-normal: {bind: {F9: save, F9 a: save}}}",
             &[
-                "tables.text-normal.bind.F9: F9 is executable and prefixes F9 a in table git-conflict-markdown-normal",
-                "tables.text-normal.bind.F9 a: F9 is executable and prefixes F9 a in table git-conflict-markdown-normal",
+                "tables.text-normal.bind.F9: F9 is executable and prefixes F9 a in table text-normal",
+                "tables.text-normal.bind.F9 a: F9 is executable and prefixes F9 a in table text-normal",
             ],
         ),
         // Keys that are no mapping.
@@ -436,8 +442,8 @@ fn what_a_removed_member_holds_is_never_read() {
             &source[..40]
         );
     }
-    // Behind a YAML tag, which `Value::get` reads through, the members are
-    // reported as well, and the keys of `keys.bind` add no table.
+    // Behind a YAML tag, which `Value::get` reads through, nothing is read:
+    // the tag is reported once, and the keys of `keys.bind` add no table.
     let starts_help = |source: &str| {
         let keymap = compiled(source, false).keymap;
         let graph = keymap.mode_graph().unwrap();
@@ -447,7 +453,9 @@ fn what_a_removed_member_holds_is_never_read() {
             .map(|id| graph.get(id).unwrap().name().to_owned())
     };
     let source = "keys: !t {bind: {mine: {F8: save}}}\nbuffer-types: {help: mine}\n";
-    assert_eq!(errors(source)[0], REMOVED_BIND);
+    // The buffer type then names a table that the tagged section held.
+    assert_eq!(errors(source)[0], TAGGED_KEYS);
+    assert!(!errors(source).iter().any(|error| error == REMOVED_BIND));
     assert_eq!(starts_help(source).as_deref(), Some("help-normal"));
     assert_eq!(
         errors("modes: !t {normal: {display-name: X}}"),

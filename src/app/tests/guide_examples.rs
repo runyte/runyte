@@ -39,6 +39,13 @@ fn yaml_blocks() -> Vec<(usize, String)> {
     blocks
 }
 
+/// The advice a whole configuration gets: reports that keep what it wrote.
+fn advice(source: &str) -> Vec<String> {
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+        .advice
+}
+
 fn compile(source: &str) -> Vec<String> {
     let config: Config = serde_yaml::from_str(source).unwrap();
     crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
@@ -403,8 +410,14 @@ fn the_syntax_page_names_what_a_binding_can_be() {
         } else {
             ""
         };
+        // A condition is read in the overlay lists only.
+        let (table, binding) = if form.contains("when:") {
+            ("list", binding.replace("select-line", "list-next"))
+        } else {
+            ("text-normal", binding)
+        };
         let errors = compile(&format!(
-            "keys: {{macros: {{greeting: xd}}}}\ntables: {{text-normal: {{bind: {{F6: {binding}{under}}}}}}}"
+            "keys: {{macros: {{greeting: xd}}}}\ntables: {{{table}: {{bind: {{F6: {binding}{under}}}}}}}"
         ));
         assert!(errors.is_empty(), "{form}: {errors:?}");
     }
@@ -470,14 +483,9 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     use crate::keymap::terminal_input::Route;
 
     // The leader alone hides its menu like any key, and that is said.
-    let errors = compile("tables: {text-normal: {bind: {Space: save}}}");
-    assert!(
-        errors
-            .iter()
-            .all(|error| crate::keymap::configured::is_advice(error)),
-        "{errors:?}"
-    );
-    assert_eq!(errors.len(), 1, "{errors:?}");
+    let source = "tables: {text-normal: {bind: {Space: save}}}";
+    assert!(compile(source).is_empty(), "{:?}", compile(source));
+    assert_eq!(advice(source).len(), 1, "{:?}", advice(source));
     assert!(
         compile("keys: {variables: {Leader: F2}}\ntables: {text-normal: {bind: {Space: save}}}")
             .is_empty()
@@ -486,7 +494,7 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     assert!(!compile("keys: {variables: {Window: Space}}").is_empty());
     // Z has no variable: a name of one's own for it moves nothing and is
     // reported as unused.
-    assert!(!compile("keys: {variables: {Sticky: F5}}").is_empty());
+    assert!(!advice("keys: {variables: {Sticky: F5}}").is_empty());
     // A misspelled leader is reported and the leader stays.
     let app = app_with("keys: {variables: {Leadr: Ctrl-x}}", "");
     assert_eq!(
@@ -989,16 +997,17 @@ fn a_binding_and_null_hide_what_the_table_says() {
         let source = format!("tables: {{text-normal: {{bind: {{{binding}}}}}}}");
         // A key that hides a menu is kept, and said.
         let errors = compile(&source);
+        assert!(errors.is_empty(), "{binding}: {errors:?}");
+        let said = advice(&source);
         assert_eq!(
-            errors.len(),
+            said.len(),
             usize::from(written == "save"),
-            "{binding}: {errors:?}"
+            "{binding}: {said:?}"
         );
         assert!(
-            errors
-                .iter()
-                .all(|error| error.ends_with(" (Git) of table modal is hidden in this table")),
-            "{binding}: {errors:?}"
+            said.iter()
+                .all(|line| line.ends_with(" (Git) of table modal is hidden in this table")),
+            "{binding}: {said:?}"
         );
         let app = app_with(&source, LINES);
         assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");

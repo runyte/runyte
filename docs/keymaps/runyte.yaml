@@ -674,6 +674,9 @@ tables:
     motions: select
     bind:
       Esc: git-review-cancel
+      # The built-in preset marks this key as a second spelling, so the review's
+      # hints name the letters. A copy of this file can't, and its hints name
+      # the leader as well.
       Leader: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
@@ -851,6 +854,8 @@ tables:
       Delete: list-close-target
       Esc: list-close
       # Closes the list while its filter is empty; after that it is text.
+      # The built-in preset marks it as a second spelling, so the legend names
+      # Esc. A copy of this file can't, and its legend names the leader too.
       Leader: { steps: [list-close], when: input-empty }
       Ctrl-c: list-close
       Enter: list-accept

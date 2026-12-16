@@ -67,25 +67,6 @@ pub(crate) const REMOVED_NAMESPACES: &str = "namespaces was removed in 0.6 and i
      give a prefix its title with { menu: TITLE } in its table under tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
-/// Whether `error` reports a member removed in 0.6, alone or after the name
-/// of a preset file. It leaves out no entry that was read.
-pub(crate) fn is_removed_member(error: &str) -> bool {
-    [
-        REMOVED_MODES,
-        REMOVED_BIND,
-        REMOVED_LEADER,
-        REMOVED_WINDOW,
-        REMOVED_REBIND,
-        REMOVED_NAMESPACES,
-    ]
-    .iter()
-    .any(|message| {
-        error
-            .strip_suffix(message)
-            .is_some_and(|before| before.is_empty() || before.ends_with(": "))
-    })
-}
-
 /// The path of the keys of table `name`.
 pub(crate) fn keys_path(name: &str) -> String {
     format!("tables.{name}.bind")
@@ -143,8 +124,15 @@ fn removed(modes: bool, namespaces: bool, keys: Option<&Value>) -> Vec<String> {
     removed
 }
 
+/// `keys` as the editor reads it: nothing when it has a YAML tag, which is
+/// rejected whole and reported once, so that no reader sees through the tag.
+pub(crate) fn readable(keys: Option<&Value>) -> Option<&Value> {
+    keys.filter(|keys| !matches!(keys, Value::Tagged(_)))
+}
+
 /// The reports of the members of `keys` removed in 0.6 that it has.
 pub(crate) fn removed_keys(keys: Option<&Value>) -> impl Iterator<Item = String> {
+    let keys = readable(keys);
     REMOVED_KEYS
         .into_iter()
         .filter(move |(member, _)| keys.and_then(|keys| keys.get(*member)).is_some())

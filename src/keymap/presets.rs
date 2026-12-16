@@ -105,7 +105,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 }
 
 fn preset_member(keys: Option<&Value>) -> Option<&Value> {
-    keys.and_then(|keys| keys.get("preset"))
+    super::table_section::readable(keys).and_then(|keys| keys.get("preset"))
 }
 
 /// The preset file the configuration selects, if it could be read.
@@ -189,7 +189,7 @@ pub(super) fn alone(
     }
     if let Some(Value::Mapping(members)) = &mut keys
         && let Some(Value::Mapping(macros)) =
-            config.keys.as_ref().and_then(|keys| keys.get("macros"))
+            super::table_section::readable(config.keys.as_ref()).and_then(|keys| keys.get("macros"))
     {
         let own = members
             .entry("macros".into())
@@ -1007,6 +1007,9 @@ fn binding(
     if let Some(d) = metadata {
         if let Some(description) = &d.description {
             result.description = description.as_str().into();
+        }
+        if d.when.is_some() && mode != Mode::List {
+            return Err(actions::WHEN_ONLY_IN_LISTS.into());
         }
         result.when = d.when;
         result.role = match d.role {

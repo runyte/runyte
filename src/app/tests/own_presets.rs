@@ -844,8 +844,9 @@ fn a_preset_files_key_that_hides_a_menu_is_said_with_the_file() {
         &[("mine", "tables: {text-normal: {bind: {g: save}}}\n")],
     );
     let (keymap, errors) = directory.compiled();
+    assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
-        errors,
+        compile_configuration(&directory.config(), &crate::keymap::keymap_for(false)).advice,
         [
             "presets.d/mine.yaml: tables.text-normal.bind.g: the menu g (Goto) of table modal is hidden in this table"
         ]
@@ -863,4 +864,48 @@ fn a_preset_files_key_that_hides_a_menu_is_said_with_the_file() {
         entry.severity,
         crate::notification::NotificationSeverity::Info
     );
+}
+
+/// A `keys` with a YAML tag is reported once, and nothing in it is read:
+/// not the preset it names, nor a member removed in 0.6.
+#[test]
+fn a_tagged_keys_section_is_reported_once_and_read_nowhere() {
+    for source in [
+        "keys: !t {preset: nosuch}\n",
+        "keys: !t {preset: mine}\n",
+        "keys: !t {leader: x}\n",
+    ] {
+        let directory = Directory::new(source, &[("mine", "keys: {preset: vim}\n")]);
+        let (keymap, errors) = directory.compiled();
+        assert_eq!(
+            errors,
+            [crate::keymap::table_section::TAGGED_KEYS],
+            "{source}"
+        );
+        assert!(
+            keymap.mode_graph().unwrap().id("vim-normal").is_none(),
+            "{source}"
+        );
+    }
+}
+
+/// A preset file's key written with the file's own variables meets a moved
+/// variable as a key written out would.
+#[test]
+fn a_preset_files_key_with_its_own_variables_meets_a_moved_variable() {
+    let directory = Directory::new(
+        "keys: {preset: mine, variables: {Goto: F5}}\n",
+        &[(
+            "mine",
+            "keys: {variables: {Mine: F5}}\ntables: {text-normal: {bind: {Mine: save}}}\n",
+        )],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("keys.variables.Goto rejected; the preset's g was restored: "),
+        "{errors:?}"
+    );
+    assert_eq!(runs(&keymap, "text-normal", "F5").as_deref(), Some("save"));
+    assert!(runs(&keymap, "text-normal", "g e").is_some());
 }

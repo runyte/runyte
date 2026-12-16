@@ -155,7 +155,8 @@ impl KeyPreset {
     }
 
     fn configured(config: &Config) -> Self {
-        let preset = config.keys.as_ref().and_then(|keys| keys.get("preset"));
+        let preset = crate::keymap::table_section::readable(config.keys.as_ref())
+            .and_then(|keys| keys.get("preset"));
         match preset {
             Some(serde_yaml::Value::Null) => Self::Null,
             Some(serde_yaml::Value::String(name)) => match name.as_str() {
@@ -820,6 +821,10 @@ impl SettingId {
             // section that is absent, empty or a mapping.
             (SettingType::KeyPreset, SettingValue::KeyPreset(_)) => match &config.keys {
                 None | Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
+                Some(serde_yaml::Value::Tagged(_)) => Err(SettingError::InvalidValue {
+                    setting: self,
+                    message: "keys has a YAML tag and is not read; remove the tag first".to_owned(),
+                }),
                 Some(_) => Err(SettingError::InvalidValue {
                     setting: self,
                     message: "keys is not a mapping".to_owned(),
@@ -1352,6 +1357,13 @@ pub fn write_config(
     })?;
     // Bindings may name modes that only `tables`, `buffer-types` or the
     // Vim-style preset declare, so they are checked as loading them does.
+    // A `keys` with a YAML tag is not read, and loading says so; the file
+    // keeps it as the person wrote it, and the rest is checked without it.
+    let mut prospective = prospective;
+    let tagged = matches!(prospective.keys, Some(serde_yaml::Value::Tagged(_)));
+    if tagged {
+        prospective.keys = None;
+    }
     if prospective.keys.is_some() || prospective.tables.is_some() {
         for fast in [false, true] {
             let compiled = crate::keymap::configured::compile_configuration_bindings(
@@ -2729,6 +2741,31 @@ mod tests {
         assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
     }
 
+    /// A `keys` with a YAML tag is not read: the page shows the default, a
+    /// change to it says why it can't be made and leaves the file alone, and
+    /// writing the configuration keeps the section as written.
+    #[test]
+    fn a_tagged_keys_section_is_not_read_or_changed() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let source = "keys: !mine\n  preset: vim\n";
+        fs::write(&path, source).unwrap();
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(
+            SettingId::KeysPreset.configured_value(&loaded),
+            SettingValue::KeyPreset(KeyPreset::Runyte)
+        );
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        assert!(matches!(
+            persist_setting(&path, SettingId::KeysPreset, &vim),
+            Err(SettingError::InvalidValue { message, .. }) if message.contains("YAML tag")
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        let written = directory.path("written.yaml");
+        write_config(&written, &loaded, true).unwrap();
+        assert!(fs::read_to_string(&written).unwrap().contains("!mine"));
+    }
+
     #[test]
     fn the_key_preset_is_saved_under_keys_and_read_back() {
         let directory = TempDir::new();
@@ -2966,6 +3003,32 @@ mod tests {
             write_config(&path, &config, true),
             Err(SettingError::InvalidConfig(message)) if message.contains("no-such-action")
         ));
+    }
+
+    /// Advice keeps what was written, so it refuses no write.
+    #[test]
+    fn write_config_writes_keys_that_only_get_advice() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        for (keys, tables, written) in [
+            (Some("variables: {Unused: F5}\n"), None, "Unused"),
+            (
+                None,
+                Some("text-normal:\n  bind:\n    Space: save\n"),
+                "Space: save",
+            ),
+        ] {
+            let mut config = Config::default().with_builtin_defaults();
+            config.keys = keys.map(|keys| serde_yaml::from_str(keys).unwrap());
+            config.tables = tables.map(|tables| serde_yaml::from_str(tables).unwrap());
+            let files = write_config(&path, &config, true).unwrap();
+            assert!(
+                files
+                    .iter()
+                    .any(|file| fs::read_to_string(file).unwrap().contains(written)),
+                "{written}"
+            );
+        }
     }
 
     #[cfg(unix)]

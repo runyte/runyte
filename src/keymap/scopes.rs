@@ -240,12 +240,19 @@ pub(super) fn validate_keys(
     let space_allowed = value.is_null()
         || value.get("when").and_then(serde_yaml::Value::as_str)
             == Some(super::program::EntryCondition::InputEmpty.name());
+    let unmodified = !first
+        .modifiers
+        .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
+    if mode == Mode::List && first.code == KeyCode::Char(' ') && unmodified && !space_allowed {
+        return Err(
+            "Space is filter text in a list; write { steps: [...], when: input-empty } so the \
+             entry holds only while the filter is empty, or null to remove the preset's entry"
+                .into(),
+        );
+    }
     if (mode == Mode::List
-                    && (matches!(first.code, KeyCode::Char('1'..='9'))
-                        || (first.code == KeyCode::Char(' ') && !space_allowed))
-                    && !first
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER))
+                    && matches!(first.code, KeyCode::Char('1'..='9'))
+                    && unmodified)
                     || (matches!(mode, Mode::Normal | Mode::Select)
                         && !scope.is_merge_review()
                         && scope != BindingScope::DirectoryTree

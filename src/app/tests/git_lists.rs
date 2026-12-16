@@ -267,8 +267,9 @@ tables:
     let hiding = |source: String| {
         let config: Config = serde_yaml::from_str(&source).unwrap();
         let compiled = compile_configuration(&config, &crate::keymap::keymap_for(false));
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
-            compiled.errors,
+            compiled.advice,
             ["tables.git-lists.bind.g: the menu g (Goto) of table modal is hidden in this table"]
         );
         compiled.keymap

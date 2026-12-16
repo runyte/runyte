@@ -157,16 +157,23 @@ impl NotificationCenter {
     pub fn push_at(&mut self, draft: NotificationDraft, now: SystemTime) -> NotificationId {
         let draft = bound_draft(draft);
         self.event_sequence = self.event_sequence.wrapping_add(1).max(1);
-        if let Some(latest) = self.entries.first_mut()
-            && latest.severity == draft.severity
-            && latest.source == draft.source
-            && latest.title == draft.title
-            && latest.body == draft.body
-        {
-            latest.last_occurred = now;
-            latest.occurrences = latest.occurrences.saturating_add(1);
-            latest.event_sequence = self.event_sequence;
-            return latest.id;
+        // An identical report counts as another occurrence wherever it is in
+        // the history, so reports that come in pairs, such as the key
+        // bindings' errors and advice, don't pile up on every reload. It
+        // moves to the front, as a new one would be.
+        if let Some(index) = self.entries.iter().position(|entry| {
+            entry.severity == draft.severity
+                && entry.source == draft.source
+                && entry.title == draft.title
+                && entry.body == draft.body
+        }) {
+            let mut entry = self.entries.remove(index);
+            entry.last_occurred = now;
+            entry.occurrences = entry.occurrences.saturating_add(1);
+            entry.event_sequence = self.event_sequence;
+            let id = entry.id;
+            self.entries.insert(0, entry);
+            return id;
         }
         let id = NotificationId(self.next_id);
         self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -383,6 +390,22 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(center.entries[0].occurrences, 2);
         assert_eq!(center.unread_counts().errors, 1);
+    }
+
+    /// Reports that come in pairs, such as the key bindings' errors and
+    /// advice on every reload, count as occurrences rather than piling up.
+    #[test]
+    fn a_repeat_further_back_coalesces_and_moves_to_the_front() {
+        let mut center = NotificationCenter::default();
+        for _ in 0..3 {
+            center.push(draft(NotificationSeverity::Error, "mistake"));
+            center.push(draft(NotificationSeverity::Info, "advice"));
+        }
+        assert_eq!(center.entries.len(), 2);
+        assert_eq!(center.entries[0].body, "advice");
+        assert_eq!(center.entries[0].occurrences, 3);
+        assert_eq!(center.entries[1].body, "mistake");
+        assert_eq!(center.entries[1].occurrences, 3);
     }
 
     #[test]

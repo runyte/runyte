@@ -130,6 +130,10 @@ fn yaml_scalar(value: &Value) -> String {
 pub struct CompiledKeymap {
     pub keymap: Arc<Keymap>,
     pub errors: Vec<String>,
+    /// Advice that keeps what was written: a variable nothing uses, and a key
+    /// of the person's that hides a menu. Not a mistake, so it rejects no
+    /// entry, refuses no write and shows at the lowest level.
+    pub advice: Vec<String>,
 }
 
 /// One accumulator covers every candidate, retry and fast-pane variant.
@@ -307,9 +311,10 @@ fn compile_selected(
         flow.rejected();
     }
     let base = super::presets::base(config).overlay();
+    let mut advice = Vec::new();
     let mut compiled = match super::presets::file(config) {
         Some(file) => {
-            let (overlay, own) = compile_preset(config, file, base, built_in, flow);
+            let (overlay, own, own_advice) = compile_preset(config, file, base, built_in, flow);
             let person = super::presets::without_preset(config);
             let mut compiled = compile_layers(&person, Some(overlay), built_in, flow).compiled;
             // What is wrong outside `bind` is still in what the person's keys
@@ -321,6 +326,13 @@ fn compile_selected(
             errors.extend(
                 own.into_iter()
                     .map(|error| format!("{}: {error}", file.path())),
+            );
+            // The same for advice about the file's own keys.
+            compiled.advice.retain(|line| !own_advice.contains(line));
+            advice.extend(
+                own_advice
+                    .into_iter()
+                    .map(|line| format!("{}: {line}", file.path())),
             );
             compiled
         }
@@ -340,6 +352,8 @@ fn compile_selected(
     errors.append(&mut compiled.errors);
     super::renamed::annotate(&mut errors);
     compiled.errors = errors;
+    advice.append(&mut compiled.advice);
+    compiled.advice = advice;
     compiled
 }
 
@@ -356,7 +370,7 @@ fn compile_preset(
     base: Option<super::presets::Overlay>,
     built_in: &Keymap,
     flow: &mut FlowCheck,
-) -> (super::presets::Overlay, Vec<String>) {
+) -> (super::presets::Overlay, Vec<String>, Vec<String>) {
     let alone = super::presets::alone(config, file);
     let (alone, mut renamed) = super::renamed::left_out(&alone);
     if !renamed.is_empty() {
@@ -380,7 +394,7 @@ fn compile_preset(
         &settled.compiled.keymap,
     );
     renamed.append(&mut settled.compiled.errors);
-    (overlay, renamed)
+    (overlay, renamed, settled.compiled.advice)
 }
 
 pub(crate) fn motion_shorthand_diagnostic(
@@ -539,6 +553,7 @@ fn settle(
             compiled: CompiledKeymap {
                 keymap: Arc::new(built_in.clone()),
                 errors: rejection.reasons,
+                advice: Vec::new(),
             },
             candidate,
         };
@@ -990,6 +1005,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         return CompiledKeymap {
             keymap: Arc::new(built_in.clone()),
             errors,
+            advice: Vec::new(),
         };
     };
     // These owners do not inherit the leader. Their ownership policy can be
@@ -1037,6 +1053,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 return CompiledKeymap {
                     keymap: Arc::new(built_in.clone()),
                     errors,
+                    advice: Vec::new(),
                 };
             };
             let reason = format!("{authored} would be more than {} keys", variables::MAX_KEYS);
@@ -1120,6 +1137,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             return CompiledKeymap {
                 keymap: Arc::new(built_in.clone()),
                 errors,
+                advice: Vec::new(),
             };
         };
         errors.push(overrides.restore(name, &summarize_violations(&violations)));
@@ -1128,6 +1146,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             return CompiledKeymap {
                 keymap: Arc::new(built_in.clone()),
                 errors,
+                advice: Vec::new(),
             };
         }
     };
@@ -1190,12 +1209,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         compiled.errors = reported;
         return compiled;
     }
-    errors.extend(unused_variables(
-        keymap.variables(),
-        &parsed.variables,
-        section.get("bind"),
-    ));
-    errors.extend(menus_the_person_hides(&keymap, &preset_exact));
+    let mut advice = unused_variables(keymap.variables(), &parsed.variables, section.get("bind"));
+    advice.extend(menus_the_person_hides(&keymap, &preset_exact));
     let mut keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
@@ -1241,6 +1256,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     CompiledKeymap {
         keymap: Arc::new(keymap),
         errors,
+        advice,
     }
 }
 
@@ -1469,6 +1485,23 @@ fn hidden_menu(
     None
 }
 
+/// `set` with each of `entries` it doesn't declare added.
+fn with_own<'a>(
+    set: &'a Variables,
+    entries: &[(String, String)],
+) -> std::borrow::Cow<'a, Variables> {
+    let missing = entries
+        .iter()
+        .filter(|(name, _)| set.get(name).is_none())
+        .cloned()
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        std::borrow::Cow::Borrowed(set)
+    } else {
+        std::borrow::Cow::Owned(set.layer(&missing, false).0)
+    }
+}
+
 /// The first list entry a moved variable makes longer than one key, with the
 /// variable to blame: an overlay list reads one key at a time until lists
 /// take sequences (stage 5h), so `Leader: g l` breaks the list's `Leader`
@@ -1524,6 +1557,20 @@ fn overlay_conflict(
     let interesting = |name: &Arc<str>| {
         &**name != variables::WINDOW && variables.get(name).is_some_and(|variable| variable.preset)
     };
+    // The layered preset's keys may be written with variables of its own,
+    // which the person's or the preset's variables may not declare: each set
+    // reads them with those it lacks added.
+    let own_entries = overlay
+        .document
+        .get("keys")
+        .and_then(|keys| keys.get("variables"))
+        .and_then(Value::as_mapping)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| Some((name.as_str()?.to_owned(), value.as_str()?.to_owned())))
+        .collect::<Vec<_>>();
+    let own_current = with_own(variables, &own_entries);
+    let own_preset = with_own(overrides.preset, &own_entries);
     // The moved keys of the preset underneath, by their first key.
     let mut moved = HashMap::<crate::input::KeyStroke, Vec<(usize, Provenance)>>::new();
     for (index, binding) in candidate.bindings.iter().enumerate() {
@@ -1573,7 +1620,7 @@ fn overlay_conflict(
                 continue;
             }
             let (Ok((sequence, _)), Ok((default, _))) =
-                (variables.parse(source), overrides.preset.parse(source))
+                (own_current.parse(source), own_preset.parse(source))
             else {
                 continue;
             };
@@ -1773,12 +1820,6 @@ pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
     expand(map.variables(), &super::keymap_for(map.fast_pane_keys())).bindings
 }
 
-/// Whether `error` is advice rather than a mistake: a variable nothing uses,
-/// or a key of the person's that hides a menu. Both keep what was written.
-pub fn is_advice(error: &str) -> bool {
-    error.ends_with(UNUSED_VARIABLE) || error.ends_with(HIDDEN_MENU)
-}
-
 pub fn format_errors(errors: &[String]) -> String {
     if errors.len() <= MAX_REPORTED {
         return errors.join("\n");
@@ -1808,9 +1849,6 @@ pub(crate) fn has_mistake(errors: &[String], error: &str) -> bool {
 pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> usize {
     errors
         .into_iter()
-        // A variable nothing uses is reported and kept, and so is a key of
-        // the person's that hides a menu.
-        .filter(|error| !is_advice(error))
         .map(|error| {
             if let Some((entry, _)) = error.split_once(" rejected:") {
                 entry
@@ -2010,11 +2048,7 @@ mod tests {
         value["tables"]["text-normal"]["bind"] =
             serde_yaml::from_str("{ x: open-command-palette }").unwrap();
         let compiled = compile_document(&value, default_keymap());
-        assert!(
-            compiled.errors.iter().all(|error| is_advice(error)),
-            "{:?}",
-            compiled.errors
-        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
             exact(&compiled, Mode::Normal, "x"),
             Some(BindingTarget::Editor(
@@ -2186,6 +2220,40 @@ mod tests {
     }
 
     #[test]
+    fn without_defaults_only_the_leader_and_window_key_make_kept_keys_give_way() {
+        let directory = |compiled: &CompiledKeymap, keys: &str| match compiled.keymap.lookup_in(
+            Mode::Normal,
+            BindingScope::Directory,
+            &KeySequence::parse(keys).unwrap(),
+        ) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                Some(binding.target.name())
+            }
+            Lookup::NoMatch | Lookup::Prefix(_) => None,
+        };
+        // Another variable that lands on the keys a directory listing keeps
+        // is left out and said, and the listing keeps its keys.
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["keys"]["variables"]["Goto"] = Value::String("z".into());
+        let compiled = compile_document(&value, default_keymap());
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0]
+                .starts_with("keys.variables.Goto rejected; the preset's g was restored: "),
+            "{:?}",
+            compiled.errors
+        );
+        assert_eq!(directory(&compiled, "z z"), Some("view-align-center"));
+        // The leader still takes the keys only dropped defaults used.
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["keys"]["variables"]["Leader"] = Value::String("x".into());
+        value["tables"]["text-normal"]["bind"]["Leader h"] = Value::String("move-down".into());
+        let compiled = compile_document(&value, default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        assert_eq!(directory(&compiled, "z z"), Some("view-align-center"));
+    }
+
+    #[test]
     fn without_defaults_help_still_spells_every_built_in_prefix() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
@@ -2333,6 +2401,7 @@ mod tests {
         let preset = CompiledKeymap {
             keymap: Arc::new(default_keymap().clone()),
             errors: Vec::new(),
+            advice: Vec::new(),
         };
         assert!(named(&preset, "directory-normal", "Enter").is_some());
         assert_eq!(
@@ -2830,6 +2899,7 @@ mod tests {
         assert!(standalone(&CompiledKeymap {
             keymap: compiled.keymap.clone(),
             errors: Vec::new(),
+            advice: Vec::new(),
         }));
     }
 
@@ -3109,8 +3179,9 @@ mod tests {
         // With the leader on Space, the key hides the leader's menu in its
         // table, as any key hides a menu it begins, and that is said.
         let hiding = configured("tables: {text-normal: {bind: {Space: directory-open}}}\n");
+        assert!(hiding.errors.is_empty(), "{:?}", hiding.errors);
         assert_eq!(
-            hiding.errors,
+            hiding.advice,
             [
                 "tables.text-normal.bind.Space: the menu Space (Application commands) of table modal is hidden in this table"
             ]
@@ -3125,7 +3196,8 @@ mod tests {
         let conflict = configured("tables: {modal: {bind: {Space: directory-open}}}\n");
         assert_eq!(conflict.errors.len(), 1, "{:?}", conflict.errors);
         assert!(
-            conflict.errors[0].starts_with("tables.modal.bind.Space"),
+            conflict.errors[0].starts_with("tables.modal.bind.Space")
+                && conflict.errors[0].contains(" in table modal"),
             "{:?}",
             conflict.errors
         );
@@ -3290,27 +3362,24 @@ mod tests {
         let compiled = configured(
             "keys: {variables: {Leadr: Ctrl-x, Tools: F5, Used: F6}}\ntables: {text-normal: {bind: {Used a: select-all}}}\n",
         );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
-            compiled.errors,
+            compiled.advice,
             [
                 "keys.variables.Leadr is not used by any key, menu title or other variable",
                 "keys.variables.Tools is not used by any key, menu title or other variable",
             ]
         );
         assert_eq!(compiled.keymap.leader(), Key::char(' '));
-        assert_eq!(
-            rejected_entry_count(compiled.errors.iter().map(String::as_str)),
-            0
-        );
         // A variable that another uses is used.
         let chained = configured(
             "keys: {variables: {Base: F5, Tools: Base t}}\ntables: {text-normal: {bind: {Tools a: select-all}}}\n",
         );
-        assert!(chained.errors.is_empty(), "{:?}", chained.errors);
+        assert!(chained.advice.is_empty(), "{:?}", chained.advice);
         // One only an unused variable uses is unused too.
         let unused = configured("keys: {variables: {Aa: F5, Bb: Aa x}}\n");
         assert_eq!(
-            unused.errors,
+            unused.advice,
             [
                 "keys.variables.Aa is not used by any key, menu title or other variable",
                 "keys.variables.Bb is not used by any key, menu title or other variable",
@@ -3319,9 +3388,9 @@ mod tests {
         // A person's variable that an override of the preset's uses is used.
         let override_uses = configured("keys: {variables: {Mine: F12, Leader: Mine}}\n");
         assert!(
-            override_uses.errors.is_empty(),
+            override_uses.advice.is_empty(),
             "{:?}",
-            override_uses.errors
+            override_uses.advice
         );
         assert_eq!(
             override_uses.keymap.leader(),
@@ -3423,8 +3492,9 @@ mod tests {
         let compiled = configured(
             "keys: {variables: {Goto: F5}}\ntables: {text-normal: {bind: {F5: save}}}\n",
         );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
-            compiled.errors,
+            compiled.advice,
             [
                 "tables.text-normal.bind.F5: the menu F5 (Goto) of table modal is hidden in this table"
             ]
@@ -3433,14 +3503,11 @@ mod tests {
             exact(&compiled, Mode::Normal, "F5").map(|target| target.name()),
             Some("save")
         );
-        assert_eq!(
-            rejected_entry_count(compiled.errors.iter().map(String::as_str)),
-            0
-        );
         // Without moving anything.
         let compiled = configured("tables: {text-normal: {bind: {g: save}}}\n");
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
-            compiled.errors,
+            compiled.advice,
             ["tables.text-normal.bind.g: the menu g (Goto) of table modal is hidden in this table"]
         );
         // The window key's menu keeps 0.5's rules, and the Vim preset's own
@@ -3508,25 +3575,44 @@ mod tests {
 
     #[test]
     fn when_names_one_condition_beside_steps() {
-        for (value, error) in [
-            ("{steps: [save], when: input-empty}", None),
-            ("{action: save, when: input-empty}", Some("")),
+        for (table, value, error) in [
+            ("list", "{steps: [list-next], when: input-empty}", None),
             (
-                "{steps: [save], when: busy}",
+                "session-manager",
+                "{steps: [list-next], when: input-empty}",
+                None,
+            ),
+            (
+                "list",
+                "{action: list-next, when: input-empty}",
+                Some("when requires steps"),
+            ),
+            (
+                "list",
+                "{steps: [list-next], when: busy}",
                 Some("unknown condition \"busy\" for when; use input-empty"),
             ),
             (
-                "{steps: [save], when: [input-empty]}",
+                "list",
+                "{steps: [list-next], when: [input-empty]}",
                 Some("when must be a condition name"),
             ),
+            // Nothing gives it a meaning outside the lists yet.
+            (
+                "text-normal",
+                "{steps: [save], when: input-empty}",
+                Some(super::super::actions::WHEN_ONLY_IN_LISTS),
+            ),
+            (
+                "git-merge-input-normal",
+                "{steps: [git-review-next], when: input-empty}",
+                Some(super::super::actions::WHEN_ONLY_IN_LISTS),
+            ),
         ] {
-            let compiled = configured(&format!(
-                "tables: {{text-normal: {{bind: {{F6: {value}}}}}}}\n"
-            ));
+            let compiled = configured(&format!("tables: {{{table}: {{bind: {{F6: {value}}}}}}}\n"));
             match error {
                 None => {
                     assert!(compiled.errors.is_empty(), "{value}: {:?}", compiled.errors);
-                    // A text buffer has no text field, so it holds there.
                     let binding = compiled
                         .keymap
                         .bindings()

@@ -210,6 +210,15 @@ pub(super) fn with_input_policy(
                     let prefix =
                         KeySequence::new(binding.sequence.as_slice()[..length].iter().copied());
                     if exact.contains(&prefix) {
+                        // The table both keys are written in, where there is
+                        // one, rather than the first table that reads them.
+                        let table = effective
+                            .iter()
+                            .map(|&other| &bindings[other])
+                            .filter(|other| other.sequence == prefix)
+                            .flat_map(Binding::owners)
+                            .find(|owner| binding.owned_by(owner))
+                            .unwrap_or(mode.name());
                         violations.push(Violation {
                             named_mode: Some(id),
                             kind: ViolationKind::ExactAndPrefix,
@@ -217,9 +226,8 @@ pub(super) fn with_input_policy(
                             scope: binding.scope,
                             sequences: vec![prefix.clone(), binding.sequence.clone()],
                             message: format!(
-                                "{prefix} is executable and prefixes {} in table {}",
+                                "{prefix} is executable and prefixes {} in table {table}",
                                 binding.sequence,
-                                mode.name()
                             ),
                         });
                     }

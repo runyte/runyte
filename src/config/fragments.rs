@@ -189,9 +189,7 @@ impl Config {
         self.preset_file = None;
         self.preset_names.clear();
         self.preset_errors.clear();
-        let chosen = self
-            .keys
-            .as_ref()
+        let chosen = crate::keymap::table_section::readable(self.keys.as_ref())
             .and_then(|keys| keys.get("preset"))
             .and_then(Value::as_str)
             .map(str::to_owned);

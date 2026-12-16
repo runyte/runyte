@@ -200,6 +200,11 @@ The entries are in the [table of the leader's jobs](key-binding-basics.md#the-le
 A list entry can be there only while the filter is empty, with
 [`when: input-empty`](key-binding-syntax.md#an-entry-that-is-there-only-sometimes).
 
+A moved `Leader` now follows the rules of the other variables. Under
+`keys.preset: null`, a buffer type keeps some keys of its own, such as `g b` in the
+directory tree. `Leader: g` would hide the leader's Buffers menu there, so it is
+reported and the leader stays on `Space`.
+
 A `keys` section with a YAML tag, such as `keys: !mine {...}`, is now refused whole,
 its `preset` included, and the `Key bindings` notification says so. Remove the tag.
 

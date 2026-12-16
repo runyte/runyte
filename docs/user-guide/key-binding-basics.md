@@ -483,7 +483,8 @@ like any other key:
 | `git-merge-review-normal` | `Leader: git-review-cancel` | Cancels the review |
 | `git-merge-detail-normal` | `Leader: git-review-back` | Goes back to the review |
 
-- `Leader: null` in `list` removes it, and `Space` is then always filter text.
+- `Leader: null` in `list` removes it. `Space` is then typed in the filter, and in a
+  list without a filter, such as a report, it does nothing.
   Changing or removing `Esc` doesn't change it.
 - Binding the leader key itself works like binding any prefix. In `text-normal`,
   `Space: save` saves, and the leader's menu is gone in text. The `Key bindings`

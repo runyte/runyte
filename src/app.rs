@@ -4100,6 +4100,7 @@ impl App {
         let ConfiguredKeymaps {
             keymaps: configured_keymaps,
             errors: key_errors,
+            advice: key_advice,
             rejected: key_rejection_count,
         } = keymap_compilation.1.clone();
         if !key_errors.is_empty() {
@@ -4479,7 +4480,7 @@ impl App {
                 message,
             ));
         }
-        app.notify_key_errors(&key_errors);
+        app.notify_key_errors(&key_errors, &key_advice);
         app.apply_pending_launch_position(0);
         app.attach_repository();
         if let Some(path) = binary_argument {
@@ -5711,6 +5712,8 @@ fn parse_buffer(buffer: &Buffer, registry: &Registry) -> Option<DocumentSyntax> 
 pub(crate) struct ConfiguredKeymaps {
     pub keymaps: Option<[Arc<Keymap>; 2]>,
     pub errors: Vec<String>,
+    /// Reports that keep what was written; see `CompiledKeymap::advice`.
+    pub advice: Vec<String>,
     pub rejected: usize,
 }
 
@@ -5878,6 +5881,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         FlowCheck::verifying()
     };
     let mut errors = Vec::new();
+    let mut advice = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
         || config.keys.is_some()
@@ -5918,15 +5922,25 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
+        advice.extend(normal.advice.iter().cloned());
+        advice.extend(
+            fast.advice
+                .iter()
+                .filter(|line| !normal.advice.contains(line))
+                .map(|line| format!("fast_pane_keys=true: {line}")),
+        );
         // A directory or a member that is no longer read rejects no entry of
-        // the keys.
+        // the keys. Both are known from the configuration itself, so its
+        // reports are told apart by what they are rather than by their text,
+        // which a key's own report could end with.
+        let removed = crate::keymap::configured::removed_members(config);
         rejected = crate::keymap::configured::rejected_entry_count(
             normal
                 .errors
                 .iter()
                 .chain(&fast.errors)
                 .filter(|error| !config.fragment_errors.contains(error))
-                .filter(|error| !crate::keymap::table_section::is_removed_member(error))
+                .filter(|error| !removed.contains(error))
                 .map(String::as_str),
         );
         [normal.keymap, fast.keymap]
@@ -5939,6 +5953,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     ConfiguredKeymaps {
         keymaps,
         errors,
+        advice,
         rejected,
     }
 }

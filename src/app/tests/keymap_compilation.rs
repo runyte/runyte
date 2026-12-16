@@ -10,6 +10,7 @@ fn result() -> ConfiguredKeymaps {
     ConfiguredKeymaps {
         keymaps: None,
         errors: vec!["retained diagnostic".into()],
+        advice: Vec::new(),
         rejected: 2,
     }
 }
@@ -355,4 +356,24 @@ fn reload_retains_explicit_store_and_uses_new_configuration_identity() {
     assert_ne!(first, second);
     assert!(store.contains(&second));
     assert!(store.contains(&first));
+}
+
+/// What is left out of the rejected count is known from the configuration,
+/// not from the text: a key whose report ends like that of a removed member
+/// still counts, and advice never does.
+#[test]
+fn the_rejected_count_tells_reports_apart_by_what_they_are() {
+    let message = crate::keymap::table_section::REMOVED_LEADER;
+    let config: Config = serde_yaml::from_str(&format!(
+        "keys: {{leader: x, variables: {{Unused: F5}}}}\ntables: {{text-normal: {{bind: {{F6: '{message}', Space: save}}}}}}\n"
+    ))
+    .unwrap();
+    let compiled = compile_configured_keymaps_uncached(&config);
+    assert!(
+        compiled.errors.iter().any(|error| error == message),
+        "{:?}",
+        compiled.errors
+    );
+    assert_eq!(compiled.advice.len(), 2, "{:?}", compiled.advice);
+    assert_eq!(compiled.rejected, 1, "{:?}", compiled.errors);
 }

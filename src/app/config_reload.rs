@@ -301,7 +301,7 @@ impl App {
                 Some(format!("{error:#}"))
             }
         };
-        self.notify_key_errors(&keys.errors);
+        self.notify_key_errors(&keys.errors, &keys.advice);
         if let Some(error) = &key_collision {
             self.push_notification(NotificationDraft::new(
                 NotificationSeverity::Error,
@@ -320,13 +320,9 @@ impl App {
     /// Reports what is wrong with the keys at the error level, and advice
     /// that keeps what was written, such as a variable nothing uses or a key
     /// that hides a menu, at the lowest level.
-    pub(crate) fn notify_key_errors(&mut self, errors: &[String]) {
-        let (advice, mistakes): (Vec<_>, Vec<_>) = errors
-            .iter()
-            .cloned()
-            .partition(|error| crate::keymap::configured::is_advice(error));
+    pub(crate) fn notify_key_errors(&mut self, errors: &[String], advice: &[String]) {
         for (severity, reports) in [
-            (NotificationSeverity::Error, mistakes),
+            (NotificationSeverity::Error, errors),
             (NotificationSeverity::Info, advice),
         ] {
             if !reports.is_empty() {
@@ -334,7 +330,7 @@ impl App {
                     severity,
                     "Configuration",
                     "Key bindings",
-                    crate::keymap::configured::format_errors(&reports),
+                    crate::keymap::configured::format_errors(reports),
                 ));
             }
         }

@@ -202,7 +202,24 @@ fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
                 .unwrap();
         let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
         assert_eq!(result.errors.len(), errors, "{value}: {:?}", result.errors);
+        // The refusal names the way to write it, for `Leader` too.
+        if errors == 1 {
+            assert!(
+                result.errors[0].contains("when: input-empty"),
+                "{:?}",
+                result.errors
+            );
+        }
     }
+    let section = serde_yaml::from_str("tables: {list: {bind: {Leader: list-next}}}").unwrap();
+    let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
+    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    assert!(
+        result.errors[0].starts_with("tables.list.bind.Leader")
+            && result.errors[0].contains("Space is filter text in a list"),
+        "{:?}",
+        result.errors
+    );
 }
 
 #[test]

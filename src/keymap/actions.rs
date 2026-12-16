@@ -770,13 +770,16 @@ pub(super) fn inherits(graph: &ModeGraph, mode: ModeId, table: ModeId) -> bool {
     graph.chain(mode).any(|id| id == table)
 }
 
-/// The preset's variables the configuration moves, for the keys kept
-/// without the defaults: each kept key as its written keys say once the
-/// variables move, and the keys the moved variables now take.
+/// The leader and window key the configuration moves, for the keys kept
+/// without the defaults: each kept key as its written keys say once they
+/// move, and the keys they now take. Only these two make a kept key give
+/// way. Another variable that moves onto a kept key meets it under the
+/// ordinary conflict and hidden-menu rules, which leave the override out
+/// and say so, as under a preset.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Prefixes {
     variables: super::variables::Variables,
-    /// The keys of each preset variable the configuration gives other keys.
+    /// The keys of the leader or window key where the configuration moves it.
     moved: Vec<KeySequence>,
 }
 
@@ -786,25 +789,24 @@ impl Prefixes {
         variables: &super::variables::Variables,
         preset: &super::variables::Variables,
     ) -> Self {
-        let moved = variables
-            .iter()
-            .filter(|(name, variable)| {
-                variable.preset
-                    && variable.configured
-                    && preset
-                        .get(name)
-                        .is_some_and(|default| default.keys != variable.keys)
+        let entries = [super::variables::LEADER, super::variables::WINDOW]
+            .into_iter()
+            .filter_map(|name| {
+                let variable = variables.get(name)?;
+                (preset.get(name)?.keys != variable.keys)
+                    .then(|| (name.to_owned(), variable.keys.to_string()))
             })
-            .map(|(_, variable)| variable.keys.clone())
+            .collect::<Vec<_>>();
+        let moved = entries
+            .iter()
+            .filter_map(|(name, _)| Some(variables.get(name)?.keys.clone()))
             .collect();
-        Self {
-            variables: variables.clone(),
-            moved,
-        }
+        let (variables, _) = preset.layer(&entries, true);
+        Self { variables, moved }
     }
 
-    /// `binding`'s keys once the moved variables replace the defaults, from
-    /// the keys as written.
+    /// `binding`'s keys once the leader and window key move, from the keys as
+    /// written.
     fn respell(&self, binding: &Binding) -> KeySequence {
         binding
             .authored
@@ -813,8 +815,8 @@ impl Prefixes {
             .unwrap_or_else(|| binding.sequence.clone())
     }
 
-    /// Whether `binding`'s default keys begin with keys a moved variable now
-    /// takes, so that a copy of it would claim them.
+    /// Whether `binding`'s default keys begin with keys the moved leader or
+    /// window key now takes, so that a copy of it would claim them.
     fn taken(&self, binding: &Binding) -> bool {
         self.moved
             .iter()
@@ -1076,6 +1078,9 @@ pub(super) fn parse_rule_in(
         });
     }
     let when = entry_condition(value)?;
+    if when.is_some() && mode != Mode::List {
+        return Err(WHEN_ONLY_IN_LISTS.into());
+    }
     let authored_description = if value.get("steps").is_some() {
         let map = value.as_mapping().unwrap();
         if !value.get("steps").is_some_and(Value::is_sequence) {
@@ -1170,6 +1175,10 @@ pub(super) fn parse_rule_in(
         when,
     })
 }
+
+/// Why `when:` is refused outside the overlay lists, the one place it means
+/// something yet.
+pub(super) const WHEN_ONLY_IN_LISTS: &str = "when is read only in the overlay lists for now: list, session-manager and tables that inherit them";
 
 /// The `when:` member of the mapping form of a binding, beside `steps`.
 pub(super) fn entry_condition(
