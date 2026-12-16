@@ -744,8 +744,7 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
 - The provider overwrite and provider reload decisions take sequences: every
   key of one is fresh, physical and on a presented frame, and a repeat that
   arrives while a prefix is pending is read by nobody. The plugin controls
-  and the context review take single keys only, until the plugin input
-  handler is split and the context review declares its own scrolling keys.
+  and the context review took single keys only until the entries below.
 - The stack signature holds each routed control's own identity; the shared
   confirmation revision is not part of it. A control that joins the
   compound-capable owners hashes what it acts on.
@@ -873,3 +872,20 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   and a `keys.ui.context-review` entry that gives one of its scrolling keys
   to another action is refused for that control; after a prefix at the
   review `Esc`, `Up`, `Down` and `Tab` only cancel the prefix.
+- The plugin confirmation, picker, form and choice controls take sequences
+  and steps through the router. Every key of a sequence is physical, fresh
+  and on a presented frame; a held key starts no prefix, and a held key
+  after a prefix is read by nobody. Replays never reach these controls, and
+  text, a paste or a pointer press drops a prefix. A surface the host opens
+  is a new control instance. Only the first step of a binding carries the
+  physical flag, and it is taken from the key with the prefix it completes.
+  A single key of one step keeps the earlier executor, so the plugin
+  receives what it received before. The plugin picker has no rows guard:
+  its rows are the plugin's fixed choices. Path completion in a plugin form
+  stays single-key, is asked first for every key, and a key it claims drops
+  the form's prefix. A compound entry of `prompt` or `picker` reaches the
+  plugin form, choice and picker. `input-empty` at a plugin control reads
+  the picker's filter or the selected text field.
+- The context review shows its pending prefix on the message line while it
+  is the control reading keys, its choice labels follow the table, and focus
+  loss drops its prefix as it drops the router's.
