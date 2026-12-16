@@ -789,6 +789,9 @@ key-tables:
   text-replace:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 ```
 
 It is the most work of all the ways to change your keys, and you won't get the keys of
@@ -803,7 +806,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Insert and Replace | Characters are typed. `Enter`, `Backspace`, `Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing. |
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
 | Overlay lists, such as the buffer list | All their keys |
-| Typing in a terminal | Your keys go to the program, as before |
+| Typing in a terminal | The terminal's own keys under `Ctrl-w`, such as `Ctrl-w v`. Every other key goes to the program, apart from the ones you bind in `typing`, `terminal-typing` or `terminal-insert`. |
 | Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`pointer`](key-binding-reference.md#mouse-gestures). |
 
 To change the keys that stay in directories and the other buffer types, bind them in
@@ -812,11 +815,7 @@ To change the keys that stay in directories and the other buffer types, bind the
 <a id="what-stays"></a>
 A few more things stay:
 
-- `Ctrl-\` goes to Normal, unless you bind it to something else. In a terminal it is the
-  only way out, because `Esc` goes to the program.
 - Counts, and `Tab` for the actions under the caret.
-- With `editor.fast_pane_keys`, `Ctrl-h`, `Ctrl-j`, `Ctrl-k` and `Ctrl-l` go between
-  panes.
 - The variables `Leader` and `Window` stay, so that you can write `Leader x` and
   `Window x` in your tables and move them with `keys.variables`.
 
@@ -824,9 +823,15 @@ A few more things stay:
 
 Runyte checks that you can't lock yourself out:
 
-- Normal in text needs a key for `open-command-palette`.
-- Select, Insert and Replace each need a key that always ends in Normal. `Ctrl-\` is
-  enough, unless you bind it to something else.
+| Where | What it needs |
+| --- | --- |
+| Normal in text | A key for `open-command-palette` |
+| Select, Insert and Replace in text | A key that always ends in Normal |
+| Insert and Replace in a terminal | A key that always ends in Normal. `Esc` goes to the program there, so bind another key, such as `Ctrl-\` in `terminal-typing`. |
+| Normal in a terminal | A key for `open-command-palette`. A terminal gets `:` from `modal`, unless you remove it. |
+
+A key you bind in `typing` works in text and in terminals, so one entry there can be the
+way out of Insert and Replace in both.
 
 If one is missing, Runyte says which, and puts its own keys under yours.
 

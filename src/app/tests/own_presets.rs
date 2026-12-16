@@ -80,7 +80,7 @@ fn press(app: &mut App, keys: &str) {
 }
 
 /// A way to the command palette and back to Normal, for a preset over nothing.
-const WAY_OUT: &str = "  text-normal: {bind: {':': open-command-palette, x: move-left}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n";
+const WAY_OUT: &str = "  text-normal: {bind: {':': open-command-palette, x: move-left}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  terminal-typing: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n";
 
 #[test]
 fn a_preset_goes_over_its_base_and_under_the_persons_keys() {

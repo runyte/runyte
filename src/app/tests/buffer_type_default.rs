@@ -246,7 +246,7 @@ fn a_mistake_in_default_leaves_out_only_default() {
 #[test]
 fn without_a_preset_a_written_buffer_type_has_only_its_roles() {
     let compiled = compile_config(
-        "keys: {preset: null}\nkey-tables: {my-normal: {bind: {':': open-command-palette, o: open-line-below}}}\nbuffer-types: {text: {normal: my-normal}}\n",
+        "keys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, my-normal: {bind: {':': open-command-palette, o: open-line-below}}}\nbuffer-types: {text: {normal: my-normal}}\n",
     );
     assert!(
         compiled
@@ -257,7 +257,7 @@ fn without_a_preset_a_written_buffer_type_has_only_its_roles() {
         compiled.errors
     );
     let compiled = compile_config(
-        "keys: {preset: null}\nkey-tables: {my-normal: {bind: {':': open-command-palette}}}\nbuffer-types: {text: {normal: my-normal}}\n",
+        "keys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, my-normal: {bind: {':': open-command-palette}}}\nbuffer-types: {text: {normal: my-normal}}\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     assert_eq!(roles(&compiled.keymap, "text"), "my-normal - - -");
@@ -267,7 +267,7 @@ fn without_a_preset_a_written_buffer_type_has_only_its_roles() {
     );
     // A `default` written there applies, to the preset's buffer types too.
     let compiled = compile_config(
-        "keys: {preset: null}\nkey-tables: {my-insert: {inherits: text-insert}, my-normal: {bind: {':': open-command-palette}}}\nbuffer-types: {default: {insert: my-insert}, text: {normal: my-normal}}\n",
+        "keys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, my-insert: {inherits: text-insert}, my-normal: {bind: {':': open-command-palette}}}\nbuffer-types: {default: {insert: my-insert}, text: {normal: my-normal}}\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     assert_eq!(roles(&compiled.keymap, "text"), "my-normal - my-insert -");

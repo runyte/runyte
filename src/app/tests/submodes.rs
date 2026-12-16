@@ -261,6 +261,7 @@ fn hook_inheritance_null_override_direct_escape_and_export() {
         r#"
 editor: {scratch_markdown: false}
 key-tables:
+  common: {bind: {'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}
   text-normal:
     bind:
       F5: open-command-palette
@@ -575,6 +576,7 @@ fn empty_body_path_does_not_admit_unreachable_hook() {
         r#"
 editor: {scratch_markdown: false}
 key-tables:
+  common: {bind: {'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}
   quiet:
     after-each: [insert-newline]
     bind:

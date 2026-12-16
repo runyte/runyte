@@ -321,7 +321,10 @@ tmux or readline inside the child. A key that types a character cannot start
 a binding in a typing table, so no prefix consumes ordinary terminal or buffer
 text input. The recorded routing of every key class and modifier, with and
 without the fast pane keys and a persistent session, is
-`tests/fixtures/keymap/terminal-routing.txt`.
+`tests/fixtures/keymap/terminal-routing.txt`. Under `keys.preset: null` no
+key is kept for being the terminal escape or the window key: a configuration
+must bind its own way to Normal from the terminal's typing modes and keep the
+palette in its Normal mode, or the preset's keys stay underneath.
 
 ## Outer terminal colour depth
 

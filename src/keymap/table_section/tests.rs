@@ -330,7 +330,7 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "keys: {preset: null}\nkey-tables: {text-normal: {bind: {F9: save}}}",
             &[
-                "preset: null rejected: no table has open-command-palette in normal; the built-in bindings were kept",
+                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept",
             ],
         ),
         // Old names of shared tables.

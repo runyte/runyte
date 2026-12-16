@@ -323,57 +323,6 @@ fn drop_stale_aliases(bindings: &mut [Binding]) -> Vec<Binding> {
     snapshot
 }
 
-/// Insert and Replace keys a terminal already answers to with its own
-/// bindings. Anything else replaced in those modes keeps its built-in meaning
-/// inside terminals, through [`terminal_copies`], since a binding `bind`
-/// assigns is not visible there.
-fn terminal_keys(bindings: &[Binding]) -> HashSet<(Mode, KeySequence)> {
-    bindings
-        .iter()
-        .filter(|binding| binding.scope == BindingScope::Terminal)
-        .flat_map(|binding| {
-            binding
-                .modes
-                .iter()
-                .map(move |&mode| (mode, binding.sequence.clone()))
-        })
-        .collect()
-}
-
-/// Terminal-scoped copies of a global `binding` removed in `modes`, for the
-/// Insert and Replace ones a terminal has no binding of its own for.
-fn terminal_copies(
-    binding: &Binding,
-    modes: &[Mode],
-    terminal_keys: &HashSet<(Mode, KeySequence)>,
-) -> Vec<Binding> {
-    modes
-        .iter()
-        .filter(|&&mode| {
-            matches!(mode, Mode::Insert | Mode::Replace)
-                && !terminal_keys.contains(&(mode, binding.sequence.clone()))
-        })
-        .map(|&mode| {
-            let mut terminal = binding.clone();
-            terminal.scope = BindingScope::Terminal;
-            if terminal.binding_mode.is_some() {
-                terminal.binding_mode = Some(
-                    if mode == Mode::Insert {
-                        "terminal-insert"
-                    } else {
-                        "terminal-replace"
-                    }
-                    .into(),
-                );
-            }
-            terminal.modes = mode_slice(mode);
-            terminal.alias = None;
-            terminal.alias_modes = None;
-            terminal
-        })
-        .collect()
-}
-
 fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
     binding.availability == BindingAvailability::Implemented
         && binding.sequence.len() <= 8
@@ -389,13 +338,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         }
 }
 
-/// Whether `keys.preset: null` leaves `binding` out in `mode`. That is
-/// every built-in global binding `bind` could put on the same key, and the
-/// unimplemented ones that only answer with a message, since a keyboard of
-/// someone's own should not advertise Runyte's plans. Kept are the keys
-/// nothing else could supply, and the two a person chose elsewhere or could
-/// not get back without: the terminal escape `Ctrl-\`, which `Esc` cannot be
-/// inside a terminal, and the fast pane keys `editor.fast_pane_keys` turned on.
+/// Whether `binding` ends by entering the Normal-role mode `is_normal` names.
 fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
     // A conditional leaf or an intermediate Normal entry is not an escape:
     // it may never execute, or a later step may immediately leave Normal.
@@ -416,14 +359,15 @@ fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
     ends_normal(&binding.program, &is_normal)
 }
 
-fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
-    let single = |test: fn(Key) -> bool| matches!(binding.sequence.as_slice(), [key] if test(*key));
-    let terminal_escape =
-        enters_normal(binding, |name| name == "normal") && single(super::is_terminal_normal_key);
+/// Whether `keys.preset: null` leaves `binding` out in `mode`. That is
+/// every built-in global binding `bind` could put on the same key, and the
+/// unimplemented ones that only answer with a message, since a keyboard of
+/// someone's own should not advertise Runyte's plans. No key is kept for
+/// being a particular key: the way-out checks say what a keymap without the
+/// defaults needs, in text and in terminals.
+fn is_default(binding: &Binding, mode: Mode) -> bool {
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
-        && !(fast_pane_keys && single(super::is_fast_pane_key))
-        && !terminal_escape
         && if binding.availability == BindingAvailability::Implemented {
             has_configurable_target(binding, mode)
         } else {
@@ -433,18 +377,13 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
 }
 
 /// `keymap` without its defaults, for `keys.preset: null`; see
-/// [`is_default`]. Inside terminals the removed Insert and Replace keys that
-/// reach the keymap there keep their meaning, as they do when `bind` replaces
-/// them with the defaults underneath, since nothing `bind` assigns is visible
-/// there. Of the namespaces only the leader and window prefixes are
+/// [`is_default`]. Of the namespaces only the leader and window prefixes are
 /// kept whole, since they are what `Leader` and `Window` mean in `bind`, which
 /// may continue them; [`apply`] prunes them if it does not. Any other built-in
 /// namespace described keys that are gone, and keeping one would also claim
 /// its key from a leader configured onto it.
 pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
-    let fast_pane_keys = keymap.fast_pane_keys();
-    let terminal_keys = terminal_keys(&keymap.bindings);
-    let retained = specialized_defaults(&keymap, fast_pane_keys, &prefixes);
+    let retained = specialized_defaults(&keymap, &prefixes);
     let original = std::mem::take(&mut keymap.bindings);
     let strip = |in_place: &HashSet<usize>| {
         let mut bindings = original
@@ -453,12 +392,12 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
             .flat_map(|(index, binding)| {
                 let dropped = BIND_MODES
                     .into_iter()
-                    .filter(|&mode| is_default(binding, mode, fast_pane_keys))
+                    .filter(|&mode| is_default(binding, mode))
                     .collect::<Vec<_>>();
                 if dropped.is_empty() {
                     return vec![binding.clone()];
                 }
-                let mut retained = if in_place.contains(&index) {
+                if in_place.contains(&index) {
                     let mut whole = binding.clone();
                     whole.retained_default = true;
                     vec![whole]
@@ -473,11 +412,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
                             copy
                         })
                         .collect::<Vec<_>>()
-                };
-                if reaches_terminal_input(binding) {
-                    retained.extend(terminal_copies(binding, &dropped, &terminal_keys));
                 }
-                retained
             })
             .collect::<Vec<_>>();
         for (index, modes) in &retained.included {
@@ -562,8 +497,8 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// out. Each Normal and Select mode of a buffer type other than text keeps
 /// what it inherited instead, unless it inherits a text mode, as Markdown does
 /// from Normal and so follows what `bind` assigns there. A mode under another
-/// such mode needs no copy of its own. Terminal input is left to
-/// [`terminal_copies`]. The copies are what was effective in the mode, so they
+/// such mode needs no copy of its own. Terminal typing reads its own tables,
+/// as text does. The copies are what was effective in the mode, so they
 /// never conflict with its own keys. `bind` replaces them through its named
 /// table, and what it assigns or removes in the tables they came from, such as
 /// `modal`, takes their place there as it would with the defaults.
@@ -576,7 +511,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// A key every recipient under a shared table keeps can stay whole in that
 /// table when only recipients use it; see [`shared_tables`]. Otherwise each
 /// recipient owns it logically, with one program shared by its recipient list.
-fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: &Prefixes) -> Retained {
+fn specialized_defaults(keymap: &Keymap, prefixes: &Prefixes) -> Retained {
     let Some(tables) = keymap.overrides.1.as_ref() else {
         return Retained::default();
     };
@@ -622,7 +557,7 @@ fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: &Prefix
                 || !enterable(binding)
                 || !BIND_MODES
                     .into_iter()
-                    .any(|editing| is_default(binding, editing, fast_pane_keys))
+                    .any(|editing| is_default(binding, editing))
             {
                 continue;
             }
@@ -878,26 +813,6 @@ pub(super) fn name_scoped_prefixes(
     keymap
 }
 
-/// Whether a terminal in Insert mode hands `binding`'s first key to the
-/// keymap rather than to its program, as `App::handle_key_stroke` decides:
-/// the window prefix, the copy key and persistent-session navigation. The
-/// terminal escape and the fast pane keys are never removed at all. A copy of
-/// anything else could never run, yet would still claim its key from a
-/// window prefix configured onto it. Sequences are the default spellings.
-fn reaches_terminal_input(binding: &Binding) -> bool {
-    use EditorCommand as C;
-    binding.sequence.as_slice().first() == Some(&Key::ctrl('w'))
-        || matches!(
-            binding.target,
-            BindingTarget::Editor(
-                C::ClipboardYank
-                    | C::NextRunningSession
-                    | C::PreviousRunningSession
-                    | C::PreviousSession
-            )
-        )
-}
-
 /// What a keymap without the defaults lacks to be left again: the command
 /// palette in Normal mode, from which every command and the configuration can
 /// be reached, and a way back to Normal mode from the other three. A sequence
@@ -930,7 +845,60 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
             missing.push(format!("mode-enter normal in {}", mode_name(mode)));
         }
     }
+    missing.extend(missing_terminal_way_out(keymap));
     (!missing.is_empty()).then(|| missing.join(", "))
+}
+
+/// What a terminal lacks to be left (C3 and C4): a way back to its Normal
+/// mode from each of its typing modes, since `Esc` belongs to the program
+/// there, and the palette from its Normal mode, from which every pane
+/// command is reachable. Conditional entries are no way out.
+fn missing_terminal_way_out(keymap: &Keymap) -> Vec<String> {
+    let Some(graph) = keymap.mode_graph() else {
+        return Vec::new();
+    };
+    let usable = |binding: &&Binding| {
+        binding.availability == BindingAvailability::Implemented && binding.when.is_none()
+    };
+    let name = |id: ModeId| {
+        graph
+            .get(id)
+            .map_or_else(String::new, |mode| mode.name().to_owned())
+    };
+    let normal = graph.role_mode("terminal", EditingRole::Normal);
+    let mut missing = Vec::new();
+    for role in [EditingRole::Insert, EditingRole::Replace] {
+        let Some(id) = graph.role_mode("terminal", role) else {
+            continue;
+        };
+        if !keymap
+            .bindings_for_named_mode(id)
+            .filter(usable)
+            .any(|binding| {
+                enters_normal(binding, |entered| {
+                    normal.is_some() && graph.entry_mode("terminal", entered) == normal
+                })
+            })
+        {
+            missing.push(format!("mode-enter normal in {}", name(id)));
+        }
+    }
+    let palette = BindingTarget::Editor(EditorCommand::OpenCommandPalette);
+    if let Some(id) = normal
+        && !keymap
+            .bindings_for_named_mode(id)
+            .filter(usable)
+            .any(|binding| {
+                binding.target == palette
+                    || binding
+                        .program
+                        .iter()
+                        .any(|action| action.target() == palette)
+            })
+    {
+        missing.push(format!("open-command-palette in {}", name(id)));
+    }
+    missing
 }
 
 /// Whether the text buffer type's Normal-role mode has a binding that opens
@@ -1278,7 +1246,6 @@ pub(super) fn apply(
             }
         }
     }
-    let terminal_keys = terminal_keys(&base.bindings);
     let mut active = vec![true; rules.len()];
     loop {
         let mut candidate = base.clone();
@@ -1304,7 +1271,7 @@ pub(super) fn apply(
                 if modes.is_empty() {
                     return vec![binding];
                 }
-                let mut retained = binding
+                binding
                     .modes
                     .iter()
                     .filter(|mode| !modes.contains(mode))
@@ -1313,9 +1280,7 @@ pub(super) fn apply(
                         copy.modes = mode_slice(mode);
                         copy
                     })
-                    .collect::<Vec<_>>();
-                retained.extend(terminal_copies(&binding, &modes, &terminal_keys));
-                retained
+                    .collect::<Vec<_>>()
             })
             .collect();
         for (rule, _) in rules.iter().zip(&active).filter(|(_, enabled)| **enabled) {
@@ -1652,7 +1617,7 @@ mod tests {
                 "keys:\n  variables:\n    Leader: Ctrl-x\n    Window: Ctrl-a\n    Git: Leader G\nkey-tables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n      Git x: select-all\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1692,7 +1657,7 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_without_the_preset() {
         use super::{BindingScope, Key, KeySequence, Mode, Value};
-        let source: Value = serde_yaml::from_str("keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let source: Value = serde_yaml::from_str("keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,

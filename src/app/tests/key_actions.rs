@@ -117,14 +117,15 @@ fn action_bindings_replay_once_per_recorded_key_and_keep_prompts_owned() {
 }
 
 /// Without the built-in keys, `Esc` still belongs to the program inside a
-/// terminal, so `Ctrl-\\` has to stay the way out of its input.
+/// terminal, so the configuration writes its own way out, here `Ctrl-\\` in
+/// `terminal-typing`, and only that key leaves.
 #[cfg(unix)]
 #[test]
-fn without_defaults_a_terminal_can_still_be_left() {
+fn without_defaults_a_terminal_is_left_by_the_key_written_for_it() {
     let root = super::language::temporary("standalone-terminal-escape");
     std::fs::create_dir_all(&root).unwrap();
     let mut app = configured(
-        "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+        "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
     );
     assert!(!app.status_error, "{}", app.status);
     app.open_terminal_at(Some("/bin/cat".to_owned()), root.clone());
@@ -133,6 +134,12 @@ fn without_defaults_a_terminal_can_still_be_left() {
 
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(app.mode, Mode::Insert, "Esc went to the program");
+    key(&mut app, KeyCode::Char('4'), Modifiers::CONTROL);
+    assert_eq!(
+        app.mode,
+        Mode::Insert,
+        "Ctrl-4 is not written, so it went too"
+    );
     key(&mut app, KeyCode::Char('\\'), Modifiers::CONTROL);
     assert_eq!(app.mode, Mode::Normal);
     std::fs::remove_dir_all(root).unwrap();

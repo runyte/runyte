@@ -1706,7 +1706,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "key-tables: {text-normal: {inherits: null, use-bindings: [source], bind: {':': open-command-palette}}, source: {inherits: modal}}\nbuffer-types: {text: {normal: text-normal}, directory: {normal: source, select: directory-select, insert: text-insert, replace: text-replace}}\nkeys: {preset: null}",
+            "key-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {inherits: null, use-bindings: [source], bind: {':': open-command-palette}}, source: {inherits: modal}}\nbuffer-types: {text: {normal: text-normal}, directory: {normal: source, select: directory-select, insert: text-insert, replace: text-replace}}\nkeys: {preset: null}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1933,7 +1933,7 @@ buffer-types:
             program::{Condition, Program},
         };
         let result = compile(
-            "key-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\n",
+            "key-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -2093,7 +2093,7 @@ buffer-types:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n",
+            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {F6: open-command-palette}}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(

@@ -27,3 +27,7 @@ key-tables:
     display-name: INSERT
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: kak-normal}]
+  # Esc goes to the program in a terminal, which needs its own way out.
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]

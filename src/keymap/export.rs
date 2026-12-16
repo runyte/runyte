@@ -714,6 +714,9 @@ key-tables:
   text-replace:
     bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 "#,
             false,
         );

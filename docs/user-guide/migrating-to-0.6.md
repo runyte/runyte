@@ -236,6 +236,21 @@ What changes for you:
 | A prefix of your own in a typing table | Works, without key hints | Opens the key hints |
 | `Ctrl-w Ctrl-w` in a terminal | Says there is no such key | Sends `Ctrl-w` to the program, through the new action `terminal-send-key` |
 
+With `keys.preset: null`, no key stays for being the window key or the way out of a
+terminal any more:
+
+| What | 0.5 | 0.6 |
+| --- | --- | --- |
+| `Ctrl-\` and `Ctrl-4` to Normal | Stayed | Gone, like the other keys of the preset |
+| The fast pane keys, with `editor.fast_pane_keys` | Stayed | Gone |
+| The window keys, copy and the session keys in a terminal | Stayed in terminals | Gone, so these keys reach the program. The terminal's own window keys, such as `Ctrl-w v`, stay. |
+| The check for a way out | Text only | Also a way to Normal from typing in a terminal, and the palette in a terminal's Normal |
+
+If your configuration has no way out of a terminal, Runyte says so and puts its own keys
+under yours. Add one in `terminal-typing`, or in `typing` for text and terminals at once,
+as the example in [Without the built-in keys](key-binding-advanced.md#without-the-built-in-keys)
+does.
+
 `Window` can also be several keys now, like any variable. Help in a terminal now lists
 exactly the keys the terminal takes from the program, so a key you removed no longer shows
 there.

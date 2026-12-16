@@ -1994,7 +1994,7 @@ mod tests {
 
     /// The smallest standalone keymap the editor accepts: a way to the
     /// command palette and a way back to Normal mode.
-    const WAY_OUT: &str = "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
+    const WAY_OUT: &str = "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
 
     /// Compiles `document`, a whole configuration, over `built_in`.
     fn compile_document(document: &Value, built_in: &Keymap) -> CompiledKeymap {
@@ -2070,11 +2070,11 @@ mod tests {
         .unwrap();
         let compiled = compile_document(&value, default_keymap());
 
-        // `Ctrl-\\` still leaves the other modes, so only the palette is missing.
+        // No key is kept for being a way out: each mode is missing one.
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: no table has open-command-palette in normal; the built-in bindings were kept"
+                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept"
             ]
         );
         assert_eq!(
@@ -2085,15 +2085,42 @@ mod tests {
         );
         assert!(exact(&compiled, Mode::Normal, "w").is_some());
 
-        // Taking the terminal escape away as well leaves Insert with no exit.
+        // `Esc` goes to the program in a terminal, so a way out written for
+        // text is none there (C3).
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["key-tables"]["text-insert"]["bind"] =
-            serde_yaml::from_str("{ 'Ctrl-\\': null, Ctrl-4: null }").unwrap();
+        value["key-tables"]
+            .as_mapping_mut()
+            .unwrap()
+            .remove("terminal-typing");
         let compiled = compile_document(&value, default_keymap());
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: no table has mode-enter normal in insert; the built-in bindings were kept"
+                "preset: null rejected: no table has mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept"
+            ]
+        );
+        // A conditional entry is no way out either.
+        value["key-tables"]["terminal-typing"] = serde_yaml::from_str(
+            "{bind: {Shift-Left: {steps: [{action: mode-enter, arg: normal}], when: persistent-session}}}",
+        )
+        .unwrap();
+        let compiled = compile_document(&value, default_keymap());
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].contains("mode-enter normal in terminal-insert"),
+            "{:?}",
+            compiled.errors
+        );
+        // And a terminal's Normal needs the palette (C4), which it inherits
+        // from `modal` unless that is removed.
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["key-tables"]["terminal-normal"] =
+            serde_yaml::from_str("{bind: {':': null}}").unwrap();
+        let compiled = compile_document(&value, default_keymap());
+        assert_eq!(
+            compiled.errors,
+            [
+                "preset: null rejected: no table has open-command-palette in terminal-normal; the built-in bindings were kept"
             ]
         );
     }
@@ -2180,76 +2207,90 @@ mod tests {
     }
 
     #[test]
-    fn without_defaults_the_terminal_escape_stays() {
+    fn without_defaults_no_key_is_kept_for_being_a_way_out() {
         let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
-        // Escape belongs to the program inside a terminal; `Ctrl-\\` in both
-        // its spellings is the only way out of its input.
+        // `Ctrl-\\` in both its spellings goes with the other keys of the
+        // preset; the terminal has the one written in `terminal-typing`.
         for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
             for keys in ["Ctrl-\\", "Ctrl-4"] {
-                assert_eq!(
-                    exact(&compiled, mode, keys),
-                    Some(BindingTarget::Editor(
-                        crate::command::EditorCommand::FitSelectionForNormalMode
-                    )),
-                    "{mode:?} {keys}"
-                );
+                assert_eq!(exact(&compiled, mode, keys), None, "{mode:?} {keys}");
             }
         }
+        let terminal = |keys: &str| match compiled.keymap.lookup_in(
+            Mode::Insert,
+            BindingScope::Terminal,
+            &KeySequence::parse(keys).unwrap(),
+        ) {
+            Lookup::Exact(binding) => Some(binding.target),
+            _ => None,
+        };
         assert_eq!(
-            compiled.keymap.lookup_in(
-                Mode::Insert,
-                BindingScope::Terminal,
-                &KeySequence::parse("Ctrl-\\").unwrap()
-            ),
-            compiled
-                .keymap
-                .lookup(Mode::Insert, &KeySequence::parse("Ctrl-\\").unwrap())
+            terminal("Ctrl-\\"),
+            Some(BindingTarget::Editor(
+                crate::command::EditorCommand::FitSelectionForNormalMode
+            ))
         );
+        assert_eq!(terminal("Ctrl-4"), None);
     }
 
     #[test]
-    fn without_defaults_terminals_keep_their_insert_keys() {
+    fn without_defaults_terminals_take_only_the_keys_written_for_them() {
+        use crate::keymap::terminal_input::Route;
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let keymap = &compiled.keymap;
-        // Nothing `bind` assigns reaches a terminal's input, so what the
-        // terminal answered to through the global Insert keys stays there.
-        assert!(keymap.terminal_clipboard_key(Key::ctrl('C')));
+        // The shared window keys, copy and the session keys go with the
+        // preset, in terminals as in text: those keys reach the program. The
+        // terminal keeps its own window keys, as Markdown keeps `?`, under
+        // the window key wherever it is.
+        assert!(!keymap.terminal_clipboard_key(Key::ctrl('C')));
+        for key in [
+            Key::ctrl('w'),
+            Key::ctrl('C'),
+            crate::input::KeyStroke::new(KeyCode::Left, crate::input::Modifiers::SHIFT),
+        ] {
+            assert_eq!(
+                keymap.terminal_input_route(key, true),
+                Route::Child,
+                "{key:?}"
+            );
+        }
+        assert_eq!(
+            keymap.terminal_input_route(Key::ctrl('a'), true),
+            Route::EditorGrammar
+        );
         let terminal = |keys: &str| match keymap.lookup_in(
             Mode::Insert,
             BindingScope::Terminal,
             &KeySequence::parse(keys).unwrap(),
         ) {
-            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                Some(binding.target)
-            }
-            Lookup::NoMatch | Lookup::Prefix(_) => None,
+            Lookup::Exact(binding) => Some(binding.target),
+            _ => None,
         };
-        assert_eq!(
-            terminal("Ctrl-a h"),
-            Some(BindingTarget::Editor(
-                crate::command::EditorCommand::FocusWindowLeft
-            ))
-        );
-        assert_eq!(exact(&compiled, Mode::Insert, "Ctrl-a h"), None);
-        assert_eq!(exact(&compiled, Mode::Insert, "Backspace"), None);
-        // Keys a terminal sends to its program get no copy, so a window
-        // prefix may still take one only a dropped Insert default used.
-        assert_eq!(terminal("Alt-v"), None);
-        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["variables"]["Window"] = Value::String("Alt-v".into());
-        value["key-tables"]["text-insert"]["bind"]["Window l"] =
-            Value::String("pane-focus-right".into());
+        assert_eq!(terminal("Ctrl-a l"), None);
+        assert!(terminal("Ctrl-a v").is_some());
+        // A key written in `typing` works in both.
+        value["key-tables"]["typing"] =
+            serde_yaml::from_str("{bind: {Window l: pane-focus-right}}").unwrap();
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
+        let right = Some(BindingTarget::Editor(
+            crate::command::EditorCommand::FocusWindowRight,
+        ));
+        assert_eq!(exact(&compiled, Mode::Insert, "Ctrl-a l"), right);
         assert_eq!(
-            exact(&compiled, Mode::Insert, "Alt-v l"),
-            Some(BindingTarget::Editor(
-                crate::command::EditorCommand::FocusWindowRight
-            ))
+            match compiled.keymap.lookup_in(
+                Mode::Insert,
+                BindingScope::Terminal,
+                &KeySequence::parse("Ctrl-a l").unwrap(),
+            ) {
+                Lookup::Exact(binding) => Some(binding.target),
+                _ => None,
+            },
+            right
         );
     }
 
@@ -2438,22 +2479,15 @@ mod tests {
     }
 
     #[test]
-    fn without_defaults_fast_pane_keys_stay_while_configured_on() {
+    fn without_defaults_the_fast_pane_keys_go_with_the_rest() {
         let value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        let fast = compile_document(&value, &crate::keymap::keymap_for(true));
-        assert!(standalone(&fast), "{:?}", fast.errors);
-        for mode in [Mode::Normal, Mode::Insert] {
-            assert_eq!(
-                exact(&fast, mode, "Ctrl-h"),
-                Some(BindingTarget::Editor(
-                    crate::command::EditorCommand::FocusWindowLeft
-                )),
-                "{mode:?}"
-            );
+        for fast in [false, true] {
+            let compiled = compile_document(&value, &crate::keymap::keymap_for(fast));
+            assert!(standalone(&compiled), "{:?}", compiled.errors);
+            for mode in [Mode::Normal, Mode::Insert] {
+                assert_eq!(exact(&compiled, mode, "Ctrl-h"), None, "{fast} {mode:?}");
+            }
         }
-        // Off, the keys are ordinary defaults and go with the rest.
-        let plain = compile_document(&value, &crate::keymap::keymap_for(false));
-        assert_eq!(exact(&plain, Mode::Insert, "Ctrl-h"), None);
     }
 
     /// The target `keys` reaches in the named mode `mode`, inheritance included.
@@ -2679,7 +2713,8 @@ mod tests {
     const OWN_TEXT_MODES: &str = "buffer-types: {text: {normal: plain, insert: plain-insert}}\n\
          key-tables:\n  \
          plain: {display-name: PLAIN, bind: {':': open-command-palette, i: {action: mode-enter, arg: insert}}}\n  \
-         plain-insert: {unbound-keys: pass-to-buffer, bind: {Esc: {action: mode-enter, arg: normal}}}\n\
+         plain-insert: {unbound-keys: pass-to-buffer, bind: {Esc: {action: mode-enter, arg: normal}}}\n  \
+         terminal-typing: {bind: {'Ctrl-\\': {action: mode-enter, arg: normal}}}\n\
          keys:\n  \
          preset: null\n";
 

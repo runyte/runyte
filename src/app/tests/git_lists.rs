@@ -24,8 +24,7 @@ const BROWSERS: [BindingScope; 9] = [
 ];
 
 /// A keymap without built-in keys still has the buffer types' own ones.
-const EMPTY: &str =
-    "keys: {preset: null}\nkey-tables: {text-normal: {bind: {':': open-command-palette}}}";
+const EMPTY: &str = "keys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {':': open-command-palette}}}";
 const PRESETS: [&str; 3] = ["keys: {preset: runyte}", "keys: {preset: vim}", EMPTY];
 
 #[track_caller]
@@ -661,12 +660,18 @@ fn a_preset_file_and_an_exported_keymap_have_the_shared_table() {
         ("vim", "vim-normal"),
         ("null", "text-normal"),
     ] {
+        // Without a preset, the way out of the other modes is written too.
+        let escape = if base == "null" {
+            "  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n"
+        } else {
+            ""
+        };
         let directory = Directory::new(
             "keys: {preset: mine}\nkey-tables: {git-lists: {bind: {F7: undo}}}\n",
             &[(
                 "mine",
                 &format!(
-                    "keys:\n  preset: {base}\nkey-tables:\n  git-lists: {{bind: {{F6: yank, F7: yank}}}}\n  {normal}: {{bind: {{':': open-command-palette}}}}\n"
+                    "keys:\n  preset: {base}\nkey-tables:\n  git-lists: {{bind: {{F6: yank, F7: yank}}}}\n  {normal}: {{bind: {{':': open-command-palette}}}}\n{escape}"
                 ),
             )],
         );
@@ -703,7 +708,7 @@ fn the_shared_table_changes_the_keys_kept_without_a_preset() {
     let kept = keymap(EMPTY);
     let map = keymap(
         "keys: {preset: null}\n\
-         key-tables: {text-normal: {bind: {':': open-command-palette}}, git-lists: {bind: {j: undo, k: null}}, git-log-normal: {bind: {k: redo}}}",
+         key-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {':': open-command-palette}}, git-lists: {bind: {j: undo, k: null}}, git-log-normal: {bind: {k: redo}}}",
     );
     for name in BROWSERS.map(BindingScope::name) {
         for mode in [format!("{name}-normal"), format!("{name}-select")] {

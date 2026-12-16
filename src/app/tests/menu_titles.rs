@@ -658,7 +658,7 @@ fn titles_follow_a_moved_leader_and_window_prefix() {
 
 #[test]
 fn titles_go_through_the_export_without_the_preset() {
-    let source = "keys: {preset: null}\nkey-tables:\n  text-normal: {bind: {\":\": open-command-palette, i: [{action: mode-enter, arg: insert}], F5: {menu: Mine}, F5 a: undo}}\n  text-select: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-insert: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-replace: {bind: {Esc: {action: mode-enter, arg: normal}}}\n";
+    let source = "keys: {preset: null}\nkey-tables:\n  text-normal: {bind: {\":\": open-command-palette, i: [{action: mode-enter, arg: insert}], F5: {menu: Mine}, F5 a: undo}}\n  text-select: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-insert: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-replace: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  terminal-typing: {bind: {'Ctrl-\\': {action: mode-enter, arg: normal}}}\n";
     let keymap = clean(source);
     assert_eq!(
         title(&keymap, BindingScope::Global, "F5").as_deref(),

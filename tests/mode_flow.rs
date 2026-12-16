@@ -303,7 +303,7 @@ fn legacy_maps_keep_starting_mode_admission_without_a_graph() {
 #[test]
 fn standalone_program_does_not_inherit_removed_temporary_origins() {
     let result = compile(
-        "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      F5: open-command-palette\n  text-select:\n    bind:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
+        "keys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal:\n    bind:\n      F5: open-command-palette\n  text-select:\n    bind:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }

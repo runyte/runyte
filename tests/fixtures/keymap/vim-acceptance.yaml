@@ -88,3 +88,7 @@ key-tables:
       Enter: insert-newline
       Backspace: delete-char-backward
   visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}
+  # Esc goes to the program in a terminal, which needs its own way out.
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]

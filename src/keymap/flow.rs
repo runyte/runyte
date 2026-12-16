@@ -1984,7 +1984,7 @@ mod tests {
     #[test]
     fn changing_retained_recipients_invalidates_remembered_flow() {
         let config: Config = serde_yaml::from_str(
-            "keys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n",
+            "keys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {':': open-command-palette}}\n",
         )
         .unwrap();
         let preset = super::super::keymap_for(false);
@@ -2238,7 +2238,7 @@ mod tests {
     #[test]
     fn cached_analysis_matches_the_full_one_in_every_kind_of_mode() {
         use super::*;
-        const ENTERS: &str = "text-normal: {bind: {':': open-command-palette, l: move-right, G: move-file-end, u: undo, v: {action: mode-enter, arg: select}, d: cut-selection, n: new-buffer, i: {action: mode-enter, arg: insert}, F6: {action: mode-enter, arg: pending}, F7: {action: mode-enter, arg: pending, temporary: true}}}, \
+        const ENTERS: &str = "common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {':': open-command-palette, l: move-right, G: move-file-end, u: undo, v: {action: mode-enter, arg: select}, d: cut-selection, n: new-buffer, i: {action: mode-enter, arg: insert}, F6: {action: mode-enter, arg: pending}, F7: {action: mode-enter, arg: pending, temporary: true}}}, \
              text-insert: {bind: {F6: {action: mode-enter, arg: pending, temporary: command}}}, \
              directory-normal: {bind: {F6: {action: mode-enter, arg: pending}}}";
         let keys = "F8: [pane-focus-right, selection-undo], F9: {action: mode-enter, arg: normal, keep-count: true}, \

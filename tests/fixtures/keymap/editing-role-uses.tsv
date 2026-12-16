@@ -81,7 +81,6 @@ src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, 
 src/key_spelling.rs	prefix_spelling	4	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
-src/keymap/actions.rs	terminal_copies	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	missing_way_out	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	reaches_command_palette	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
