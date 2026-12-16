@@ -3038,7 +3038,7 @@ fn inactive_theme_picker_previews_cancels_and_saves_null_without_changing_main_t
 #[test]
 fn terminal_paste_missing_insert_role_is_rejected_at_load() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal-normal, select: terminal-select}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, select: terminal-select, insert: null, replace: null}\n",
     )
     .unwrap();
     let compiled =
@@ -3067,7 +3067,7 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
 #[test]
 fn standalone_terminal_paste_does_not_require_insert_role() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal:\n    bind: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal:\n    bind: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
     )
     .unwrap();
     let compiled =

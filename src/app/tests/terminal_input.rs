@@ -889,7 +889,7 @@ fn counted_terminal_undo_consumes_line_gesture_without_restoring_mode() {
 #[test]
 fn terminal_input_refuses_missing_insert_role_before_discarding_review() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
     ).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());

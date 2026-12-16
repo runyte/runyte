@@ -213,12 +213,13 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
         let (_, errors) = compiled(&configuration(source));
         assert_eq!(errors, [expected], "{source}");
     }
-    // A message that quotes a role or a buffer type gets no new name.
+    // A message that quotes a role or a buffer type gets no new name. Insert
+    // and Replace come from `default`; Select does not.
     let (_, errors) = compiled(&configuration(
         "buffer-types: {text: {normal: text-normal}}",
     ));
     assert!(
-        errors.iter().any(|error| error.contains("role \"insert\"")),
+        errors.iter().any(|error| error.contains("role \"select\"")),
         "{errors:?}"
     );
     assert!(

@@ -1532,7 +1532,12 @@ fn analyze_with_options(
     let Some(tables) = &map.overrides.1 else {
         return (Vec::new(), Reachability::default(), 0);
     };
-    let kinds: Vec<_> = tables.buffer_types.keys().map(String::as_str).collect();
+    let kinds: Vec<_> = tables
+        .buffer_types
+        .keys()
+        .map(String::as_str)
+        .filter(|kind| *kind != super::mode_graph::DEFAULT_ROLES)
+        .collect();
     // Every role is a possible initial state. Named entry expands reachability;
     // inherited bindings and tombstones are read through the completed index.
     let mut destinations = Vec::new();
@@ -1927,6 +1932,7 @@ mod tests {
             config.buffer_types.as_ref(),
             section.get("bind"),
             None,
+            false,
         )
         .unwrap();
         let compiled = super::super::configured::compile_section(&section, &base);

@@ -14,7 +14,7 @@ reference](actions-reference.md#action-reference).
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `key-tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
-| `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
+| `buffer-types` | Buffer type: a mode, or one mode per role. `default`: one mode per role. | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A role it leaves out comes from [`default`](#roles-a-buffer-type-leaves-out). A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
 | `pointer` | Region: gesture: action | [the built-in tables](#pointer-regions) | [Mouse gestures](#mouse-gestures). |
 
 `key-tables`, `buffer-types` and `pointer` are beside `keys`, at the top of the file.
@@ -71,6 +71,40 @@ The last three are not buffers. A merge review opens over the buffer you are in,
 are its states: choosing what to do, reading the details, and typing the answer that a
 risky merge asks for. In the last one, you can't bind a key that types a character or edits
 the answer, such as `x` or `Backspace`.
+
+#### Roles a buffer type leaves out
+
+`default` under `buffer-types` is not a buffer type. It gives the roles that a buffer type
+leaves out. The presets put the shared modes for typing there, so most buffer types name
+only Normal and Select:
+
+```yaml
+buffer-types:
+  default: {insert: text-insert, replace: text-replace}
+  directory: {normal: directory-normal, select: directory-select}
+  git-merge-review: {normal: git-merge-review-normal, select: git-merge-review-select, insert: null, replace: null}
+```
+
+| For a role, the buffer type has | It starts in |
+| --- | --- |
+| A mode | That mode |
+| `null` | Nothing. The buffer type has no such role, as a merge review has no Insert. This holds with every preset. |
+| Nothing | The mode `default` has for the role, if there is one |
+| Nothing, in a buffer type you write with `keys.preset: null` | The mode your own `default` has for the role, if you wrote one. The presets' `default` doesn't apply there. |
+
+With the Runyte preset, a buffer type you write replaces the preset's entry for it, so a
+role it leaves out comes from `default`. A `terminal` you write without Insert types in
+`text-insert`, not in `terminal-insert`. With the Vim preset or a preset of your own, your
+entry first merges role by role with what that preset writes for the buffer type, if it
+writes anything, and a role neither of them names comes from `default`.
+
+Your `default` merges role by role over the preset's. With `default: {insert: my-insert}`,
+every buffer type that doesn't name its own Insert mode types in `my-insert`. A terminal
+names `terminal-insert`, so it keeps it, and Replace stays `text-replace`. A `null` in your
+`default` keeps the preset's mode for that role.
+
+`default` takes the long form only, and the short form of a buffer type, such as
+`text: text-normal`, doesn't use it.
 
 #### Where a key works, in full
 

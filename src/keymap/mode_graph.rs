@@ -236,14 +236,50 @@ impl EditingRole {
 /// Scalar shorthand names the Normal role and supplies the text buffer
 /// type's tables for the others (`text-select`, `text-insert` and
 /// `text-replace`) when those tables exist. An explicit mapping supplies
-/// exactly its roles; omissions are unavailable.
+/// its roles; a role it leaves out comes from [`DEFAULT_ROLES`], and a role
+/// written `null` is unavailable.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(untagged)]
 pub enum RoleNames {
     Normal(String),
-    Explicit(BTreeMap<EditingRole, String>),
+    Explicit(BTreeMap<EditingRole, Option<String>>),
 }
 pub type BufferTypes = BTreeMap<String, RoleNames>;
+
+/// The entry of `buffer-types` that is no buffer type: the roles a buffer
+/// type's explicit mapping leaves out. No buffer type has this name.
+pub const DEFAULT_ROLES: &str = "default";
+
+/// What `buffer-types.default` holds, as a message says it.
+pub const DEFAULT_SHAPE: &str =
+    "expected a mapping of roles to tables, such as {insert: text-insert}";
+
+/// What is wrong with the shape of a `buffer-types.default` as written, so
+/// that a mistake there is named by its path. Each role is a table name or
+/// `null`.
+pub fn default_shape_error(default: &serde_yaml::Value) -> Option<String> {
+    let serde_yaml::Value::Mapping(roles) = default else {
+        return Some(format!("buffer-types.{DEFAULT_ROLES}: {DEFAULT_SHAPE}"));
+    };
+    for (role, name) in roles {
+        let Some(role) = role.as_str().and_then(EditingRole::named) else {
+            let shown = role.as_str().map_or_else(
+                || "a key that is no string".to_owned(),
+                |role| format!("{role:?}"),
+            );
+            return Some(format!(
+                "buffer-types.{DEFAULT_ROLES}: unknown role {shown}; the roles are normal, select, insert and replace"
+            ));
+        };
+        if !matches!(name, serde_yaml::Value::String(_) | serde_yaml::Value::Null) {
+            return Some(format!(
+                "buffer-types.{DEFAULT_ROLES}.{}: expected the name of a table, or null",
+                role.name()
+            ));
+        }
+    }
+    None
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingMode {
@@ -645,13 +681,41 @@ impl ModeGraph {
                 return Err(format!("buffer-types.{name} requires a starting mode"));
             }
         }
+        let default = match buffer_types.get(DEFAULT_ROLES) {
+            None => BTreeMap::new(),
+            Some(RoleNames::Explicit(roles)) => roles.clone(),
+            Some(RoleNames::Normal(_)) => {
+                return Err(format!("buffer-types.{DEFAULT_ROLES}: {DEFAULT_SHAPE}"));
+            }
+        };
+        for (role, name) in &default {
+            let Some(name) = name else {
+                continue;
+            };
+            if graph.id(name).is_none() {
+                return Err(format!(
+                    "buffer-types.{DEFAULT_ROLES}.{} names missing table {name:?}",
+                    role.name()
+                ));
+            }
+            if matches!(name.as_str(), "list" | "session-manager") {
+                return Err(format!(
+                    "buffer-types.{DEFAULT_ROLES}.{} cannot use the overlay list table {name:?}",
+                    role.name()
+                ));
+            }
+        }
         for (kind, names) in buffer_types {
+            if kind == DEFAULT_ROLES {
+                continue;
+            }
             if !required_buffer_types.contains(&kind.as_str()) {
                 return Err(format!("unknown buffer type {kind:?}"));
             }
-            let names = match names {
+            // Each role's table, and whether it comes from `default`.
+            let names: BTreeMap<EditingRole, (String, bool)> = match names {
                 RoleNames::Normal(name) => {
-                    let mut roles = BTreeMap::from([(EditingRole::Normal, name.clone())]);
+                    let mut roles = BTreeMap::from([(EditingRole::Normal, (name.clone(), false))]);
                     for role in [
                         EditingRole::Select,
                         EditingRole::Insert,
@@ -659,12 +723,22 @@ impl ModeGraph {
                     ] {
                         let shared = format!("text-{}", role.name());
                         if graph.id(&shared).is_some() {
-                            roles.insert(role, shared);
+                            roles.insert(role, (shared, false));
                         }
                     }
                     roles
                 }
-                RoleNames::Explicit(roles) => roles.clone(),
+                RoleNames::Explicit(roles) => EditingRole::ALL
+                    .into_iter()
+                    .filter_map(|role| match roles.get(&role) {
+                        Some(name) => name.clone().map(|name| (role, (name, false))),
+                        None => default
+                            .get(&role)
+                            .cloned()
+                            .flatten()
+                            .map(|name| (role, (name, true))),
+                    })
+                    .collect(),
             };
             if !names.contains_key(&EditingRole::Normal) {
                 return Err(format!(
@@ -672,7 +746,8 @@ impl ModeGraph {
                 ));
             }
             let mut roles = BTreeMap::new();
-            for (role, name) in names {
+            let mut sources = BTreeMap::new();
+            for (role, (name, from_default)) in names {
                 let id = graph.id(&name).ok_or_else(|| {
                     format!(
                         "buffer-types.{kind}.{} names missing table {name:?}",
@@ -684,12 +759,28 @@ impl ModeGraph {
                         "buffer-types.{kind} cannot use the overlay list table {name:?}"
                     ));
                 }
-                if roles.values().any(|prior| *prior == id) {
-                    return Err(format!(
-                        "buffer-types.{kind} assigns table {name:?} to multiple editing roles"
-                    ));
+                if let Some((&other, _)) = roles.iter().find(|(_, prior)| **prior == id) {
+                    // Named by `default` when it gives one of the two.
+                    let given = if from_default {
+                        Some((role, other))
+                    } else if sources.get(&other) == Some(&true) {
+                        Some((other, role))
+                    } else {
+                        None
+                    };
+                    return Err(match given {
+                        Some((given, other)) => format!(
+                            "buffer-types.{DEFAULT_ROLES}.{} gives buffer type {kind:?} table {name:?}, which it has for {} too",
+                            given.name(),
+                            other.name()
+                        ),
+                        None => format!(
+                            "buffer-types.{kind} assigns table {name:?} to multiple editing roles"
+                        ),
+                    });
                 }
                 roles.insert(role, id);
+                sources.insert(role, from_default);
             }
             graph.roles.insert(kind.clone(), roles);
         }
@@ -1032,6 +1123,101 @@ mod tests {
             assert_eq!(changed.chain(id).count(), 0);
             assert!(original.clone().get(id).is_some());
         }
+    }
+
+    #[test]
+    fn default_gives_the_roles_a_buffer_type_leaves_out() {
+        const MODES: &str = "text-normal: {}\ntext-select: {}\ntext-insert: {}\ntext-replace: {}\nterminal-normal: {}\nterminal-insert: {}";
+        let name = |graph: &ModeGraph, kind, role| {
+            graph
+                .role_mode(kind, role)
+                .map(|id| graph.get(id).unwrap().name().to_owned())
+        };
+        let graph = compile(
+            MODES,
+            &[],
+            &[],
+            "default: {insert: text-insert, replace: text-replace}
+text: {normal: text-normal, select: text-select}
+terminal: {normal: terminal-normal, insert: terminal-insert, replace: null}",
+        )
+        .unwrap();
+        assert_eq!(
+            name(&graph, "text", EditingRole::Insert).as_deref(),
+            Some("text-insert")
+        );
+        assert_eq!(
+            name(&graph, "text", EditingRole::Replace).as_deref(),
+            Some("text-replace")
+        );
+        // Its own Insert, no Replace, and no Select, which `default` lacks.
+        assert_eq!(
+            name(&graph, "terminal", EditingRole::Insert).as_deref(),
+            Some("terminal-insert")
+        );
+        assert_eq!(name(&graph, "terminal", EditingRole::Replace), None);
+        assert_eq!(name(&graph, "terminal", EditingRole::Select), None);
+        // `default` is no buffer type.
+        assert!(!graph.roles.contains_key(DEFAULT_ROLES));
+        // The short form keeps its meaning: the modes of text, not `default`.
+        let graph = compile(
+            &format!("{MODES}\nmine-insert: {{}}"),
+            &[],
+            &[],
+            "default: {insert: mine-insert}\ntext: text-normal\nterminal: {normal: terminal-normal}",
+        )
+        .unwrap();
+        assert_eq!(
+            name(&graph, "text", EditingRole::Insert).as_deref(),
+            Some("text-insert")
+        );
+        assert_eq!(
+            name(&graph, "terminal", EditingRole::Insert).as_deref(),
+            Some("mine-insert")
+        );
+        // `default` may give Normal too.
+        let graph = compile(
+            MODES,
+            &[],
+            &[],
+            "default: {normal: text-normal}\ntext: {}\nterminal: {}",
+        )
+        .unwrap();
+        assert_eq!(
+            name(&graph, "terminal", EditingRole::Normal).as_deref(),
+            Some("text-normal")
+        );
+        for (starts, expected) in [
+            (
+                "default: text-insert\ntext: text-normal\nterminal: terminal-normal",
+                "buffer-types.default: expected a mapping of roles to tables",
+            ),
+            (
+                "default: {insert: missing}\ntext: text-normal\nterminal: terminal-normal",
+                "buffer-types.default.insert names missing table \"missing\"",
+            ),
+            (
+                "default: {insert: list}\ntext: text-normal\nterminal: terminal-normal",
+                "buffer-types.default.insert cannot use the overlay list table \"list\"",
+            ),
+            (
+                "default: {insert: text-insert}\ntext: text-normal\nterminal: {normal: terminal-normal, select: text-insert}",
+                "buffer-types.default.insert gives buffer type \"terminal\" table \"text-insert\", which it has for select too",
+            ),
+        ] {
+            let error = compile(MODES, &["list"], &[], starts).unwrap_err();
+            assert!(error.starts_with(expected), "{starts}: {error}");
+        }
+    }
+
+    #[test]
+    fn no_buffer_type_is_called_default() {
+        assert!(!crate::keymap::named::required_buffer_types().contains(&DEFAULT_ROLES));
+        assert!(
+            crate::keymap::BindingScope::ALL
+                .iter()
+                .all(|scope| scope.name() != DEFAULT_ROLES)
+        );
     }
 
     #[test]

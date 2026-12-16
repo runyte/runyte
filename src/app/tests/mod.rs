@@ -180,6 +180,7 @@ fn production_source() -> String {
 }
 
 mod async_syntax;
+mod buffer_type_default;
 mod command_discovery;
 mod commands;
 mod compact_panes;

@@ -32,70 +32,58 @@ keys:
     MatchAround: Match a
     View: z
 buffer-types:
+  # The roles a buffer type below leaves out.
+  default:
+    insert: text-insert
+    replace: text-replace
   text:
     normal: text-normal
     select: text-select
-    insert: text-insert
-    replace: text-replace
   media:
     normal: media-normal
     select: media-select
-    insert: text-insert
-    replace: text-replace
   pdf-pages:
     normal: pdf-pages-normal
     select: pdf-pages-select
-    insert: text-insert
-    replace: text-replace
   directory:
     normal: directory-normal
     select: directory-select
-    insert: text-insert
-    replace: text-replace
   directory-tree:
     normal: directory-tree-normal
     select: directory-tree-select
-    insert: text-insert
-    replace: text-replace
   settings:
     normal: settings-normal
     select: settings-select
-    insert: text-insert
-    replace: text-replace
   git-status:
     normal: git-status-normal
     select: git-status-select
-    insert: text-insert
-    replace: text-replace
   git-branches:
     normal: git-branches-normal
     select: git-branches-select
-    insert: text-insert
-    replace: text-replace
   git-conflicts:
     normal: git-conflicts-normal
     select: git-conflicts-select
-    insert: text-insert
-    replace: text-replace
   git-conflict-file:
     normal: git-conflict-file-normal
     select: git-conflict-file-select
-    insert: text-insert
-    replace: text-replace
   git-conflict-markdown:
     normal: git-conflict-markdown-normal
     select: git-conflict-markdown-select
-    insert: text-insert
-    replace: text-replace
   git-merge-review:
     normal: git-merge-review-normal
     select: git-merge-review-select
+    insert: null
+    replace: null
   git-merge-detail:
     normal: git-merge-detail-normal
     select: git-merge-detail-select
+    insert: null
+    replace: null
   git-merge-input:
     normal: git-merge-input-normal
     select: git-merge-input-select
+    insert: null
+    replace: null
   terminal:
     normal: terminal-normal
     select: terminal-select
@@ -104,63 +92,39 @@ buffer-types:
   git-worktrees:
     normal: git-worktrees-normal
     select: git-worktrees-select
-    insert: text-insert
-    replace: text-replace
   git-comparison:
     normal: git-comparison-normal
     select: git-comparison-select
-    insert: text-insert
-    replace: text-replace
   git-revision-diff:
     normal: git-revision-diff-normal
     select: git-revision-diff-select
-    insert: text-insert
-    replace: text-replace
   git-log:
     normal: git-log-normal
     select: git-log-select
-    insert: text-insert
-    replace: text-replace
   git-network:
     normal: git-network-normal
     select: git-network-select
-    insert: text-insert
-    replace: text-replace
   git-blame:
     normal: git-blame-normal
     select: git-blame-select
-    insert: text-insert
-    replace: text-replace
   git-stash:
     normal: git-stash-normal
     select: git-stash-select
-    insert: text-insert
-    replace: text-replace
   workspace-search:
     normal: workspace-search-normal
     select: workspace-search-select
-    insert: text-insert
-    replace: text-replace
   help:
     normal: help-normal
     select: help-select
-    insert: text-insert
-    replace: text-replace
   commit-message:
     normal: commit-message-normal
     select: commit-message-select
-    insert: text-insert
-    replace: text-replace
   diff:
     normal: diff-normal
     select: diff-select
-    insert: text-insert
-    replace: text-replace
   markdown:
     normal: markdown-normal
     select: markdown-select
-    insert: text-insert
-    replace: text-replace
 key-tables:
   common: {}
   modal:

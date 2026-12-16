@@ -1113,3 +1113,55 @@ fn a_dump_spells_keys_the_same_on_every_host() {
     let plain = [0, Modifiers::CONTROL.bits()].into_iter().collect();
     assert_eq!(combinations(&plain, modifiers), "none, Ctrl");
 }
+
+/// The table every role of every buffer type resolves to, `-` where it has
+/// none, for both presets and both fast-pane settings: what
+/// `buffer-type-roles.txt` records. Platforms that agree share one block.
+fn buffer_type_roles() -> String {
+    use super::super::mode_graph::EditingRole;
+    let kinds = super::super::named::required_buffer_types()
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let mut text = String::new();
+    for preset in ["runyte", "vim"] {
+        for fast in [false, true] {
+            let mut blocks = BTreeMap::<String, Vec<&str>>::new();
+            for (platform, map) in compile(preset, fast) {
+                let graph = map.mode_graph().expect("named graph");
+                let mut block = String::new();
+                for kind in &kinds {
+                    let roles = EditingRole::ALL
+                        .into_iter()
+                        .map(|role| {
+                            let mode = graph
+                                .role_mode(kind, role)
+                                .map_or("-", |id| graph.get(id).expect("same graph").name());
+                            format!("{}={mode}", role.name())
+                        })
+                        .collect::<Vec<_>>();
+                    block.push_str(&format!("{kind}: {}\n", roles.join(" ")));
+                }
+                blocks.entry(block).or_default().push(platform);
+            }
+            for (block, platforms) in blocks {
+                text.push_str(&format!(
+                    "[{preset}, fast_pane_keys {fast}, {}]\n{block}",
+                    platforms.join(" ")
+                ));
+            }
+        }
+    }
+    text
+}
+
+/// What each buffer type's roles resolve to stays as recorded, whatever
+/// form the presets write their buffer types in.
+#[test]
+fn the_buffer_type_roles_match_their_record() {
+    let actual = buffer_type_roles();
+    let expected = include_str!("../../../tests/fixtures/keymap/reference/buffer-type-roles.txt");
+    assert!(
+        actual == expected,
+        "buffer-type-roles.txt differs; now:\n{actual}"
+    );
+}

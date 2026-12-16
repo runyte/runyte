@@ -434,6 +434,46 @@ The 30 new names are the names of built-in tables. If you made a mode of your ow
 one of them, such as `text-normal`, rename it first. Otherwise your properties change the
 built-in table, and its keys work in every mode that inherits it.
 
+### A buffer type takes the roles it leaves out from `default`
+
+In 0.5 a buffer type had only the roles you wrote for it. In 0.6 a role you leave out
+comes from `default` under `buffer-types`, and the presets put `text-insert` and
+`text-replace` there. With the Runyte preset it comes from `default`, not from what the
+preset has for that buffer type. With the Vim preset or a preset of your own, your entry
+first merges with what that preset writes for the buffer type.
+
+| You write, with the Runyte preset | In 0.5 | In 0.6 |
+| --- | --- | --- |
+| `text: {normal: kak-normal, insert: kak-insert}` | No Select and no Replace | No Select, and Replace is `text-replace` |
+| `terminal: {normal: terminal-normal, select: terminal-select}` | No Insert and no Replace | Insert is `text-insert`, not `terminal-insert`, and Replace is `text-replace` |
+| A merge review with only `normal` and `select` | No Insert and no Replace | Insert and Replace come from `default` |
+| Any of these, with `keys.preset: null` instead | Only the roles you wrote | The same. The presets' `default` doesn't reach a buffer type you write there. |
+
+Write a role yourself where `default` has the wrong mode for it, and write `null` for a
+role the buffer type shouldn't have:
+
+```yaml
+buffer-types:
+  git-merge-review: {normal: git-merge-review-normal, select: git-merge-review-select, insert: null, replace: null}
+```
+
+You no longer need to write Insert and Replace when they are `text-insert` and
+`text-replace`:
+
+```yaml
+# Before: every role written out
+buffer-types:
+  commit-message: {normal: plain, select: commit-message-select, insert: text-insert, replace: text-replace}
+```
+
+```yaml
+# After: Insert and Replace come from default
+buffer-types:
+  commit-message: {normal: plain, select: commit-message-select}
+```
+
+See [Roles a buffer type leaves out](key-binding-reference.md#roles-a-buffer-type-leaves-out).
+
 ### Keys in menus, prompts and confirmations
 
 The built-in keys of menus, prompts and confirmations now follow two rules.

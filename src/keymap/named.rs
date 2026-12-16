@@ -2,7 +2,9 @@
 //! The effective named table shared by execution and discovery.
 use super::{
     Binding, BindingScope, KeySequence,
-    mode_graph::{BufferTypes, Definitions, EditingRole, ModeGraph, ModeId},
+    mode_graph::{
+        BufferTypes, DEFAULT_ROLES, Definitions, EditingRole, ModeGraph, ModeId, RoleNames,
+    },
 };
 use crate::command::{EditorCommand, Mode};
 use std::collections::{HashMap, HashSet};
@@ -184,10 +186,34 @@ impl Tables {
             .filter(|&id| declares(id, &["inherits", "use-bindings"]))
             .map(|id| (Section::Modes, name(id).to_owned()))
             .collect::<Vec<_>>();
-        if modes.is_empty() && has(&person.buffer_types, &[&failure.kind]) {
-            return vec![(Section::BufferTypes, failure.kind.clone())];
+        if modes.is_empty() {
+            if has(&person.buffer_types, &[&failure.kind]) {
+                return vec![(Section::BufferTypes, failure.kind.clone())];
+            }
+            if self.role_from_persons_default(person, failure) {
+                return vec![(Section::BufferTypes, DEFAULT_ROLES.into())];
+            }
         }
         modes
+    }
+
+    /// Whether the key fails in a role that a buffer type the person did
+    /// not write takes from the person's own `default`.
+    fn role_from_persons_default(&self, person: &Person, failure: &super::flow::Failure) -> bool {
+        let Some(role) = self.graph.editing_role(&failure.kind, failure.start) else {
+            return false;
+        };
+        let written = person
+            .buffer_types
+            .as_ref()
+            .and_then(|types| types.get(DEFAULT_ROLES))
+            .and_then(|default| default.get(role.name()))
+            .is_some_and(|name| !name.is_null());
+        let left_out = match self.buffer_types.get(&failure.kind) {
+            Some(RoleNames::Explicit(roles)) => !roles.contains_key(&role),
+            _ => false,
+        };
+        written && left_out
     }
 
     /// Whether `binding` comes from a preset and fails because of what the
@@ -323,7 +349,10 @@ const APPROVE_FIRST: &str = "git-review-approve must be the first step";
 
 /// `authored` is the person's own `modes` section. It differs from `modes`
 /// when an embedded preset layers its modes underneath, and only the
-/// person's properties are reported as configuration.
+/// person's properties are reported as configuration. `preset_default` is
+/// whether the embedded preset's `buffer-types.default` applies: not under
+/// `keys.preset: null`, where a buffer type has only the roles written for
+/// it there, as in 0.5.
 pub(super) fn configure_graph(
     base: &super::Keymap,
     modes: Option<&serde_yaml::Value>,
@@ -331,12 +360,21 @@ pub(super) fn configure_graph(
     buffer_types: Option<&serde_yaml::Value>,
     bind: Option<&serde_yaml::Value>,
     sources: Option<&crate::config::KeySources>,
+    preset_default: bool,
 ) -> Result<super::Keymap, String> {
     let Some(tables) = &base.overrides.1 else {
         return Ok(base.clone());
     };
     let mut definitions = tables.definitions.clone();
     let mut starts = tables.buffer_types.clone();
+    // Under `keys.preset: null` the embedded preset's `default` gives roles
+    // only to its own buffer types, below a `default` written there.
+    let embedded_default = if preset_default {
+        None
+    } else {
+        starts.remove(DEFAULT_ROLES)
+    };
+    let mut written = std::collections::BTreeSet::new();
     if let Some(modes) = modes {
         let mapping = modes.as_mapping().ok_or("key-tables must be a mapping")?;
         if mapping.len() > super::mode_graph::MAX_MODES {
@@ -357,9 +395,51 @@ pub(super) fn configure_graph(
         }
     }
     if let Some(buffer_types) = buffer_types {
+        if let Some(error) = buffer_types
+            .get(DEFAULT_ROLES)
+            .and_then(super::mode_graph::default_shape_error)
+        {
+            return Err(error);
+        }
         let declared: BufferTypes = serde_yaml::from_value(buffer_types.clone())
             .map_err(|e| format!("buffer-types: {e}"))?;
-        starts.extend(declared);
+        for (kind, names) in declared {
+            // `default` merges role by role over the preset's, and an empty
+            // role keeps the preset's, as in a layered preset. A buffer type
+            // replaces the preset's whole.
+            if kind == DEFAULT_ROLES
+                && let (Some(RoleNames::Explicit(base)), RoleNames::Explicit(own)) =
+                    (starts.get_mut(DEFAULT_ROLES), &names)
+            {
+                for (role, name) in own {
+                    if name.is_some() {
+                        base.insert(*role, name.clone());
+                    }
+                }
+                continue;
+            }
+            written.insert(kind.clone());
+            starts.insert(kind, names);
+        }
+    }
+    if let Some(RoleNames::Explicit(embedded)) = embedded_default {
+        let given = match starts.get(DEFAULT_ROLES) {
+            Some(RoleNames::Explicit(roles)) => roles.clone(),
+            _ => Default::default(),
+        };
+        for (kind, names) in &mut starts {
+            let RoleNames::Explicit(roles) = names else {
+                continue;
+            };
+            if kind == DEFAULT_ROLES || written.contains(kind) {
+                continue;
+            }
+            for (role, name) in &embedded {
+                if !roles.contains_key(role) && !matches!(given.get(role), Some(Some(_))) {
+                    roles.insert(*role, name.clone());
+                }
+            }
+        }
     }
     let mut names = tables
         .graph
@@ -1805,7 +1885,7 @@ buffer-types:
         }
         bindings.insert("F6".into(), "yank".into());
         let source = format!(
-            "buffer-types:\n  text: {{normal: text-normal}}\nkey-tables:\n  text-normal: {{bind: {}}}",
+            "buffer-types:\n  text: {{normal: text-normal, insert: null, replace: null}}\nkey-tables:\n  text-normal: {{bind: {}}}",
             serde_json::to_string(&bindings).unwrap()
         );
         let result = compile(&source);
@@ -1818,7 +1898,7 @@ buffer-types:
         );
         // An unrelated valid key survives rollback of a broken role map.
         let rejected = compile(
-            "buffer-types:\n  text: {normal: text-normal}\nkey-tables:\n  text-normal: {bind: {F6: yank}}\n",
+            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkey-tables:\n  text-normal: {bind: {F6: yank}}\n",
         );
         assert!(
             rejected
@@ -1853,7 +1933,7 @@ buffer-types:
             program::{Condition, Program},
         };
         let result = compile(
-            "key-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\n",
+            "key-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -2013,7 +2093,7 @@ buffer-types:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n",
+            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(

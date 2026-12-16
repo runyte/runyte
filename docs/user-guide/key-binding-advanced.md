@@ -428,16 +428,24 @@ buffer-types:
     normal: markdown-normal
     select: markdown-select
     insert: markdown-insert
-    replace: text-replace
 ```
 
-Write all four roles. What you write for a buffer type replaces everything the preset has
-for it.
+What you write for a buffer type replaces what the Runyte preset has for it, so write
+Normal and Select too. With the Vim preset or a preset of your own, it merges role by role
+with what that preset writes for the buffer type, if it writes anything. Replace isn't
+written here, so it comes from
+[`default`](key-binding-reference.md#roles-a-buffer-type-leaves-out): `text-replace`.
+
+With the Runyte preset, a role you leave out comes from `default`, not from the preset's
+entry for the buffer type, so a `terminal` you write without Insert types in `text-insert`,
+not in `terminal-insert`. With the Vim preset or a preset of your own, a role you leave out
+comes first from what that preset writes for the buffer type, and then from `default`.
 
 #### Another Normal mode for one buffer type
 
 Here moving in a commit message doesn't select what you move over. Only the mode for
-Normal is new. The other three are the ones the buffer type already had:
+Normal is new. Select is the one the buffer type already had, and Insert and Replace
+come from `default`:
 
 ```yaml
 key-tables:
@@ -448,8 +456,6 @@ buffer-types:
   commit-message:
     normal: plain
     select: commit-message-select
-    insert: text-insert
-    replace: text-replace
 ```
 
 There is a short form, `commit-message: plain`. Be careful with it: it doesn't keep the
@@ -487,8 +493,9 @@ want it.
 
 - In a table of the preset you write only what you want to change. The other
   properties and keys stay as they are in the preset.
-- Under `buffer-types` you write all the roles, or [the short
-  form](#another-normal-mode-for-one-buffer-type).
+- Under `buffer-types` you write each role the buffer type has, or [the short
+  form](#another-normal-mode-for-one-buffer-type). A role you leave out comes from
+  `default`, and a role written `null` is one the buffer type doesn't have.
 - If you set `inherits` for a mode of the Git lists, let it inherit `git-lists`, or it
   won't get the keys you bind there. With the Vim preset, the mode for Visual, such as
   `git-log-select`, has to inherit `git-lists-visual`. A complete keymap that you exported
@@ -699,7 +706,7 @@ found:
 ```yaml
 # From the Vim preset
 buffer-types:
-  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
+  text: {normal: text-normal, select: text-select}
 ```
 
 There, `d` enters a submode, and passes on a count and a register:

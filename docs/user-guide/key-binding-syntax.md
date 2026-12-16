@@ -42,6 +42,8 @@ key-tables:
       KEYS: BINDING
 
 buffer-types:
+  default:
+    insert: MODE             # for every buffer type that names no Insert mode
   BUFFER-TYPE:
     normal: MODE             # in Normal, this buffer type starts in MODE
     select: MODE
@@ -65,7 +67,9 @@ start in it.
 
 Under `buffer-types`, `normal`, `select`, `insert` and `replace` on the left are
 keywords for the four roles. No table has one of these names: a mode's name is its
-buffer type and its role, such as `text-normal` or `directory-select`.
+buffer type and its role, such as `text-normal` or `directory-select`. `default` is a
+keyword too. It isn't a buffer type: it gives the roles a buffer type leaves out. See
+[Roles a buffer type leaves out](key-binding-reference.md#roles-a-buffer-type-leaves-out).
 
 | In capitals | What to write |
 | --- | --- |
@@ -236,16 +240,18 @@ A role is what the editor knows about the state you are in. It needs one when it
 mode by itself: if you select text with the mouse, it goes to Select, and
 `open-line-below` goes to Insert. It doesn't know what the preset calls those modes.
 
-The preset says which mode each role starts in, under `buffer-types`. For text, the Vim
-preset has:
+The preset says which mode each role starts in, under `buffer-types`. For text, the
+presets have:
 
 ```yaml
-# From the Vim preset
+# From the presets
 buffer-types:
-  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
+  default: {insert: text-insert, replace: text-replace}
+  text: {normal: text-normal, select: text-select}
 ```
 
-These are the solid lines in the diagram. The Runyte preset has the same line. Every mode
+These are the solid lines in the diagram. Text names no Insert or Replace mode, so it
+takes them from `default`, as most buffer types do. Every mode
 is named after its buffer type and its role, so the modes for text are `text-normal`,
 `text-select`, `text-insert` and `text-replace` with either preset. In the Vim preset,
 `text-normal` and `text-select` have no keys of their own: they inherit `vim-normal` and

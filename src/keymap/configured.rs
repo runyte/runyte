@@ -506,7 +506,7 @@ fn settle(
     built_in: &Keymap,
     flow: &mut FlowCheck,
 ) -> Settled {
-    let rejection = match candidate.compile(built_in, flow) {
+    let mut rejection = match candidate.compile(built_in, flow) {
         Err(rejection) => rejection,
         Ok(compiled) => {
             // The person's modes can give the text Normal role a mode with no
@@ -554,6 +554,24 @@ fn settle(
             }
         }
     };
+    // A mistake in the person's own `default` leaves out only that.
+    if rejection.blame == Blame::Modes
+        && let Some((next, mut named)) = candidate.without_default(&rejection.reasons)
+    {
+        flow.rejected();
+        let mut settled = settle(next, config, built_in, flow);
+        settled.report(&mut named, rejection.errors);
+        return settled;
+    }
+    // Another mistake came first; one in the shape of `default` is named too.
+    if rejection.blame == Blame::Modes
+        && let Some(error) = (candidate.person.buffer_types.as_ref())
+            .and_then(|types| types.get(super::mode_graph::DEFAULT_ROLES))
+            .and_then(super::mode_graph::default_shape_error)
+        && !rejection.reasons.contains(&error)
+    {
+        rejection.errors.push(error);
+    }
     flow.rejected();
     if candidate.is_built_in() {
         // Nothing is left to leave out: the embedded preset is at fault.
@@ -638,6 +656,9 @@ impl Candidate {
         let config = super::presets::layer(person, self.overlay.as_ref());
         let empty = Value::Mapping(Mapping::new());
         let section = config.keys.as_ref().unwrap_or(&empty);
+        // Under `keys.preset: null` the embedded preset's `default` does
+        // not reach the buffer types written here.
+        let preset_default = !matches!(section.get("preset"), Some(Value::Null));
         let graph = |bind| {
             super::named::configure_graph(
                 built_in,
@@ -646,6 +667,7 @@ impl Candidate {
                 config.buffer_types.as_ref(),
                 bind,
                 Some(&person.key_sources),
+                preset_default,
             )
         };
         let mut base = graph(section.get("bind")).map_err(|reason| Rejection {
@@ -792,6 +814,34 @@ impl Candidate {
         Some((next, lines))
     }
 
+    /// This candidate without the person's `buffer-types.default`, when a
+    /// reason names it, and the lines that say so. Tried once.
+    fn without_default(&self, reasons: &[String]) -> Option<(Self, Vec<String>)> {
+        use super::mode_graph::DEFAULT_ROLES;
+        if self.narrowed {
+            return None;
+        }
+        let path = format!("buffer-types.{DEFAULT_ROLES}");
+        let reason = reasons
+            .iter()
+            .find_map(|reason| reason.strip_prefix(&path))?;
+        let mut person = self.person.clone();
+        let Some(Value::Mapping(types)) = &mut person.buffer_types else {
+            return None;
+        };
+        types.remove(DEFAULT_ROLES)?;
+        if types.is_empty() {
+            person.buffer_types = None;
+        }
+        let reason = reason.trim_start_matches(['.', ':', ' ']);
+        let next = Self {
+            person,
+            overlay: self.overlay.clone(),
+            narrowed: true,
+        };
+        Some((next, vec![format!("{path} rejected: {reason}")]))
+    }
+
     /// Whether `mode` is there without the person's configuration.
     fn presets_mode(&self, mode: &str, built_in: &Keymap) -> bool {
         built_in
@@ -913,7 +963,7 @@ fn mistakes(failures: &[super::flow::Failure], map: &Keymap) -> Vec<Mistake> {
             .map_or(failure.reason.as_str(), |(step, _)| step);
         let position = *positions.entry((mode, step)).or_insert_with(|| {
             found.push(Mistake {
-                named: tables.person_sections(failure),
+                named: Vec::new(),
                 example: String::new(),
                 in_text: false,
                 keys: HashSet::new(),
@@ -921,6 +971,13 @@ fn mistakes(failures: &[super::flow::Failure], map: &Keymap) -> Vec<Mistake> {
             found.len() - 1
         });
         let mistake = &mut found[position];
+        // Every section any of its failures comes from, as each buffer type
+        // can take the mode from another one.
+        for section in tables.person_sections(failure) {
+            if !mistake.named.contains(&section) {
+                mistake.named.push(section);
+            }
+        }
         mistake.keys.insert(failure.binding);
         let in_text = failure.kind == "text";
         if mistake.example.is_empty() || (in_text && !mistake.in_text) {
@@ -1002,6 +1059,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         None,
         section.get("bind"),
         None,
+        true,
     ) {
         Ok(map) => map,
         Err(reason) => {

@@ -31,7 +31,7 @@
 # Vim tables.
 
 buffer-types:
-  text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
+  text: {normal: text-normal, select: text-select}
 
 key-tables:
   # ── Motions. The mode's `motions` property decides whether they move the

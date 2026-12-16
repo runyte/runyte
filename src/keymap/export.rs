@@ -216,10 +216,26 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     // The effective pointer tables, built-in entries included, with null for
     // a built-in entry that was removed.
     document.insert("pointer".into(), map.pointer.export());
-    document.insert(
-        "buffer-types".into(),
-        serde_yaml::to_value(&tables.buffer_types).map_err(|e| e.to_string())?,
-    );
+    // `default` first: the roles every buffer type below takes from it.
+    let mut buffer_types = serde_yaml::Mapping::new();
+    let default = super::mode_graph::DEFAULT_ROLES;
+    for (kind, roles) in tables
+        .buffer_types
+        .iter()
+        .filter(|(kind, _)| *kind == default)
+        .chain(
+            tables
+                .buffer_types
+                .iter()
+                .filter(|(kind, _)| *kind != default),
+        )
+    {
+        buffer_types.insert(
+            kind.as_str().into(),
+            serde_yaml::to_value(roles).map_err(|e| e.to_string())?,
+        );
+    }
+    document.insert("buffer-types".into(), buffer_types.into());
     document.insert("keys".into(), keys.into());
     Ok(format!(
         "{HEADER}{}",
@@ -425,6 +441,13 @@ mod tests {
             loaded.keymap.pointer.masks()
         );
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
+    }
+    #[test]
+    fn buffer_types_with_default_and_null_roles_round_trip() {
+        round_trip(
+            "key-tables: {my-insert: {inherits: text-insert}}\nbuffer-types: {default: {insert: my-insert}, git-merge-detail: {normal: git-merge-detail-normal, select: git-merge-detail-select, insert: null}}\n",
+            false,
+        );
     }
     #[test]
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {

@@ -260,7 +260,7 @@ pub(super) fn combined(
     );
     document.insert(
         "buffer-types".into(),
-        layered(section("buffer-types"), kept.buffer_types.as_ref(), 2),
+        layered_buffer_types(section("buffer-types"), kept.buffer_types.as_ref()),
     );
     document.insert("keys".into(), keys.into());
     Overlay {
@@ -364,10 +364,9 @@ pub(super) fn layer<'a>(
         config.table_properties.as_ref(),
         2,
     ));
-    merged.buffer_types = Some(layered(
+    merged.buffer_types = Some(layered_buffer_types(
         document.get("buffer-types"),
         config.buffer_types.as_ref(),
-        2,
     ));
     let person = config
         .keys
@@ -423,6 +422,34 @@ fn layered_bind(preset: Option<&Value>, person: Option<&Value>) -> Value {
 /// The `keys.bind` tables of a layered preset.
 fn overlay_bind(overlay: &Value) -> Option<&Value> {
     overlay.get("keys").and_then(|keys| keys.get("bind"))
+}
+
+/// `buffer-types` of `person` over those of `preset`, as [`layered`] merges
+/// them but for `null`: a role written `null` under a buffer type means the
+/// buffer type has no such role, and stays. Only in `default` does a `null`
+/// role keep the preset's.
+fn layered_buffer_types(preset: Option<&Value>, person: Option<&Value>) -> Value {
+    let (Some(Value::Mapping(preset)), Some(Value::Mapping(person))) = (preset, person) else {
+        return layered(preset, person, 2);
+    };
+    let mut merged = preset.clone();
+    for (kind, roles) in person {
+        let below = preset.get(kind);
+        let value = match (below, roles) {
+            (Some(Value::Mapping(below)), Value::Mapping(roles))
+                if kind.as_str() != Some(mode_graph::DEFAULT_ROLES) =>
+            {
+                let mut roles_merged = below.clone();
+                for (role, name) in roles {
+                    roles_merged.insert(role.clone(), name.clone());
+                }
+                Value::Mapping(roles_merged)
+            }
+            _ => layered(below, Some(roles), 1),
+        };
+        merged.insert(kind.clone(), value);
+    }
+    Value::Mapping(merged)
 }
 
 /// Merges `person` over `preset` for `depth` levels of mappings; below that,
