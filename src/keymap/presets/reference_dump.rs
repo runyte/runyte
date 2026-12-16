@@ -426,6 +426,24 @@ fn ui_and_pointer(map: &Keymap) -> String {
                 )
             })
             .collect::<Vec<_>>();
+        // A binding of several keys or steps is one row with its keys as
+        // written and its steps in order.
+        rows.extend(
+            map.ui()
+                .compound_bindings(owner)
+                .into_iter()
+                .map(|(keys, steps)| {
+                    format!(
+                        "{} | {keys} | sequence | {}",
+                        owner.name(),
+                        steps
+                            .iter()
+                            .map(|step| step.name())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }),
+        );
         rows.sort();
         lines.extend(rows);
     }

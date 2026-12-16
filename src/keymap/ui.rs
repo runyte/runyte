@@ -1258,6 +1258,31 @@ impl Bindings {
             .is_some_and(|candidate| candidate.first.any)
     }
 
+    /// Every binding of `owner` of several keys or several steps that its
+    /// keys reach, as its spelling (`Any-` left out) and its steps, for the
+    /// reference dump. Entries spelled with a variable are left out, as the
+    /// single keys record them.
+    #[cfg(test)]
+    pub(crate) fn compound_bindings(&self, owner: Owner) -> Vec<(String, Vec<Action>)> {
+        self.owners[&owner]
+            .candidates
+            .all()
+            .filter(|candidate| {
+                !candidate.variable && (!candidate.rest.is_empty() || !candidate.then.is_empty())
+            })
+            .filter(|candidate| {
+                let keys = std::iter::once(candidate.first.key)
+                    .chain(candidate.rest.iter().map(|key| key.key))
+                    .collect::<Vec<_>>();
+                matches!(
+                    self.resolve(owner, &keys, Conditions::ALL),
+                    Resolution::Bound(found) if found.steps().eq(candidate.steps())
+                )
+            })
+            .map(|candidate| (candidate.label(), candidate.steps().collect()))
+            .collect()
+    }
+
     /// Every single key the owner binds, with its first step, as control
     /// keys. Not for the input path: it enumerates every modifier
     /// combination of every key code the owner's entries name.
