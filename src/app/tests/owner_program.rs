@@ -878,11 +878,19 @@ fn no_completion_program_follows_steps_that_continue() {
 }
 
 #[test]
-fn a_binding_that_gives_permission_goes_on_in_the_editor() {
+fn a_binding_ends_where_it_gives_permission_and_goes_on_where_it_declines() {
     let mut app = editor("      F6: [list-accept, {action: insert-text, arg: a}]\n");
     ask_for_lsp(&mut app);
     keys(&mut app, "Down F6");
     assert!(app.lsp_workspace_allowed);
+    assert_eq!(document(&app), "");
+    assert_idle(&app);
+
+    let mut app = editor("      F6: [list-accept, {action: insert-text, arg: a}]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "F6");
+    assert!(!app.lsp_workspace_allowed);
+    assert!(app.list.is_none());
     assert_eq!(document(&app), "a");
 }
 

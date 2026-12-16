@@ -91,8 +91,19 @@ impl App {
                         );
                         break;
                     }
-                    let goes_on = self.owner_step_goes_on(owner, target);
-                    if !self.owner_step_succeeds(owner, target, count, follows)? {
+                    let mut goes_on = self.owner_step_goes_on(owner, target);
+                    let grants = owner == Owner::List
+                        && target == BindingTarget::Editor(EditorCommand::ListAccept)
+                        && matches!(
+                            self.selected_list_action(),
+                            Some(ListAction::LspTrust { allowed: true, .. })
+                        );
+                    if self.owner_step_succeeds(owner, target, count, follows)? {
+                        // Giving a language server permission ends the
+                        // binding, as approving does at every other control;
+                        // keeping it off goes on.
+                        goes_on &= !grants;
+                    } else {
                         if self.macro_replay_aborted() || !cursor.continue_after_failure() {
                             break;
                         }

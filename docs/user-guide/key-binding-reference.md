@@ -633,7 +633,8 @@ key-tables:
   program with a message such as `view-align-center is unavailable here`.
 - A step that opens another list, a menu or a question is the last one to run. So is
   accepting a row that only starts something, such as a macro, a Git operation or a
-  switch to another session.
+  switch to another session. Allowing a language server in the list of permissions ends
+  the program too, as approving does everywhere else. Keeping it off goes on.
 - A step that fails ends the program, unless it has `continue-on-failure`.
 - Steps in the list can't be undone, because they change nothing in the pane. Steps in
   the editor are one undo step and can wait for a prompt. `.` repeats neither.
