@@ -76,7 +76,10 @@
 //! they are its scrolling keys, since its approving actions take one key
 //! and every entry runs one action (`Owner::approves_alone`); its choice
 //! keys `x r n 1 2` are read raw, and a key that does not continue a
-//! prefix only spends it.
+//! prefix only spends it. No sequence reaches a choice key or an approving
+//! action there: one that resolves to one only spends the prefix. The
+//! message line shows its prefix as it shows the router's
+//! (`pending_control_display`).
 //!
 //! # Text
 //!
@@ -951,6 +954,17 @@ impl App {
     /// The pending keys, for the message line, while the control instance
     /// they were typed at reads keys.
     pub(crate) fn pending_control_display(&self) -> Option<String> {
+        // The context review keeps its own prefix, on its surface, which
+        // a replaced review does not inherit.
+        if let Some(surface) = self.context_ui.surface.as_ref() {
+            return (!surface.pending_keys.is_empty()).then(|| {
+                format!(
+                    "{} … ({}; Esc drops the keys)",
+                    spell(surface.pending_keys.as_slice()),
+                    Owner::ContextReview.name()
+                )
+            });
+        }
         let pending = self.live_pending()?;
         Some(format!(
             "{} … ({}; Esc drops the keys)",

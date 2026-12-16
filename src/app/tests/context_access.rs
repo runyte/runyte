@@ -762,3 +762,129 @@ fn configured_review_keys_and_a_spent_prefix() {
         .unwrap();
     assert!(!pending(&app));
 }
+
+/// What a key after a prefix may never change at a review: the decision,
+/// the overlay, the grant and the prefix itself.
+fn assert_undecided(app: &App, case: &str) {
+    assert!(app.context_ui.decision.is_none(), "{case}");
+    assert!(app.context_overlay_active(), "{case}");
+    let surface = app.context_ui.surface.as_ref().unwrap();
+    assert!(surface.pending_keys.is_empty(), "{case}");
+    assert!(surface.grant.permissions.is_empty(), "{case}");
+    assert!(!surface.grant.remember, "{case}");
+    assert!(app.context_ui.requested_identity.is_none(), "{case}");
+}
+
+/// A key after the default `g` only spends it: neither the accept key nor
+/// a choice key decides, toggles or moves on, even fully reviewed, presented
+/// and with Apply selected; `Esc` only drops the prefix, and the accept key
+/// alone still grants afterwards.
+#[test]
+fn a_key_after_a_prefix_never_decides_or_chooses() {
+    for second in [
+        KeyCode::Enter,
+        KeyCode::Char('x'),
+        KeyCode::Char('1'),
+        KeyCode::Char('2'),
+        KeyCode::Char('r'),
+        KeyCode::Char('n'),
+        KeyCode::Escape,
+    ] {
+        let mut app = ready();
+        app.context_ui.identities = vec!["agent".into(), "codex".into()];
+        assert!(app.context_ui.surface.as_ref().unwrap().fully_reviewed());
+        press(&mut app, KeyCode::Char('g'));
+        assert_eq!(
+            app.live_pending_display().as_deref(),
+            Some("g … (context-review; Esc drops the keys)")
+        );
+        press(&mut app, second);
+        assert_undecided(&app, &format!("g {second:?}"));
+        assert_eq!(app.live_pending_display(), None, "g {second:?}");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(app.context_ui.decision, Some(Decision::Grant { .. })),
+            "Enter after g {second:?}"
+        );
+    }
+
+    // A fresh `g`, then a held Enter.
+    let mut app = ready();
+    press(&mut app, KeyCode::Char('g'));
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert_undecided(&app, "g, held Enter");
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        app.context_ui.decision,
+        Some(Decision::Grant { .. })
+    ));
+}
+
+/// The choice labels follow the table, not a pending prefix: the message
+/// line says the prefix is pending.
+#[test]
+fn a_pending_prefix_leaves_the_choice_labels_alone() {
+    let mut app = ready();
+    let labels = |app: &App| {
+        app.context_overlay()
+            .unwrap()
+            .rows
+            .iter()
+            .take(3)
+            .map(|row| row.label.clone())
+            .collect::<Vec<_>>()
+    };
+    let before = labels(&app);
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(labels(&app), before);
+    assert!(before[2].starts_with("r [ ]"), "{before:?}");
+}
+
+/// A sequence that resolves to an approving action, or to `null`, in a
+/// table that escaped validation only spends the prefix; its last key, a
+/// choice key, chooses nothing.
+#[test]
+fn an_unchecked_approving_sequence_only_spends_the_prefix() {
+    use crate::keymap::ui::{Action::*, Bindings, Decl, TableId};
+    const REVIEW: &[Decl] = &[
+        Decl::new("Enter", Some(Accept)),
+        Decl::new("Esc", Some(Cancel)),
+        Decl::new("Tab", Some(ToggleSelection)),
+        Decl::new("Ctrl-g x", Some(Accept)),
+        Decl::new("Ctrl-g r", Some(Accept)),
+        Decl::new("Ctrl-g n", Some(Accept)),
+        Decl::new("Ctrl-g 1", Some(Accept)),
+        Decl::new("Ctrl-g 2", None),
+        Decl::new("Ctrl-g Enter", Some(Accept)),
+    ];
+    let ui =
+        Bindings::with_unchecked_entries(&[(TableId::ContextReview, REVIEW)], KeyStroke::char(' '))
+            .unwrap();
+    for last in ['x', 'r', 'n', '1', '2'] {
+        let mut app = ready();
+        app.context_ui.identities = vec!["agent".into(), "codex".into()];
+        app.keymap = std::sync::Arc::new((*app.keymap).clone().with_ui(ui.clone()));
+        app.handle_input(InputEvent::Key(KeyStroke::ctrl('g')))
+            .unwrap();
+        assert!(
+            !app.context_ui
+                .surface
+                .as_ref()
+                .unwrap()
+                .pending_keys
+                .is_empty()
+        );
+        press(&mut app, KeyCode::Char(last));
+        assert_undecided(&app, &format!("Ctrl-g {last}"));
+        app.handle_input(InputEvent::Key(KeyStroke::ctrl('g')))
+            .unwrap();
+        press(&mut app, KeyCode::Enter);
+        assert_undecided(&app, &format!("Ctrl-g Enter after Ctrl-g {last}"));
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(
+            app.context_ui.decision,
+            Some(Decision::Grant { .. })
+        ));
+    }
+}

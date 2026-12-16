@@ -86,7 +86,8 @@ pub(crate) struct Surface {
     pub presented_top: Option<usize>,
     /// Recently prepared frames, all laid out for the current area.
     pub prepared: VecDeque<PreparedFrame>,
-    /// Pending registry motion prefix, normally `g` for `gg` / `ge`.
+    /// The pending prefix of a scrolling sequence of the review's own
+    /// table, such as `g` of `g g`; the message line shows it.
     pub pending_keys: KeySequence,
 }
 
@@ -444,23 +445,36 @@ impl App {
                 self.context_ui.surface = Some(surface);
                 return;
             }
-            // Validation keeps approving actions to single keys here; one
-            // that escaped it approves nothing.
+            // Validation keeps approving actions to single keys here; a
+            // sequence that escaped it only spends the prefix. It never
+            // reaches the choice keys below, which the presented-frame gate
+            // classifies only while no prefix is pending.
             Resolution::Bound(binding)
                 if continuing
                     && binding
                         .action
-                        .is_some_and(|action| Owner::ContextReview.approves(action)) =>
+                        .is_none_or(|action| Owner::ContextReview.approves(action)) =>
             {
-                None
+                self.context_ui.surface = Some(surface);
+                return;
             }
-            Resolution::Bound(binding) => binding.action,
+            Resolution::Bound(binding) => match binding.action {
+                Some(action) => Some(action),
+                // A key its table sets to `null` does nothing, and is no
+                // choice key either (`context_structural_key`).
+                None => {
+                    self.context_ui.surface = Some(surface);
+                    return;
+                }
+            },
             // A key that does not continue the prefix spends it, a choice
             // key included, as in 0.5.
             Resolution::Unbound if continuing => {
                 self.context_ui.surface = Some(surface);
                 return;
             }
+            // The only way to the choice keys: alone, with no prefix
+            // pending, and bound to nothing.
             Resolution::Unbound => None,
         };
         match (action, key.code) {
@@ -558,17 +572,23 @@ impl App {
         }
     }
 
-    /// A choice key (`x r n 1 2`) read now: plain, bound to nothing at the
-    /// review, starting no sequence, and no prefix pending.
+    /// A choice key (`x r n 1 2`) read now: a choice key of the table
+    /// (`context_choice_key`), and no prefix pending.
     fn context_structural_key(&self, key: KeyStroke) -> bool {
+        self.context_ui
+            .surface
+            .as_ref()
+            .is_some_and(|surface| surface.pending_keys.is_empty())
+            && self.context_choice_key(key)
+    }
+
+    /// A choice key (`x r n 1 2`) of the review's table: plain, bound to
+    /// nothing and starting no sequence. What the labels show; a pending
+    /// prefix, which the message line shows, does not change it.
+    fn context_choice_key(&self, key: KeyStroke) -> bool {
         let key = key.canonical_for_binding();
         key.modifiers.is_empty()
             && matches!(key.code, KeyCode::Char('x' | 'r' | 'n' | '1' | '2'))
-            && self
-                .context_ui
-                .surface
-                .as_ref()
-                .is_some_and(|surface| surface.pending_keys.is_empty())
             && matches!(
                 self.keymap.ui().resolve(
                     crate::keymap::ui::Owner::ContextReview,
@@ -605,7 +625,7 @@ impl App {
             ..
         } = &surface.grant;
         let structural_label = |character: char| {
-            if self.context_structural_key(KeyStroke::char(character)) {
+            if self.context_choice_key(KeyStroke::char(character)) {
                 character.to_string()
             } else {
                 "unbound".into()

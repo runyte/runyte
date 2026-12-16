@@ -930,14 +930,16 @@ the caret fits; vertical scrolling is unchanged.
 ### MCP permission review
 
 By default, the native MCP permission review uses Up/Down and Tab/Shift-Tab for the
-Reject/Apply permissions choices regardless of content length. Its scrolling
-dispatch reads the active Normal-mode registry's page, half-page and
-file-start/end commands (`Ctrl-b/f`, `Ctrl-u/d`, `gg`/`ge` by default), without
-executing other editor commands or configured action chains. Home/End remain
-review aliases; pointer input neither scrolls nor approves. Enter applies the
+Reject/Apply permissions choices regardless of content length. It scrolls with
+the keys of its own control table, not the Normal table: `PageUp`/`Ctrl-b`,
+`PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and
+the page keys of the `z` and `Z` view menus (`z Ctrl-d` and so on), so a
+rebound Normal motion does not move it. A key that does not continue a pending
+prefix only spends it, and no sequence reaches the accept key or the choice
+keys `x r n 1 2`. Pointer input neither scrolls nor approves. Enter applies the
 selected choice only through the existing native presentation checks; Escape
-closes without applying. `keys.ui.context-review` can replace these review actions;
-its footer and dispatch use the effective bindings and the same motion registry.
+closes without applying. `keys.ui.context-review` can replace these review
+actions; its footer and dispatch use the effective bindings of that table.
 
 ## Focus fading
 

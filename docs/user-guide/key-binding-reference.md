@@ -757,7 +757,7 @@ keys:
 | `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` answers yes and `n`/`N` answers no, only with no other modifier held. No `Ctrl-c`. |
 | `list-close`, `provider-reload` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. When `Enter` is the leader, it cancels. |
 | `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. When `Enter` is the leader, it still accepts. |
-| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. Scrolling uses your Normal-mode motions, plus `Home` and `End`. Setting a scrolling action replaces those motions, and `[]` turns them off. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
+| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. It scrolls with its own keys: `PageUp`/`Ctrl-b`, `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and the page keys after `z` or `Z`. Setting a scrolling action replaces its keys, and `[]` turns them off. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
 
 A held key never accepts these confirmations, whatever key accepts them. It
 takes a new press. The same goes for approving a merge and for stopping or

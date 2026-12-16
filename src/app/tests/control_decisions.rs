@@ -300,7 +300,7 @@ fn navigation_steps_at_the_reload_run_on_one_surface() {
 }
 
 #[test]
-fn plugin_and_context_review_owners_refuse_sequences() {
+fn plugin_owners_refuse_sequences_and_the_review_approves_with_one_key_and_step() {
     const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
     for table in [
         TableId::PluginConfirmation,
