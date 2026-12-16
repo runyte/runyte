@@ -522,6 +522,7 @@ impl App {
         }) {
             self.terminal_action_menu = None;
         }
+        self.drop_stale_list_pending();
     }
 
     pub fn visit_open_destination(&mut self, destination: OpenDestination) -> bool {

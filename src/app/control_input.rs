@@ -887,6 +887,19 @@ impl App {
             .map(|pending| pending.keys.as_slice())
     }
 
+    /// Drops a prefix pending at an overlay list whose rows no longer stand
+    /// for what they did when it was typed. A list rebuilt in place calls
+    /// this, so that rows that change and then change back do not bring a
+    /// prefix the person saw dropped back to life.
+    pub(super) fn drop_stale_list_pending(&mut self) {
+        if self.pending_control.as_ref().is_some_and(|pending| {
+            pending.instance.surface == Surface::List && pending.instance.owner.is_none()
+        }) && self.live_list_pending().is_none()
+        {
+            self.pending_control = None;
+        }
+    }
+
     /// `lookup_when` with the conditions that hold for `owner` now: the one
     /// lookup every executor and classifier of a control uses.
     pub(super) fn control_lookup(&self, owner: Owner, key: KeyStroke) -> Option<Action> {

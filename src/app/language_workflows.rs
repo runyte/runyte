@@ -3020,14 +3020,31 @@ impl App {
     }
 
     /// The open list's identity and its rows in order, each by what it
-    /// stands for (`ListAction`) where it has that, otherwise by its label
-    /// and detail; not the filter or the selection. Part of the control
-    /// signature, so that rows replaced under a pending prefix drop it, and
-    /// compared before a step of a binding of several keys acts on the
-    /// selected row. Computed only while a prefix is pending or a control
-    /// that runs compound bindings reads a key.
+    /// stands for where it has that, otherwise by its label and detail; not
+    /// the filter or the selection. Part of the control signature, so that
+    /// rows replaced under a pending prefix drop it, and compared before a
+    /// step of a binding of several keys acts on the selected row.
+    ///
+    /// A list rebuilt in place (`ListPicker::rebuilding`), as the session
+    /// manager is on every status poll and the plugin manager on every
+    /// lifecycle event, keeps a pending prefix while its rows still stand
+    /// for the same things in the same order. A session row stands for its
+    /// session, not its position in `workspace_rows`, so a reordered or
+    /// replaced session list drops it. Computed only while a prefix is
+    /// pending or a control that runs compound bindings reads a key.
     pub(super) fn list_rows(&self) -> u64 {
+        use std::fmt::Write as _;
         use std::hash::{Hash, Hasher};
+
+        /// Hashes what is formatted into it, without a string per row.
+        struct Hashing<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+        impl std::fmt::Write for Hashing<'_> {
+            fn write_str(&mut self, text: &str) -> std::fmt::Result {
+                self.0.write(text.as_bytes());
+                Ok(())
+            }
+        }
+
         let Some(list) = self.list.as_ref() else {
             return 0;
         };
@@ -3035,9 +3052,24 @@ impl App {
         list.id().hash(&mut hasher);
         for item in &list.items {
             match self.list_actions.get(item.index) {
-                Some(action) => format!("{action:?}").hash(&mut hasher),
-                None => (&item.label, &item.detail).hash(&mut hasher),
+                #[cfg(any(unix, windows))]
+                Some(ListAction::Workspace(index)) => {
+                    hasher.write_u8(1);
+                    self.workspace_rows
+                        .get(*index)
+                        .map(crate::workspace::WorkspaceRow::selection)
+                        .hash(&mut hasher);
+                }
+                Some(action) => {
+                    hasher.write_u8(2);
+                    let _ = write!(Hashing(&mut hasher), "{action:?}");
+                }
+                None => {
+                    hasher.write_u8(3);
+                    (&item.label, &item.detail).hash(&mut hasher);
+                }
             }
+            hasher.write_u8(0xff);
         }
         hasher.finish()
     }

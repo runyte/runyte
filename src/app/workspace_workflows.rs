@@ -1433,7 +1433,13 @@ impl App {
         picker.filter = filter;
         picker.selected = selected.min(self.workspace_rows.len().saturating_sub(1));
         picker.show_preview = show_preview;
+        let picker = picker.rebuilding(
+            self.list
+                .as_ref()
+                .filter(|picker| picker.title.starts_with("Sessions")),
+        );
         self.list = Some(picker);
+        self.drop_stale_list_pending();
     }
 
     /// Advances visible elapsed values without rebuilding the manager on

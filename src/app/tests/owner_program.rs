@@ -1161,3 +1161,97 @@ fn a_list_entry_follows_the_text_rule_and_the_limit() {
     configured("key-tables: {list: {bind: {x: {steps: [list-next], when: input-empty}}}}");
     configured("key-tables: {list: {bind: {F5 F6 F7 F8: list-next}}}");
 }
+
+/// The session manager over sessions in these project roots, rebuilt as a
+/// status poll rebuilds it.
+#[cfg(any(unix, windows))]
+fn sessions(app: &mut App, roots: &[&std::path::Path]) {
+    app.workspace_rows = roots
+        .iter()
+        .map(|root| crate::workspace::WorkspaceRow {
+            publication_key: None,
+            unread_terminals: None,
+            terminal_bell: None,
+            id: crate::workspace::workspace_id(root),
+            name: None,
+            number: None,
+            last_active_unix_seconds: None,
+            project_root: root.to_path_buf(),
+            running: false,
+            incompatible_protocol: None,
+            unsaved_buffers: None,
+            open_buffers: None,
+            pending_wait_requests: None,
+            plugin_jobs: None,
+            activity_leases: None,
+            activities: Vec::new(),
+            live_terminals: None,
+            terminal_sessions: None,
+            terminal_line_activity_unix_seconds: None,
+            interactive_attached: Some(false),
+            git: None,
+            attachment: None,
+            missing_directory: false,
+        })
+        .collect();
+    if app.list.is_none() {
+        app.list = Some(ListPicker::new("Sessions", Vec::new()));
+    }
+    app.rebuild_workspace_picker();
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_session_list_rebuilt_with_the_same_sessions_keeps_a_prefix() {
+    let root = crate::test_support::TestRuntimeRoot::new("owner-program-sessions").unwrap();
+    let [first, second, third] = ["first", "second", "third"].map(|name| root.join(name));
+    let mut app =
+        configured("key-tables:\n  session-manager:\n    bind:\n      F5 F6: [list-last]\n");
+    app.enable_persistent_session();
+    sessions(&mut app, &[&first, &second, &third]);
+    assert!(app.list.as_ref().unwrap().title.starts_with("Sessions"));
+    keys(&mut app, "F5");
+    assert!(pending(&app).is_some());
+    sessions(&mut app, &[&first, &second, &third]);
+    assert!(pending(&app).is_some(), "the same sessions keep the prefix");
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 2);
+
+    // Other sessions, or the same ones in another order, drop it.
+    for rows in [vec![&first, &second], vec![&first, &third, &second]] {
+        sessions(&mut app, &[&first, &second, &third]);
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{rows:?}");
+        let rows = rows.iter().map(|path| path.as_path()).collect::<Vec<_>>();
+        sessions(&mut app, &rows);
+        assert_eq!(pending(&app), None, "{rows:?}");
+        // Back to the sessions the prefix was typed at: it stays dropped.
+        sessions(&mut app, &[&first, &second, &third]);
+        assert_eq!(pending(&app), None, "{rows:?} and back");
+    }
+}
+
+#[test]
+fn a_plugin_manager_refreshed_with_the_same_plugins_keeps_a_prefix() {
+    use crate::plugin::manager::Phase;
+    let entry = super::plugin_manager::entry;
+    let mut app = editor("      F5 F6: [list-last]\n");
+    let mut entries = vec![
+        entry(0, "alpha", Phase::Running, Some(1)),
+        entry(1, "beta", Phase::Running, Some(2)),
+    ];
+    app.update_plugin_manager(entries.clone());
+    app.execute_command("plugins").unwrap();
+    keys(&mut app, "F5");
+    // A plugin that stopped is the same row.
+    entries[0].phase = Phase::Failed;
+    assert!(app.update_plugin_manager(entries.clone()));
+    assert!(pending(&app).is_some());
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 1);
+    // A plugin gone from the configuration is not.
+    keys(&mut app, "F5");
+    entries.pop();
+    assert!(app.update_plugin_manager(entries));
+    assert_eq!(pending(&app), None);
+}

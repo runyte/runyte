@@ -266,6 +266,17 @@ impl ListPicker {
         self.id
     }
 
+    /// This list as a rebuild of `previous` in place, as a status poll
+    /// rebuilds the session manager: the same list to a binding running at
+    /// it and to a prefix typed at it, while its rows stand for the same
+    /// things (`App::list_rows`).
+    pub(crate) fn rebuilding(mut self, previous: Option<&ListPicker>) -> Self {
+        if let Some(previous) = previous {
+            self.id = previous.id;
+        }
+        self
+    }
+
     pub fn fuzzy(title: impl Into<String>, items: Vec<PickerItem>) -> Self {
         Self {
             fuzzy: true,
