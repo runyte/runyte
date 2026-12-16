@@ -889,3 +889,46 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
 - The context review shows its pending prefix on the message line while it
   is the control reading keys, its choice labels follow the table, and focus
   loss drops its prefix as it drops the router's.
+- Stage 4c. The leader is an ordinary variable in the editing keymap: it can
+  be bound alone, which in a child table hides its menus and is reported as
+  advice, and in the menu's own table is the ordinary conflict of a key and
+  a prefix. A moved `Leader` follows the hidden-menu rules of the other
+  variables, against the layered Vim preset's and `presets.d` keys too.
+  The preset writes the leader's former roles as entries: `Leader:
+  { steps: [list-close], when: input-empty }` in `list`, and `Leader` for
+  cancel and back in the merge review tables, with the compatibility role
+  so legends keep naming `Esc`. In a list the leader no longer follows a
+  rebound `Esc`. `Leader: Enter` is refused because it meets the list's
+  `Enter`.
+- `when:` beside `steps` takes one condition, `input-empty`. While it is
+  false the table has no entry for the key and no inherited entry stands
+  in. Until later stages give it meaning elsewhere it is accepted only in
+  tables read in List mode and is a per-entry error in the others.
+  `persistent-session` arrives with stage 4d.
+- Until lists take sequences (5h), a variable that would make a list entry
+  longer than one key is dropped and reported, so `Leader` is one key in
+  practice; an unconditional text key in a list is refused only for
+  `Space`, and 5h extends that to every text key.
+- Advice (an unused variable, a person's key that hides a menu) is carried
+  apart from errors by the code that produces it, shown at Info in its own
+  notification, never counted as rejected, and does not stop
+  `:write-config`. An identical notification counts as another occurrence
+  of the earlier one.
+- A `keys` section with a YAML tag is read nowhere and reported once; the
+  settings page refuses to change it and says why; `:write-config` keeps
+  its text.
+- Under `preset: null` only a moved `Leader` or `Window` makes kept keys
+  give way, as in 0.5; any other moved variable that meets a kept key is
+  dropped and reported.
+- Stage 6 keeps `is_default` as equality of the whole mask, so changing an
+  action's gestures turns off what depends on its default.
+
+Decided by the maintainer on 2026-12-16, after review feedback on #329:
+
+- The top-level `tables` member is renamed `key-tables`.
+- `buffer-types` gains a `default` entry that supplies the roles a buffer
+  type does not name.
+- Open: whether `pointer` stays a section of its own. The orchestrator
+  recommends it stays, because a key table is chosen by the mode and a
+  pointer table by the place under the pointer; the maintainer has not
+  decided.
