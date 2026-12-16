@@ -1386,7 +1386,13 @@ fn the_inheritance_table_matches_both_presets() {
 fn the_variable_examples_move_the_keys_written_with_them() {
     let menu = block_after("#### Move a menu", 0);
     let app = app_with(&menu, LINES);
-    for (key, works) in [("Ctrl-x f", true), ("Ctrl-a v", true), ("Space f", false)] {
+    for (key, works) in [
+        ("Ctrl-x f", true),
+        ("Ctrl-a v", true),
+        ("Ctrl-x G g", true),
+        ("Ctrl-x g g", false),
+        ("Space f", false),
+    ] {
         assert_eq!(bound(&app, key), works, "{key}");
     }
     let own = block_after("#### A variable of your own", 0);

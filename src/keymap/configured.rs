@@ -2629,7 +2629,7 @@ mod tests {
         let log = found("Ctrl-x g l").unwrap();
         assert_eq!(log.target, BindingTarget::Colon(ColonCommand::GitLog));
         assert_eq!(log.source_paths, [["variables", "Leader"]]);
-        assert_eq!(log.authored.unwrap().to_string(), "Leader g l");
+        assert_eq!(log.authored.unwrap().to_string(), "Git l");
         assert!(found("Space g l").is_none());
         // A literal Space after the leader stays Space.
         assert!(found("Ctrl-x Space").is_some());
@@ -2893,16 +2893,27 @@ mod tests {
         assert_eq!(bound.keymap.leader(), Key::ctrl('x'));
 
         let resolved_bound = configured(
-            "keys:\n  variables: {Leader: Ctrl-x, Git: F13 a b c d e f g}\ntables: {text-normal: {bind: {Git x: move-left, Git: {menu: Mine}}}}\n",
+            "keys:\n  variables: {Leader: Ctrl-x, Deep: F13 a b c d e f g}\ntables: {text-normal: {bind: {Deep x: move-left, Deep: {menu: Mine}}}}\n",
         );
         assert_eq!(
             resolved_bound.errors,
             [
-                "tables.text-normal.bind.Git x: Git x is more than 8 keys with its variables expanded",
-                "tables.text-normal.bind.Git: no key of table text-normal or of a table that inherits it begins with F13 a b c d e f g; the title is left out",
+                "tables.text-normal.bind.Deep x: Deep x is more than 8 keys with its variables expanded",
+                "tables.text-normal.bind.Deep: no key of table text-normal or of a table that inherits it begins with F13 a b c d e f g; the title is left out",
             ]
         );
         assert_eq!(resolved_bound.keymap.leader(), Key::ctrl('x'));
+
+        // An override that makes the preset's own keys too long is left out,
+        // and the preset's keys come back.
+        let preset_bound = configured("keys:\n  variables: {Git: F13 a b c d e f g}\n");
+        assert_eq!(
+            preset_bound.errors,
+            [
+                "keys.variables.Git rejected; the preset's Leader g was restored: Git b would be more than 8 keys"
+            ]
+        );
+        assert!(exact(&preset_bound, Mode::Normal, "Space g g").is_some());
     }
 
     #[test]
@@ -2996,6 +3007,43 @@ mod tests {
             compiled.errors
         );
         assert!(!compiled.errors[0].contains('\u{1b}'));
+    }
+
+    #[test]
+    fn a_moved_nested_variable_moves_its_menu_and_its_title() {
+        let compiled = configured("keys: {variables: {Leader: F12, Git: Leader G}}\n");
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            exact(&compiled, Mode::Normal, "F12 G g"),
+            Some(BindingTarget::Colon(ColonCommand::GitStatus))
+        );
+        assert_eq!(exact(&compiled, Mode::Normal, "F12 g g"), None);
+        assert!(exact(&compiled, Mode::Normal, "F12 f").is_some());
+        let title = |keys: &str| {
+            compiled
+                .keymap
+                .menu_title(
+                    Mode::Normal,
+                    BindingScope::Global,
+                    None,
+                    &KeySequence::parse(keys).unwrap(),
+                )
+                .map(|title| title.to_string())
+        };
+        assert_eq!(title("F12 G").as_deref(), Some("Git"));
+        assert_eq!(title("F12 l g").as_deref(), Some("Language navigation"));
+        assert_eq!(title("F12 g"), None);
+
+        // An override that leaves a nested preset variable too long is left
+        // out for it, and the rest keep the preset's keys.
+        let broken = configured("keys: {variables: {Lsp: a b c d e f g h}}\n");
+        assert_eq!(
+            broken.errors,
+            [
+                "keys.variables.Lsp rejected: it leaves LspGoto without keys: Lsp g is more than 8 keys with its variables expanded"
+            ]
+        );
+        assert!(exact(&broken, Mode::Normal, "Space l g d").is_some());
     }
 
     #[test]

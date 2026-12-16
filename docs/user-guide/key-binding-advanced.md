@@ -900,7 +900,7 @@ You can load the file as a configuration, or copy parts of it into yours. Use it
 same preset, the same operating system and the same `editor.fast_pane_keys`.
 
 - Every variable is written with its keys under `keys.variables`, and every key with
-  the variables it was written with, such as `Leader g g`.
+  the variables it was written with, such as `Git g`.
 - The keys of plugins are left out. They stay under `plugins[].bindings`.
 - So are the fixed keys of prompts and menus.
 - Runyte 0.5 doesn't read `tables`. It leaves out the keys and modes of an export from

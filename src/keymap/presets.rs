@@ -1490,27 +1490,64 @@ mod tests {
             .map(|(name, variable)| (name.to_owned(), variable.keys.clone()))
             .collect::<Vec<_>>();
         assert_eq!(
-            declared
+            DOCUMENT
+                .variables
                 .iter()
-                .map(|(name, keys)| format!("{name}: {keys}"))
+                .map(|(name, variable)| format!("{name}: {}", variable.written))
                 .collect::<Vec<_>>(),
-            ["Leader: Space", "Window: Ctrl-w"]
+            [
+                "Buffers: Leader b",
+                "Clipboard: Leader c",
+                "Config: Leader o",
+                "Git: Leader g",
+                "Goto: g",
+                "Help: Leader h",
+                "Layout: Leader p",
+                "Leader: Space",
+                "Lsp: Leader l",
+                "LspGoto: Lsp g",
+                "Macros: Leader m",
+                "Match: m",
+                "MatchAround: Match a",
+                "MatchInside: Match i",
+                "Panes: Leader w",
+                "Search: Leader /",
+                "Selections: Leader s",
+                "Syntax: Leader x",
+                "SyntaxNext: Syntax ]",
+                "SyntaxPrevious: Syntax [",
+                "Terminals: Leader t",
+                "Tree: Leader d",
+                "View: z",
+                "Window: Ctrl-w",
+            ]
         );
+        // A key whose keys begin with a variable's keys, and go on or title
+        // them, must start with that variable or a narrower one: one whose
+        // keys begin with the same keys.
         let mut spelled_out = Vec::new();
-        let mut check = |place: &str, source: &str, menu: bool| {
-            let tokens = variables::tokens(source).unwrap();
-            for (name, keys) in &declared {
-                let length = keys.len();
-                let begins = tokens.len() >= length
-                    && tokens[..length]
-                        .iter()
-                        .zip(keys.as_slice())
-                        .all(|(token, key)| *token == variables::KeyToken::Key(*key));
-                if begins && (tokens.len() > length || menu) {
-                    spelled_out.push(format!("{place}: {source} (write {name})"));
+        let mut check =
+            |place: &str, source: &str, menu: bool, only: &dyn Fn(&KeySequence) -> bool| {
+                let (sequence, authored) = DOCUMENT.variables.parse(source).unwrap();
+                let first = match authored.as_ref().map(|authored| &authored.tokens()[0]) {
+                    Some(variables::KeyToken::Variable(name)) => {
+                        Some(DOCUMENT.variables.get(name).unwrap().keys.clone())
+                    }
+                    _ => None,
+                };
+                for (name, keys) in declared.iter().filter(|(_, keys)| only(keys)) {
+                    let length = keys.len();
+                    let begins = sequence.len() >= length
+                        && sequence.as_slice()[..length] == *keys.as_slice();
+                    let written = first.as_ref().is_some_and(|first| {
+                        first.len() >= length && first.as_slice()[..length] == *keys.as_slice()
+                    });
+                    if begins && (sequence.len() > length || menu) && !written {
+                        spelled_out.push(format!("{place}: {source} (write {name})"));
+                    }
                 }
-            }
-        };
+            };
+        let every = |_: &KeySequence| true;
         for (section, tables) in [
             ("tables", &DOCUMENT.keys.bind),
             ("fast-pane", &DOCUMENT.fast_pane.bind),
@@ -1518,16 +1555,20 @@ mod tests {
             for (table, entries) in &tables.0 {
                 for (key, value) in &entries.0 {
                     let place = format!("runyte {section}.{table}");
-                    check(&place, key, matches!(value, BindingDef::Menu(_)));
+                    check(&place, key, matches!(value, BindingDef::Menu(_)), &every);
                     if let BindingDef::Detailed(Detail {
                         alias: Some(alias), ..
                     }) = value
                     {
-                        check(&format!("{place} alias of {key}"), alias, false);
+                        check(&format!("{place} alias of {key}"), alias, false, &every);
                     }
                 }
             }
         }
+        // The Vim preset spells its own g, z, i and a as Vim does, so it
+        // writes only the leader's and the window key's menus with variables.
+        let leader_or_window =
+            |keys: &KeySequence| [Key::char(' '), Key::ctrl('w')].contains(&keys.as_slice()[0]);
         let vim: Value = serde_yaml::from_str(VIM).unwrap();
         for (table, members) in vim["tables"].as_mapping().unwrap() {
             let Some(keys) = members.get("bind").and_then(Value::as_mapping) else {
@@ -1535,7 +1576,12 @@ mod tests {
             };
             for (key, value) in keys {
                 let place = format!("vim tables.{}", table.as_str().unwrap());
-                check(&place, key.as_str().unwrap(), value.get("menu").is_some());
+                check(
+                    &place,
+                    key.as_str().unwrap(),
+                    value.get("menu").is_some(),
+                    &leader_or_window,
+                );
             }
         }
         assert!(spelled_out.is_empty(), "{spelled_out:#?}");

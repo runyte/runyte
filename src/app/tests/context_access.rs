@@ -713,6 +713,8 @@ fn context_review_hints_exclude_ui_owned_motion_strokes_and_prefix_tails() {
     for binding in &mut bindings {
         if binding.sequence == KeySequence::parse("g g").unwrap() {
             binding.sequence = KeySequence::parse("g F8").unwrap();
+            // Written as keys, so that recompiling keeps the move.
+            binding.authored = None;
         }
     }
     app.set_keymap(std::sync::Arc::new(

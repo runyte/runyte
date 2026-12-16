@@ -346,7 +346,8 @@ tables:                     # step 3
       Ctrl-p: open-file-picker
 ```
 
-The Runyte preset writes the Git status as `Leader g g`. This is what happens to it:
+The Runyte preset writes the Git status as `Git g`, and `Git` is `Leader g`. This is
+what happens to it:
 
 | Step | What it does | The Git status |
 | --- | --- | --- |
@@ -355,7 +356,7 @@ The Runyte preset writes the Git status as `Leader g g`. This is what happens to
 | 3. `tables` | Your own keys from `config.yaml` are added | `Ctrl-x g g` |
 
 So write a key in `tables` with the variables, as the preset does. A new key in the Git
-menu is `Leader g x`, and it moves with the leader.
+menu is `Git x`, and it moves with the Git menu and with the leader.
 
 ### Runyte modes
 

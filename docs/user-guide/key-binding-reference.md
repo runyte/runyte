@@ -154,12 +154,36 @@ the key it had before stays.
 ### Key variables
 
 `keys.variables` gives each [variable](key-binding-basics.md#variables) its keys. The
-Runyte preset declares two:
+Runyte preset declares one for each menu with a title, except `Z`. `Leader` is the
+[leader](key-binding-basics.md#leaders) and `Window` the [window
+key](key-binding-basics.md#leaders):
 
-| Variable | Keys in the preset | What it is |
+| Variable | Keys | Menu |
 | --- | --- | --- |
-| `Leader` | `Space` | The [leader](key-binding-basics.md#leaders), which starts the application menus |
-| `Window` | `Ctrl-w` | The [window key](key-binding-basics.md#leaders), which starts the pane menu |
+| `Leader` | `Space` | Application commands |
+| `Window` | `Ctrl-w` | Pane commands, and Move between panes while you type |
+| `Buffers` | `Leader b` | Buffers |
+| `Clipboard` | `Leader c` | Clipboard |
+| `Tree` | `Leader d` | Directory tree |
+| `Git` | `Leader g` | Git |
+| `Help` | `Leader h` | Help |
+| `Lsp` | `Leader l` | Language (LSP) |
+| `LspGoto` | `Lsp g` | Language navigation |
+| `Macros` | `Leader m` | Macros |
+| `Config` | `Leader o` | Configuration |
+| `Layout` | `Leader p` | Text layout and whitespace |
+| `Selections` | `Leader s` | Selections |
+| `Terminals` | `Leader t` | Terminals |
+| `Search` | `Leader /` | Look past this buffer |
+| `Panes` | `Leader w` | Windows |
+| `Syntax` | `Leader x` | Syntax (Tree-sitter) |
+| `SyntaxPrevious` | `Syntax [` | Previous syntax object |
+| `SyntaxNext` | `Syntax ]` | Next syntax object |
+| `Goto` | `g` | Goto |
+| `Match` | `m` | Match |
+| `MatchInside` | `Match i` | Select inside |
+| `MatchAround` | `Match a` | Select around |
+| `View` | `z` | View alignment |
 
 The Vim preset has the same two and declares none of its own. A preset of your own in
 `presets.d` can declare more, and your configuration goes over it.
@@ -169,7 +193,7 @@ The Vim preset has the same two and declares none of its own. A preset of your o
 | Variables in `keys.variables` | 256 |
 | Length of a name | 32 bytes |
 | Keys in a sequence, with every variable in it replaced by its keys | 8 |
-| `Leader` and `Window` | One key each. `Window` can't be a character you type, such as `a`. |
+| `Leader` and `Window` | One key each. `Window` can't be a character you type, such as `a`. The other variables can be several keys. |
 
 | You write | What happens |
 | --- | --- |

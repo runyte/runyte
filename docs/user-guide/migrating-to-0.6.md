@@ -116,8 +116,24 @@ on what the rule moved:
 | The `rebind` rule moved | What you write in 0.6 |
 | --- | --- |
 | `Space` or `Ctrl-w` | The variable `Leader` or `Window`, as above |
-| A menu under the leader, such as `Space g` | `null` on each key of the menu, and each action on its new key |
+| A menu with a title, such as `Space g` or `Space l g` | Its variable, such as `Git` or `LspGoto`. The [Key binding reference](key-binding-reference.md#key-variables) lists them. |
 | One key, such as `Space g l`, or a short key such as `,` | `null` on the key, and its action on the new key |
+
+This moves the Git menu from `Space g` to `Space G`:
+
+```yaml
+# 0.5
+keys:
+  rebind:
+    Space g: Leader G
+```
+
+```yaml
+# 0.6
+keys:
+  variables:
+    Git: Leader G
+```
 
 A key you remove and bind again goes in the table the preset has it in. Most of
 the leader's keys are in `modal`, and `:describe-key` names the table of any key.
@@ -135,7 +151,7 @@ keys:
 tables:
   modal:
     bind:
-      Leader g l: null
+      Git l: null
       Leader L: git-log
 ```
 
@@ -165,7 +181,7 @@ keys.rebind was removed in 0.6 and is not read; move a menu with its variable un
 
 `:write-config` writes them back as they are. `:keymap-export` writes
 `keys.variables`, and every key with the variables it was written with, such as
-`Leader g g`.
+`Git g`.
 
 ### Menu titles are entries in a table
 

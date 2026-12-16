@@ -2,12 +2,35 @@
 # The Runyte preset. docs/keymaps/runyte.yaml lists the same tables as
 # ordinary configuration, for the user guide; a test keeps the two equal.
 #
-# The keys of the menus are written with the variables declared here, so
-# that moving a variable moves every key written with it, in every table.
+# The keys of the menus are written with the variables declared here, one
+# for each titled prefix but Z, so that moving a variable moves every key
+# written with it, in every table.
 keys:
   variables:
     Leader: Space
     Window: Ctrl-w
+    Buffers: Leader b
+    Clipboard: Leader c
+    Tree: Leader d
+    Git: Leader g
+    Help: Leader h
+    Lsp: Leader l
+    Macros: Leader m
+    Config: Leader o
+    Layout: Leader p
+    Selections: Leader s
+    Terminals: Leader t
+    Search: Leader /
+    Panes: Leader w
+    Syntax: Leader x
+    LspGoto: Lsp g
+    SyntaxPrevious: Syntax [
+    SyntaxNext: Syntax ]
+    Goto: g
+    Match: m
+    MatchInside: Match i
+    MatchAround: Match a
+    View: z
 buffer-types:
   text:
     normal: text-normal
@@ -145,30 +168,30 @@ tables:
     bind:
       # Menu titles: the key hints show them for these prefixes.
       Leader: {menu: Application commands}
-      g: {menu: Goto}
-      m: {menu: Match}
-      m i: {menu: Select inside}
-      m a: {menu: Select around}
-      z: {menu: View alignment}
+      Goto: {menu: Goto}
+      Match: {menu: Match}
+      MatchInside: {menu: Select inside}
+      MatchAround: {menu: Select around}
+      View: {menu: View alignment}
       Z: {menu: "View alignment, staying open"}
       Window: {menu: Pane commands}
-      Leader b: {menu: Buffers}
-      Leader c: {menu: Clipboard}
-      Leader d: {menu: Directory tree}
-      Leader g: {menu: Git, capability: GitProject}
-      Leader l: {menu: Language (LSP), capability: LspDocument}
-      Leader h: {menu: Help}
-      Leader m: {menu: Macros}
-      Leader o: {menu: Configuration}
-      Leader p: {menu: Text layout and whitespace}
-      Leader l g: {menu: Language navigation, capability: LspDocument}
-      Leader s: {menu: Selections}
-      Leader t: {menu: Terminals}
-      Leader /: {menu: Look past this buffer}
-      Leader w: {menu: Windows}
-      Leader x: {menu: Syntax (Tree-sitter), capability: Syntax}
-      Leader x [: {menu: Previous syntax object, capability: Syntax}
-      Leader x ]: {menu: Next syntax object, capability: Syntax}
+      Buffers: {menu: Buffers}
+      Clipboard: {menu: Clipboard}
+      Tree: {menu: Directory tree}
+      Git: {menu: Git, capability: GitProject}
+      Lsp: {menu: Language (LSP), capability: LspDocument}
+      Help: {menu: Help}
+      Macros: {menu: Macros}
+      Config: {menu: Configuration}
+      Layout: {menu: Text layout and whitespace}
+      LspGoto: {menu: Language navigation, capability: LspDocument}
+      Selections: {menu: Selections}
+      Terminals: {menu: Terminals}
+      Search: {menu: Look past this buffer}
+      Panes: {menu: Windows}
+      Syntax: {menu: Syntax (Tree-sitter), capability: Syntax}
+      SyntaxPrevious: {menu: Previous syntax object, capability: Syntax}
+      SyntaxNext: {menu: Next syntax object, capability: Syntax}
       .: repeat-last-change
       Esc:
         steps:
@@ -242,11 +265,11 @@ tables:
           arg: normal
       Alt-u: selection-undo
       Alt-U: selection-redo
-      Leader s u:
+      Selections u:
         steps:
           - selection-undo
         alias: Alt-u
-      Leader s U:
+      Selections U:
         steps:
           - selection-redo
         alias: Alt-U
@@ -314,13 +337,13 @@ tables:
       '&': selections-align
       _: trim-trailing-whitespace
       Alt-_: selections-trim
-      Leader p w: hard-wrap
-      Leader p r: reflow
-      Leader p s: toggle-soft-wrap
-      Leader p .: toggle-whitespace
-      Leader p j: join-selections
+      Layout w: hard-wrap
+      Layout r: reflow
+      Layout s: toggle-soft-wrap
+      Layout .: toggle-whitespace
+      Layout j: join-selections
       J: join-lines
-      Leader p t: format-table
+      Layout t: format-table
       s: search
       /: search-regex
       n: [search-next, {action: mode-enter, arg: select}]
@@ -343,40 +366,40 @@ tables:
       Alt-i: jump-forward-buffer
       Ctrl-i: jump-forward
       Tab: code-action
-      g g: move-file-start
+      Goto g: move-file-start
       G: move-file-end
-      g e: move-file-end
-      g h: move-line-start
-      g l: move-line-end
-      g s: move-first-non-whitespace
-      g t: goto-window-top
-      g c: goto-window-center
-      g b: goto-window-bottom
+      Goto e: move-file-end
+      Goto h: move-line-start
+      Goto l: move-line-end
+      Goto s: move-first-non-whitespace
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
       H: goto-window-top
       M: goto-window-center
       L: goto-window-bottom
-      g f: goto-file
-      g w: goto-word
-      g d: goto-definition
-      g D: goto-declaration
-      g y: goto-type-definition
-      g r: goto-references
-      g i: goto-implementation
-      z z: view-align-center
-      z c: view-align-center
-      z t: view-align-top
-      z b: view-align-bottom
-      z m: view-align-middle
-      z j: view-scroll-down
-      z Down: view-scroll-down
-      z k: view-scroll-up
-      z Up: view-scroll-up
-      z Ctrl-f: view-page-down
-      z PageDown: view-page-down
-      z Ctrl-b: view-page-up
-      z PageUp: view-page-up
-      z Ctrl-u: view-page-up-half
-      z Ctrl-d: view-page-down-half
+      Goto f: goto-file
+      Goto w: goto-word
+      Goto d: goto-definition
+      Goto D: goto-declaration
+      Goto y: goto-type-definition
+      Goto r: goto-references
+      Goto i: goto-implementation
+      View z: view-align-center
+      View c: view-align-center
+      View t: view-align-top
+      View b: view-align-bottom
+      View m: view-align-middle
+      View j: view-scroll-down
+      View Down: view-scroll-down
+      View k: view-scroll-up
+      View Up: view-scroll-up
+      View Ctrl-f: view-page-down
+      View PageDown: view-page-down
+      View Ctrl-b: view-page-up
+      View PageUp: view-page-up
+      View Ctrl-u: view-page-up-half
+      View Ctrl-d: view-page-down-half
       Z z: view-align-center
       Z c: view-align-center
       Z t: view-align-top
@@ -396,8 +419,8 @@ tables:
         steps:
           - directory-open
         role: fast
-      Leader d t: directory-tree-toggle
-      Leader d d: directory-tree-focus
+      Tree t: directory-tree-toggle
+      Tree d: directory-tree-focus
       Leader E:
         steps:
           - directory-open-working-directory
@@ -432,25 +455,25 @@ tables:
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
       Leader ?: show-help
-      Leader h k: describe-key
-      Leader h m: describe-mode
-      Leader h a: browse-actions
-      Leader b b: open-buffer-picker
-      Leader b c: close
-      Leader b d: diff-disk
-      Leader b n: new-buffer
-      Leader t t: terminal-open-list
-      Leader t n: terminal-open
-      Leader t f: terminal-floating-toggle
-      Leader t N: terminal-floating-new
-      Leader t c: terminal-floating-next
-      Leader t q: terminal-leave
-      Leader t r: terminal-rename
-      Leader t y: terminal-copy-output
-      Leader t s: terminal-send
-      Leader / s: search-workspace
-      Leader / /: search-workspace-regex
-      Leader / f:
+      Help k: describe-key
+      Help m: describe-mode
+      Help a: browse-actions
+      Buffers b: open-buffer-picker
+      Buffers c: close
+      Buffers d: diff-disk
+      Buffers n: new-buffer
+      Terminals t: terminal-open-list
+      Terminals n: terminal-open
+      Terminals f: terminal-floating-toggle
+      Terminals N: terminal-floating-new
+      Terminals c: terminal-floating-next
+      Terminals q: terminal-leave
+      Terminals r: terminal-rename
+      Terminals y: terminal-copy-output
+      Terminals s: terminal-send
+      Search s: search-workspace
+      Search /: search-workspace-regex
+      Search f:
         steps:
           - open-file-picker
         alias: Leader f
@@ -458,96 +481,96 @@ tables:
         steps:
           - open-file-picker
         role: fast
-      Leader / a: open-all-files-picker
-      Leader / p: open-path-file-picker
-      Leader s e:
+      Search a: open-all-files-picker
+      Search p: open-path-file-picker
+      Selections e:
         - selection-split-at-line-ends
         - action: mode-enter
           arg: normal
-      Leader s b:
+      Selections b:
         - selection-split-at-line-starts
         - action: mode-enter
           arg: normal
-      Leader s c:
+      Selections c:
         steps:
           - selection-keep-primary
         alias: ','
-      Leader s a:
+      Selections a:
         steps:
           - selections-align
         alias: '&'
-      Leader s k: selections-keep-matching
-      Leader s r: selections-remove-matching
+      Selections k: selections-keep-matching
+      Selections r: selections-remove-matching
       Leader r: reload
-      Leader g b: git-branches
-      Leader g g: git-status
-      Leader g w: git-worktrees
-      Leader g l: git-log
-      Leader g n: git-network
-      Leader g f: git-search-commits
-      Leader g B: git-blame-file
-      Leader g d: git-diff
-      Leader g D: git-diff-side-by-side
-      Leader g r: git-refresh
-      Leader g t: git-stashes
-      Leader c y: clipboard-yank
-      Leader c p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
-      Leader c P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
-      Leader l h: show-documentation
-      Leader l c:
+      Git b: git-branches
+      Git g: git-status
+      Git w: git-worktrees
+      Git l: git-log
+      Git n: git-network
+      Git f: git-search-commits
+      Git B: git-blame-file
+      Git d: git-diff
+      Git D: git-diff-side-by-side
+      Git r: git-refresh
+      Git t: git-stashes
+      Clipboard y: clipboard-yank
+      Clipboard p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
+      Clipboard P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
+      Lsp h: show-documentation
+      Lsp c:
         steps:
           - trigger-completion
         alias: Ctrl-x
         alias-modes:
           - insert
           - replace
-      Leader l s: document-symbols
-      Leader l S: workspace-symbols
-      Leader l d: diagnostics
-      Leader l r: rename-symbol
-      Leader l a: code-action
-      Leader l f: format
-      Leader l R: lsp-restart
-      Leader l ?: lsp-status
-      Leader o o: open-settings
-      Leader o t: open-theme-settings
-      Leader o s: service-health
-      Leader l g d: goto-definition
-      Leader l g D: goto-declaration
-      Leader l g y: goto-type-definition
-      Leader l g r: goto-references
-      Leader l g i: goto-implementation
-      Leader x e:
+      Lsp s: document-symbols
+      Lsp S: workspace-symbols
+      Lsp d: diagnostics
+      Lsp r: rename-symbol
+      Lsp a: code-action
+      Lsp f: format
+      Lsp R: lsp-restart
+      Lsp ?: lsp-status
+      Config o: open-settings
+      Config t: open-theme-settings
+      Config s: service-health
+      LspGoto d: goto-definition
+      LspGoto D: goto-declaration
+      LspGoto y: goto-type-definition
+      LspGoto r: goto-references
+      LspGoto i: goto-implementation
+      Syntax e:
         - syntax-extend-selection
         - action: mode-enter
           arg: select
-      Leader x s: syntax-shrink-selection
-      Leader x p:
+      Syntax s: syntax-shrink-selection
+      Syntax p:
         - select-syntax-parent
         - action: mode-enter
           arg: select
-      Leader x c:
+      Syntax c:
         - select-syntax-child
         - action: mode-enter
           arg: select
-      Leader x h:
+      Syntax h:
         - select-previous-syntax-sibling
         - action: mode-enter
           arg: select
-      Leader x l:
+      Syntax l:
         - select-next-syntax-sibling
         - action: mode-enter
           arg: select
-      Leader x o: syntax-document-outline
-      Leader x f: syntax-fold-all
-      Leader x x: syntax-toggle-fold
-      Leader x u: syntax-unfold-all
-      Leader x [ f: goto-previous-syntax-function
-      Leader x [ c: goto-previous-syntax-class
-      Leader x [ p: goto-previous-syntax-parameter
-      Leader x ] f: goto-next-syntax-function
-      Leader x ] c: goto-next-syntax-class
-      Leader x ] p: goto-next-syntax-parameter
+      Syntax o: syntax-document-outline
+      Syntax f: syntax-fold-all
+      Syntax x: syntax-toggle-fold
+      Syntax u: syntax-unfold-all
+      SyntaxPrevious f: goto-previous-syntax-function
+      SyntaxPrevious c: goto-previous-syntax-class
+      SyntaxPrevious p: goto-previous-syntax-parameter
+      SyntaxNext f: goto-next-syntax-function
+      SyntaxNext c: goto-next-syntax-class
+      SyntaxNext p: goto-next-syntax-parameter
       Window x:
         steps:
           - pane-swap
@@ -640,25 +663,25 @@ tables:
         steps:
           - pane-focus-right
         role: compatibility
-      Leader w w: pane-next
-      Leader w x: pane-swap
-      Leader w v: pane-split-vertical
-      Leader w s: pane-split-horizontal
-      Leader w c: pane-close
-      Leader w o: pane-only
-      Leader w =: pane-equalize
-      Leader w f: toggle-fullscreen
-      Leader w z: toggle-zen
-      Leader w h: pane-focus-left
-      Leader w j: pane-focus-down
-      Leader w k: pane-focus-up
-      Leader w l: pane-focus-right
-      Leader w H: pane-move-left
-      Leader w J: pane-move-down
-      Leader w K: pane-move-up
-      Leader w L: pane-move-right
+      Panes w: pane-next
+      Panes x: pane-swap
+      Panes v: pane-split-vertical
+      Panes s: pane-split-horizontal
+      Panes c: pane-close
+      Panes o: pane-only
+      Panes =: pane-equalize
+      Panes f: toggle-fullscreen
+      Panes z: toggle-zen
+      Panes h: pane-focus-left
+      Panes j: pane-focus-down
+      Panes k: pane-focus-up
+      Panes l: pane-focus-right
+      Panes H: pane-move-left
+      Panes J: pane-move-down
+      Panes K: pane-move-up
+      Panes L: pane-move-right
       '"': register-select
-      Leader m m:
+      Macros m:
         steps:
           - if: recording-macro
             then:
@@ -667,172 +690,172 @@ tables:
               - macro-record-default
         description: Record the default macro, or stop recording
         target: macro-record-default
-      Leader m M: macro-record
-      Leader m r: macro-replay-default
-      Leader m R: macro-replay
-      Leader m l: macro-list
-      Leader g c: git-conflicts
+      Macros M: macro-record
+      Macros r: macro-replay-default
+      Macros R: macro-replay
+      Macros l: macro-list
+      Git c: git-conflicts
       '|':
         steps:
           - shell-pipe
         availability:
           unsupported: use :pipe <shell-command>
-      m m: match-bracket
-      m s:
+      Match m: match-bracket
+      Match s:
         - surround-add
         - action: mode-enter
           arg: normal
-      m r:
+      Match r:
         - surround-replace
         - action: mode-enter
           arg: normal
-      m d:
+      Match d:
         - surround-delete
         - action: mode-enter
           arg: normal
-      m i w:
+      MatchInside w:
         - {action: select-inside-word, count: none}
         - action: mode-enter
           arg: select
-      m i W:
+      MatchInside W:
         - {action: select-inside-long-word, count: none}
         - action: mode-enter
           arg: select
-      m i p:
+      MatchInside p:
         - select-inside-paragraph
         - action: mode-enter
           arg: select
           temporary: true
-      m i (:
+      MatchInside (:
         - select-inside-parentheses
         - action: mode-enter
           arg: select
-      m i ):
+      MatchInside ):
         - select-inside-parentheses
         - action: mode-enter
           arg: select
-      m i [:
+      MatchInside [:
         - select-inside-square-brackets
         - action: mode-enter
           arg: select
-      m i ]:
+      MatchInside ]:
         - select-inside-square-brackets
         - action: mode-enter
           arg: select
-      m i {:
+      MatchInside {:
         - select-inside-braces
         - action: mode-enter
           arg: select
-      m i }:
+      MatchInside }:
         - select-inside-braces
         - action: mode-enter
           arg: select
-      m i <:
+      MatchInside <:
         - select-inside-angle-brackets
         - action: mode-enter
           arg: select
-      m i >:
+      MatchInside >:
         - select-inside-angle-brackets
         - action: mode-enter
           arg: select
-      m i ":
+      MatchInside ":
         - select-inside-double-quotes
         - action: mode-enter
           arg: select
-      m i ':
+      MatchInside ':
         - select-inside-single-quotes
         - action: mode-enter
           arg: select
-      m i `:
+      MatchInside `:
         - select-inside-backticks
         - action: mode-enter
           arg: select
-      m i m:
+      MatchInside m:
         - select-inside-closest-delimiter
         - action: mode-enter
           arg: select
-      m i f:
+      MatchInside f:
         - select-inside-syntax-function
         - action: mode-enter
           arg: select
-      m i t:
+      MatchInside t:
         - select-inside-syntax-class
         - action: mode-enter
           arg: select
-      m i a:
+      MatchInside a:
         - select-inside-syntax-parameter
         - action: mode-enter
           arg: select
-      m a w:
+      MatchAround w:
         - {action: select-around-word, count: none}
         - action: mode-enter
           arg: select
-      m a W:
+      MatchAround W:
         - {action: select-around-long-word, count: none}
         - action: mode-enter
           arg: select
-      m a p:
+      MatchAround p:
         - select-around-paragraph
         - action: mode-enter
           arg: select
           temporary: true
-      m a (:
+      MatchAround (:
         - select-around-parentheses
         - action: mode-enter
           arg: select
-      m a ):
+      MatchAround ):
         - select-around-parentheses
         - action: mode-enter
           arg: select
-      m a [:
+      MatchAround [:
         - select-around-square-brackets
         - action: mode-enter
           arg: select
-      m a ]:
+      MatchAround ]:
         - select-around-square-brackets
         - action: mode-enter
           arg: select
-      m a {:
+      MatchAround {:
         - select-around-braces
         - action: mode-enter
           arg: select
-      m a }:
+      MatchAround }:
         - select-around-braces
         - action: mode-enter
           arg: select
-      m a <:
+      MatchAround <:
         - select-around-angle-brackets
         - action: mode-enter
           arg: select
-      m a >:
+      MatchAround >:
         - select-around-angle-brackets
         - action: mode-enter
           arg: select
-      m a ":
+      MatchAround ":
         - select-around-double-quotes
         - action: mode-enter
           arg: select
-      m a ':
+      MatchAround ':
         - select-around-single-quotes
         - action: mode-enter
           arg: select
-      m a `:
+      MatchAround `:
         - select-around-backticks
         - action: mode-enter
           arg: select
-      m a m:
+      MatchAround m:
         - select-around-closest-delimiter
         - action: mode-enter
           arg: select
-      m a f:
+      MatchAround f:
         - select-syntax-function
         - action: mode-enter
           arg: select
-      m a t:
+      MatchAround t:
         - select-syntax-class
         - action: mode-enter
           arg: select
-      m a a:
+      MatchAround a:
         - select-syntax-parameter
         - action: mode-enter
           arg: select
@@ -1002,10 +1025,10 @@ tables:
       Ctrl-p: view-page-up
       '=': media-zoom-in
       '-': media-zoom-out
-      z f: media-fit
-      z 1: media-actual-size
-      z h: media-pan-left
-      z l: media-pan-right
+      View f: media-fit
+      View 1: media-actual-size
+      View h: media-pan-left
+      View l: media-pan-right
       y: media-copy-selection
       Ctrl-C: media-copy-selection
       Super-c:
@@ -1084,17 +1107,17 @@ tables:
     motions: select
     inherits: modal
     bind:
-      g g: directory-tree-first
-      g e: directory-tree-last
-      g w: goto-word
+      Goto g: directory-tree-first
+      Goto e: directory-tree-last
+      Goto w: goto-word
       G: directory-tree-last
       Ctrl-b: directory-tree-page-up
       Ctrl-f: directory-tree-page-down
       Ctrl-u: view-page-up-half
       Ctrl-d: view-page-down-half
-      g t: goto-window-top
-      g c: goto-window-center
-      g b: goto-window-bottom
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
       H: goto-window-top
       M: goto-window-center
       L: goto-window-bottom
@@ -1354,8 +1377,8 @@ tables:
       N: terminal-search-previous
       ')': terminal-search-next
       '(': terminal-search-previous
-      Leader c p: terminal-clipboard-paste-text
-      Leader c P: terminal-clipboard-paste-text
+      Clipboard p: terminal-clipboard-paste-text
+      Clipboard P: terminal-clipboard-paste-text
   terminal-select:
     motions: extend
     display-name: SEL

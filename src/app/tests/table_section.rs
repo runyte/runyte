@@ -368,22 +368,24 @@ fn the_settings_page_keeps_the_removed_members_of_a_file() {
 #[test]
 fn describe_key_shows_and_copies_the_keys_as_written_with_variables() {
     let directory = Directory::new(
-        "editor: {scratch_markdown: false}\nkeys:\n  variables:\n    Leader: Ctrl-x\n    Tools: Leader F5\ntables:\n  text-normal:\n    bind:\n      Tools q: move-left\n",
+        "editor: {scratch_markdown: false}\nkeys:\n  variables:\n    Leader: Ctrl-x\n    Git: Leader G\n    Tools: Leader F5\ntables:\n  text-normal:\n    bind:\n      Tools q: move-left\n",
         &[],
     );
     let mut app = directory.app();
     assert!(app.key_configuration_errors().is_empty());
-    let page = described(&mut app, "Ctrl-x g g");
-    assert!(page.contains("Describe key: Ctrl-x g g"), "{page}");
-    assert!(page.contains("Written as: Leader g g"), "{page}");
-    let source = format!(
-        "{}:4 (keys.variables.Leader)",
-        directory.path("config.yaml").display()
-    )
-    .replace('\\', "/");
-    assert!(page.contains(&source), "{page}");
+    let page = described(&mut app, "Ctrl-x G g");
+    assert!(page.contains("Describe key: Ctrl-x G g"), "{page}");
+    assert!(page.contains("Written as: Git g"), "{page}");
+    for (line, name) in [(4, "Leader"), (5, "Git")] {
+        let source = format!(
+            "{}:{line} (keys.variables.{name})",
+            directory.path("config.yaml").display()
+        )
+        .replace('\\', "/");
+        assert!(page.contains(&source), "{page}");
+    }
     let copied = app.described_binding.clone().unwrap();
-    assert!(copied.contains("Leader g g:"), "{copied}");
+    assert!(copied.contains("Git g:"), "{copied}");
     assert!(copied.starts_with("tables:\n  modal:\n"), "{copied}");
 
     let page = described(&mut app, "Ctrl-x F5 q");

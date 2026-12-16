@@ -341,12 +341,37 @@ that came from.
 
 A **variable** is a name for one or more keys. The presets write their menus with
 variables, so that you can move a whole menu by giving its variable other keys. The
-Runyte preset has two:
+Runyte preset has one for each menu with a title, except `Z`:
 
-| Variable | Keys | What starts with it |
+| Variable | Keys | Menu |
 | --- | --- | --- |
-| `Leader` | `Space` | The application menus, such as `Space f` for the Finder and `Space g` for Git |
-| `Window` | `Ctrl-w` | The pane menu, such as `Ctrl-w v` to split a pane |
+| `Leader` | `Space` | Application commands |
+| `Window` | `Ctrl-w` | Pane commands, and Move between panes while you type |
+| `Buffers` | `Leader b` | Buffers |
+| `Clipboard` | `Leader c` | Clipboard |
+| `Tree` | `Leader d` | Directory tree |
+| `Git` | `Leader g` | Git |
+| `Help` | `Leader h` | Help |
+| `Lsp` | `Leader l` | Language (LSP) |
+| `LspGoto` | `Lsp g` | Language navigation |
+| `Macros` | `Leader m` | Macros |
+| `Config` | `Leader o` | Configuration |
+| `Layout` | `Leader p` | Text layout and whitespace |
+| `Selections` | `Leader s` | Selections |
+| `Terminals` | `Leader t` | Terminals |
+| `Search` | `Leader /` | Look past this buffer |
+| `Panes` | `Leader w` | Windows |
+| `Syntax` | `Leader x` | Syntax (Tree-sitter) |
+| `SyntaxPrevious` | `Syntax [` | Previous syntax object |
+| `SyntaxNext` | `Syntax ]` | Next syntax object |
+| `Goto` | `g` | Goto |
+| `Match` | `m` | Match |
+| `MatchInside` | `Match i` | Select inside |
+| `MatchAround` | `Match a` | Select around |
+| `View` | `z` | View alignment |
+
+A variable can use another one. `Git` is `Leader g`, so the Git menu moves when you move
+the leader, and you can also move it on its own.
 
 <a id="moving-default-bindings"></a>
 <a id="move-a-whole-menu"></a>
@@ -360,14 +385,16 @@ keys:
   variables:
     Leader: Ctrl-x
     Window: Ctrl-a
+    Git: Leader G
 ```
 
-Now the Finder is `Ctrl-x f`, and `Ctrl-a v` splits a pane. You didn't need to know the
+Now the Finder is `Ctrl-x f`, `Ctrl-a v` splits a pane, and `Ctrl-x G g` opens the Git
+status. You didn't need to know the
 name of a single action, and keys added to these menus in a later version of Runyte
 move too.
 
 The key hints and help show the keys you press, such as `Ctrl-x g g`. `:describe-key`
-shows both: the keys you press, and the keys as written, such as `Leader g g`. It also
+shows both: the keys you press, and the keys as written, such as `Git g`. It also
 names the variable that moved the key and the line in your file. `:copy-key-binding`
 copies a key as written, so the copy moves with its variables too.
 
@@ -403,7 +430,7 @@ that is in no menu, remove it with `null` and bind its action to the new key:
 tables:
   modal:
     bind:
-      Leader g l: null
+      Git l: null
       Leader L: git-log
 ```
 

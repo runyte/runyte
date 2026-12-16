@@ -257,7 +257,8 @@ mod tests {
     /// the presets have them and moved, and with a variable of one's own.
     #[test]
     fn an_export_loads_back_to_the_same_keys_with_each_preset() {
-        const MOVED: &str = "variables: {Leader: F12, Window: Ctrl-q, Tools: Leader F5}";
+        const MOVED: &str =
+            "variables: {Leader: F12, Window: Ctrl-q, Git: Leader G, Tools: Leader F5}";
         const OWN: &str =
             "tables: {text-normal: {bind: {Tools x: select-all, Tools: {menu: Mine}}}}";
         for (source, preset) in [
@@ -283,11 +284,14 @@ mod tests {
                     let variables = &document["keys"]["variables"];
                     assert_eq!(variables["Leader"], Value::from("F12"));
                     assert_eq!(variables["Tools"], Value::from("Leader F5"));
+                    assert_eq!(variables["Git"], Value::from("Leader G"));
+                    assert_eq!(variables["LspGoto"], Value::from("Lsp g"));
                     let text = &document["tables"]["text-normal"]["bind"];
                     assert!(text.get("Tools x").is_some(), "{text:?}");
                     assert!(text.get("Tools").is_some(), "{text:?}");
                     let modal = &document["tables"]["modal"]["bind"];
-                    assert!(modal.get("Leader g g").is_some(), "{modal:?}");
+                    assert!(modal.get("Git g").is_some(), "{modal:?}");
+                    assert_eq!(modal["Git"]["menu"], Value::from("Git"));
                 }
                 if let Some(preset) = preset {
                     document["keys"]["preset"] = preset.into();
