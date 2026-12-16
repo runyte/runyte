@@ -970,7 +970,11 @@ impl App {
             matches!(self.prompt_kind, PromptKind::SettingValue(_)) || self.mode == Mode::Command;
         let live_pending_display = self.live_pending_display();
         let message = if let Some(interaction) = self.tree_interaction() {
-            interaction
+            // A prefix typed at the tree's question follows the question.
+            match self.pending_control_display() {
+                Some(pending) => format!("{interaction} · {pending}"),
+                None => interaction,
+            }
         } else if matches!(self.prompt_kind, PromptKind::SettingValue(_)) {
             String::new()
         } else if self.mode == Mode::Command {

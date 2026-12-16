@@ -153,10 +153,8 @@
 //!   previews otherwise ignore), when the window
 //!   loses focus or no frontend is attached (`cancel_frontend_input`, which
 //!   the frontends and the host call then), and when a frontend attaches.
-//! - The message line shows the prefix through `live_pending_display`. The
-//!   status snapshot shows the tree's interaction line before it
-//!   (`tree_interaction`), so a prefix typed at the tree's questions would
-//!   be hidden there; 5d must show it.
+//! - The message line shows the prefix through `live_pending_display`; at
+//!   the tree's questions it follows the question (`tree_interaction`).
 //!
 //! # Approval
 //!
@@ -505,6 +503,15 @@ impl App {
         Conditions::NONE
             .with(Condition::InputEmpty, input_empty)
             .with(Condition::PersistentSession, self.persistent_session)
+    }
+
+    /// Whether the leader's entry of `owner` applies now, for its hints: an
+    /// entry without a condition always (D27's ordinary confirmations), one
+    /// under `input-empty` while the input is empty.
+    pub(super) fn control_leader_applies(&self, owner: Owner) -> bool {
+        self.keymap
+            .ui()
+            .variables_apply(owner, self.control_conditions(owner))
     }
 
     /// The identity of what reads keys now: which controls are open, the

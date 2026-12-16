@@ -298,3 +298,186 @@ fn d27_leader_cancels_whatever_is_typed() {
     assert!(app.buffer_discard_confirmation.is_none());
     assert_eq!(app.picker.as_ref().unwrap().query, "a");
 }
+
+/// Shift-P meets the approval gates as `P` does: a held one applies
+/// nothing, and it needs a presented frame.
+#[test]
+fn shift_p_meets_the_approval_gates() {
+    let (mut app, root) = project("confirmation-option-shift-p-gates");
+    super::control_router::filesystem(&mut app, &root);
+    let shift_p = KeyStroke::new(KeyCode::Char('P'), Modifiers::SHIFT);
+    assert!(app.key_accepts_decision(shift_p));
+    assert!(app.input_requires_presented_approval(&InputEvent::Key(shift_p)));
+    app.handle_repeated_input(InputEvent::Key(shift_p)).unwrap();
+    assert!(
+        app.fs_confirmation.is_some(),
+        "a held Shift-P applies nothing"
+    );
+    // Ctrl-P is no option key.
+    let ctrl_p = KeyStroke::new(KeyCode::Char('P'), Modifiers::CONTROL);
+    assert!(!app.key_accepts_decision(ctrl_p));
+    app.handle_input(InputEvent::Key(shift_p)).unwrap();
+    assert_eq!(app.status, "applied 1 filesystem operation");
+}
+
+/// The control tables under a leader of `leader`. A letter leader is
+/// refused by the editing tables, so only the controls take it here.
+fn control_leader(app: &mut App, leader: char) {
+    let ui =
+        crate::keymap::ui::Bindings::with_test_entries(&[], &[], KeyStroke::char(leader)).unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+}
+
+/// D27 in the hints: where the leader cancels whatever is typed, the hints
+/// read the table with the leader, so a leader of `P` is not offered as the
+/// permanent deletion it no longer is.
+#[test]
+fn the_hints_follow_the_leader_wherever_it_cancels() {
+    let (mut app, root) = project("confirmation-option-leader-hint");
+    control_leader(&mut app, 'P');
+    // Over a picker with a query, where 0.5 let the leader through.
+    app.open_project_picker().unwrap();
+    app.handle_input(InputEvent::Key(KeyStroke::char('a')))
+        .unwrap();
+    super::control_router::filesystem(&mut app, &root);
+    let actions = app.filesystem_confirmation_actions();
+    assert!(
+        !actions
+            .iter()
+            .any(|action| action.label.contains("permanent")
+                && action.key_hint.split('/').any(|key| key == "P")),
+        "{actions:?}"
+    );
+    app.handle_input(InputEvent::Key(KeyStroke::char('P')))
+        .unwrap();
+    assert!(app.fs_confirmation.is_none());
+    assert_eq!(app.status, "filesystem plan cancelled");
+    assert_eq!(app.picker.as_ref().unwrap().query, "a", "nothing typed");
+}
+
+/// The leader over the tree's option keys: a leader of `y` cancels, `Y`
+/// still deletes, and the prompt says so.
+#[test]
+fn a_leader_over_an_option_key_of_the_tree_delete() {
+    let (mut app, root) = project("confirmation-option-leader-tree");
+    control_leader(&mut app, 'y');
+    let file = root.join("file.txt");
+    fs::write(&file, "kept").unwrap();
+    app.set_trash_backend(Box::new(super::control_router::Trash));
+    app.open_file(file.clone()).unwrap();
+    for key in ["Space", "d", "d", "d"] {
+        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
+            .unwrap();
+    }
+    assert!(app.directory_tree_delete.is_some());
+    let prompt = app.tree_interaction().unwrap();
+    assert!(prompt.contains("[Y/N]"), "{prompt}");
+    app.handle_input(InputEvent::Key(KeyStroke::char('y')))
+        .unwrap();
+    assert!(app.directory_tree_delete.is_none() && file.exists());
+    assert_eq!(app.status, "deletion cancelled");
+    for key in ["Space", "d", "d", "d"] {
+        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
+            .unwrap();
+    }
+    app.handle_input(InputEvent::Key(KeyStroke::char('Y')))
+        .unwrap();
+    assert!(app.directory_tree_delete.is_none());
+    assert!(app.status.starts_with("applied 1 filesystem operation"));
+}
+
+/// The prompt names a yes bound only to a key that is not a letter.
+#[test]
+fn the_tree_prompt_names_a_yes_on_a_key_that_is_not_a_letter() {
+    use crate::keymap::ui::{Action::*, Bindings, Decl, TableId};
+    const TREE: &[Decl] = &[
+        Decl::new("Ctrl-y", Some(Yes)),
+        Decl::new("n", Some(No)),
+        Decl::new("Any-Esc", Some(Cancel)),
+    ];
+    let (mut app, root) = project("confirmation-option-ctrl-y");
+    let ui = Bindings::with_test_entries(&[], &[(TableId::TreeDelete, TREE)], KeyStroke::char(' '))
+        .unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+    let file = root.join("file.txt");
+    fs::write(&file, "kept").unwrap();
+    app.set_trash_backend(Box::new(super::control_router::Trash));
+    app.open_file(file).unwrap();
+    for key in ["Space", "d", "d", "d"] {
+        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
+            .unwrap();
+    }
+    let prompt = app.tree_interaction().unwrap();
+    assert!(prompt.contains("[Ctrl-y/n]"), "{prompt}");
+}
+
+/// A prefix typed at the tree's questions shows after the question.
+#[test]
+fn a_prefix_at_the_tree_questions_shows() {
+    use crate::keymap::ui::{Action::*, Bindings, Decl, TableId};
+    const TREE: &[Decl] = &[
+        Decl::new("y", Some(Yes)),
+        Decl::new("n", Some(No)),
+        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Ctrl-g Ctrl-n", Some(No)),
+    ];
+    const DESTINATION: &[Decl] = &[
+        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Ctrl-g Ctrl-c", Some(Cancel)),
+    ];
+    let (mut app, root) = project("confirmation-option-tree-prefix");
+    let ui = Bindings::with_test_entries(
+        &[(TableId::TreeDestination, &[])],
+        &[
+            (TableId::TreeDelete, TREE),
+            (TableId::TreeDestination, DESTINATION),
+        ],
+        KeyStroke::char(' '),
+    )
+    .unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+    let file = root.join("file.txt");
+    fs::write(&file, "kept").unwrap();
+    app.set_trash_backend(Box::new(super::control_router::Trash));
+    app.open_file(file).unwrap();
+    for key in ["Space", "d", "d", "d"] {
+        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
+            .unwrap();
+    }
+    app.handle_input(InputEvent::Key(KeyStroke::ctrl('g')))
+        .unwrap();
+    let message = interaction_line(&mut app);
+    assert!(
+        message.starts_with("Delete ") && message.contains("Ctrl-g …"),
+        "{message}"
+    );
+    app.handle_input(InputEvent::Key(KeyStroke::plain(KeyCode::Escape)))
+        .unwrap();
+    app.handle_input(InputEvent::Key(KeyStroke::plain(KeyCode::Escape)))
+        .unwrap();
+    assert!(app.directory_tree_delete.is_none());
+    super::control_router::tree_destination(&mut app, &root);
+    app.handle_input(InputEvent::Key(KeyStroke::ctrl('g')))
+        .unwrap();
+    let message = interaction_line(&mut app);
+    assert!(
+        message.starts_with("Open in pane") && message.contains("Ctrl-g …"),
+        "{message}"
+    );
+}
+
+fn interaction_line(app: &mut App) -> String {
+    let rect = |y, height| Rect {
+        x: 0,
+        y,
+        width: 120,
+        height,
+    };
+    let view = app.prepare_view(FrameGeometry {
+        screen: rect(0, 24),
+        editor: rect(0, 22),
+        status: rect(22, 1),
+        message: rect(23, 1),
+    });
+    app.snapshot(&view).status.interaction_line
+}

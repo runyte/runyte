@@ -1135,6 +1135,21 @@ impl Bindings {
             .resolve(&control[..keys.len()], When::conditions(conditions))
     }
 
+    /// Whether the variable entries of `owner`, the leader's, apply under
+    /// `conditions`: one without a condition always. The hints read the
+    /// table with the leader exactly then.
+    pub(crate) fn variables_apply(&self, owner: Owner, conditions: Conditions) -> bool {
+        self.owners[&owner]
+            .candidates
+            .all()
+            .filter(|candidate| candidate.variable)
+            .all(|candidate| {
+                candidate
+                    .condition
+                    .is_none_or(|condition| conditions.holds(condition))
+            })
+    }
+
     /// Whether `key` is an option key of `owner`: an entry of that one key
     /// runs one of `Owner::option_actions`.
     pub(crate) fn option_key(&self, owner: Owner, key: KeyStroke) -> bool {

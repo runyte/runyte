@@ -1983,7 +1983,7 @@ impl App {
                 Owner::FilesystemConfirmation,
                 action,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(Owner::FilesystemConfirmation),
             )
         };
         let previous = label(Action::Previous);
@@ -2023,7 +2023,7 @@ impl App {
                 owner,
                 action,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(owner),
             )
         };
         let cancel = label(Action::Cancel);
@@ -3282,7 +3282,7 @@ impl App {
                         owner,
                         action,
                         1,
-                        self.space_dismisses_input_overlay(),
+                        self.control_leader_applies(owner),
                     )
                 };
                 overlay.actions = vec![

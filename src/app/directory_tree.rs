@@ -493,36 +493,45 @@ impl App {
                 FsOperation::Delete { path, .. } => path,
                 _ => return None,
             };
-            // The letters the table answers with: a lower-case yes and an
-            // upper-case no where there is one, as `[y/N]` reads.
-            let letters = |answer: bool| {
-                let mut letters = self
+            // The key the table answers with: a letter where there is one, a
+            // lower-case yes and an upper-case no as `[y/N]` reads, and
+            // otherwise the shortest spelling of a bound key.
+            let answer_key = |answer: bool| {
+                let mut keys = self
                     .keymap
                     .ui()
                     .keys(crate::keymap::ui::Owner::TreeDelete)
-                    .filter_map(|(key, _)| match key.code {
-                        KeyCode::Char(c) if key.modifiers.is_empty() && c.is_alphanumeric() => {
-                            Some(c)
-                        }
-                        _ => None,
+                    .map(|(key, _)| key)
+                    .filter(|key| self.tree_delete_choice(*key) == Some(answer))
+                    .map(|key| {
+                        let letter = match key.code {
+                            KeyCode::Char(c) if key.modifiers.is_empty() && c.is_alphanumeric() => {
+                                Some(c)
+                            }
+                            _ => None,
+                        };
+                        let label = key.label();
+                        (
+                            letter.is_none(),
+                            letter.is_some_and(|c| c.is_uppercase() != !answer),
+                            label.len(),
+                            label,
+                        )
                     })
-                    .filter(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(answer))
                     .collect::<Vec<_>>();
-                letters.sort_by_key(|c| (c.is_uppercase() != !answer, *c));
-                letters.into_iter().next()
+                keys.sort();
+                keys.into_iter().next().map(|(.., label)| label)
             };
-            let (yes, no) = (letters(true), letters(false));
-            let choices = yes
+            let choices = answer_key(true)
                 .into_iter()
-                .chain(no)
-                .map(|c| c.to_string())
+                .chain(answer_key(false))
                 .collect::<Vec<_>>()
                 .join("/");
             let cancel = self.keymap.ui().compact_label_with_leader(
                 crate::keymap::ui::Owner::TreeDelete,
                 crate::keymap::ui::Action::Cancel,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(crate::keymap::ui::Owner::TreeDelete),
             );
             return Some(format!(
                 "Delete {}? [{choices}] · {cancel} cancel",
