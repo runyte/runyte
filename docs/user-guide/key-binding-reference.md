@@ -599,7 +599,7 @@ the table, and the key hints show what can follow:
 | --- | --- |
 | A key that goes on with the sequence | The sequence goes on, or runs |
 | `Esc`, or another key that closes the list alone, such as the leader | The keys so far are dropped. The list stays open. |
-| A key that types, or a paste | The keys so far are dropped, and the text goes into the filter |
+| A key that types, or a paste | The keys so far are dropped, and the key does what it does alone. Text goes into the filter. In the session manager, while the filter is empty, a digit from `1` to `9` attaches to that numbered session. In a list without a filter, such as a report, it does nothing. |
 | Any other key | The keys so far are dropped, and the message line says the sequence isn't bound |
 
 A held key doesn't start a sequence. If the rows of the list change while you type, the

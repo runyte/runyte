@@ -1062,6 +1062,7 @@ fn under_a_list_prefix_text_is_typed_and_other_keys_are_reported() {
     keys(&mut app, "F5");
     app.handle_input(InputEvent::Text("b".into())).unwrap();
     assert_eq!(pending(&app), None);
+    assert_eq!(app.list.as_ref().unwrap().filter, "a b");
 }
 
 #[test]
@@ -1084,6 +1085,21 @@ fn rows_replaced_under_a_list_prefix_drop_it() {
     assert_eq!(pending(&app), None);
     keys(&mut app, "F6");
     assert_eq!(selected(&app), 0);
+
+    // Rows that stand for something are compared by what they stand for,
+    // not by their labels.
+    let paths = |names: [&str; 2]| {
+        names
+            .map(|name| ListAction::OpenPath(std::path::PathBuf::from(name)))
+            .to_vec()
+    };
+    open(&mut app, 2);
+    app.list_actions = paths(["a.txt", "b.txt"]);
+    keys(&mut app, "F5");
+    app.list.as_mut().unwrap().items[0].label = "relabelled".into();
+    assert!(pending(&app).is_some());
+    app.list_actions = paths(["a.txt", "c.txt"]);
+    assert_eq!(pending(&app), None);
 }
 
 #[test]
@@ -1317,4 +1333,31 @@ fn meta_and_hyper_digits_can_be_bound_in_a_list() {
 #[test]
 fn the_session_manager_binds_meta_digits() {
     configured("key-tables: {session-manager: {bind: {Meta-2: list-last, Hyper-3: null}}}");
+}
+
+/// The plugin manager's lifecycle rows are decided by a fresh key: a held key
+/// that would complete a sequence on one does nothing, though the key that
+/// started it was fresh.
+#[test]
+fn a_held_key_completes_no_list_sequence_that_decides_a_plugin() {
+    use crate::plugin::manager::Phase;
+    let mut app = editor("      F5 F6: [list-accept]\n");
+    app.update_plugin_manager(vec![super::plugin_manager::entry(
+        0,
+        "alpha",
+        Phase::Running,
+        Some(1),
+    )]);
+    app.execute_command("plugins").unwrap();
+    app.open_plugin_manager_actions(0);
+    assert!(matches!(
+        app.selected_list_action(),
+        Some(ListAction::PluginLifecycle(_))
+    ));
+    keys(&mut app, "F5");
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(app.take_plugin_manager_intents().is_empty());
+    assert!(app.plugin_manager_actions_open());
+    keys(&mut app, "F5 F6");
+    assert_eq!(app.take_plugin_manager_intents().len(), 1);
 }
