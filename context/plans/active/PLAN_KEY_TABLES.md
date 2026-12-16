@@ -976,3 +976,36 @@ Taken by the orchestrator while implementing those two decisions:
   on `buffer-types.default` and drops only it.
 - The effective role of every buffer type is recorded in
   `tests/fixtures/keymap/reference/buffer-type-roles.txt`.
+
+Stage 4d (typing tables, the window key, `terminal-send-key`), 2026-12-16:
+
+- The terminal-only window keys and `Window Window` are entries of
+  `terminal-typing`, not of `typing`. `when: persistent-session` is accepted
+  only on one-key entries of the typing tables.
+- `terminal-send-key` sends one key through the path a typed key takes. It
+  has no command name, so the command line, the palette, attached clients,
+  plugins and the context protocol cannot run it. A count is refused. A
+  replayed macro may run it.
+- Written without `arg`, `terminal-send-key` sends every key of the variable
+  its binding ends with, or the binding's last key. The keys are filled in
+  when the binding runs, so the binding stores no argument and an export
+  writes none. An authored `arg` is one key.
+- A `Ctrl-4` that has no binding of its own is looked up as `Ctrl-\`, under
+  every keymap. Terminals without the kitty keyboard protocol report
+  `Ctrl-\` as `Ctrl-4`. No alias exists for the other legacy pairs.
+- Under `keys.preset: null` no preset entry stays in a typing table, so every
+  key typed into a terminal reaches the program unless the configuration
+  binds it. No key stays for being a way out; the way-out checks gain the
+  terminal's typing modes (`mode-enter normal`) and its Normal mode
+  (`open-command-palette`). A keymap that fails them keeps the built-in
+  bindings, and the report names the entries to add.
+- Key hints show while a prefix is pending in a typing mode.
+- A key of the configuration that a preset entry hides in an inheriting or
+  imported table is reported as advice, one line per entry.
+- A text key that starts a binding in a typing table is a violation kind of
+  its own and leads the rollback report.
+- Left for stage 5i: `without_defaults` still keeps the leader and window
+  menus under `keys.preset: null`, and `Keymap::leader()` remains.
+- Known and left: the way-out report writes dotted paths, not YAML that can
+  be pasted as it stands; a prefix written as `Ctrl-\ x` and received as
+  `Ctrl-4` shows a hint title with no rows.
