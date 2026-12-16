@@ -951,3 +951,28 @@ Decided by the maintainer on 2026-12-16, after review feedback on #329:
   a gesture does the same thing in every mode. Pointer entries inside key
   tables would need a redesign of how the pointer works and are left as a
   possible later change.
+
+Taken by the orchestrator while implementing those two decisions:
+
+- A top-level `tables` is not read and gets one advice line naming
+  `key-tables`; `:write-config` writes it back as found. It is not a removed
+  member, because no release read it, and it does not stop a keymap from
+  being verified.
+- A buffer type that names no such role at any layer takes it from
+  `default`. A person's `default` merges role by role over the preset's.
+  With the Runyte preset a buffer type the person writes replaces the
+  preset's entry whole and then takes missing roles from `default`; with the
+  Vim preset or a preset of one's own it first merges role by role with what
+  that preset writes for the type.
+- A `null` role in a buffer type means the type has no such role, under
+  every preset. A `null` inside `default` keeps the layer below. The
+  merge-review buffer types are written with `insert: null, replace: null`.
+- Under `keys.preset: null` the embedded preset's `default` fills only the
+  embedded preset's own buffer types; a buffer type the person or a preset
+  file writes takes roles only from a `default` written there, so an omitted
+  role is unavailable as in 0.5.
+- The short form of a buffer type ignores `default`, and `default` has no
+  short form. `default` is a reserved name. A mistake in `default` is blamed
+  on `buffer-types.default` and drops only it.
+- The effective role of every buffer type is recorded in
+  `tests/fixtures/keymap/reference/buffer-type-roles.txt`.
