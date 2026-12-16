@@ -302,16 +302,12 @@ fn navigation_steps_at_the_reload_run_on_one_surface() {
 #[test]
 fn plugin_owners_refuse_sequences_and_the_review_approves_with_one_key_and_step() {
     const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
-    // The plugin confirmation takes them, through the router.
-    Bindings::with_test_entries(
-        &[],
-        &[(TableId::PluginConfirmation, SEQUENCE)],
-        KeyStroke::char(' '),
-    )
-    .unwrap();
+    // The plugin confirmation and picker take them, through the router.
+    for table in [TableId::PluginConfirmation, TableId::PluginPicker] {
+        Bindings::with_test_entries(&[], &[(table, SEQUENCE)], KeyStroke::char(' ')).unwrap();
+    }
     for table in [
         TableId::PluginPathCompletion,
-        TableId::PluginPicker,
         TableId::PluginForm,
         TableId::PluginChoice,
     ] {

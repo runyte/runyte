@@ -399,13 +399,15 @@ impl Owner {
     /// or steps is refused once its rows changed; and `context-review` (5f),
     /// whose sequences are its scrolling keys: its approving actions take one
     /// key and its entries one action (`approves_alone`); and
-    /// `plugin-confirmation` (5f), whose every key of a sequence must be
-    /// physical, fresh and presented, as at the provider decisions
-    /// (`App::handle_plugin_frontend_input`). To come:
+    /// `plugin-confirmation` and `plugin-picker` (5f), whose every key of a
+    /// sequence must be physical, fresh and presented, as at the provider
+    /// decisions (`App::handle_plugin_frontend_input`), and whose steps type
+    /// nothing; the picker's rows are the plugin's fixed choices, which
+    /// only its typed filter changes, and typing drops a prefix. To come:
     ///
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
-    /// - 5f: `plugin-picker`, `plugin-form` and `plugin-choice`;
+    /// - 5f: `plugin-form` and `plugin-choice`;
     /// - never: `plugin-path-completion`, layered over the form, which
     ///   reads single keys before the form's sequences, and the single-key
     ///   controls (`single_key`).
@@ -450,6 +452,7 @@ impl Owner {
                 | Self::TextConfirmation
                 | Self::ContextReview
                 | Self::PluginConfirmation
+                | Self::PluginPicker
         )
     }
     /// The controls whose approving actions take a single key and whose

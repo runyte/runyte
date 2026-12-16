@@ -262,3 +262,96 @@ fn a_key_that_does_not_continue_a_plugin_prefix_only_drops_it() {
     assert_eq!(sent(&app), None);
     assert!(app.plugins.input.is_some());
 }
+
+const PICKER: &[Decl] = &[
+    Decl::new("Leader", None),
+    Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+    Decl::new("Ctrl-g Ctrl-j", Some(Next)).then(&[Next]),
+    Decl::new("F9", Some(Next)).then(&[Next]),
+];
+
+/// The plugin picker over a test table with sequences, its first row
+/// selected.
+fn picker(label: &str) -> (App, TestRuntimeRoot) {
+    let (mut app, root) = project(label);
+    with_entries(&mut app, &[(TableId::PluginPicker, PICKER)]);
+    super::control_router::plugin_picker(&mut app, &root);
+    picker_state(&mut app).selected = 0;
+    (app, root)
+}
+
+fn picker_state(app: &mut App) -> &mut crate::picker::ListPicker {
+    app.plugins.input.as_mut().unwrap().picker.as_mut().unwrap()
+}
+
+#[test]
+fn a_plugin_picker_runs_sequences_and_steps() {
+    let (mut app, _root) = picker("control-plugin-picker");
+    app.after_control_step = Some(note_physical);
+    stroke(&mut app, "Ctrl-g");
+    assert_eq!(
+        app.live_pending_display().as_deref(),
+        Some("Ctrl-g … (plugin-picker; Esc drops the keys)")
+    );
+    stroke(&mut app, "Ctrl-j");
+    assert_eq!(picker_state(&mut app).selected, 2, "next, next");
+    assert_eq!(physical_steps(), [false, false]);
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(
+        sent(&app),
+        Some((true, r#"{"item": Text("gamma")}"#.into(), true, true))
+    );
+    assert_eq!(physical_steps(), [true]);
+}
+
+#[test]
+fn held_replayed_and_pasted_keys_complete_no_plugin_picker_sequence() {
+    let undecided = |app: &App, case: &str| {
+        assert_eq!(sent(app), None, "{case}");
+        assert!(app.plugins.input.is_some(), "{case}");
+        assert_eq!(app.pending_control, None, "{case}");
+    };
+    let (mut app, _root) = picker("control-plugin-picker-held");
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Ctrl-y");
+    undecided(&app, "held Ctrl-y");
+    repeated(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    undecided(&app, "held Ctrl-g");
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Enter");
+    undecided(&app, "Ctrl-g, held Enter");
+    stroke(&mut app, "Ctrl-g");
+    app.handle_replayed_input(key("Ctrl-y")).unwrap();
+    undecided(&app, "replayed Ctrl-y");
+    assert!(app.input_requires_presented_approval(&key("Ctrl-g")));
+    // Typed text drops the prefix and is typed, with no report; pasted
+    // text likewise.
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "a");
+    assert_eq!(app.pending_control, None);
+    assert_eq!(picker_state(&mut app).filter, "a");
+    assert!(!app.status.contains("not bound"), "{}", app.status);
+    stroke(&mut app, "Ctrl-g");
+    app.handle_input(InputEvent::Text("l".into())).unwrap();
+    assert_eq!(picker_state(&mut app).filter, "al");
+    stroke(&mut app, "Ctrl-y");
+    undecided(&app, "Ctrl-y after a paste");
+}
+
+/// A step after the surface was replaced does not run on the new one.
+#[test]
+fn plugin_picker_steps_stop_when_the_surface_is_replaced() {
+    let (mut app, _root) = picker("control-plugin-picker-replaced");
+    app.after_control_step = Some(|app| {
+        super::control_router::plugin_picker(app, std::path::Path::new(""));
+        let surface = app.plugins.input.take().unwrap();
+        app.open_plugin_input(surface);
+    });
+    stroke(&mut app, "F9");
+    // The new picker opens on its second row; one more `next` would have
+    // moved it to the third.
+    assert_eq!(picker_state(&mut app).selected, 1);
+    assert_eq!(app.pending_control, None);
+}
