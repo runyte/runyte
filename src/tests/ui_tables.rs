@@ -325,13 +325,14 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
             | Owner::SessionActions
             | Owner::ListClose
             | Owner::ProviderReload
-            | Owner::ProviderOverwrite => Some(None),
-            Owner::Confirmation
+            | Owner::ProviderOverwrite
+            // D27: unconditional at the ordinary confirmations.
+            | Owner::Confirmation
             | Owner::StashConfirmation
-            | Owner::TextConfirmation
             | Owner::FilesystemConfirmation
             | Owner::TreeDestination
-            | Owner::TreeDelete
+            | Owner::TreeDelete => Some(None),
+            Owner::TextConfirmation
             | Owner::PluginManagerActions
             | Owner::FilePicker
             | Owner::Finder => Some(Some(InputEmpty)),

@@ -404,7 +404,9 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Enter", Accept),
             bind("Any-Esc", Cancel),
             bind("Any-Ctrl-c", Cancel),
-            LEADER_WHEN_INPUT_EMPTY,
+            // D27: the leader cancels an ordinary confirmation whatever is
+            // typed beneath it.
+            LEADER,
         ],
         hints: &[],
     },
@@ -451,7 +453,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("N", No),
             bind("Any-Enter", Cancel),
             bind("Any-Esc", Cancel),
-            LEADER_WHEN_INPUT_EMPTY,
+            LEADER,
         ],
         hints: &[],
     },

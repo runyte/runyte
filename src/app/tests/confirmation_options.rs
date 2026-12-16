@@ -214,3 +214,30 @@ mod sequences {
         );
     }
 }
+
+/// D27: the leader cancels an ordinary confirmation whatever is typed
+/// beneath it; a typed confirmation still reads it as text.
+#[test]
+fn d27_leader_cancels_whatever_is_typed() {
+    // Over a list with a filter.
+    let (mut app, _root) = project("confirmation-option-d27-list");
+    app.open_buffer_picker();
+    app.handle_input(InputEvent::Key(KeyStroke::char('a')))
+        .unwrap();
+    assert_eq!(app.list.as_ref().unwrap().filter, "a");
+    app.buffer_discard_confirmation = Some(app.active().buffer);
+    app.handle_input(InputEvent::Key(KeyStroke::char(' ')))
+        .unwrap();
+    assert!(app.buffer_discard_confirmation.is_none());
+    assert_eq!(app.list.as_ref().unwrap().filter, "a", "nothing typed");
+    // Over a picker with a query.
+    let (mut app, _root) = project("confirmation-option-d27-picker");
+    app.open_project_picker().unwrap();
+    app.handle_input(InputEvent::Key(KeyStroke::char('a')))
+        .unwrap();
+    app.buffer_discard_confirmation = Some(app.active().buffer);
+    app.handle_input(InputEvent::Key(KeyStroke::char(' ')))
+        .unwrap();
+    assert!(app.buffer_discard_confirmation.is_none());
+    assert_eq!(app.picker.as_ref().unwrap().query, "a");
+}

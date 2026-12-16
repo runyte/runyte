@@ -116,8 +116,11 @@ fn configured_confirmation_leader_and_covering_owner_agree_with_approval_and_hin
     app.list.as_mut().unwrap().filter = "query".into();
     app.buffer_discard_confirmation = Some(buffer);
     press(&mut app, ' ');
-    assert_eq!(app.buffer_discard_confirmation, Some(buffer));
+    // D27: the leader cancels whatever is typed beneath it.
+    assert!(app.buffer_discard_confirmation.is_none());
+    assert_eq!(app.list.as_ref().unwrap().filter, "query");
     app.list.as_mut().unwrap().filter.clear();
+    app.buffer_discard_confirmation = Some(buffer);
     press(&mut app, ' ');
     assert!(app.buffer_discard_confirmation.is_none());
     configure(&mut app, "confirmation", "Esc");
