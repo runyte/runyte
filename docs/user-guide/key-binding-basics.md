@@ -366,6 +366,11 @@ Now the Finder is `Ctrl-x f`, and `Ctrl-a v` splits a pane. You didn't need to k
 name of a single action, and keys added to these menus in a later version of Runyte
 move too.
 
+The key hints and help show the keys you press, such as `Ctrl-x g g`. `:describe-key`
+shows both: the keys you press, and the keys as written, such as `Leader g g`. It also
+names the variable that moved the key and the line in your file. `:copy-key-binding`
+copies a key as written, so the copy moves with its variables too.
+
 #### A variable of your own
 
 A name the preset doesn't have makes a new variable. Write your keys with it, and you

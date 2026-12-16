@@ -495,6 +495,11 @@ impl App {
                     if let Some(owner) = &binding.binding_mode {
                         text.push_str(&format!("Supplying mode: {owner}\n"));
                     }
+                    // The keys pressed are above; a binding written with key
+                    // variables moves with them.
+                    if let Some(authored) = &binding.authored {
+                        text.push_str(&format!("Written as: {authored}\n"));
+                    }
                     text.push_str(&format!(
                         "Binding: {}\nAvailability: {}\n",
                         binding.description,

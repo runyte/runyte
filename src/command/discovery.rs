@@ -378,8 +378,14 @@ pub(crate) fn binding_yaml_from(
     } else {
         crate::keymap::program_yaml(&binding.program)?
     };
+    // The keys as written, so that the copy moves with its variables as the
+    // binding does.
+    let keys = binding
+        .authored
+        .as_ref()
+        .map_or_else(|| binding.sequence.to_string(), ToString::to_string);
     let mut entries = Mapping::new();
-    entries.insert(Value::String(binding.sequence.to_string()), value);
+    entries.insert(Value::String(keys), value);
     let mut modes = Mapping::new();
     modes.insert(
         Value::String(
