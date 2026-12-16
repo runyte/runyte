@@ -185,8 +185,10 @@ key](key-binding-basics.md#leaders):
 | `MatchAround` | `Match a` | Select around |
 | `View` | `z` | View alignment |
 
-The Vim preset has the same two and declares none of its own. A preset of your own in
-`presets.d` can declare more, and your configuration goes over it.
+The Vim preset declares none of its own, so all of these work under it too. Moving
+`Goto`, `Match` or `View` there moves Runyte's keys under them and leaves Vim's own
+`g`, `z`, `m`, `i` and `a` where they are. A preset of your own in `presets.d` can
+declare more, and your configuration goes over it.
 
 | Limit | Value |
 | --- | --- |
@@ -203,7 +205,9 @@ The Vim preset has the same two and declares none of its own. A preset of your o
 | A variable that uses itself, also through others | Reported and left out |
 | A key with a variable nobody declared | That key is reported and left out |
 | A modifier on a variable, such as `Ctrl-Leader` | Reported and left out |
-| A `Leader` or `Window` whose keys conflict with a key of the preset | Reported, and the preset's keys put back. The rest of the file loads. |
+| A variable of the preset whose new keys conflict with a key of the preset | Reported, and the preset's keys put back. The rest of the file loads. |
+| A variable of the preset moved onto a key that a table of the preset binds alone, where the menu would be hidden | Reported, and the preset's keys put back, as when `Goto: '-'` meets `-` in a directory listing |
+| A key of yours that hides a menu its table inherits, such as `g: save` in `text-normal` | Your key is kept, as a table's own key wins over what it inherits, and the notification says which menu it hides. The leader's and window key's menus keep their older rules. |
 
 ### Menu titles
 

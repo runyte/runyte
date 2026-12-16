@@ -1084,6 +1084,10 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 errors.push(overrides.restore(variables::LEADER.into(), &reason));
                 continue;
             }
+            if let Some((name, reason)) = hidden_menu(&overrides.current, &candidate, base) {
+                errors.push(overrides.restore(name, &reason));
+                continue;
+            }
         }
         if violations.is_empty() {
             break candidate;
@@ -1119,6 +1123,18 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         }
     };
     let variables = Arc::new(overrides.current);
+    // The keys the preset itself binds alone in each table, under the
+    // variables in effect: a menu one of them hides is the preset's choice.
+    let preset_exact = resolution
+        .bindings
+        .iter()
+        .flat_map(|binding| {
+            binding
+                .owners()
+                .map(|owner| (owner.to_owned(), binding.sequence.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect::<HashSet<_>>();
 
     // Help and tutorials name default sequences whose bindings may be gone,
     // so without the defaults their spellings still come from the whole
@@ -1170,6 +1186,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         &parsed.variables,
         section.get("bind"),
     ));
+    errors.extend(menus_the_person_hides(&keymap, &preset_exact));
     let mut keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
@@ -1381,6 +1398,158 @@ fn unused_variables(
         .collect()
 }
 
+/// The first menu a preset key hides once an override of the preset's
+/// variables moves the menu, with the variable to blame. A key of a table
+/// hides a menu its table inherits when its keys are the menu's prefix or
+/// begin it, as the table's own key wins there. A key that already hid the
+/// menu under the preset's values is the preset's choice, as the directory
+/// tree's `m` is. `Leader` and `Window` keep their own check until stage 4c.
+///
+/// The work is one pass over the bindings for each menu a moved variable
+/// writes, and nothing when no other variable moved.
+fn hidden_menu(
+    variables: &Variables,
+    candidate: &Resolution,
+    base: &Keymap,
+) -> Option<(Arc<str>, String)> {
+    let graph = base.mode_graph()?;
+    for (namespace, default) in candidate.namespaces.iter().zip(base.namespaces()) {
+        let Some(authored) = &namespace.authored else {
+            continue;
+        };
+        let moved = variables
+            .moved_by(authored)
+            .into_iter()
+            .filter(|name| {
+                !matches!(&**name, variables::LEADER | variables::WINDOW)
+                    && variables.get(name).is_some_and(|variable| variable.preset)
+            })
+            .collect::<Provenance>();
+        if moved.is_empty() || namespace.sequence == default.sequence {
+            continue;
+        }
+        let Some(table) = namespace.table.as_deref().and_then(|name| graph.id(name)) else {
+            continue;
+        };
+        let prefix = &namespace.sequence;
+        for (binding, original) in candidate.bindings.iter().zip(base.bindings()) {
+            if binding.availability != super::BindingAvailability::Implemented
+                || binding.sequence.len() > prefix.len()
+                || !prefix.starts_with(&binding.sequence)
+                || default.sequence.starts_with(&original.sequence)
+            {
+                continue;
+            }
+            let Some(owner) = binding
+                .owners()
+                .filter_map(|owner| graph.id(owner))
+                .find(|&owner| owner != table && super::actions::inherits(graph, owner, table))
+            else {
+                continue;
+            };
+            let owner = graph.get(owner).map_or("", |mode| mode.name());
+            let reason = format!(
+                "{} runs {} in table {owner}, which hides the menu {prefix} ({}) there",
+                binding.sequence,
+                binding.target.name(),
+                namespace.description,
+            );
+            return Some((blamed(&moved)?, reason));
+        }
+    }
+    None
+}
+
+/// How the report of a menu one of the person's keys hides ends. The key
+/// wins in its table, as a key of a table wins over what it inherits, so
+/// nothing is rejected.
+const HIDDEN_MENU: &str = " is hidden in this table";
+
+/// The reports of the menus the person's own keys hide: a key in a table
+/// whose keys are the prefix of a menu the table inherits, or begin it, while
+/// keys of that menu still reach the table. Only the menus the preset writes
+/// with its own variables are looked at, other than `Leader` and `Window`,
+/// which keep 0.5's rules until stage 4c. A key the preset binds alone in
+/// the same table, as the directory tree binds `m`, and a preset's keys, the
+/// Vim preset's `g`, `z`, `m`, `i` and `a` among them, are the preset's
+/// choice. One pass over the person's keys for each menu, and one over the
+/// bindings for each key that matches.
+fn menus_the_person_hides(
+    keymap: &Keymap,
+    preset_exact: &HashSet<(String, KeySequence)>,
+) -> Vec<String> {
+    let Some(graph) = keymap.mode_graph() else {
+        return Vec::new();
+    };
+    let variables = keymap.variables();
+    let titled = |authored: &Authored| {
+        matches!(
+            authored.tokens().first(),
+            Some(variables::KeyToken::Variable(name))
+                if !matches!(&**name, variables::LEADER | variables::WINDOW)
+                    && variables.get(name).is_some_and(|variable| variable.preset)
+        )
+    };
+    let menus = keymap
+        .namespaces()
+        .iter()
+        .filter(|menu| menu.authored.as_ref().is_some_and(titled))
+        .filter_map(|menu| Some((menu, graph.id(menu.table.as_deref()?)?)))
+        .collect::<Vec<_>>();
+    let mut reports = Vec::new();
+    for binding in keymap
+        .bindings()
+        .iter()
+        .filter(|binding| binding.configured_actions && !binding.from_preset)
+    {
+        let Some([_, table, source]) = binding
+            .source_paths
+            .iter()
+            .find(|path| path.first().is_some_and(|section| section == "bind"))
+            .map(Vec::as_slice)
+        else {
+            continue;
+        };
+        let Some(owner) = graph.id(table) else {
+            continue;
+        };
+        if preset_exact.contains(&(table.clone(), binding.sequence.clone())) {
+            continue;
+        }
+        // A key of the menu, from a table the person's table inherits.
+        let reaches = |menu: &BindingNamespace| {
+            keymap.bindings().iter().any(|other| {
+                other.sequence.len() > menu.sequence.len()
+                    && other.sequence.starts_with(&menu.sequence)
+                    && other
+                        .owners()
+                        .filter_map(|name| graph.id(name))
+                        .any(|other_owner| {
+                            other_owner != owner
+                                && super::actions::inherits(graph, owner, other_owner)
+                        })
+            })
+        };
+        if let Some((menu, _)) = menus.iter().find(|(menu, menu_table)| {
+            menu.sequence.starts_with(&binding.sequence)
+                && *menu_table != owner
+                && super::actions::inherits(graph, owner, *menu_table)
+                && reaches(menu)
+        }) {
+            reports.push(format!(
+                "{}: the menu {} ({}) of table {}{HIDDEN_MENU}",
+                super::table_section::key_path(table, source),
+                menu.sequence,
+                menu.description,
+                menu.table.as_deref().unwrap_or_default(),
+            ));
+        }
+    }
+    reports.sort();
+    reports.dedup();
+    reports
+}
+
 /// The keys of `built_in` with the variables written in them expanded as
 /// `variables` has them.
 fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
@@ -1478,8 +1647,9 @@ pub(crate) fn has_mistake(errors: &[String], error: &str) -> bool {
 pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> usize {
     errors
         .into_iter()
-        // A variable nothing uses is reported and kept.
-        .filter(|error| !error.ends_with(UNUSED_VARIABLE))
+        // A variable nothing uses is reported and kept, and so is a key of
+        // the person's that hides a menu.
+        .filter(|error| !error.ends_with(UNUSED_VARIABLE) && !error.ends_with(HIDDEN_MENU))
         .map(|error| {
             if let Some((entry, _)) = error.split_once(" rejected:") {
                 entry
@@ -3044,6 +3214,72 @@ mod tests {
             ]
         );
         assert!(exact(&broken, Mode::Normal, "Space l g d").is_some());
+    }
+
+    #[test]
+    fn a_moved_menu_a_preset_key_would_hide_keeps_the_preset_keys() {
+        for fast in [false, true] {
+            let built_in = crate::keymap::keymap_for(fast);
+            let compile = |source: &str| {
+                let value: Value = serde_yaml::from_str(source).unwrap();
+                compile_document(&value, &built_in)
+            };
+            // The directory listing binds `-` itself, so Goto on `-` would
+            // be gone there.
+            let compiled = compile("keys: {variables: {Goto: '-'}}\n");
+            assert_eq!(compiled.errors.len(), 1, "{fast}: {:?}", compiled.errors);
+            assert!(
+                compiled.errors[0].starts_with(
+                    "keys.variables.Goto rejected; the preset's g was restored: - runs "
+                ) && compiled.errors[0].ends_with(" which hides the menu - (Goto) there"),
+                "{:?}",
+                compiled.errors
+            );
+            assert!(exact(&compiled, Mode::Normal, "g g").is_some());
+            let compiled = compile("keys: {variables: {Goto: q}}\n");
+            assert_eq!(compiled.errors.len(), 1, "{fast}: {:?}", compiled.errors);
+            assert!(compiled.errors[0].starts_with("keys.variables.Goto rejected; "));
+            // What the preset hides under its own values is its choice: the
+            // directory tree's own `m` stays when Match moves.
+            let compiled = compile("keys: {variables: {Match: F5}}\n");
+            assert!(compiled.errors.is_empty(), "{fast}: {:?}", compiled.errors);
+            assert!(exact(&compiled, Mode::Normal, "F5 i w").is_some());
+        }
+    }
+
+    #[test]
+    fn a_menu_the_persons_key_hides_is_reported_and_the_key_kept() {
+        let compiled = configured(
+            "keys: {variables: {Goto: F5}}\ntables: {text-normal: {bind: {F5: save}}}\n",
+        );
+        assert_eq!(
+            compiled.errors,
+            [
+                "tables.text-normal.bind.F5: the menu F5 (Goto) of table modal is hidden in this table"
+            ]
+        );
+        assert_eq!(
+            exact(&compiled, Mode::Normal, "F5").map(|target| target.name()),
+            Some("save")
+        );
+        assert_eq!(
+            rejected_entry_count(compiled.errors.iter().map(String::as_str)),
+            0
+        );
+        // Without moving anything.
+        let compiled = configured("tables: {text-normal: {bind: {g: save}}}\n");
+        assert_eq!(
+            compiled.errors,
+            ["tables.text-normal.bind.g: the menu g (Goto) of table modal is hidden in this table"]
+        );
+        // The window key's menu keeps 0.5's rules, and the Vim preset's own
+        // keys are its choice.
+        for source in [
+            "tables: {text-insert: {bind: {Ctrl-w: delete-word-backward}}}\n",
+            "keys: {preset: vim}\n",
+        ] {
+            assert!(configured(source).errors.is_empty(), "{source}");
+        }
     }
 
     #[test]

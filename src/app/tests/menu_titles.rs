@@ -454,7 +454,12 @@ fn a_null_on_a_prefix_keeps_the_keys_of_a_layered_preset() {
         Some("Goto")
     );
     // A binding on the prefix still takes the place of the keys it begins.
-    let keymap = clean("keys: {preset: vim}\ntables: {text-normal: {bind: {g: undo}}}");
+    let (keymap, errors) =
+        compiled("keys: {preset: vim}\ntables: {text-normal: {bind: {g: undo}}}");
+    assert_eq!(
+        errors,
+        ["tables.text-normal.bind.g: the menu g (Goto) of table modal is hidden in this table"]
+    );
     assert_eq!(runs(&keymap, "text-normal", "g").as_deref(), Some("undo"));
     assert_eq!(runs(&keymap, "text-normal", "g v"), None);
     // The title's null goes through the export and back.

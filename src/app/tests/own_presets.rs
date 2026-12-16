@@ -118,7 +118,7 @@ fn a_preset_can_build_on_vim() {
         "keys:\n  preset: mine\ntables:\n  vim-normal: {bind: {F7: undo}}\n",
         &[(
             "mine",
-            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {K: save, Leader x: yank}}\n  delete-pending: {bind: {x: select-lines-for-operator}}\n",
+            "keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {K: save, Leader F6: yank}}\n  delete-pending: {bind: {x: select-lines-for-operator}}\n",
         )],
     );
     directory.clean();

@@ -985,7 +985,19 @@ fn a_binding_and_null_hide_what_the_table_says() {
             format!("Space g: {written}")
         };
         let source = format!("tables: {{text-normal: {{bind: {{{binding}}}}}}}");
-        assert!(compile(&source).is_empty(), "{binding}");
+        // A key that hides a menu is kept, and said.
+        let errors = compile(&source);
+        assert_eq!(
+            errors.len(),
+            usize::from(written == "save"),
+            "{binding}: {errors:?}"
+        );
+        assert!(
+            errors
+                .iter()
+                .all(|error| error.ends_with(" (Git) of table modal is hidden in this table")),
+            "{binding}: {errors:?}"
+        );
         let app = app_with(&source, LINES);
         assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");
         assert_eq!(bound(&app, "Space g l"), log, "{binding}");

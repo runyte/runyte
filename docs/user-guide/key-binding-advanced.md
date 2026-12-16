@@ -476,7 +476,7 @@ longer keys that start with it depends on what you write:
 | You write in your mode | The parent's `Space g` menu |
 | --- | --- |
 | `Space g: null` | Stays. `null` removes only a key that is exactly `Space g`, and the parent has no such key. |
-| `Space g: save` | Is gone, because `Space g` runs an action now |
+| `Space g: save` | Is gone, because `Space g` runs an action now. The `Key bindings` notification says which menu your key hides. |
 | `Space g l: null` | Loses one key, `Space g l` |
 
 To bring back a key you removed in a parent, bind it again in the mode where you

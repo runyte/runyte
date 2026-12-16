@@ -263,8 +263,18 @@ tables:
   git-lists: {bind: {F6: yank, F7: yank, F8: undo, F9 a: yank, Enter: undo, Ctrl-n: undo, Ctrl-d: null, g: undo, d: undo}}
   git-log-normal: {bind: {F6: redo, F7: null, F9: redo}}
 ";
-    let runyte = keymap(&format!("keys:\n  preset: runyte{BIND}"));
-    let vim = keymap(&format!("keys:\n  preset: vim{BIND}"));
+    // `g` in the shared table hides the Goto menu there, which is said.
+    let hiding = |source: String| {
+        let config: Config = serde_yaml::from_str(&source).unwrap();
+        let compiled = compile_configuration(&config, &crate::keymap::keymap_for(false));
+        assert_eq!(
+            compiled.errors,
+            ["tables.git-lists.bind.g: the menu g (Goto) of table modal is hidden in this table"]
+        );
+        compiled.keymap
+    };
+    let runyte = hiding(format!("keys:\n  preset: runyte{BIND}"));
+    let vim = hiding(format!("keys:\n  preset: vim{BIND}"));
     // The key, and what it runs in the log's Normal mode, in its Select or
     // Visual mode with each preset, and in the branch list.
     for (key, normal, select, visual, branches) in [
