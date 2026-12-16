@@ -54,10 +54,16 @@
 //! the rows below 17 are not controls of the router. Of the routed rows,
 //! these run their actions through `run_control_step` (`runs_steps`), so
 //! that sequences, steps and conditions apply to them: pane geometry (row
-//! 1), the provider decisions (rows 4 and 5), the directory reload, file
-//! reload, discard, stash, pull-rebase and buffer discard confirmations (row
-//! 14), the action menus (row 15), and the buffer, terminal and session
-//! menus over the list (row 17). A menu's choice keys (the context actions'
+//! 1), the provider decisions (rows 4 and 5), every confirmation of row 14
+//! but the three that read a typed name (`text-confirmation`: branch
+//! switch, branch deletion, worktree removal) and the close question, whose
+//! single keys keep the checks of the key that opened it (its sequences run
+//! through `run_control_step` all the same), the action menus (row 15),
+//! and the buffer, terminal and session menus over the list (row 17). The
+//! confirmations' option keys (`y Y n N` at the tree's delete question, `P`
+//! at the filesystem confirmation) are entries that never start or continue
+//! a sequence; one read after a prefix it does not continue is read and
+//! classified alone, and held, by nobody. A menu's choice keys (the context actions'
 //! letters, the path menu's `r` and `s`) are read raw and never start or
 //! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the
 //! context review (row 2) do not take sequences (`Owner::runs_compound`).
@@ -629,6 +635,17 @@ impl App {
             identity(self.git_stash_confirmation.as_ref()),
             identity(self.git_pull_rebase.as_ref()),
             identity(self.buffer_discard_confirmation.as_ref()),
+            identity(self.directory_tree_delete.as_ref()),
+            self.directory_tree_destination.as_ref().map(|destination| {
+                format!(
+                    "{:?} {:?} {:?}",
+                    destination.path, destination.panes, destination.split
+                )
+            }),
+            self.fs_confirmation
+                .as_ref()
+                .map(|confirmation| format!("{:?} {:?}", confirmation.origin, confirmation.plan)),
+            self.list_close.as_ref().map(|close| close.identity()),
             self.context_action_menu
                 .as_ref()
                 .map(|menu| format!("{:?}", menu.actions)),
@@ -703,6 +720,11 @@ impl App {
                     .resolve(owner, &keys, self.control_conditions(owner))
                 {
                     Resolution::Bound(binding) => binding.action,
+                    // An option key the prefix does not continue is read
+                    // alone (`route_control_key`), so it is classified alone.
+                    Resolution::Unbound if owner.structural(key.canonical_for_binding()) => {
+                        self.control_lookup(owner, key)
+                    }
                     Resolution::Pending | Resolution::Unbound => None,
                 }
             }
@@ -829,6 +851,9 @@ impl App {
                 self.run_control_steps(instance, &steps)?;
                 Ok(true)
             }
+            // A held key after a prefix is read by nobody: read alone, an
+            // option key would answer what the person was not typing.
+            Resolution::Unbound if keys.len() > 1 && self.repeated_key => Ok(true),
             Resolution::Unbound if keys.len() > 1 => {
                 self.status(format!("{} is not bound here", spell(&keys)));
                 self.report_input_feedback();
@@ -911,6 +936,10 @@ impl App {
             Surface::PathActions => self.path_action_step(action),
             Surface::Path => self.path_popup_step(action),
             Surface::List if self.list_menu_ui_owner().is_some() => self.list_menu_step(action)?,
+            Surface::TreeDelete => self.tree_delete_step(action),
+            Surface::TreeDestination => self.tree_destination_step(action)?,
+            Surface::Filesystem => self.fs_confirmation_step(action)?,
+            Surface::ListClose => self.list_close_step(action)?,
             Surface::DirectoryReload => self.directory_reload_step(action)?,
             Surface::FileReload => self.file_reload_step(action)?,
             Surface::GitDiscard => self.git_discard_step(action)?,
@@ -935,6 +964,9 @@ fn runs_steps(surface: Surface) -> bool {
             | Surface::PathActions
             | Surface::Path
             | Surface::List
+            | Surface::TreeDelete
+            | Surface::TreeDestination
+            | Surface::Filesystem
             | Surface::DirectoryReload
             | Surface::FileReload
             | Surface::GitDiscard

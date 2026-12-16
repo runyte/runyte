@@ -460,13 +460,14 @@ fn validation_keeps_static_choice_keys_out_of_menu_sequences() {
             "{table:?}"
         );
     }
-    // The shared parent cannot take one while `list-close` inherits it.
+    // The shared parent takes one since every control that inherits it
+    // runs sequences (5d).
     const MENU: &[Decl] = &[
         Decl::new("j", Some(Next)),
         Decl::new("Ctrl-g Ctrl-g", Some(Next)),
     ];
     assert!(
-        Bindings::with_test_entries(&[], &[(TableId::Menu, MENU)], KeyStroke::char(' ')).is_err()
+        Bindings::with_test_entries(&[], &[(TableId::Menu, MENU)], KeyStroke::char(' ')).is_ok()
     );
 }
 

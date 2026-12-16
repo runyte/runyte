@@ -426,10 +426,17 @@ pub(crate) const TABLES: &[TableDecl] = &[
         entries: &[YIELDING_LEADER],
         hints: &[],
     },
+    // Its keys are written out rather than inherited from `confirmation`:
+    // a plugin's confirmation does not take sequences, so no compound entry
+    // of `confirmation` may reach it, and the leader stays out (D25).
     TableDecl {
         id: TableId::PluginConfirmation,
-        parents: &[TableId::Confirmation],
-        entries: &[NO_LEADER],
+        parents: NONE,
+        entries: &[
+            bind("Any-Enter", Accept),
+            bind("Any-Esc", Cancel),
+            bind("Any-Ctrl-c", Cancel),
+        ],
         hints: &[],
     },
     // Enter cancels here, the opposite of `confirmation`, so this table

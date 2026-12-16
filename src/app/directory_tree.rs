@@ -382,12 +382,34 @@ impl App {
     }
 
     pub(super) fn handle_tree_destination_key(&mut self, key: KeyStroke) -> Result<()> {
+        self.tree_destination_input(self.confirmation_action(key), Some(key))
+    }
+
+    /// Runs one action of the pane destination question. Its digits are
+    /// typed, never actions, so only a key read alone brings one.
+    pub(super) fn tree_destination_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        self.tree_destination_input(action, None)
+    }
+
+    fn tree_destination_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         use crate::keymap::ui::Action;
-        let action = self.confirmation_action(key);
         let Some(destination) = self.directory_tree_destination.as_mut() else {
             return Ok(());
         };
-        let accept = match (action, key.code) {
+        let digit = key
+            .filter(|key| key.modifiers.is_empty())
+            .and_then(|key| match key.code {
+                KeyCode::Char(digit @ '0'..='9') => Some(digit),
+                _ => None,
+            });
+        let accept = match (action, digit) {
             (Some(Action::Cancel), _) => {
                 self.directory_tree_destination = None;
                 self.status("pane selection cancelled");
@@ -397,7 +419,7 @@ impl App {
                 destination.digits.pop();
                 false
             }
-            (None, KeyCode::Char(digit @ '0'..='9')) if key.modifiers.is_empty() => {
+            (None, Some(digit)) => {
                 let candidate = format!("{}{digit}", destination.digits);
                 if (1..=destination.panes.len()).any(|n| n.to_string().starts_with(&candidate)) {
                     destination.digits = candidate;
@@ -437,19 +459,31 @@ impl App {
     }
 
     pub(super) fn handle_tree_delete_key(&mut self, key: KeyStroke) {
-        match self.tree_delete_choice(key) {
-            Some(true) => {
+        self.tree_delete_step(self.tree_delete_choice(key).map(|yes| {
+            if yes {
+                crate::keymap::ui::Action::Yes
+            } else {
+                crate::keymap::ui::Action::No
+            }
+        }));
+    }
+
+    /// Runs one action of the tree's delete question.
+    pub(super) fn tree_delete_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
+        match action.filter(|_| self.directory_tree_delete.is_some()) {
+            Some(Action::Yes) => {
                 if self.tree_filesystem_ready()
                     && let Some(plan) = self.directory_tree_delete.take()
                 {
                     self.apply_native_filesystem_plan(plan, None, super::DeletionMode::Trash);
                 }
             }
-            Some(false) => {
+            Some(Action::No | Action::Cancel) => {
                 self.directory_tree_delete = None;
                 self.status("deletion cancelled");
             }
-            None => {}
+            _ => {}
         }
     }
 

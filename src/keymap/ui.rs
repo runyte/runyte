@@ -390,13 +390,14 @@ impl Owner {
     /// `buffer-actions`, `terminal-actions` and `session-actions` (5c);
     /// `provider-reload` and `provider-overwrite` (5f), whose every key of a
     /// sequence must be physical, fresh and presented
-    /// (`App::handle_provider_input`). To come:
+    /// (`App::handle_provider_input`); `filesystem-confirmation`,
+    /// `tree-destination`, `tree-delete` and `list-close` (5d), whose option
+    /// keys are entries and never part of a sequence (`structural`). To
+    /// come:
     ///
-    /// - 5d: `text-confirmation`,
-    ///   `filesystem-confirmation`, `tree-destination`, `tree-delete`,
-    ///   `list-close`;
     /// - 5e: the prompts, `file-picker`, `finder`, `session-directory`,
-    ///   `session-inventory`;
+    ///   `session-inventory`, and `text-confirmation`, whose typed name goes
+    ///   with the prompts' text rule;
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
     /// - not yet, by decision in 5f: the five plugin owners, whose one
@@ -407,14 +408,10 @@ impl Owner {
     /// - never: the single-key controls (`single_key`).
     ///
     /// A table's entries reach every owner that inherits it, so validation
-    /// refuses a compound entry in `menu` and in `question` for as long as
-    /// `list-close` (5d) inherits or shares them, and one in `confirmation`
-    /// for as long as `filesystem-confirmation` and `tree-destination` (5d)
-    /// and `plugin-confirmation` (refused above) inherit it and cannot run
-    /// it. That is the intended safe state: until those owners join this
-    /// list, only a test that detaches them can give `confirmation` a
-    /// sequence, and `provider-reload`, which shares `question` with
-    /// `list-close`, can take one only from a test.
+    /// refuses a compound entry in a table one of whose owners cannot run
+    /// it. Every owner of `menu`, `question` and `confirmation` runs them
+    /// since 5d; `plugin-confirmation` no longer inherits `confirmation` but
+    /// writes out its three keys, so none of its entries can reach it.
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
@@ -432,6 +429,10 @@ impl Owner {
                 | Self::SessionActions
                 | Self::ProviderReload
                 | Self::ProviderOverwrite
+                | Self::FilesystemConfirmation
+                | Self::TreeDestination
+                | Self::TreeDelete
+                | Self::ListClose
         )
     }
     /// Whether keys typed into this control can be text: a key that types a

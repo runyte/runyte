@@ -309,7 +309,7 @@ fn tree_delete(app: &mut App, root: &std::path::Path) {
     assert!(app.directory_tree_delete.is_some());
 }
 
-fn tree_destination(app: &mut App, root: &std::path::Path) {
+pub(super) fn tree_destination(app: &mut App, root: &std::path::Path) {
     let path = root.join("captured.txt");
     fs::write(&path, "captured file").unwrap();
     let first = app.active_pane;
@@ -346,7 +346,7 @@ fn branch_deletion_typed(app: &mut App, _: &std::path::Path) {
     branch_deletion(app, DeletionAuthorization::Typed);
 }
 
-fn list_close_filtered(app: &mut App, _: &std::path::Path) {
+pub(super) fn list_close_filtered(app: &mut App, _: &std::path::Path) {
     app.open_buffer_picker();
     stroke(app, "Delete");
     assert!(app.list_close.is_some());

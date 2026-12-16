@@ -1622,31 +1622,22 @@ fn control_entries_are_validated_when_tables_are_built() {
         LATER_APPROVAL,
         "must be the binding's first step",
     );
-    // The confirmations that inherit `confirmation` do not take sequences or
-    // steps yet: detached, an approving first step with more steps loads.
+    // Every control that inherits `confirmation` runs sequences since 5d,
+    // so an approving first step with more steps loads there.
     const FIRST_APPROVAL: &[Decl] = &[
         Decl::new("F5", Some(Accept)).then(&[Cancel]),
         Decl::new("Any-Esc", Some(Cancel)),
     ];
-    refused(
-        TableId::Confirmation,
-        FIRST_APPROVAL,
-        "does not take sequences",
-    );
-    let detached = Tables::built_in()
-        .unwrap()
-        .with_parents(TableId::FilesystemConfirmation, &[TableId::Navigation])
-        .with_parents(TableId::TreeDestination, &[])
-        .with_parents(TableId::ProviderOverwrite, &[])
-        .with_parents(TableId::PluginConfirmation, &[]);
-    assert!(
-        detached
-            .with_entries(TableId::Confirmation, FIRST_APPROVAL)
-            .is_ok()
-    );
+    assert!(tables_with(TableId::Confirmation, FIRST_APPROVAL).is_ok());
     // Only the controls the router runs take compound bindings.
     const MENU_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
-    refused(TableId::Question, MENU_SEQUENCE, "does not take sequences");
+    assert!(tables_with(TableId::Question, MENU_SEQUENCE).is_ok());
+    const PLUGIN_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Accept))];
+    refused(
+        TableId::PluginConfirmation,
+        PLUGIN_SEQUENCE,
+        "does not take sequences",
+    );
     // Typed text stays text: no literal entry of a control that takes text
     // uses a key that types a character, at any position, under any
     // condition; elsewhere no key of a sequence is a choice key.

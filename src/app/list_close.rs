@@ -27,6 +27,12 @@ pub(super) struct CloseTarget {
     pub opened_by: Option<KeyStroke>,
 }
 impl CloseTarget {
+    /// What the question closes and how it asks: not its selection, which
+    /// its steps change, or the key that opened it.
+    pub fn identity(&self) -> String {
+        format!("{:?} {}", self.target, self.message)
+    }
+
     pub fn title(&self) -> &'static str {
         match self.target {
             Target::Buffer { .. } => "Close buffer",
@@ -171,19 +177,36 @@ impl App {
         {
             return Ok(());
         }
-        match self.control_lookup(Owner::ListClose, key) {
+        let action = self.control_lookup(Owner::ListClose, key);
+        if action == Some(Action::Accept)
+            && self.list_close.as_ref().and_then(|close| close.opened_by) == Some(key)
+        {
+            return Ok(());
+        }
+        self.list_close_step(action)
+    }
+
+    /// Runs one action of the close question. The router runs it only for a
+    /// binding of several keys or steps, which the key that opened the
+    /// question cannot be; single keys keep their checks above.
+    pub(super) fn list_close_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        if self.list_close.is_none() {
+            return Ok(());
+        }
+        match action {
             Some(Action::Cancel) => {
                 self.list_close = None;
             }
             Some(Action::Next | Action::Previous) => {
-                let backwards =
-                    self.control_lookup(Owner::ListClose, key) == Some(Action::Previous);
+                let backwards = action == Some(Action::Previous);
                 let close = self.list_close.as_mut().unwrap();
                 let count = close.labels().len();
                 close.selected = (close.selected + if backwards { count - 1 } else { 1 }) % count;
             }
-            Some(Action::Accept)
-                if self.list_close.as_ref().and_then(|close| close.opened_by) == Some(key) => {}
             Some(Action::Accept) => {
                 let close = self.list_close.take().unwrap();
                 if close.selected == 0 {

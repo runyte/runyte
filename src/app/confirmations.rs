@@ -10,8 +10,16 @@ use super::{
 
 impl App {
     pub(super) fn handle_fs_confirmation(&mut self, key: KeyStroke) -> Result<()> {
+        self.fs_confirmation_step(self.confirmation_action(key))
+    }
+
+    /// Runs one action of the filesystem confirmation.
+    pub(super) fn fs_confirmation_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
         use crate::keymap::ui::Action;
-        match self.confirmation_action(key) {
+        match action {
             Some(Action::Cancel) => {
                 self.fs_confirmation = None;
                 self.status("filesystem plan cancelled");
