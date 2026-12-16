@@ -519,6 +519,21 @@ impl Binding {
             .any(|action| action.target() == BindingTarget::Editor(command))
     }
 
+    /// The keys a `terminal-send-key` without an `arg` sends for this
+    /// binding: every key of the variable its keys end with, as `Window
+    /// Window` sends the window key however many keys it is, or else its
+    /// last key.
+    pub(crate) fn sent_keys(&self, variables: &variables::Variables) -> KeySequence {
+        let last = self.sequence.as_slice().last().copied();
+        self.authored
+            .as_ref()
+            .and_then(|authored| authored.tokens().last())
+            .filter(|token| matches!(token, variables::KeyToken::Variable(_)))
+            .and_then(|token| variables.expand(std::slice::from_ref(token)).ok())
+            .filter(|keys| !keys.as_slice().is_empty())
+            .unwrap_or_else(|| KeySequence::new(last))
+    }
+
     /// Whether `command` can be the first action this binding runs.
     pub(crate) fn can_start_with(&self, command: EditorCommand) -> bool {
         self.program
@@ -1653,11 +1668,14 @@ impl Keymap {
     }
 
     pub fn lookup_named(&self, mode: mode_graph::ModeId, sequence: &KeySequence) -> Lookup<'_> {
-        self.lookup_entry(
-            self.lookup_index
-                .get(&LookupContext::Named(mode))
-                .and_then(|entries| entries.get(sequence)),
-        )
+        let entries = self.lookup_index.get(&LookupContext::Named(mode));
+        let found = self.lookup_entry(entries.and_then(|entries| entries.get(sequence)));
+        match (&found, legacy_control_alias(sequence)) {
+            (Lookup::NoMatch, Some(alias)) => {
+                self.lookup_entry(entries.and_then(|entries| entries.get(&alias)))
+            }
+            _ => found,
+        }
     }
 
     fn has_prefix_in(&self, mode: Mode, scope: BindingScope, sequence: &KeySequence) -> bool {
@@ -1682,9 +1700,14 @@ impl Keymap {
                             .get(&LookupContext::Legacy(mode, BindingScope::Global))
                     })
                     .flatten()
-            })
-            .and_then(|sequences| sequences.get(sequence));
-        self.lookup_entry(entry)
+            });
+        let found = self.lookup_entry(entry.and_then(|sequences| sequences.get(sequence)));
+        match (&found, legacy_control_alias(sequence)) {
+            (Lookup::NoMatch, Some(alias)) => {
+                self.lookup_entry(entry.and_then(|sequences| sequences.get(&alias)))
+            }
+            _ => found,
+        }
     }
 
     fn lookup_entry(&self, entry: Option<&IndexedLookup>) -> Lookup<'_> {
@@ -1711,6 +1734,34 @@ impl Keymap {
 
 const MODAL: &[Mode] = &[Mode::Normal, Mode::Select];
 const INSERT: &[Mode] = &[Mode::Insert, Mode::Replace];
+
+/// `sequence` with each `Ctrl-4` read as `Ctrl-\\`, if it has one.
+///
+/// A terminal without the kitty keyboard protocol (tmux by default, GNOME
+/// Terminal, Terminal.app and others) sends `Ctrl-\\` as the control byte
+/// `0x1c`, which Crossterm decodes as `Ctrl-4` because that is what the
+/// historical table says. So a key that arrives as `Ctrl-4` and has no
+/// binding of its own where it is read is looked up as `Ctrl-\\`, whatever
+/// the keymap; a binding of `Ctrl-4` itself still comes first. This is the
+/// only such pair: the other legacy control digits have no alias.
+pub(crate) fn legacy_control_alias(sequence: &KeySequence) -> Option<KeySequence> {
+    let legacy = |key: &Key| {
+        key.code == KeyCode::Char('4')
+            && key.modifiers.contains(Modifiers::CONTROL)
+            && !key
+                .modifiers
+                .intersects(Modifiers::SHIFT | Modifiers::SUPER)
+    };
+    sequence.as_slice().iter().any(legacy).then(|| {
+        KeySequence::new(sequence.as_slice().iter().map(|key| {
+            if legacy(key) {
+                KeyStroke::new(KeyCode::Char('\\'), key.modifiers)
+            } else {
+                *key
+            }
+        }))
+    })
+}
 
 /// Whether `key` is one of the single-key pane moves.
 ///

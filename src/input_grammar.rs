@@ -848,10 +848,21 @@ impl RunyteGrammar {
                 .mode_graph()
                 .is_some_and(|graph| graph.leave_on_failure(id))
         });
-        let cursor = if hook.is_some() || reports_end {
-            ProgramCursor::with_hook(&binding.program, hook)
+        // A `terminal-send-key` without an `arg` sends the keys that end
+        // the binding, filled in only now so the binding keeps no `arg`.
+        let filled;
+        let program = if binding.program.sends_binding_keys() {
+            filled = binding
+                .program
+                .with_sent_keys(&binding.sent_keys(context.keymap.variables()));
+            &filled
         } else {
-            ProgramCursor::new(&binding.program)
+            &binding.program
+        };
+        let cursor = if hook.is_some() || reports_end {
+            ProgramCursor::with_hook(program, hook)
+        } else {
+            ProgramCursor::new(program)
         };
         let preflight_count = self.count;
         self.program = Some(ProgramExecution {

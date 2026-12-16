@@ -135,6 +135,9 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::TerminalPaste => {
             views!(Terminal: "Send register text to the child without changing mode")
         }
+        C::TerminalSendKey => {
+            views!(Terminal: "Send the key to the child as typing it would, without changing mode")
+        }
         C::TerminalClipboardPasteText => {
             views!(Terminal: "Send system clipboard text to the child without changing mode")
         }

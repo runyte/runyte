@@ -231,7 +231,7 @@ What changes for you:
 | --- | --- | --- |
 | Remove or change a text editing key, such as `Ctrl-u: null` | Write it in `typing` | Write it in `text-typing`. In `typing` it no longer finds the key. |
 | A key of yours meant for text only | Write it in `typing`, and terminals take it from the program too | Write it in `text-typing`, and terminals leave it to the program |
-| `Shift-Left` outside a persistent session | Says there is no persistent session | Does nothing in text, and goes to the program in a terminal |
+| `Shift-Left` in text, outside a persistent session | Says there is no persistent session | Does nothing. In a terminal it goes to the program, as in 0.5. |
 | `Window: w`, or a key in a typing table that starts with a character, such as `j k` | `Window` refused for being a character; `j k` loads and loses the `j` | Reported and left out, because typed text stays text |
 | A prefix of your own in a typing table | Works, without key hints | Opens the key hints |
 | `Ctrl-w Ctrl-w` in a terminal | Says there is no such key | Sends `Ctrl-w` to the program, through the new action `terminal-send-key` |
@@ -241,15 +241,29 @@ terminal any more:
 
 | What | 0.5 | 0.6 |
 | --- | --- | --- |
-| `Ctrl-\` and `Ctrl-4` to Normal | Stayed | Gone, like the other keys of the preset |
+| `Ctrl-\` to Normal | Stayed | Gone, like the other keys of the preset |
 | The fast pane keys, with `editor.fast_pane_keys` | Stayed | Gone |
-| The window keys, copy and the session keys in a terminal | Stayed in terminals | Gone, so these keys reach the program. The terminal's own window keys, such as `Ctrl-w v`, stay. |
+| The window keys, copy and the session keys in a terminal | Stayed in terminals | Gone, so every key typed into a terminal reaches the program unless you bind it |
 | The check for a way out | Text only | Also a way to Normal from typing in a terminal, and the palette in a terminal's Normal |
 
-If your configuration has no way out of a terminal, Runyte says so and puts its own keys
-under yours. Add one in `terminal-typing`, or in `typing` for text and terminals at once,
-as the example in [Without the built-in keys](key-binding-advanced.md#without-the-built-in-keys)
-does.
+If your configuration has no way out of a terminal, Runyte puts its own keys under yours
+and says which entries to add. For a terminal they are these two lines, under
+`key-tables` (the second only if you removed `:` from a terminal's Normal mode):
+
+```yaml
+key-tables:
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  terminal-normal:
+    bind:
+      ':': open-command-palette
+```
+
+The message writes them as `key-tables.terminal-typing.bind: {'Ctrl-\': ...}`. A
+terminal that sends `Ctrl-\` as `Ctrl-4` reaches the same entry. The example in
+[Without the built-in keys](key-binding-advanced.md#without-the-built-in-keys) also has
+one.
 
 `Window` can also be several keys now, like any variable. Help in a terminal now lists
 exactly the keys the terminal takes from the program, so a key you removed no longer shows

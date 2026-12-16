@@ -1221,7 +1221,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         super::actions::apply(section.get("bind"), keymap, &mut errors, defer_policy)
     };
     if parsed.standalone
-        && let Some(missing) = super::actions::missing_way_out(&keymap)
+        && let Some(way_out) = super::actions::missing_way_out(&keymap)
     {
         // A keymap that cannot be left would lock someone out of the editor
         // they need to repair it, so the built-in bindings stay underneath.
@@ -1231,7 +1231,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // What went wrong without the defaults often explains what is
         // missing, as when the entry meant to reach the palette was rejected.
         let mut reported = vec![format!(
-            "preset: null rejected: no table has {missing}; the built-in bindings were kept"
+            "preset: null rejected: no table has {}; the built-in bindings were kept; to leave every mode, add {}",
+            way_out.missing, way_out.entries
         )];
         reported.extend(
             errors
@@ -1244,7 +1245,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     }
     let mut advice = unused_variables(keymap.variables(), &parsed.variables, section.get("bind"));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
-    advice.extend(keys_the_preset_hides(&keymap, &preset_exact));
+    advice.extend(keys_the_preset_hides(&keymap));
     let keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
@@ -1778,20 +1779,18 @@ fn menus_the_person_hides(
 }
 
 /// How the report of a key of the person's that a preset key hides ends.
-const HIDDEN_KEY: &str = " comes first there";
+const HIDDEN_KEY: &str = " comes first";
 
 /// The keys the person binds in a shared table that a preset key hides in a
 /// table inheriting it, as `typing: {Ctrl-u: save}` is hidden in text by
 /// `text-typing`'s own `Ctrl-u`: the key works in some tables and not in
 /// others, which nothing else would say. Advice, saying where to write it.
-fn keys_the_preset_hides(
-    keymap: &Keymap,
-    preset_exact: &HashSet<(String, KeySequence)>,
-) -> Vec<String> {
+fn keys_the_preset_hides(keymap: &Keymap) -> Vec<String> {
     let Some(graph) = keymap.mode_graph() else {
         return Vec::new();
     };
-    let mut reports = Vec::new();
+    // One line per entry of the person's, naming the tables that hide it.
+    let mut hidden = std::collections::BTreeMap::<(String, String), BTreeSet<String>>::new();
     for binding in keymap
         .bindings()
         .iter()
@@ -1808,11 +1807,11 @@ fn keys_the_preset_hides(
         let Some(owner) = graph.id(table) else {
             continue;
         };
-        if preset_exact.contains(&(table.clone(), binding.sequence.clone())) {
-            continue;
-        }
+        // Replacing a key the preset has in the same table is no reason to
+        // say nothing: the tables that hide the preset's key hide yours.
+        // Every table that reads it, through `inherits` or `use-bindings`.
         for (mode, _) in graph.modes() {
-            if mode == owner || !super::actions::inherits(graph, mode, owner) {
+            if mode == owner || !graph.binding_chain(mode).any(|id| id == owner) {
                 continue;
             }
             let super::Lookup::Exact(found) = keymap.lookup_named(mode, &binding.sequence) else {
@@ -1822,17 +1821,44 @@ fn keys_the_preset_hides(
             if let Some(other) = found.owners().find(|other| *other != table.as_str())
                 && preset
             {
-                reports.push(format!(
-                    "{}: table {other} has the preset's {}, which{HIDDEN_KEY}; to change the key there, write it in {other}",
-                    super::table_section::key_path(table, source),
-                    binding.sequence,
-                ));
+                hidden
+                    .entry((
+                        super::table_section::key_path(table, source),
+                        binding.sequence.to_string(),
+                    ))
+                    .or_default()
+                    .insert(other.to_owned());
             }
         }
     }
-    reports.sort();
-    reports.dedup();
-    reports
+    hidden
+        .into_iter()
+        .map(|((path, key), tables)| {
+            format!(
+                "{path}: the preset's own {key}{HIDDEN_KEY} in {}; to change the key there, write it in that table",
+                named_list(&tables.into_iter().collect::<Vec<_>>())
+            )
+        })
+        .collect()
+}
+
+/// `names` as prose, the first few and a count past them: `a, b and 11
+/// more tables`.
+fn named_list(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        _ if names.len() <= SHOWN => {
+            let (last, rest) = names.split_last().expect("several");
+            format!("{} and {last}", rest.join(", "))
+        }
+        _ => format!(
+            "{} and {} more tables",
+            names[..SHOWN - 1].join(", "),
+            names.len() - (SHOWN - 1)
+        ),
+    }
 }
 
 /// The keys of `built_in` with the variables written in them expanded as
@@ -1877,15 +1903,6 @@ fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
                 .iter()
                 .map(|name| vec!["variables".into(), name.to_string()])
                 .collect();
-        }
-        // A key sent for the binding's last key follows it, as `Window
-        // Window` sends the window key wherever it is.
-        if let (Some(&old), Some(&new)) = (
-            binding.sequence.as_slice().last(),
-            rewritten.as_slice().last(),
-        ) && old != new
-        {
-            binding.program = binding.program.respell_send_key(old, new);
         }
         binding.sequence = rewritten;
         if let Some(alias) = &mut binding.alias {
@@ -1992,6 +2009,9 @@ mod tests {
 
     use super::*;
 
+    /// The way to Normal the reports of a keymap that can't be left name.
+    const ESCAPE: &str = "[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]";
+
     /// The smallest standalone keymap the editor accepts: a way to the
     /// command palette and a way back to Normal mode.
     const WAY_OUT: &str = "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n";
@@ -2041,18 +2061,19 @@ mod tests {
             Lookup::NoMatch
         ));
         // What `bind` could never supply is still there: the reserved
-        // context-action key and every scoped binding of a special buffer.
+        // context-action key and every scoped binding of a special buffer
+        // outside its typing modes, where every key is the person's.
         assert_eq!(
             exact(&compiled, Mode::Normal, "Tab"),
             Some(BindingTarget::Editor(
                 crate::command::EditorCommand::CodeAction
             ))
         );
-        for binding in default_keymap()
-            .bindings()
-            .iter()
-            .filter(|binding| binding.scope != BindingScope::Global)
-        {
+        for binding in default_keymap().bindings().iter().filter(|binding| {
+            binding.scope != BindingScope::Global
+                && !binding.is_active_in(Mode::Insert)
+                && !binding.is_active_in(Mode::Replace)
+        }) {
             assert!(
                 compiled.keymap.bindings().contains(binding),
                 "{:?} {} lost",
@@ -2074,9 +2095,16 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept"
+                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept; to leave every mode, add key-tables.text-normal.bind: {':': open-command-palette}; key-tables.text-select.bind: {Esc: ESC}; key-tables.text-insert.bind: {Esc: ESC}; key-tables.text-replace.bind: {Esc: ESC}; key-tables.terminal-typing.bind: {'Ctrl-\\': ESC}".replace("ESC", ESCAPE)
             ]
         );
+        // The entries it names are a configuration of their own: pasted in,
+        // the keymap is accepted.
+        let pasted: Value = serde_yaml::from_str(&format!(
+            "keys: {{preset: null}}\nkey-tables:\n  text-normal: {{bind: {{x: move-left, ':': open-command-palette}}}}\n  text-select: {{bind: {{Esc: {ESCAPE}}}}}\n  text-insert: {{bind: {{Esc: {ESCAPE}}}}}\n  text-replace: {{bind: {{Esc: {ESCAPE}}}}}\n  terminal-typing: {{bind: {{'Ctrl-\\': {ESCAPE}}}}}\n"
+        ))
+        .unwrap();
+        assert!(standalone(&compile_document(&pasted, default_keymap())));
         assert_eq!(
             exact(&compiled, Mode::Normal, "x"),
             Some(BindingTarget::Editor(
@@ -2095,9 +2123,9 @@ mod tests {
         let compiled = compile_document(&value, default_keymap());
         assert_eq!(
             compiled.errors,
-            [
-                "preset: null rejected: no table has mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept"
-            ]
+            [format!(
+                "preset: null rejected: no table has mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept; to leave every mode, add key-tables.terminal-typing.bind: {{'Ctrl-\\': {ESCAPE}}}"
+            )]
         );
         // A conditional entry is no way out either.
         value["key-tables"]["terminal-typing"] = serde_yaml::from_str(
@@ -2120,7 +2148,7 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: no table has open-command-palette in terminal-normal; the built-in bindings were kept"
+                "preset: null rejected: no table has open-command-palette in terminal-normal; the built-in bindings were kept; to leave every mode, add key-tables.terminal-normal.bind: {':': open-command-palette}"
             ]
         );
     }
@@ -2231,7 +2259,92 @@ mod tests {
                 crate::command::EditorCommand::FitSelectionForNormalMode
             ))
         );
-        assert_eq!(terminal("Ctrl-4"), None);
+        // A legacy terminal's `Ctrl-4` reaches it as well.
+        assert_eq!(
+            terminal("Ctrl-4"),
+            Some(BindingTarget::Editor(
+                crate::command::EditorCommand::FitSelectionForNormalMode
+            ))
+        );
+    }
+
+    /// A terminal without the kitty keyboard protocol sends `Ctrl-\\` as the
+    /// byte 0x1c, which arrives as `Ctrl-4`. Without a binding of its own,
+    /// `Ctrl-4` is read as `Ctrl-\\`, with a preset or without one, in the
+    /// lookup and so in the terminal's routing too.
+    #[test]
+    fn a_ctrl_4_without_a_binding_of_its_own_is_read_as_ctrl_backslash() {
+        use crate::command::EditorCommand as C;
+        use crate::keymap::terminal_input::Route;
+        let terminal = |compiled: &CompiledKeymap, keys: &str| match compiled.keymap.lookup_in(
+            Mode::Insert,
+            BindingScope::Terminal,
+            &KeySequence::parse(keys).unwrap(),
+        ) {
+            Lookup::Exact(binding) => Some(binding.target),
+            _ => None,
+        };
+        let compiled = compile_document(&serde_yaml::from_str(WAY_OUT).unwrap(), default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        let escape = Some(BindingTarget::Editor(C::FitSelectionForNormalMode));
+        assert_eq!(terminal(&compiled, "Ctrl-4"), escape);
+        assert_eq!(
+            compiled.keymap.terminal_input_route(Key::ctrl('4'), false),
+            Route::EditorGrammar
+        );
+        // Text binds no `Ctrl-\\` here, so `Ctrl-4` finds nothing there.
+        assert_eq!(exact(&compiled, Mode::Insert, "Ctrl-4"), None);
+        // A `Ctrl-4` of its own comes first.
+        let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
+        value["key-tables"]["terminal-typing"]["bind"]["Ctrl-4"] =
+            Value::String("pane-split-vertical".into());
+        let compiled = compile_document(&value, default_keymap());
+        assert!(standalone(&compiled), "{:?}", compiled.errors);
+        assert_eq!(
+            terminal(&compiled, "Ctrl-4"),
+            Some(BindingTarget::Editor(C::SplitVertical))
+        );
+        // And with the preset, in text as in terminals.
+        let preset = compile_document(
+            &serde_yaml::from_str("key-tables: {typing: {bind: {Ctrl-4: null}}}").unwrap(),
+            default_keymap(),
+        );
+        assert!(preset.errors.is_empty(), "{:?}", preset.errors);
+        assert_eq!(exact(&preset, Mode::Insert, "Ctrl-4"), escape);
+        assert_eq!(terminal(&preset, "Ctrl-4"), escape);
+    }
+
+    /// `terminal-send-key` without an `arg` keeps none in the binding, so an
+    /// export writes it as written and a moved variable is followed; the
+    /// keys are filled in from the binding when it runs. An `arg` written
+    /// stays as written.
+    #[test]
+    fn terminal_send_key_keeps_its_arg_as_written() {
+        let compiled = configured(
+            "keys: {variables: {Window: 'Ctrl-a b'}}\nkey-tables: {typing: {bind: {F8: terminal-send-key, F9: {action: terminal-send-key, arg: Ctrl-w}}}}",
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let binding = |keys: &str| match compiled.keymap.lookup_in(
+            Mode::Insert,
+            BindingScope::Terminal,
+            &KeySequence::parse(keys).unwrap(),
+        ) {
+            Lookup::Exact(binding) => binding.clone(),
+            other => panic!("{keys}: {other:?}"),
+        };
+        let variables = compiled.keymap.variables();
+        let window = binding("Ctrl-a b Ctrl-a b");
+        assert!(window.program.sends_binding_keys());
+        assert_eq!(window.sent_keys(variables).to_string(), "Ctrl-a b");
+        let f8 = binding("F8");
+        assert!(f8.program.sends_binding_keys());
+        assert_eq!(f8.sent_keys(variables).to_string(), "F8");
+        assert!(!binding("F9").program.sends_binding_keys());
+        let exported = crate::keymap::export::yaml(&compiled.keymap).unwrap();
+        assert!(exported.contains("- terminal-send-key\n"), "{exported}");
+        assert!(exported.contains("arg: Ctrl-w"), "{exported}");
+        assert!(!exported.contains("arg: F8"), "{exported}");
+        assert!(!exported.contains("arg: Ctrl-a"), "{exported}");
     }
 
     #[test]
@@ -2242,10 +2355,9 @@ mod tests {
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let keymap = &compiled.keymap;
-        // The shared window keys, copy and the session keys go with the
-        // preset, in terminals as in text: those keys reach the program. The
-        // terminal keeps its own window keys, as Markdown keeps `?`, under
-        // the window key wherever it is.
+        // The window keys, copy and the session keys go with the preset,
+        // the terminal's own `terminal-typing` keys too: every key typed into
+        // a terminal reaches the program unless the person binds it.
         assert!(!keymap.terminal_clipboard_key(Key::ctrl('C')));
         for key in [
             Key::ctrl('w'),
@@ -2260,7 +2372,7 @@ mod tests {
         }
         assert_eq!(
             keymap.terminal_input_route(Key::ctrl('a'), true),
-            Route::EditorGrammar
+            Route::Child
         );
         let terminal = |keys: &str| match keymap.lookup_in(
             Mode::Insert,
@@ -2271,7 +2383,7 @@ mod tests {
             _ => None,
         };
         assert_eq!(terminal("Ctrl-a l"), None);
-        assert!(terminal("Ctrl-a v").is_some());
+        assert_eq!(terminal("Ctrl-a v"), None);
         // A key written in `typing` works in both.
         value["key-tables"]["typing"] =
             serde_yaml::from_str("{bind: {Window l: pane-focus-right}}").unwrap();
@@ -2421,8 +2533,8 @@ mod tests {
         // The manual and its tutorials expect every marker to resolve.
         crate::manual::render_document_for(&compiled.keymap);
 
-        // A terminal's own `Ctrl-w` keys outlive the global pane moves, so
-        // its prefix is still named there, under the configured spelling.
+        // The window prefix keeps its configured spelling; in a terminal's
+        // typing modes nothing is left under it, so no menu is named there.
         let spelled = crate::key_spelling::resolve("{prefix:Ctrl-w}", &compiled.keymap)
             .unwrap()
             .text;
@@ -2436,7 +2548,7 @@ mod tests {
                     None,
                     &KeySequence::parse("Ctrl-a").unwrap()
                 )
-                .is_some()
+                .is_none()
         );
     }
 

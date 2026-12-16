@@ -743,7 +743,7 @@ q => {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-ke
 [bindings in: settings-normal, settings-select]
 Enter => activate-setting # Change the setting on this line
 [bindings in: terminal-insert, terminal-replace]
-Ctrl-q Ctrl-q => {action: terminal-send-key, arg: Ctrl-q} # Send a key to the program
+Ctrl-q Ctrl-q => terminal-send-key # Send a key to the program
 [bindings in: terminal-normal, terminal-select]
 ( => terminal-search-previous # Select the previous terminal review match
 ) => terminal-search-next # Select the next terminal review match

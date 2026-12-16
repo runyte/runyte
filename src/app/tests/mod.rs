@@ -518,27 +518,59 @@ fn startup_constructor_refusals_name_the_configured_mode_and_search_directory() 
 mod action_discovery;
 mod word_classes;
 
-/// Advice both variants give is shown as it is; advice only the fast pane
-/// variant gives is labelled with it, as errors are. `Ctrl-j` in `common` is
-/// hidden in `text-typing` in both, and in `modal` and `typing` only where
-/// the fast pane keys put their own `Ctrl-j`.
+/// Advice both variants give is shown as it is; advice only one variant
+/// gives is labelled with it, as errors are. `Ctrl-j` in `common` is hidden
+/// in `text-typing` in both, and in `modal` and `typing` as well where the
+/// fast pane keys put their own `Ctrl-j`, so the two lines differ.
 #[test]
 fn advice_names_the_variant_that_gives_it() {
     let config: crate::config::Config =
         serde_yaml::from_str("key-tables: {common: {bind: {Ctrl-j: save}}}").unwrap();
     let keymaps = crate::app::compile_configured_keymaps(&config);
     assert!(keymaps.errors.is_empty(), "{:?}", keymaps.errors);
-    let hidden = |table: &str| {
+    let hidden = |tables: &str| {
         format!(
-            "key-tables.common.bind.Ctrl-j: table {table} has the preset's Ctrl-j, which comes first there; to change the key there, write it in {table}"
+            "key-tables.common.bind.Ctrl-j: the preset's own Ctrl-j comes first in {tables}; to change the key there, write it in that table"
         )
     };
     assert_eq!(
         keymaps.advice,
         [
-            hidden("text-typing"),
-            format!("fast_pane_keys=true: {}", hidden("modal")),
-            format!("fast_pane_keys=true: {}", hidden("typing")),
+            format!("fast_pane_keys=false: {}", hidden("text-typing")),
+            format!(
+                "fast_pane_keys=true: {}",
+                hidden("modal, text-typing and typing")
+            ),
         ]
+    );
+    // Both variants: unlabelled, and past three tables shortened to a count.
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {modal: {bind: {Enter: save}}}").unwrap();
+    let keymaps = crate::app::compile_configured_keymaps(&config);
+    assert_eq!(keymaps.advice.len(), 1, "{:?}", keymaps.advice);
+    let line = &keymaps.advice[0];
+    assert!(
+        line.starts_with("key-tables.modal.bind.Enter: the preset's own Enter comes first in ")
+            && line.contains(" more tables; to change the key there, write it in that table"),
+        "{line}"
+    );
+}
+
+/// Under the Vim preset `w` in `modal` is hidden by Vim's `op-motions`,
+/// which every Normal and Visual mode reads before `modal`; that is said.
+#[test]
+fn a_key_hidden_by_a_table_read_through_use_bindings_is_said() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("keys: {preset: vim}\nkey-tables: {modal: {bind: {w: save}}}")
+            .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    assert_eq!(compiled.advice.len(), 1, "{:?}", compiled.advice);
+    assert!(
+        compiled.advice[0]
+            .starts_with("key-tables.modal.bind.w: the preset's own w comes first in op-motions"),
+        "{:?}",
+        compiled.advice
     );
 }

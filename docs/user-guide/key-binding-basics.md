@@ -514,7 +514,8 @@ prefix and the shell's beginning-of-line.
 - Every prefix in a typing table opens the key hints, yours too.
 - Press the window key twice, `Ctrl-w Ctrl-w`, to send it to the program in a terminal.
   The action is `terminal-send-key`. Bind it under any key in `typing` or
-  `terminal-typing` to send that key on, or give it one key as `arg:`.
+  `terminal-typing` to send that key on, or give it one key as `arg:`. If the key you
+  bind ends with a variable, such as `Window`, it sends all the keys of the variable.
 
 #### The Z prefix
 

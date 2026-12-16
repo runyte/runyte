@@ -1034,10 +1034,6 @@ fn binding(
             .target()
     };
     let (sequence, authored) = variables.parse(key)?;
-    let program = match sequence.as_slice().last() {
-        Some(&last) => program.with_send_key(last),
-        None => program,
-    };
     let mut result = Binding::implemented_in(actions::mode_slice(mode), scope, sequence, target);
     result.authored = authored;
     result.program = program;

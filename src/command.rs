@@ -3531,10 +3531,14 @@ impl CommandInvocation {
                     false
                 }
             }
+            // One key as written in a binding (the step's own check), or
+            // the keys of the variable that ends the binding when filled in.
             CommandId::Editor(EditorCommand::TerminalSendKey) => {
                 validate_editor_execution(EditorCommand::TerminalSendKey, execution)?;
-                matches!(&parameters, InvocationParameters::OptionalText(Some(key))
-                    if crate::input::KeyStroke::parse(key).is_ok())
+                matches!(&parameters, InvocationParameters::OptionalText(Some(keys))
+                if crate::keymap::KeySequence::parse(keys).is_ok_and(|keys| {
+                    (1..=crate::keymap::variables::MAX_KEYS).contains(&keys.as_slice().len())
+                }))
             }
             CommandId::Editor(
                 command @ (EditorCommand::InsertText | EditorCommand::InsertCounted),

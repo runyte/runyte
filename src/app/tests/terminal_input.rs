@@ -1421,9 +1421,19 @@ fn a_pending_prefix_shows_the_hints_while_typing() {
 /// says it needs one.
 #[test]
 fn terminal_send_key_sends_one_key_to_the_program() {
-    for (source, keys) in [
-        ("{}", ["Ctrl-w", "Ctrl-w"]),
-        ("keys: {variables: {Window: Ctrl-a}}", ["Ctrl-a", "Ctrl-a"]),
+    // A window key of several keys is sent whole.
+    for (source, keys, sent) in [
+        ("{}", &["Ctrl-w", "Ctrl-w"][..], 1),
+        (
+            "keys: {variables: {Window: Ctrl-a}}",
+            &["Ctrl-a", "Ctrl-a"],
+            1,
+        ),
+        (
+            "keys: {variables: {Window: 'Ctrl-a b'}}",
+            &["Ctrl-a", "b", "Ctrl-a", "b"],
+            2,
+        ),
     ] {
         let (mut app, terminal) = terminal_app(source);
         let before = app.terminals.get(terminal).unwrap().input_generation();
@@ -1432,7 +1442,7 @@ fn terminal_send_key_sends_one_key_to_the_program() {
         }
         assert_eq!(
             app.terminals.get(terminal).unwrap().input_generation(),
-            before + 1,
+            before + sent,
             "{source}: {}",
             app.status
         );
@@ -1450,4 +1460,19 @@ fn terminal_send_key_sends_one_key_to_the_program() {
     app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
     send(&mut app, "F8");
     assert_eq!(app.status, "terminal-send-key needs a terminal");
+}
+
+/// Describing `Ctrl-w Ctrl-w` in a terminal shows the entry as written,
+/// without the key it sends filled in, so a copy of it follows a moved
+/// window key.
+#[test]
+fn describing_the_send_key_shows_no_filled_in_arg() {
+    let (mut app, _) = terminal_app("keys: {variables: {Window: Ctrl-a}}");
+    app.execute_command(crate::command::discovery::DESCRIBE_KEY)
+        .unwrap();
+    send(&mut app, "Ctrl-a");
+    send(&mut app, "Ctrl-a");
+    let described = app.described_binding.clone().unwrap_or_default();
+    assert!(described.contains("terminal-send-key"), "{described}");
+    assert!(!described.contains("arg"), "{described}");
 }

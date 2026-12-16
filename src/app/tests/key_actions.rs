@@ -118,7 +118,8 @@ fn action_bindings_replay_once_per_recorded_key_and_keep_prompts_owned() {
 
 /// Without the built-in keys, `Esc` still belongs to the program inside a
 /// terminal, so the configuration writes its own way out, here `Ctrl-\\` in
-/// `terminal-typing`, and only that key leaves.
+/// `terminal-typing`. A legacy terminal sends that key as `Ctrl-4`, which
+/// leaves too.
 #[cfg(unix)]
 #[test]
 fn without_defaults_a_terminal_is_left_by_the_key_written_for_it() {
@@ -135,13 +136,7 @@ fn without_defaults_a_terminal_is_left_by_the_key_written_for_it() {
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(app.mode, Mode::Insert, "Esc went to the program");
     key(&mut app, KeyCode::Char('4'), Modifiers::CONTROL);
-    assert_eq!(
-        app.mode,
-        Mode::Insert,
-        "Ctrl-4 is not written, so it went too"
-    );
-    key(&mut app, KeyCode::Char('\\'), Modifiers::CONTROL);
-    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(app.mode, Mode::Normal, "Ctrl-4 is read as Ctrl-\\");
     std::fs::remove_dir_all(root).unwrap();
 }
 

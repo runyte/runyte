@@ -806,7 +806,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Insert and Replace | Characters are typed. `Enter`, `Backspace`, `Delete`, `Tab`, the arrows, `Home`, `End` and the page keys do nothing. |
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
 | Overlay lists, such as the buffer list | All their keys |
-| Typing in a terminal | The terminal's own keys under `Ctrl-w`, such as `Ctrl-w v`. Every other key goes to the program, apart from the ones you bind in `typing`, `terminal-typing` or `terminal-insert`. |
+| Typing in a terminal | None. Every key goes to the program, apart from the ones you bind in `typing`, `terminal-typing` or `terminal-insert`. |
 | Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`pointer`](key-binding-reference.md#mouse-gestures). |
 
 To change the keys that stay in directories and the other buffer types, bind them in
@@ -833,7 +833,7 @@ Runyte checks that you can't lock yourself out:
 A key you bind in `typing` works in text and in terminals, so one entry there can be the
 way out of Insert and Replace in both.
 
-If one is missing, Runyte says which, and puts its own keys under yours.
+If one is missing, Runyte puts its own keys under yours and says which entries to add, written so that you can paste them.
 
 ### Presets of your own
 

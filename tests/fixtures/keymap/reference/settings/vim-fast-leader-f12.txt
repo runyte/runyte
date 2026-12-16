@@ -905,7 +905,7 @@ k => move-up # Move up
 q => {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]} # Return to Normal mode or open the containing directory
 y => [yank, selection-collapse, {action: mode-enter, arg: normal}] # Yank the selection or character
 [bindings in: terminal-insert, terminal-replace]
-Ctrl-w Ctrl-w => {action: terminal-send-key, arg: Ctrl-w} # Send a key to the program
+Ctrl-w Ctrl-w => terminal-send-key # Send a key to the program
 [bindings in: text-insert, text-replace]
 Alt-Backspace => delete-word-backward # Delete the previous word
 Alt-Delete => delete-word-forward # Delete the next word

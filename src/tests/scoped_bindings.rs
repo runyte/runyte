@@ -559,7 +559,20 @@ fn terminal_typing_routes_every_first_key_as_recorded() {
                 &runyte,
             );
             assert!(vim.errors.is_empty(), "{:?}", vim.errors);
-            for (preset, map) in [("runyte", &runyte), ("vim", &*vim.keymap)] {
+            // Without a preset, with only `Ctrl-\\` written for terminals.
+            let none = crate::keymap::configured::compile_configuration(
+                &serde_yaml::from_str(
+                    "keys: {preset: null}\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n",
+                )
+                .unwrap(),
+                &runyte,
+            );
+            assert!(none.errors.is_empty(), "{:?}", none.errors);
+            for (preset, map) in [
+                ("runyte", &runyte),
+                ("vim", &*vim.keymap),
+                ("none", &*none.keymap),
+            ] {
                 for persistent in [false, true] {
                     for &code in &codes {
                         for bits in 0..64 {

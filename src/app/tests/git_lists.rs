@@ -276,7 +276,7 @@ key-tables:
         assert!(
             compiled.advice[1..]
                 .iter()
-                .all(|line| line.contains("has the preset's") && line.contains("comes first there")),
+                .all(|line| line.contains("the preset's own") && line.contains("comes first in")),
             "{:?}",
             compiled.advice
         );

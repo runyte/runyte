@@ -1101,9 +1101,11 @@ fn without_a_preset_the_keys_the_table_names_stay() {
         (BindingScope::Global, Mode::Normal, "Ctrl-w v", false),
         (BindingScope::Global, Mode::Normal, "Ctrl-\\", false),
         (BindingScope::Terminal, Mode::Insert, "Ctrl-\\", true),
-        (BindingScope::Terminal, Mode::Insert, "Ctrl-4", false),
-        // A terminal keeps its own window keys, as Markdown keeps `?`.
-        (BindingScope::Terminal, Mode::Insert, "Ctrl-w v", true),
+        // A legacy terminal's `Ctrl-4` reaches the `Ctrl-\\` written there.
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-4", true),
+        // Nothing of the preset's stays in a terminal's typing tables.
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-w v", false),
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-w Ctrl-w", false),
         (BindingScope::Terminal, Mode::Insert, "Ctrl-w l", false),
         (BindingScope::Terminal, Mode::Insert, "Ctrl-C", false),
         (BindingScope::Global, Mode::Insert, "Delete", false),

@@ -167,6 +167,7 @@ Every key goes to the program, except these:
 | --- | --- |
 | `Ctrl-\` | Leave to live Normal |
 | `Ctrl-w` | Start a pane command |
+| `Ctrl-w Ctrl-w` | Send `Ctrl-w` itself to the program |
 | `Ctrl-h/j/k/l` | Move between panes, only with `editor.fast_pane_keys` on |
 | `Shift-Left` / `Shift-Right` | Previous / next running persistent session, in `mux` |
 
@@ -184,8 +185,9 @@ it is in Insert mode. A terminal you left in review stays in review until you
 press `i`, `a`, `o` or another insert key. A file you reach from a terminal
 starts in Normal mode.
 
-On macOS, a terminal without the enhanced keyboard protocol sends `Ctrl-\` as
-`Ctrl-4`. Both work.
+A terminal without the enhanced keyboard protocol, such as tmux with its defaults,
+GNOME Terminal or Terminal.app, sends `Ctrl-\` as `Ctrl-4`. Runyte reads a `Ctrl-4`
+that isn't bound itself as `Ctrl-\`, with any preset and without one, so both work.
 
 #### Review mode
 

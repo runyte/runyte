@@ -19,7 +19,9 @@ impl SuppliedArgument {
         match self {
             Self::InsertPosition => "before, after, line-start, line-end, above or below",
             Self::Literal => "nonempty literal text (up to 4096 bytes); inserts at each caret",
-            Self::Key => "one key spelled as in a binding; without it, the binding's last key",
+            Self::Key => {
+                "one key spelled as in a binding; without it, the variable or key that ends the binding"
+            }
             Self::Character => "one Unicode scalar; replaces the character operand",
             Self::CharacterPair => "two Unicode scalars (old, new); replaces both operands",
             Self::Pattern => "nonempty pattern; replaces the prompt",

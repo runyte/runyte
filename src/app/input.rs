@@ -5459,8 +5459,15 @@ impl App {
         if command == EditorCommand::TerminalSendKey
             && let InvocationParameters::OptionalText(Some(value)) = &parameters
         {
-            match (self.active_terminal(), KeyStroke::parse(value)) {
-                (Some(id), Ok(key)) => self.handle_terminal_key(id, key)?,
+            match (
+                self.active_terminal(),
+                crate::keymap::KeySequence::parse(value),
+            ) {
+                (Some(id), Ok(keys)) => {
+                    for &key in keys.as_slice() {
+                        self.handle_terminal_key(id, key)?;
+                    }
+                }
                 (None, _) => self.action_failed("terminal-send-key needs a terminal"),
                 (_, Err(error)) => self.action_failed(&error),
             }

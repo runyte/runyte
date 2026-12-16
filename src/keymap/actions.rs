@@ -364,8 +364,17 @@ fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
 /// unimplemented ones that only answer with a message, since a keyboard of
 /// someone's own should not advertise Runyte's plans. No key is kept for
 /// being a particular key: the way-out checks say what a keymap without the
-/// defaults needs, in text and in terminals.
+/// defaults needs, in text and in terminals. A buffer type's own keys in its
+/// typing modes go as well (the terminal's `terminal-typing`), so every key
+/// typed into a terminal reaches the program unless the person binds it;
+/// its keys in other modes stay, as Markdown keeps `?`.
 fn is_default(binding: &Binding, mode: Mode) -> bool {
+    if binding.scope != BindingScope::Global
+        && matches!(mode, Mode::Insert | Mode::Replace)
+        && binding.is_active_in(mode)
+    {
+        return !matches!(binding.target, BindingTarget::Plugin(_));
+    }
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
         && if binding.availability == BindingAvailability::Implemented {
@@ -817,10 +826,21 @@ pub(super) fn name_scoped_prefixes(
 /// palette in Normal mode, from which every command and the configuration can
 /// be reached, and a way back to Normal mode from the other three. A sequence
 /// of actions counts when one of them is the command.
-pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
+pub(super) fn missing_way_out(keymap: &Keymap) -> Option<WayOut> {
     let mut missing = Vec::new();
+    let mut entries = Vec::new();
+    let graph = keymap.mode_graph();
+    let text_name = |mode: Mode, fallback: &str| {
+        graph
+            .and_then(|graph| {
+                let id = keymap.named_mode_for(mode, BindingScope::Global)?;
+                Some(graph.get(id)?.name().to_owned())
+            })
+            .unwrap_or_else(|| fallback.to_owned())
+    };
     if !reaches_command_palette(keymap) {
         missing.push("open-command-palette in normal".to_owned());
+        entries.push(palette_entry(&text_name(Mode::Normal, "text-normal")));
     }
     for mode in [Mode::Select, Mode::Insert, Mode::Replace] {
         if keymap.mode_graph().is_some()
@@ -843,19 +863,47 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
             })
         {
             missing.push(format!("mode-enter normal in {}", mode_name(mode)));
+            let fallback = format!("text-{}", mode_name(mode));
+            entries.push(escape_entry(&text_name(mode, &fallback), "Esc"));
         }
     }
-    missing.extend(missing_terminal_way_out(keymap));
-    (!missing.is_empty()).then(|| missing.join(", "))
+    let terminal = missing_terminal_way_out(keymap);
+    missing.extend(terminal.missing);
+    entries.extend(terminal.entries);
+    (!missing.is_empty()).then(|| WayOut {
+        missing: missing.join(", "),
+        entries: entries.join("; "),
+    })
+}
+
+/// What a keymap without the defaults lacks to be left, and the entries
+/// that would give it, written as a configuration writes them so that the
+/// report can be pasted.
+pub(super) struct WayOut {
+    pub missing: String,
+    pub entries: String,
+}
+
+/// The entry that opens the palette from `table`.
+fn palette_entry(table: &str) -> String {
+    format!("key-tables.{table}.bind: {{':': open-command-palette}}")
+}
+
+/// The entry that goes to Normal from `table` on `key`.
+fn escape_entry(table: &str, key: &str) -> String {
+    format!(
+        "key-tables.{table}.bind: {{{key}: [fit-selection-for-normal-mode, {{action: mode-enter, arg: normal}}]}}"
+    )
 }
 
 /// What a terminal lacks to be left (C3 and C4): a way back to its Normal
 /// mode from each of its typing modes, since `Esc` belongs to the program
 /// there, and the palette from its Normal mode, from which every pane
 /// command is reachable. Conditional entries are no way out.
-fn missing_terminal_way_out(keymap: &Keymap) -> Vec<String> {
+fn missing_terminal_way_out(keymap: &Keymap) -> TerminalWayOut {
+    let mut out = TerminalWayOut::default();
     let Some(graph) = keymap.mode_graph() else {
-        return Vec::new();
+        return out;
     };
     let usable = |binding: &&Binding| {
         binding.availability == BindingAvailability::Implemented && binding.when.is_none()
@@ -866,7 +914,7 @@ fn missing_terminal_way_out(keymap: &Keymap) -> Vec<String> {
             .map_or_else(String::new, |mode| mode.name().to_owned())
     };
     let normal = graph.role_mode("terminal", EditingRole::Normal);
-    let mut missing = Vec::new();
+    let mut typing = Vec::new();
     for role in [EditingRole::Insert, EditingRole::Replace] {
         let Some(id) = graph.role_mode("terminal", role) else {
             continue;
@@ -880,8 +928,27 @@ fn missing_terminal_way_out(keymap: &Keymap) -> Vec<String> {
                 })
             })
         {
-            missing.push(format!("mode-enter normal in {}", name(id)));
+            out.missing
+                .push(format!("mode-enter normal in {}", name(id)));
+            typing.push(id);
         }
+    }
+    // One entry in the table both typing modes read, if they do, as the
+    // preset's `terminal-typing`; otherwise one in each.
+    let shared = graph.id("terminal-typing").filter(|&shared| {
+        typing
+            .iter()
+            .all(|&id| graph.binding_chain(id).any(|t| t == shared))
+    });
+    match shared {
+        Some(shared) if !typing.is_empty() => {
+            out.entries.push(escape_entry(&name(shared), "'Ctrl-\\'"));
+        }
+        _ => out.entries.extend(
+            typing
+                .iter()
+                .map(|&id| escape_entry(&name(id), "'Ctrl-\\'")),
+        ),
     }
     let palette = BindingTarget::Editor(EditorCommand::OpenCommandPalette);
     if let Some(id) = normal
@@ -896,9 +963,17 @@ fn missing_terminal_way_out(keymap: &Keymap) -> Vec<String> {
                         .any(|action| action.target() == palette)
             })
     {
-        missing.push(format!("open-command-palette in {}", name(id)));
+        out.missing
+            .push(format!("open-command-palette in {}", name(id)));
+        out.entries.push(palette_entry(&name(id)));
     }
-    missing
+    out
+}
+
+#[derive(Default)]
+struct TerminalWayOut {
+    missing: Vec<String>,
+    entries: Vec<String>,
 }
 
 /// Whether the text buffer type's Normal-role mode has a binding that opens
@@ -1119,12 +1194,7 @@ pub(super) fn parse_rule_in(
                 .map_err(|error| format!("{error}; {}", super::step::SYNTAX_HINT))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut program = super::step::compile(&steps, 0, false)?;
-    // A `terminal-send-key` without a key sends the one that completes its
-    // binding, as `Window Window` sends the window key.
-    if let Some(&last) = sequence.as_slice().last() {
-        program = program.with_send_key(last);
-    }
+    let program = super::step::compile(&steps, 0, false)?;
     if !program.is_empty() {
         if program.iter().next().is_none() {
             return Err("binding program must contain an action".into());
