@@ -1279,3 +1279,34 @@ fn under_a_prefix_the_plugin_managers_return_key_drops_only_the_prefix() {
         assert_eq!(app.list.as_ref().unwrap().title, "Plugins", "{back}");
     }
 }
+
+#[test]
+fn meta_and_hyper_digits_can_be_bound_in_a_list() {
+    let mut app = list(
+        "      Meta-1: [list-last]\n      Hyper-2: [list-first]\n",
+        9,
+    );
+    keys(&mut app, "Meta-1");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "Hyper-2");
+    assert_eq!(selected(&app), 0);
+    assert_eq!(app.list.as_ref().unwrap().filter, "");
+    // A digit that types still chooses a session.
+    let config: Config =
+        serde_yaml::from_str("key-tables: {list: {bind: {'1': list-next}}}").unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(
+        compiled.errors,
+        ["key-tables.list.bind.1: key is owned by structural input or an unmigrated UI action"]
+    );
+}
+
+/// With Meta or Hyper a digit chooses no session in the session manager, so
+/// that table can bind it too.
+#[test]
+fn the_session_manager_binds_meta_digits() {
+    configured("key-tables: {session-manager: {bind: {Meta-2: list-last, Hyper-3: null}}}");
+}

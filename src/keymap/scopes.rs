@@ -256,11 +256,11 @@ pub(super) fn validate_keys(
         return Err("key is owned by overlay dismissal or prefix cancellation".into());
     }
 
-    // Digits are the structural session numbers.
-    let unmodified = !first
-        .modifiers
-        .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
-    if mode == Mode::List && matches!(first.code, KeyCode::Char('1'..='9')) && unmodified {
+    // Digits are the structural session numbers, as typed: with Ctrl, Alt,
+    // Super, Meta or Hyper a digit neither types nor chooses a session.
+    let digit =
+        super::ui::typed_character(first).filter(|character| ('1'..='9').contains(character));
+    if mode == Mode::List && digit.is_some() {
         return Err("key is owned by structural input or an unmigrated UI action".into());
     }
     // A list takes a key that types as filter text; `null` removes an entry.
@@ -269,10 +269,7 @@ pub(super) fn validate_keys(
             == Some(super::program::EntryCondition::InputEmpty.name());
         list_entry_rule(sequence, input_empty)?;
     }
-    if (mode == Mode::List
-                    && matches!(first.code, KeyCode::Char('1'..='9'))
-                    && unmodified)
-                    || (matches!(mode, Mode::Normal | Mode::Select)
+    if (matches!(mode, Mode::Normal | Mode::Select)
                         && !scope.is_merge_review()
                         && scope != BindingScope::DirectoryTree
                         && first.code == KeyCode::Tab

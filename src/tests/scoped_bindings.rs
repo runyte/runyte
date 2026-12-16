@@ -178,7 +178,7 @@ fn suppressing_an_alias_hides_it_only_in_affected_hints() {
 fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
     for (scope, mode, key) in [
         ("global", "list", "1"),
-        ("session-manager", "list", "Meta-2"),
+        ("session-manager", "list", "2"),
         ("markdown-normal", "normal", "Tab"),
         ("git-merge-input-normal", "normal", "Left"),
         ("git-merge-input-normal", "normal", "a"),
