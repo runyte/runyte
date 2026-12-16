@@ -17,7 +17,7 @@ pub const MAX_NAME_BYTES: usize = 64;
 /// nothing: the Hangul fillers and the blank Braille pattern. Left out are
 /// the zero-width joiner and the tag characters, which join the parts of an
 /// emoji; [`readable_label`] admits tags only in an emoji tag sequence.
-const INVISIBLE: &[(u32, u32)] = &[
+pub(crate) const INVISIBLE: &[(u32, u32)] = &[
     (0x00AD, 0x00AD),
     (0x0600, 0x0605),
     (0x061C, 0x061C),

@@ -31,6 +31,7 @@ pub mod native_preview;
 pub mod native_window;
 pub mod pointer;
 pub mod pointer_actions;
+pub mod pointer_tables;
 pub mod presets;
 pub mod program;
 pub(crate) mod renamed;
