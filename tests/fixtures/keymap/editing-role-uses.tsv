@@ -86,8 +86,9 @@ src/keymap/actions.rs	missing_way_out	4	role adapter: registry construction, adm
 src/keymap/actions.rs	reaches_command_palette	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	resolve_action	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
-src/keymap/flow.rs	step_path	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/flow.rs	step_path	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
