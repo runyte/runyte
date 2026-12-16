@@ -221,6 +221,21 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
     (some(modes), some(bind))
 }
 
+/// The report of a `keys` section with a YAML tag.
+pub(crate) const TAGGED_KEYS: &str =
+    "keys section rejected: a YAML tag on keys is not read; remove the tag";
+
+/// Leaves out a `keys` section with a YAML tag, its `preset` included, with
+/// its report: a reader looking through the tag would see a different
+/// section from one that does not.
+fn untagged(keys: &mut Option<Value>) -> Vec<String> {
+    if matches!(keys, Some(Value::Tagged(_))) {
+        *keys = None;
+        return vec![TAGGED_KEYS.to_owned()];
+    }
+    Vec::new()
+}
+
 /// Puts what `tables` stands for into the mode properties and `keys`, in
 /// place of the `bind` that `keys` had, which is removed. Returns the mode
 /// properties and what was wrong with `tables`.
@@ -261,11 +276,14 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
 /// nor a removed member of `keys` to take out.
 pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let removed = removed_keys(config.keys.as_ref()).next().is_some();
-    if config.tables.is_none() && !removed {
+    let tagged = matches!(config.keys, Some(Value::Tagged(_)));
+    if config.tables.is_none() && !removed && !tagged {
         return (Cow::Borrowed(config), Vec::new());
     }
     let mut normalised = config.clone();
-    let (modes, errors) = absorb(config.tables.as_ref(), &mut normalised.keys);
+    let mut errors = untagged(&mut normalised.keys);
+    let (modes, mut more) = absorb(config.tables.as_ref(), &mut normalised.keys);
+    errors.append(&mut more);
     normalised.tables = None;
     normalised.table_properties = modes;
     (Cow::Owned(normalised), errors)
@@ -283,7 +301,9 @@ pub(crate) fn normalised_document(mut document: Value) -> (Value, Vec<String>, V
     let removed = removed(modes, namespaces, members.get("keys"));
     let tables = members.remove("tables");
     let mut keys = members.remove("keys");
-    let (modes, errors) = absorb(tables.as_ref(), &mut keys);
+    let mut errors = untagged(&mut keys);
+    let (modes, mut more) = absorb(tables.as_ref(), &mut keys);
+    errors.append(&mut more);
     if let Some(keys) = keys {
         members.insert("keys".into(), keys);
     }

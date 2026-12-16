@@ -442,7 +442,7 @@ fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
 pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
     let fast_pane_keys = keymap.fast_pane_keys();
     let terminal_keys = terminal_keys(&keymap.bindings);
-    let retained = specialized_defaults(&keymap, fast_pane_keys, prefixes);
+    let retained = specialized_defaults(&keymap, fast_pane_keys, &prefixes);
     let original = std::mem::take(&mut keymap.bindings);
     let strip = |in_place: &HashSet<usize>| {
         let mut bindings = original
@@ -574,13 +574,12 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// A key every recipient under a shared table keeps can stay whole in that
 /// table when only recipients use it; see [`shared_tables`]. Otherwise each
 /// recipient owns it logically, with one program shared by its recipient list.
-fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Retained {
+fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: &Prefixes) -> Retained {
     let Some(tables) = keymap.overrides.1.as_ref() else {
         return Retained::default();
     };
     let graph = &tables.graph;
     let recipients = copy_recipients(tables);
-    let moved = [prefixes.leader, prefixes.window];
     let mut included: HashMap<usize, Vec<ModeId>> = HashMap::new();
     for &mode in &recipients {
         let name = graph.get(mode).expect("same graph").name();
@@ -588,7 +587,7 @@ fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixe
             .bindings
             .iter()
             .filter(|binding| binding.binding_mode.as_deref() == Some(name))
-            .map(|binding| prefixes.respell(&binding.sequence))
+            .map(|binding| prefixes.respell(binding))
             .collect::<Vec<_>>();
         let kinds = tables
             .buffer_types
@@ -611,14 +610,10 @@ fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixe
         };
         for index in tables.indices(&keymap.bindings, mode) {
             let binding = &keymap.bindings[index];
-            let respelled = prefixes.respell(&binding.sequence);
+            let respelled = prefixes.respell(binding);
             if binding.binding_mode.as_deref() == Some(name)
                 || binding.availability != BindingAvailability::Implemented
-                || binding
-                    .sequence
-                    .as_slice()
-                    .first()
-                    .is_some_and(|key| moved.contains(&Some(*key)))
+                || prefixes.taken(binding)
                 || own
                     .iter()
                     .any(|own| own.starts_with(&respelled) || respelled.starts_with(own))
@@ -773,36 +768,55 @@ pub(super) fn inherits(graph: &ModeGraph, mode: ModeId, table: ModeId) -> bool {
     graph.chain(mode).any(|id| id == table)
 }
 
-/// The leader and window prefixes `keys` moves away from `Space` and `Ctrl-w`.
-#[derive(Clone, Copy, Debug, Default)]
+/// The preset's variables the configuration moves, for the keys kept
+/// without the defaults: each kept key as its written keys say once the
+/// variables move, and the keys the moved variables now take.
+#[derive(Clone, Debug, Default)]
 pub(super) struct Prefixes {
-    pub leader: Option<Key>,
-    pub window: Option<Key>,
+    variables: super::variables::Variables,
+    /// The keys of each preset variable the configuration gives other keys.
+    moved: Vec<KeySequence>,
 }
 
 impl Prefixes {
-    pub(super) fn new(leader: Option<Key>, window: Option<Key>) -> Self {
+    /// `variables` in effect over `preset`, the preset's own.
+    pub(super) fn new(
+        variables: &super::variables::Variables,
+        preset: &super::variables::Variables,
+    ) -> Self {
+        let moved = variables
+            .iter()
+            .filter(|(name, variable)| {
+                variable.preset
+                    && variable.configured
+                    && preset
+                        .get(name)
+                        .is_some_and(|default| default.keys != variable.keys)
+            })
+            .map(|(_, variable)| variable.keys.clone())
+            .collect();
         Self {
-            leader: leader.filter(|&key| key != Key::char(' ')),
-            window: window.filter(|&key| key != Key::ctrl('w')),
+            variables: variables.clone(),
+            moved,
         }
     }
 
-    /// `sequence` as written once the moved prefixes replace the defaults.
-    fn respell(self, sequence: &KeySequence) -> KeySequence {
-        let mut keys = sequence.as_slice().to_vec();
-        if let Some(first) = keys.first_mut() {
-            if *first == Key::char(' ')
-                && let Some(leader) = self.leader
-            {
-                *first = leader;
-            } else if *first == Key::ctrl('w')
-                && let Some(window) = self.window
-            {
-                *first = window;
-            }
-        }
-        KeySequence::new(keys)
+    /// `binding`'s keys once the moved variables replace the defaults, from
+    /// the keys as written.
+    fn respell(&self, binding: &Binding) -> KeySequence {
+        binding
+            .authored
+            .as_ref()
+            .and_then(|authored| self.variables.expand(authored.tokens()).ok())
+            .unwrap_or_else(|| binding.sequence.clone())
+    }
+
+    /// Whether `binding`'s default keys begin with keys a moved variable now
+    /// takes, so that a copy of it would claim them.
+    fn taken(&self, binding: &Binding) -> bool {
+        self.moved
+            .iter()
+            .any(|keys| binding.sequence.starts_with(keys))
     }
 }
 

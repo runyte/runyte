@@ -1015,10 +1015,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     // the keymap, so a leader may take a key only a dropped default used.
     let stripped;
     let base = if parsed.standalone {
-        let prefixes = super::actions::Prefixes::new(
-            overrides.moved_key(variables::LEADER),
-            overrides.moved_key(variables::WINDOW),
-        );
+        let prefixes = super::actions::Prefixes::new(&overrides.current, overrides.preset);
         stripped = super::actions::without_defaults(built_in.clone(), prefixes);
         &stripped
     } else {
@@ -3465,6 +3462,25 @@ mod tests {
         let compiled = configured("keys: {preset: vim, variables: {Goto: F5}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(exact(&compiled, Mode::Normal, "F5 e").is_some());
+    }
+
+    #[test]
+    fn a_tagged_keys_section_is_rejected_whole_and_tables_still_load() {
+        let compiled = configured(
+            "keys: !mine {preset: vim, variables: {Leader: F12}}\ntables: {text-normal: {bind: {F6: save}}}\n",
+        );
+        assert_eq!(compiled.errors, [super::super::table_section::TAGGED_KEYS]);
+        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        // The Runyte preset, not the Vim preset the tagged section names.
+        assert!(
+            compiled
+                .keymap
+                .mode_graph()
+                .unwrap()
+                .id("vim-normal")
+                .is_none()
+        );
+        assert!(exact(&compiled, Mode::Normal, "F6").is_some());
     }
 
     #[test]
