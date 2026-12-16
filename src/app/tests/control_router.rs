@@ -677,6 +677,31 @@ fn plugin_picker(app: &mut App, _: &std::path::Path) {
     );
 }
 
+/// A form whose second field completes local paths, with a prefix typed
+/// that two entries of the project root share: path completion is layered
+/// over the form (`plugin-path-completion`).
+fn plugin_path_completion(app: &mut App, root: &std::path::Path) {
+    std::fs::write(root.join("zeta-one"), "fixture").unwrap();
+    std::fs::write(root.join("zeta-two"), "fixture").unwrap();
+    app.project_root = root.to_owned();
+    let mut path = Field::text("path", "Path".into());
+    path.completion = Some(crate::plugin::interaction::Completion::LocalPath);
+    plugin_surface(
+        app,
+        vec![path, Field::text("note", "Note".into())],
+        false,
+        None,
+    );
+    app.handle_input(InputEvent::Text("zeta".into())).unwrap();
+    assert_eq!(app.plugin_path_hints().len(), 2);
+}
+
+/// The plugin picker with a filter typed.
+fn plugin_picker_filtered(app: &mut App, root: &std::path::Path) {
+    plugin_picker(app, root);
+    app.handle_input(InputEvent::Text("a".into())).unwrap();
+}
+
 /// The reload's choice moved off its default.
 fn provider_reload_first(app: &mut App, root: &std::path::Path) {
     provider_reload(app, root);
@@ -874,6 +899,9 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
             "worktree-removal-typed+text",
             vec![worktree_removal_typed, typed],
         ),
+        // The plugin controls' layered and filtered states (5f).
+        ("plugin-path-completion", vec![plugin_path_completion]),
+        ("plugin-picker+filter", vec![plugin_picker_filtered]),
     ]
 }
 
@@ -1010,6 +1038,9 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
                 .as_ref()
                 .map(|picker| (picker.selected, picker.filter.clone())),
         ));
+        if !app.plugin_path_hints().is_empty() {
+            line.push_str(&format!(" completion={}", surface.completion_selected));
+        }
     }
     if let Some(surface) = &app.plugins.provider_reload {
         line.push_str(&format!(" reload={}", surface.selected));
@@ -1029,6 +1060,17 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
     }
     if let Some(finished) = app.plugins.input_finished.last() {
         line.push_str(&format!(" plugin-finished={:?}", finished.2.accepted));
+        // What the plugin worker receives: the submission and the flags of
+        // its context, nothing about the keys.
+        let (owner, context, submission) = finished;
+        line.push_str(&format!(
+            " sent[owner={owner} surface={} values={:?} sensitive={} foreground={} handoff={}]",
+            submission.surface,
+            submission.values,
+            submission.sensitive,
+            context.foreground_allowed,
+            context.native_handoff_allowed,
+        ));
     }
     // The temporary root differs from run to run.
     line.replace(&root.display().to_string(), "<root>")
