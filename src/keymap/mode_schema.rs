@@ -14,7 +14,7 @@ pub const PROPERTIES: &[Property] = &[
         name: "bind",
         values: "Keys, each with what it runs or a menu title; null removes a key or a title",
         default: "none",
-        meaning: "The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, 1–64 UTF-8 bytes, not only spaces, without control characters.",
+        meaning: "The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, which follows the rules of `display-name`.",
     },
     Property {
         name: "inherits",
@@ -90,7 +90,7 @@ pub const PROPERTIES: &[Property] = &[
     },
     Property {
         name: "display-name",
-        values: "1–64 UTF-8 bytes without control characters; null resets to the table name",
+        values: "1–64 UTF-8 bytes with a visible character and no control or invisible format characters; null resets to the table name",
         default: "the table name",
         meaning: "Label shown in the status line. This property is not inherited.",
     },

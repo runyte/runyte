@@ -298,7 +298,7 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "tables: {text-normal: {display-name: ''}}",
             &[
-                "table properties rejected; Runyte preset restored: tables.text-normal.display-name must be 1 through 64 bytes without control characters",
+                "table properties rejected; Runyte preset restored: tables.text-normal.display-name must be 1 through 64 bytes, with a visible character and no control or invisible format characters",
             ],
         ),
         (
@@ -379,6 +379,7 @@ fn each_removed_member_is_reported_once_and_not_read() {
         keymap.menu_title(
             crate::command::Mode::Normal,
             crate::keymap::BindingScope::Global,
+            None,
             &crate::keymap::KeySequence::parse("g").unwrap()
         ),
         Some("Goto")

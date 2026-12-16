@@ -99,10 +99,17 @@ tables:
       Space g: { menu: Git }
 ```
 
-Your configuration and your preset files couldn't give a title in 0.5: a `namespaces`
-section there was ignored, or rejected your `keys`. In 0.6 Runyte reports a
-`namespaces` section once and doesn't read it. Write each title as a [`menu`
+Your configuration couldn't give a title in 0.5: a `namespaces` section there was
+ignored, or rejected your `keys`. In 0.6 Runyte reports a `namespaces` section in
+your configuration or a preset file once and doesn't read it. Write each title as a [`menu`
 entry](key-binding-basics.md#prefixes-and-menus) instead, then delete the section.
+
+### A display name needs a character that shows
+
+In 0.6 a mode's `display-name` follows the rules of a menu title. It needs at least one
+character that shows, and it can't have invisible format characters, such as a
+zero-width space or a right-to-left override. A name that breaks this rule is reported,
+the same way a name over 64 bytes is.
 
 ### `keybinds.d/` is no longer read
 

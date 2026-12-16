@@ -29,7 +29,12 @@ fn clean(source: &str) -> Arc<Keymap> {
 /// The title of the menu `keys` opens in Normal mode in buffers with `scope`.
 fn title(keymap: &Keymap, scope: BindingScope, keys: &str) -> Option<String> {
     keymap
-        .menu_title(Mode::Normal, scope, &KeySequence::parse(keys).unwrap())
+        .menu_title(
+            Mode::Normal,
+            scope,
+            None,
+            &KeySequence::parse(keys).unwrap(),
+        )
         .map(str::to_owned)
 }
 
@@ -172,6 +177,8 @@ fn a_title_on_a_prefix_whose_keys_a_child_removes_goes_with_them() {
     assert_eq!(title(&keymap, BindingScope::Global, "F5"), None);
 }
 
+const BAD_TITLE: &str = "tables.text-normal.bind.g: a menu title is 1 through 64 bytes, with a visible character and no control or invisible format characters";
+
 #[test]
 fn a_title_that_cannot_be_one_is_reported_and_the_rest_loads() {
     let long = "x".repeat(65);
@@ -188,17 +195,17 @@ fn a_title_that_cannot_be_one_is_reported_and_the_rest_loads() {
             "g: {menu: [Goto]}".to_owned(),
             "tables.text-normal.bind.g: menu must be the menu's title, a text",
         ),
+        ("g: {menu: \" \"}".to_owned(), BAD_TITLE),
+        ("g: {menu: \"Go\\tto\"}".to_owned(), BAD_TITLE),
+        (format!("g: {{menu: {long}}}"), BAD_TITLE),
+        ("g: {menu: \"Go\\u200Bto\"}".to_owned(), BAD_TITLE),
+        ("g: {menu: \"Go\\u202Eto\"}".to_owned(), BAD_TITLE),
+        ("g: {menu: \"Go\\u2028to\"}".to_owned(), BAD_TITLE),
+        ("g: {menu: \"\\uFEFF\"}".to_owned(), BAD_TITLE),
+        ("g: {menu: \"\\u0301\"}".to_owned(), BAD_TITLE),
         (
-            "g: {menu: \" \"}".to_owned(),
-            "tables.text-normal.bind.g: a menu title is 1 through 64 bytes, not only spaces, without control characters",
-        ),
-        (
-            "g: {menu: \"Go\\tto\"}".to_owned(),
-            "tables.text-normal.bind.g: a menu title is 1 through 64 bytes, not only spaces, without control characters",
-        ),
-        (
-            format!("g: {{menu: {long}}}"),
-            "tables.text-normal.bind.g: a menu title is 1 through 64 bytes, not only spaces, without control characters",
+            "g: {menu: Goto, capability: GitProject}".to_owned(),
+            "tables.text-normal.bind.g: capability belongs to the built-in presets",
         ),
         (
             "Nope: {menu: Goto}".to_owned(),
@@ -234,6 +241,27 @@ fn a_title_that_cannot_be_one_is_reported_and_the_rest_loads() {
     assert_eq!(
         title(&keymap, BindingScope::Global, "g"),
         Some("é".repeat(32))
+    );
+    // An emoji joined by a zero-width joiner shows as one character.
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let keymap = clean(&format!(
+        "tables: {{text-normal: {{bind: {{g: {{menu: \"{family} Goto\"}}}}}}}}"
+    ));
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "g"),
+        Some(format!("{family} Goto"))
+    );
+    // Two spellings of one key in one table, as for keys.
+    let (keymap, errors) = compiled(
+        "tables: {text-normal: {bind: {F5: {menu: One}, \"F5 \": {menu: Two}, F5 a: undo}}}",
+    );
+    assert_eq!(
+        errors,
+        ["tables.text-normal.bind.F5 : duplicate normalized key"]
+    );
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "F5").as_deref(),
+        Some("One")
     );
 }
 
@@ -307,5 +335,323 @@ fn the_vim_preset_shows_the_runyte_titles_where_its_keys_are() {
     assert_eq!(
         title(&keymap, BindingScope::Global, "Space g").as_deref(),
         Some("Version control")
+    );
+}
+
+/// The help window shows a title as it is written, braces and all: nothing a
+/// person writes is read as a key marker.
+#[test]
+fn a_title_that_looks_like_a_key_marker_is_shown_as_written() {
+    for written in [
+        "{key:",
+        "{prefix:Nope}",
+        "{ui:zzz}",
+        "{binding:Space f}",
+        "{{key:x}",
+    ] {
+        let source = format!(
+            "tables: {{text-normal: {{bind: {{F5: {{menu: {}}}, F5 a: select-all}}}}}}",
+            serde_json::to_string(written).unwrap()
+        );
+        let keymap = clean(&source);
+        let help = crate::help::render(
+            crate::help::HelpTopic::Text,
+            crate::command::GrammarKind::Runyte,
+            BindingScope::Global,
+            &keymap,
+            false,
+        );
+        let line = help
+            .lines()
+            .find(|line| line.contains("F5 …"))
+            .unwrap_or_else(|| panic!("{help}"));
+        assert!(line.ends_with(written), "{written}: {line}");
+    }
+}
+
+/// A marker that does not resolve against a person's keymap is shown as it is
+/// written rather than stopping the page.
+#[test]
+fn a_marker_that_does_not_resolve_is_kept_as_written() {
+    let keymap = clean("tables: {modal: {bind: {F5 a: undo}}}");
+    let (resolved, offsets) =
+        crate::key_spelling::resolve_leniently("a {ui:zzz} b {binding:Space f} c {key:", &keymap);
+    assert!(
+        resolved.text.starts_with("a {ui:zzz} b "),
+        "{}",
+        resolved.text
+    );
+    assert!(resolved.text.ends_with(" c {key:"), "{}", resolved.text);
+    assert_eq!(resolved.substitutions.len(), 1);
+    assert_eq!(
+        offsets.len(),
+        "a {ui:zzz} b {binding:Space f} c {key:".chars().count() + 1
+    );
+}
+
+/// What a hint row shows for the menu `keys` opens after `pending`, with the
+/// capability of the active buffer unavailable for `reason`, if given.
+fn hint_text(keymap: &Keymap, pending: &str, keys: &str, reason: Option<&str>) -> String {
+    let mut hints = KeyHintState::default();
+    for key in KeySequence::parse(pending).unwrap().as_slice() {
+        hints.observe(*key, Mode::Normal, keymap);
+    }
+    let mut row = hints
+        .rows(keymap, Mode::Normal)
+        .into_iter()
+        .find(|row| row.sequence == KeySequence::parse(keys).unwrap())
+        .unwrap();
+    assert!(row.namespace);
+    row.unavailable_reason = reason.map(str::to_owned);
+    crate::key_hints::key_hint_description(&row)
+}
+
+#[test]
+fn a_title_wider_than_a_hint_row_is_shortened_by_cells() {
+    use unicode_width::UnicodeWidthStr;
+    let width = crate::key_hints::KEY_HINT_MAX_DESCRIPTION_WIDTH;
+    for title in [
+        "x".repeat(64),
+        "漢x".repeat(16),
+        format!("{}漢", "x".repeat(42)),
+    ] {
+        let keymap = clean(&format!(
+            "tables: {{modal: {{bind: {{Space y: {{menu: {title}}}, Space y a: select-all}}}}}}"
+        ));
+        let text = hint_text(&keymap, "Space", "Space y", None);
+        assert!(text.width() <= width, "{text}");
+        assert!(text.ends_with("… ›"), "{text}");
+        assert!(title.starts_with(text.trim_end_matches("… ›")), "{text}");
+    }
+    // The reason the menu is unavailable stays whole.
+    let keymap = clean(&format!(
+        "tables: {{modal: {{bind: {{Space g: {{menu: {}}}}}}}}}",
+        "Version control ".repeat(4).trim_end()
+    ));
+    let text = hint_text(&keymap, "Space", "Space g", Some("no Git repository"));
+    assert!(text.width() <= width, "{text}");
+    assert!(text.ends_with("… › · no Git"), "{text}");
+    // A short title is shown whole.
+    let keymap = clean("tables: {modal: {bind: {Space g: {menu: Version control}}}}");
+    assert_eq!(
+        hint_text(&keymap, "Space", "Space g", Some("no Git repository")),
+        "Version control › · no Git"
+    );
+}
+
+/// A null on a prefix removes its title and keeps the keys after it, with a
+/// layered preset as without one.
+#[test]
+fn a_null_on_a_prefix_keeps_the_keys_of_a_layered_preset() {
+    let keymap = clean("keys: {preset: vim}\ntables: {vim-normal: {bind: {g: null}}}");
+    for keys in ["g v", "g u", "g g"] {
+        assert!(runs(&keymap, "text-normal", keys).is_some(), "{keys}");
+    }
+    assert_eq!(title(&keymap, BindingScope::Global, "g"), None);
+    let built_in = clean("keys: {preset: vim}");
+    assert_eq!(
+        title(&built_in, BindingScope::Global, "g").as_deref(),
+        Some("Goto")
+    );
+    // A binding on the prefix still takes the place of the keys it begins.
+    let keymap = clean("keys: {preset: vim}\ntables: {text-normal: {bind: {g: undo}}}");
+    assert_eq!(runs(&keymap, "text-normal", "g").as_deref(), Some("undo"));
+    assert_eq!(runs(&keymap, "text-normal", "g v"), None);
+    // The title's null goes through the export and back.
+    let keymap = clean(
+        "keys: {preset: vim}\ntables: {vim-normal: {bind: {g: null, F5: {menu: Mine}, F5 a: undo}}}",
+    );
+    let reloaded = clean(&crate::keymap::export::yaml(&keymap).unwrap());
+    assert_eq!(title(&reloaded, BindingScope::Global, "g"), None);
+    assert_eq!(
+        title(&reloaded, BindingScope::Global, "F5").as_deref(),
+        Some("Mine")
+    );
+    assert!(runs(&reloaded, "text-normal", "g v").is_some());
+
+    // A preset of your own.
+    let directory = Directory::new(
+        "keys: {preset: mine}\ntables: {modal: {bind: {F5: null}}}\n",
+        &[(
+            "mine",
+            "keys: {preset: runyte}\ntables: {modal: {bind: {F5: {menu: Mine}, F5 a: select-all, F5 b: undo}}}\n",
+        )],
+    );
+    let keymap = directory.clean();
+    assert_eq!(
+        runs(&keymap, "text-normal", "F5 a").as_deref(),
+        Some("select-all")
+    );
+    assert_eq!(
+        runs(&keymap, "text-normal", "F5 b").as_deref(),
+        Some("undo")
+    );
+    assert_eq!(title(&keymap, BindingScope::Global, "F5"), None);
+}
+
+/// Tens of thousands of titles cost no more effective-table computations than
+/// one, and finding the menus after a prefix looks at that prefix's alone.
+/// The bound is on the structure of the work, not on time.
+#[test]
+fn many_titles_cost_work_by_the_prefixes_asked_for() {
+    use crate::keymap::WORK;
+    let letters = ('a'..='z').collect::<Vec<_>>();
+    let mut bind = String::from("tables:\n  text-normal:\n    bind:\n");
+    let mut titled = std::collections::HashSet::new();
+    for n in 0..5000 {
+        let (x, y, z) = (letters[n % 26], letters[n / 26 % 26], letters[n / 676 % 26]);
+        let keys = format!("F1 {x} {y} {z} a b c d");
+        bind.push_str(&format!("      {keys}: undo\n"));
+        let parts = keys.split(' ').collect::<Vec<_>>();
+        for length in 1..parts.len() {
+            titled.insert(parts[..length].join(" "));
+        }
+    }
+    let without = bind.clone();
+    for (n, keys) in titled.iter().enumerate() {
+        bind.push_str(&format!("      {keys}: {{menu: T{n}}}\n"));
+    }
+    assert!(titled.len() > 20_000);
+    let count = |source: &str| {
+        WORK.with(|work| work.indices.set(0));
+        let keymap = clean(source);
+        (keymap, WORK.with(|work| work.indices.get()))
+    };
+    let (_, one) = count(&format!("{without}      F1: {{menu: One}}\n"));
+    let (keymap, many) = count(&bind);
+    assert_eq!(one, many);
+    WORK.with(|work| work.menu_lookups.set(0));
+    let rows = hint_titles(&keymap, "F1");
+    assert_eq!(rows.len(), 26);
+    assert_eq!(WORK.with(|work| work.menu_lookups.get()), 26);
+}
+
+#[test]
+fn a_prefix_marker_spells_a_prefix_whose_title_is_gone() {
+    for source in [
+        "tables: {modal: {bind: {Space g: null}}}",
+        "tables: {modal: {bind: {Space: null}}}",
+        "tables: {modal: {bind: {Space l: null}}}",
+    ] {
+        let keymap = clean(source);
+        for prefix in ["Space g", "Space", "Space l"] {
+            assert_eq!(
+                crate::key_spelling::resolve(&format!("{{prefix:{prefix}}}"), &keymap)
+                    .unwrap()
+                    .text,
+                prefix,
+                "{source}"
+            );
+        }
+    }
+}
+
+/// A table no buffer type starts in has its titles where the editor is in it.
+#[test]
+fn an_entered_mode_shows_its_own_titles() {
+    let keymap = clean(
+        "tables:\n  mine: {inherits: common, bind: {F5: {menu: Mine}, F5 a: select-all}}\n  text-normal: {bind: {F6: {action: mode-enter, arg: mine}}}\n",
+    );
+    let mine = keymap.mode_graph().unwrap().id("mine");
+    let f5 = KeySequence::parse("F5").unwrap();
+    assert_eq!(
+        keymap.menu_title(Mode::Normal, BindingScope::Global, mine, &f5),
+        Some("Mine")
+    );
+    assert_eq!(
+        keymap.menu_title(Mode::Normal, BindingScope::Global, None, &f5),
+        None
+    );
+    // And in the key hints the editor shows there.
+    let keymap = clean(
+        "tables:\n  mine: {inherits: common, bind: {Space y: {menu: Yours}, Space y a: undo}}\n  text-normal: {bind: {F6: {action: mode-enter, arg: mine}}}\n",
+    );
+    let mine = keymap.mode_graph().unwrap().id("mine");
+    let mut hints = KeyHintState::default();
+    hints.observe_named(
+        crate::input::KeyStroke::char(' '),
+        Mode::Normal,
+        BindingScope::Global,
+        mine,
+        &keymap,
+    );
+    assert!(
+        hints
+            .rows_named(&keymap, Mode::Normal, BindingScope::Global, mine)
+            .iter()
+            .any(|row| row.namespace && row.description == "Yours")
+    );
+    let mut app = super::App::new(
+        serde_yaml::from_str(
+            "tables:\n  mine: {inherits: common, bind: {F5: {menu: Mine}, F5 a: select-all, Space y: {menu: Yours}, Space y a: undo}}\n  text-normal: {bind: {F6: {action: mode-enter, arg: mine}}}\n",
+        )
+        .unwrap(),
+        None,
+    )
+    .unwrap();
+    super::key(
+        &mut app,
+        crate::input::KeyCode::Function(6),
+        crate::input::Modifiers::NONE,
+    );
+    app.execute_command(crate::command::discovery::DESCRIBE_KEY)
+        .unwrap();
+    super::press(&mut app, ' ');
+    super::press(&mut app, 'y');
+    assert_eq!(app.status, "Describe key: Space y (Yours) … · Esc cancels");
+
+    // A Vim operator's pending table.
+    let keymap =
+        clean("keys: {preset: vim}\ntables: {operator-pending: {bind: {g: {menu: Go to}}}}");
+    let graph = keymap.mode_graph().unwrap();
+    let g = KeySequence::parse("g").unwrap();
+    assert_eq!(
+        keymap.menu_title(
+            Mode::Normal,
+            BindingScope::Global,
+            graph.id("delete-pending"),
+            &g
+        ),
+        Some("Go to")
+    );
+    assert_eq!(
+        keymap.menu_title(Mode::Normal, BindingScope::Global, None, &g),
+        Some("Goto")
+    );
+}
+
+/// Titles follow the keys when the leader or the window prefix moves.
+#[test]
+fn titles_follow_a_moved_leader_and_window_prefix() {
+    let keymap = clean("keys: {leader: Ctrl-x, window: Ctrl-q}");
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "Ctrl-x g").as_deref(),
+        Some("Git")
+    );
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "Ctrl-q").as_deref(),
+        Some("Pane commands")
+    );
+    let keymap = clean(
+        "keys: {leader: Ctrl-x}\ntables: {modal: {bind: {Leader y: {menu: Yours}, Leader y a: undo}}}",
+    );
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "Ctrl-x y").as_deref(),
+        Some("Yours")
+    );
+}
+
+#[test]
+fn titles_go_through_the_export_without_the_preset() {
+    let source = "keys: {preset: null}\ntables:\n  text-normal: {bind: {\":\": open-command-palette, i: [{action: mode-enter, arg: insert}], F5: {menu: Mine}, F5 a: undo}}\n  text-select: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-insert: {bind: {Esc: {action: mode-enter, arg: normal}}}\n  text-replace: {bind: {Esc: {action: mode-enter, arg: normal}}}\n";
+    let keymap = clean(source);
+    assert_eq!(
+        title(&keymap, BindingScope::Global, "F5").as_deref(),
+        Some("Mine")
+    );
+    let reloaded = clean(&crate::keymap::export::yaml(&keymap).unwrap());
+    assert_eq!(
+        title(&reloaded, BindingScope::Global, "F5").as_deref(),
+        Some("Mine")
     );
 }

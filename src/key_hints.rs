@@ -202,18 +202,18 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
     // Keep their complete text in the snapshot/help and abbreviate only the
     // fixed-width hint cell, rather than replacing it with the first action.
     if row.target.is_none() && !row.namespace && row.grouped_keys.is_none() {
-        let mut abbreviated = String::new();
-        for character in compose(&row.description, &full_reason).chars() {
-            if UnicodeWidthStr::width(abbreviated.as_str())
-                + unicode_width::UnicodeWidthChar::width(character).unwrap_or(0)
-                >= KEY_HINT_MAX_DESCRIPTION_WIDTH
-            {
-                break;
-            }
-            abbreviated.push(character);
-        }
-        abbreviated.push('…');
-        return abbreviated;
+        return abbreviated(
+            &compose(&row.description, &full_reason),
+            KEY_HINT_MAX_DESCRIPTION_WIDTH,
+        );
+    }
+    // A menu's title can be a person's own, up to 64 bytes: it is shortened,
+    // and the marker and the reason it is unavailable stay whole.
+    if row.namespace {
+        let tail = format!("{marker}{short_reason}");
+        let room =
+            KEY_HINT_MAX_DESCRIPTION_WIDTH.saturating_sub(UnicodeWidthStr::width(tail.as_str()));
+        return format!("{}{tail}", abbreviated(&row.description, room));
     }
     let name = match row.target {
         None => row.description.to_string(),
@@ -231,6 +231,27 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
         "key-hint description exceeds {KEY_HINT_MAX_DESCRIPTION_WIDTH} cells: {text}"
     );
     text
+}
+
+/// `text`, or as much of it as fits in `width` cells with an ellipsis after it.
+fn abbreviated(text: &str, width: usize) -> String {
+    if UnicodeWidthStr::width(text) <= width {
+        return text.to_owned();
+    }
+    let mut shortened = String::new();
+    let mut used = 0;
+    for character in text.chars() {
+        let cells = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
+        if used + cells >= width {
+            break;
+        }
+        used += cells;
+        shortened.push(character);
+    }
+    if width > 0 {
+        shortened.push('…');
+    }
+    shortened
 }
 
 /// What fits beside a wording when the full reason does not.
@@ -871,11 +892,10 @@ impl KeyHintState {
             return Vec::new();
         }
         let namespaces = keymap
-            .namespaces_for_scope(mode, scope)
-            .filter(|namespace| {
-                namespace.sequence.len() == self.pending.len() + 1
-                    && namespace.sequence.starts_with(&self.pending)
+            .menus_in(mode, scope, self.binding_mode, |keys| {
+                keys.len() == self.pending.len() + 1 && keys.starts_with(&self.pending)
             })
+            .into_iter()
             // A group is offered only when something in it works in this view,
             // by the rule dispatch refuses by and help lists by.
             .filter(

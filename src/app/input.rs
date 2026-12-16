@@ -40,9 +40,7 @@ pub(super) const TREE_DOUBLE_CLICK_INTERVAL: std::time::Duration =
 
 impl App {
     pub(super) fn key_text(&self, template: &str) -> String {
-        crate::key_spelling::resolve(template, self.keymap())
-            .expect("actionable-message key markers must resolve")
-            .text
+        crate::key_spelling::resolve_text(template, self.keymap())
     }
 
     /// Returns the registry used by this editor instance.

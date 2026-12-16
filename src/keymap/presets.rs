@@ -303,8 +303,6 @@ fn combined_bind(
             };
             for (key, value) in table {
                 let Some(source) = key.as_str() else { continue };
-                // Nothing in the keymap says that a null was accepted. It only
-                // needs a key that can be read.
                 // A menu title is kept when the keymap shows it.
                 let menu = || {
                     let title = value.get("menu")?.as_str()?;
@@ -319,6 +317,8 @@ fn combined_bind(
                         })
                         .then_some(())
                 };
+                // Nothing in the keymap says that a null was accepted. It only
+                // needs a key that can be read.
                 let kept = used.contains(&(from_base, name, source))
                     || menu().is_some()
                     || (value.is_null()

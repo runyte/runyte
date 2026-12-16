@@ -693,7 +693,11 @@ pub(crate) fn render_document_with_descriptions(
         );
         for entry in prefixes {
             let label = entry.key.label();
-            let cell = row(&mut out, &format!("{label} …"), entry.description);
+            // A menu title can be a person's own text, which may hold braces.
+            let title = crate::key_spelling::escape_markers(entry.description);
+            let cell = row(&mut out, &format!("{label} …"), &title);
+            let end = out.chars().count() - 1;
+            authored.push(end - title.chars().count()..end);
             // The ellipsis says the key opens onto more; it is not part of
             // what anyone presses, so it stays outside the marked range.
             key_cells.push(cell.start..cell.start + label.chars().count());
@@ -742,7 +746,9 @@ pub(crate) fn render_document_with_descriptions(
                                 || binding.configured_actions
                                 || !binding.is_plain_action(),
                         ),
-                        _ => (std::borrow::Cow::Borrowed(entry.description), false),
+                        // No binding to tell whose text this is: treat it as
+                        // a person's.
+                        _ => (std::borrow::Cow::Borrowed(entry.description), true),
                     };
                 let detail = if configured {
                     std::borrow::Cow::Owned(crate::key_spelling::escape_markers(&detail))
@@ -849,8 +855,7 @@ pub(crate) fn render_document_with_descriptions(
         "Command\n  The command prompt handles text input directly. Type to edit; Enter first accepts a pending command or path completion, otherwise submits a nonempty command. Escape or Ctrl-c cancels. Tab completes; Up/Down or Shift-Tab choose suggestions, and Home/End jump to the first/last suggestion. Left/Right or Ctrl-b/f move the caret; Ctrl-a/e move to its ends and Alt-b/f move by word. Backspace or Ctrl-h deletes backward, Ctrl-d deletes forward, Ctrl-w deletes the previous word, and Ctrl-u/k deletes to the start/end. Ctrl-s saves the active file.\n"
     );
 
-    let (resolved, offset_map) = crate::key_spelling::resolve_with_map(&out, keymap)
-        .expect("help key markers must resolve against every built-in keymap");
+    let (resolved, offset_map) = crate::key_spelling::resolve_leniently(&out, keymap);
     let mut document = HelpDocumentWriter::new();
     document.write_prose(&resolved.text);
     for range in resolved.substitutions {

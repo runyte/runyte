@@ -81,6 +81,7 @@ src/help.rs	render_document_with_descriptions	3	role adapter: contextual prose a
 src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallback
 src/key_hints.rs	literal_input	2	role adapter: public editing-role identity, lookup or destination selection
 src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, lookup or destination selection
+src/key_spelling.rs	prefix_spelling	4	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	terminal_copies	3	role adapter: registry construction, admission or mode-flow validation
@@ -108,7 +109,7 @@ src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admiss
 src/keymap/ui/merge.rs	merge_lookup	1	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
-src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation
+src/keymap/validate.rs	with_input_policy	10	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	visible_in	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	with_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	rebuild_lookup_index	4	role adapter: registry construction, admission or mode-flow validation

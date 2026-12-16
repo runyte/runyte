@@ -159,9 +159,10 @@ A `{ menu: TEXT }` entry gives a prefix its title. These are its rules:
 
 | Rule | Limit |
 | --- | --- |
-| Length | 1 to 64 bytes, and not only spaces |
-| Characters | No control characters, such as a tab or a line break |
-| Members | Only `menu`. It can't have a description or steps. |
+| Length | 1 to 64 bytes |
+| Characters | At least one character that shows. No control characters, such as a tab or a line break, and no invisible format characters, such as a zero-width space or a right-to-left override. |
+| Members | Only `menu`. It can't have a description or steps. `capability` belongs to the built-in presets. |
+| Width | The key hints shorten a title that doesn't fit with `…` |
 | Where | Any table except `list` and `session-manager`. The overlay lists have no menus. |
 | Key | A key that starts a key of its table, or of a table that inherits it, and runs nothing there |
 
@@ -181,7 +182,7 @@ and where each comes from, and `Space h k` shows which mode supplied a key.
 <!-- mode-schema:start -->
 | Property | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `bind` | Keys, each with what it runs or a menu title; null removes a key or a title | none | The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, 1–64 UTF-8 bytes, not only spaces, without control characters. |
+| `bind` | Keys, each with what it runs or a menu title; null removes a key or a title | none | The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, which follows the rules of `display-name`. |
 | `inherits` | A table name, or null | none | Parent table searched after this table's own keys. |
 | `use-bindings` | Up to 64 table names; null or [] imports none | none | Tables whose own keys are searched in order after this table's keys and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |
@@ -194,7 +195,7 @@ and where each comes from, and `Space h k` shows which mode supplied a key.
 | `collapse-on-prompt-cancel` | true, false; null inherits | inherited value, or false | Cancelling a prompt opened in this mode leaves one caret at the start of the selection: at the start of its first row in a linewise mode, unless the caret is above the anchor, and at its top-left corner in a block mode. Accepting the prompt keeps the selection. |
 | `escape-runs-after-count` | true, false; null inherits | inherited value, or false | Escape after a count runs its binding. Otherwise the first Escape only drops the count. |
 | `after-each` | A program; null disables inheritance | inherited value, or none | Runs once after each successful complete binding started and ended in this mode, sharing its prefixes and undo group. Hook steps never trigger hooks. |
-| `display-name` | 1–64 UTF-8 bytes without control characters; null resets to the table name | the table name | Label shown in the status line. This property is not inherited. |
+| `display-name` | 1–64 UTF-8 bytes with a visible character and no control or invisible format characters; null resets to the table name | the table name | Label shown in the status line. This property is not inherited. |
 <!-- mode-schema:end -->
 
 A short example:

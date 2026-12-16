@@ -10,6 +10,55 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// Bounds apply to the effective graph, including the selected preset.
 pub const MAX_MODES: usize = 256;
 pub const MAX_NAME_BYTES: usize = 64;
+
+/// The format characters (Unicode category Cf) and the line and paragraph
+/// separators (Zl, Zp), as ranges of code points: they are invisible, or
+/// reorder the text around them. Left out are the zero-width joiner and the
+/// tag characters, which only join the parts of an emoji.
+const INVISIBLE: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x180E, 0x180E),
+    (0x200B, 0x200C),
+    (0x200E, 0x200F),
+    (0x2028, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001),
+];
+
+/// Whether `text` can be a label people read, such as a mode's display name
+/// or a menu title: 1 to 64 bytes, with a character that shows, and no control
+/// character or character that is invisible or reorders the text.
+pub(crate) fn readable_label(text: &str) -> bool {
+    text.len() <= MAX_NAME_BYTES
+        && !text.chars().any(|character| {
+            character.is_control()
+                || INVISIBLE
+                    .iter()
+                    .any(|&(first, last)| (first..=last).contains(&u32::from(character)))
+        })
+        && text.chars().any(|character| {
+            !character.is_whitespace()
+                && unicode_width::UnicodeWidthChar::width(character).unwrap_or(0) > 0
+        })
+}
+
+/// What [`readable_label`] accepts, as messages say it.
+pub(crate) const READABLE_LABEL: &str =
+    "1 through 64 bytes, with a visible character and no control or invisible format characters";
 pub const MAX_INHERITANCE_DEPTH: usize = 64;
 pub const MAX_BINDING_IMPORTS: usize = 64;
 
@@ -401,11 +450,13 @@ impl ModeGraph {
         };
         for (name, properties) in &definitions {
             valid_name(name)?;
-            if properties.display_name.as_ref().is_some_and(|name| {
-                name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control)
-            }) {
+            if properties
+                .display_name
+                .as_ref()
+                .is_some_and(|name| !readable_label(name))
+            {
                 return Err(format!(
-                    "{} must be 1 through {MAX_NAME_BYTES} bytes without control characters",
+                    "{} must be {READABLE_LABEL}",
                     super::table_section::property_path(name, "display-name")
                 ));
             }
@@ -739,7 +790,16 @@ mod tests {
                 .display_name(),
             "child"
         );
-        for name in [String::new(), "x".repeat(65), "bad\nlabel".into()] {
+        for name in [
+            String::new(),
+            "x".repeat(65),
+            "bad\nlabel".into(),
+            "  ".into(),
+            "\u{200b}".into(),
+            "NOR\u{202e}MAL".into(),
+            "A\u{2028}B".into(),
+            "\u{301}".into(),
+        ] {
             let source = format!(
                 "mode: {{display-name: {}}}",
                 serde_json::to_string(&name).unwrap()

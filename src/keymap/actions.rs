@@ -981,20 +981,7 @@ pub(super) fn parse_rule_in(
     scope: Option<BindingScope>,
 ) -> Result<Rule, String> {
     validate_owner_binding(value, mode, scope.unwrap_or(BindingScope::Global))?;
-    let tokens: Vec<_> = source.split_whitespace().collect();
-    if tokens.is_empty() || tokens.len() > 8 {
-        return Err("expected 1 through 8 keys".into());
-    }
-    let sequence = KeySequence::new(
-        tokens
-            .iter()
-            .map(|token| match *token {
-                "Leader" => Ok(base.leader()),
-                "Window" => Ok(base.window_prefix()),
-                _ => Key::parse(token),
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-    );
+    let sequence = parse_sequence(source, base)?;
     if let Some(scope) = scope {
         super::scopes::validate_keys(scope, mode, &sequence, value, base)?;
     }
@@ -1355,15 +1342,24 @@ const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::R
 
 /// The sequence a `bind` key names, as [`parse_rule`] reads it.
 pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
-    source
-        .split_whitespace()
-        .map(|token| match token {
+    parse_sequence(source, keymap).ok()
+}
+
+/// The keys a `bind` entry's key names, with `Leader` and `Window` as
+/// `keymap` has them: 1 through 8 keys.
+pub(super) fn parse_sequence(source: &str, keymap: &Keymap) -> Result<KeySequence, String> {
+    let tokens: Vec<_> = source.split_whitespace().collect();
+    if tokens.is_empty() || tokens.len() > 8 {
+        return Err("expected 1 through 8 keys".into());
+    }
+    tokens
+        .iter()
+        .map(|token| match *token {
             "Leader" => Ok(keymap.leader()),
             "Window" => Ok(keymap.window_prefix()),
             _ => Key::parse(token),
         })
         .collect::<Result<Vec<_>, _>>()
-        .ok()
         .map(KeySequence::new)
 }
 

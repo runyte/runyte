@@ -107,9 +107,7 @@ fn first_steps(keymap: &Keymap) -> Vec<String> {
             let key = if key.starts_with(':') {
                 (*key).to_owned()
             } else {
-                crate::key_spelling::resolve(key, keymap)
-                    .expect("about key markers must resolve")
-                    .text
+                crate::key_spelling::resolve_text(key, keymap)
             };
             (key, *description)
         })

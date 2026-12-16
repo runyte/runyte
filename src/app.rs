@@ -1189,14 +1189,10 @@ impl FileReloadConfirmation {
         );
         if stale {
             message.push('\n');
-            message.push_str(
-                &crate::key_spelling::resolve(
-                    crate::key_spelling::actionable::FILE_RELOAD_NOTE,
-                    keymap,
-                )
-                .expect("file-reload key marker must resolve")
-                .text,
-            );
+            message.push_str(&crate::key_spelling::resolve_text(
+                crate::key_spelling::actionable::FILE_RELOAD_NOTE,
+                keymap,
+            ));
         }
         message.push_str(&format!("\n{accept} confirms.\n{cancel} cancels."));
         message
@@ -4131,10 +4127,10 @@ impl App {
                         || !config.indentation.files.is_empty(),
                 ),
         );
-        let live_help =
-            crate::key_spelling::resolve(crate::key_spelling::actionable::STARTUP_HELP, &keymap)
-                .expect("startup help marker must resolve")
-                .text;
+        let live_help = crate::key_spelling::resolve_text(
+            crate::key_spelling::actionable::STARTUP_HELP,
+            &keymap,
+        );
         status = status.replace(configured_help, &live_help);
         let startup_notification = startup_notification_error.then(|| status.clone());
         let inactive_theme = config

@@ -2036,11 +2036,10 @@ mod tests {
         // ones nothing global continues any more are gone from the keyboard.
         let named = |mode, keys| {
             let sequence = KeySequence::parse(keys).unwrap();
-            compiled.keymap.namespaces().iter().any(|namespace| {
-                namespace.scope == BindingScope::Global
-                    && namespace.modes.contains(&mode)
-                    && namespace.sequence == sequence
-            })
+            compiled
+                .keymap
+                .menu_title(mode, BindingScope::Global, None, &sequence)
+                .is_some()
         };
         assert!(named(Mode::Normal, "x"));
         assert!(named(Mode::Insert, "Ctrl-a"));
@@ -2109,11 +2108,17 @@ mod tests {
             .unwrap()
             .text;
         assert_eq!(spelled, "Ctrl-a");
-        assert!(compiled.keymap.namespaces().iter().any(|namespace| {
-            namespace.scope == BindingScope::Terminal
-                && namespace.is_active_in(Mode::Insert)
-                && namespace.sequence == KeySequence::parse("Ctrl-a").unwrap()
-        }));
+        assert!(
+            compiled
+                .keymap
+                .menu_title(
+                    Mode::Insert,
+                    BindingScope::Terminal,
+                    None,
+                    &KeySequence::parse("Ctrl-a").unwrap()
+                )
+                .is_some()
+        );
     }
 
     #[test]
@@ -2380,11 +2385,10 @@ mod tests {
         // The leader's name goes where its keys went; Select keeps both.
         let space = KeySequence::parse("Space").unwrap();
         let advertised = |mode| {
-            compiled.keymap.namespaces().iter().any(|namespace| {
-                namespace.scope == BindingScope::Global
-                    && namespace.is_active_in(mode)
-                    && namespace.sequence == space
-            })
+            compiled
+                .keymap
+                .menu_title(mode, BindingScope::Global, None, &space)
+                .is_some()
         };
         assert!(!advertised(Mode::Normal));
         assert!(advertised(Mode::Select));

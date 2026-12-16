@@ -25,6 +25,8 @@ pub mod macros;
 pub mod mode_graph;
 pub mod mode_schema;
 mod named;
+#[cfg(test)]
+pub(crate) use named::WORK;
 pub mod native_preview;
 pub mod native_window;
 pub mod pointer;
@@ -106,6 +108,14 @@ impl<const N: usize> From<[Key; N]> for KeySequence {
 impl From<Key> for KeySequence {
     fn from(value: Key) -> Self {
         Self::new([value])
+    }
+}
+
+// The derived `Hash` and `Eq` read the keys alone, as a slice's do, so a map
+// keyed by sequences can be asked with a slice of keys.
+impl std::borrow::Borrow<[Key]> for KeySequence {
+    fn borrow(&self) -> &[Key] {
+        &self.0
     }
 }
 
@@ -1385,14 +1395,17 @@ impl Keymap {
         }
 
         // A prefix that is not also a command has no description of its own,
-        // so it takes the name its namespace gives it.
+        // so it takes the title of its menu.
+        let titles = self
+            .menus_in(mode, scope, None, |keys| keys.len() == 1)
+            .into_iter()
+            .map(|menu| (menu.sequence.as_slice()[0], &*menu.description))
+            .collect::<std::collections::HashMap<_, _>>();
         for entry in &mut entries {
             if entry.description.is_empty()
-                && let Some(namespace) = self
-                    .namespaces_for_scope(mode, scope)
-                    .find(|namespace| namespace.sequence.as_slice() == [entry.key])
+                && let Some(title) = titles.get(&entry.key)
             {
-                entry.description = &namespace.description;
+                entry.description = title;
             }
         }
 
@@ -1410,59 +1423,102 @@ impl Keymap {
         mode: Mode,
         scope: BindingScope,
     ) -> impl Iterator<Item = &BindingNamespace> {
-        // The tables the editor reads in this context, nearest first.
-        let chain = self.overrides.1.as_ref().and_then(|tables| {
-            let id = tables.mode_for(mode, scope)?;
-            Some((
-                tables,
-                tables
-                    .graph
-                    .binding_chain(id)
-                    .map(|id| tables.graph.get(id).expect("same graph").name())
-                    .collect::<Vec<_>>(),
-            ))
-        });
-        let mut seen = std::collections::HashSet::new();
-        self.namespaces.iter().filter(move |namespace| {
-            let applies = match (&namespace.table, &chain) {
-                // The nearest table that names the prefix, by a title or by
-                // a null, decides.
-                (Some(table), Some((tables, chain))) => chain
-                    .iter()
-                    .position(|name| **name == **table)
-                    .is_some_and(|at| {
-                        !chain[..at].iter().any(|nearer| {
-                            tables
-                                .removed
-                                .get(*nearer)
-                                .is_some_and(|removed| removed.contains(&namespace.sequence))
-                                || self.namespaces.iter().any(|other| {
-                                    other.sequence == namespace.sequence
-                                        && other.table.as_deref() == Some(*nearer)
-                                })
-                        })
-                    }),
-                _ => {
-                    namespace.is_active_in(mode)
-                        && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
-                            || scope_includes(scope, namespace.scope))
-                }
-            };
-            applies
-                && self.has_prefix_in(mode, scope, &namespace.sequence)
-                && seen.insert(&namespace.sequence)
-        })
+        self.menus_in(mode, scope, None, |_| true).into_iter()
     }
 
-    /// The title of the menu `sequence` opens in this context, if it has one.
+    /// The menus open in this context, or in the named mode `named` when the
+    /// editor is in one, whose keys `keep` accepts. `keep` is asked first, so
+    /// a caller that wants a few prefixes pays for those alone.
+    pub fn menus_in(
+        &self,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<mode_graph::ModeId>,
+        keep: impl Fn(&KeySequence) -> bool,
+    ) -> Vec<&BindingNamespace> {
+        let candidates = self
+            .namespaces
+            .iter()
+            .filter(|namespace| keep(&namespace.sequence))
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return candidates;
+        }
+        let tables = self.overrides.1.as_ref();
+        let start = named.or_else(|| tables.and_then(|tables| tables.mode_for(mode, scope)));
+        // The tables the editor reads here, nearest first, and where each is.
+        let chain = tables.zip(start).map(|(tables, start)| {
+            let names = tables
+                .graph
+                .binding_chain(start)
+                .map(|id| tables.graph.get(id).expect("same graph").name())
+                .collect::<Vec<_>>();
+            let mut at = std::collections::HashMap::new();
+            for (position, name) in names.iter().enumerate() {
+                at.entry(*name).or_insert(position);
+            }
+            (tables, names, at)
+        });
+        // The tables that title each prefix.
+        let mut titled = std::collections::HashMap::<&KeySequence, Vec<&str>>::new();
+        for namespace in &candidates {
+            if let Some(table) = &namespace.table {
+                titled.entry(&namespace.sequence).or_default().push(table);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        candidates
+            .into_iter()
+            .filter(|namespace| {
+                let applies = match (&namespace.table, &chain) {
+                    // The nearest table that names the prefix, by a title or
+                    // by a null, decides.
+                    (Some(table), Some((tables, names, at))) => {
+                        at.get(&**table).is_some_and(|&position| {
+                            !titled[&namespace.sequence]
+                                .iter()
+                                .any(|other| at.get(other).is_some_and(|&nearer| nearer < position))
+                                && !names[..position].iter().any(|nearer| {
+                                    tables.removed.get(*nearer).is_some_and(|removed| {
+                                        removed.contains(&namespace.sequence)
+                                    })
+                                })
+                        })
+                    }
+                    _ => {
+                        namespace.is_active_in(mode)
+                            && ((!scope.is_merge_review()
+                                && namespace.scope == BindingScope::Global)
+                                || scope_includes(scope, namespace.scope))
+                    }
+                };
+                #[cfg(test)]
+                named::WORK.with(|work| work.menu_lookups.set(work.menu_lookups.get() + 1));
+                let prefix = match named {
+                    Some(id) if tables.is_some() => {
+                        matches!(
+                            self.lookup_named(id, &namespace.sequence),
+                            Lookup::Prefix(_)
+                        )
+                    }
+                    _ => self.has_prefix_in(mode, scope, &namespace.sequence),
+                };
+                applies && prefix && seen.insert(&namespace.sequence)
+            })
+            .collect()
+    }
+
+    /// The title of the menu `sequence` opens in this context, or in the named
+    /// mode `named`, if it has one.
     pub fn menu_title(
         &self,
         mode: Mode,
         scope: BindingScope,
+        named: Option<mode_graph::ModeId>,
         sequence: &KeySequence,
     ) -> Option<&str> {
-        self.namespaces_for_scope(mode, scope)
-            .find(|namespace| namespace.sequence == *sequence)
+        self.menus_in(mode, scope, named, |keys| keys == sequence)
+            .first()
             .map(|namespace| &*namespace.description)
     }
 

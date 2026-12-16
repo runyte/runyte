@@ -71,6 +71,41 @@ pub(crate) fn resolve_with_map(
     template: &str,
     keymap: &Keymap,
 ) -> Result<(ResolvedText, Vec<usize>), String> {
+    let mut first = None;
+    let resolved = resolve_into(template, keymap, &mut |error| {
+        first.get_or_insert(error);
+    });
+    match first {
+        Some(error) => Err(error),
+        None => Ok(resolved),
+    }
+}
+
+/// [`resolve_with_map`] for a page shown to a person, which never fails: a
+/// marker that does not resolve is shown as it is written. Runyte escapes the
+/// text people and plugins write, so only Runyte's own markers are read; with
+/// a built-in keymap every one of them must resolve, which debug builds check.
+pub(crate) fn resolve_leniently(template: &str, keymap: &Keymap) -> (ResolvedText, Vec<usize>) {
+    let built_in = [false, true]
+        .into_iter()
+        .any(|fast| std::ptr::eq(keymap, &*crate::keymap::keymap_for(fast)));
+    resolve_into(template, keymap, &mut |error| {
+        debug_assert!(!built_in, "a built-in key marker did not resolve: {error}");
+    })
+}
+
+/// The text of [`resolve_leniently`].
+pub(crate) fn resolve_text(template: &str, keymap: &Keymap) -> String {
+    resolve_leniently(template, keymap).0.text
+}
+
+/// Resolves the markers of `template`, telling `failed` of each that does
+/// not resolve and keeping it as it is written.
+fn resolve_into(
+    template: &str,
+    keymap: &Keymap,
+    failed: &mut dyn FnMut(String),
+) -> (ResolvedText, Vec<usize>) {
     let mut text = String::new();
     let mut substitutions = Vec::new();
     let mut offsets = vec![0; template.chars().count() + 1];
@@ -103,17 +138,34 @@ pub(crate) fn resolve_with_map(
                 .into_iter()
                 .find(|kind| rest[1..].starts_with(kind))
         {
-            let Some(close) = rest.find('}') else {
-                return Err(format!("unterminated {{{kind} marker"));
+            let spelling = match rest.find('}') {
+                None => Err(format!("unterminated {{{kind} marker")),
+                Some(close) => {
+                    let body = &rest[1 + kind.len()..close];
+                    match kind {
+                        "key:" => command_spelling(body, keymap),
+                        "binding:" => binding_spelling(body, keymap),
+                        "prefix:" => prefix_spelling(body, keymap),
+                        "literal-key:" => KeyStroke::parse(body).map(|key| key.label()),
+                        "ui:" => keymap.ui().named_label(body),
+                        _ => unreachable!(),
+                    }
+                    .map(|spelling| (close, spelling))
+                }
             };
-            let body = &rest[1 + kind.len()..close];
-            let spelling = match kind {
-                "key:" => command_spelling(body, keymap)?,
-                "binding:" => binding_spelling(body, keymap)?,
-                "prefix:" => prefix_spelling(body, keymap)?,
-                "literal-key:" => KeyStroke::parse(body)?.label(),
-                "ui:" => keymap.ui().named_label(body)?,
-                _ => unreachable!(),
+            let (close, spelling) = match spelling {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    // Kept as written: the brace goes through as text, and
+                    // what follows it is read again.
+                    failed(error);
+                    text.push('{');
+                    at += 1;
+                    source_character += 1;
+                    output_character += 1;
+                    offsets[source_character] = output_character;
+                    continue;
+                }
             };
             let start = output_character;
             text.push_str(&spelling);
@@ -135,13 +187,13 @@ pub(crate) fn resolve_with_map(
         output_character += 1;
         offsets[source_character] = output_character;
     }
-    Ok((
+    (
         ResolvedText {
             text,
             substitutions,
         },
         offsets,
-    ))
+    )
 }
 
 fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
@@ -300,11 +352,19 @@ fn prefix_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     keymap
         .spelling_for_default(&default)
         .map(|sequence| {
-            if keymap
-                .namespaces()
-                .iter()
-                .any(|namespace| namespace.sequence == *sequence)
-            {
+            // A prefix works while keys follow it, with a title or without,
+            // in some buffer type: a terminal's own keys can outlive the
+            // others.
+            if BindingScope::ALL.iter().any(|&scope| {
+                [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace]
+                    .into_iter()
+                    .any(|mode| {
+                        matches!(
+                            keymap.lookup_in(mode, scope, sequence),
+                            crate::keymap::Lookup::Prefix(_)
+                        )
+                    })
+            }) {
                 sequence.to_string()
             } else {
                 format!("[unbound prefix: {body}]")

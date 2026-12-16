@@ -405,7 +405,56 @@ pub(super) fn with_input_policy(
     }
 
     let mut seen_namespaces = HashSet::new();
+    // A table's titles are checked against the modes that read the table.
+    let mut seen_titles = HashSet::new();
+    if let Some(tables) = &overrides.1 {
+        let titled = namespaces
+            .iter()
+            .filter_map(|namespace| {
+                Some((tables.graph.id(namespace.table.as_deref()?)?, namespace))
+            })
+            .collect::<Vec<_>>();
+        let index = super::named::MenuIndex::new(
+            tables,
+            bindings,
+            titled
+                .iter()
+                .map(|(table, namespace)| (*table, &namespace.sequence)),
+        );
+        for (table, namespace) in titled {
+            let name = namespace.table.as_deref().unwrap_or_default();
+            // Copies of a title for other buffer types, as `preset: null`
+            // makes, differ in their modes or scope.
+            let kind = if !seen_titles.insert((
+                namespace.modes,
+                namespace.scope,
+                &namespace.sequence,
+                &namespace.table,
+            )) {
+                Some((ViolationKind::NamespaceDuplicate, "is titled twice"))
+            } else if index.runs(table, &namespace.sequence) {
+                Some((ViolationKind::NamespaceExecutable, "also runs an action"))
+            } else if !index.opens(table, &namespace.sequence) {
+                Some((ViolationKind::NamespaceUnreachable, "has no key under it"))
+            } else {
+                None
+            };
+            if let Some((kind, what)) = kind {
+                violations.push(Violation {
+                    named_mode: Some(table),
+                    kind,
+                    mode: Mode::Normal,
+                    scope: namespace.scope,
+                    sequences: vec![namespace.sequence.clone()],
+                    message: format!("menu {} {what} in table {name}", namespace.sequence),
+                });
+            }
+        }
+    }
     for namespace in namespaces {
+        if overrides.1.is_some() && namespace.table.is_some() {
+            continue;
+        }
         for &mode in namespace.modes {
             if overrides
                 .1

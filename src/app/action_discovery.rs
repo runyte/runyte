@@ -462,7 +462,12 @@ impl App {
                     // A menu's title says what the keys after it are for.
                     let title = capture
                         .map
-                        .menu_title(capture.mode, capture.scope, &capture.sequence)
+                        .menu_title(
+                            capture.mode,
+                            capture.scope,
+                            capture.named_mode,
+                            &capture.sequence,
+                        )
                         .map(|title| format!(" ({title})"))
                         .unwrap_or_default();
                     self.status(format!(
