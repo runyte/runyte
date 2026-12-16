@@ -248,12 +248,12 @@ fn palette_arguments_and_interactive_operands_remain_separate() {
 fn configuration_rejects_blocking_effects_and_retains_mode_boundaries() {
     use runyte::keymap::{configured, default_keymap};
     for source in [
-        "tables: {text-normal: {bind: {F8: [pane-split-vertical, move-left]}}}",
-        "tables: {text-normal: {bind: {F8: [{action: pipe, arg: sort}, move-left]}}}",
-        "tables: {text-normal: {bind: {F8: list-next}}}",
-        "tables: {text-normal: {bind: {F8: commit-undo-checkpoint}}}",
-        "tables: {text-insert: {bind: {F8: git-status}}}",
-        "tables: {text-normal: {bind: {F8: {action: surround-replace, arg: abc}}}}",
+        "key-tables: {text-normal: {bind: {F8: [pane-split-vertical, move-left]}}}",
+        "key-tables: {text-normal: {bind: {F8: [{action: pipe, arg: sort}, move-left]}}}",
+        "key-tables: {text-normal: {bind: {F8: list-next}}}",
+        "key-tables: {text-normal: {bind: {F8: commit-undo-checkpoint}}}",
+        "key-tables: {text-insert: {bind: {F8: git-status}}}",
+        "key-tables: {text-normal: {bind: {F8: {action: surround-replace, arg: abc}}}}",
     ] {
         let value = serde_yaml::from_str(source).unwrap();
         let compiled = configured::compile_configuration(&value, default_keymap());

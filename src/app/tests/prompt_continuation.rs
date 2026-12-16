@@ -14,7 +14,7 @@ const PROMPTS: &[(&str, &str)] = &[
 ];
 
 fn with(preset: &str, tables: &str, text: &str) -> App {
-    let yaml = format!("keys:\n  preset: {preset}\ntables:\n{tables}");
+    let yaml = format!("keys:\n  preset: {preset}\nkey-tables:\n{tables}");
     let mut config: Config = serde_yaml::from_str(&yaml).unwrap();
     config.editor.scratch_markdown = false;
     let mut app = App::new(config, None).unwrap();

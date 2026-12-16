@@ -427,7 +427,7 @@ fn what_was_typed_goes_on_after_a_late_git_page() {
 #[test]
 fn a_git_page_opens_from_wherever_it_was_asked_for() {
     const BOUND: &str = r#"
-tables:
+key-tables:
   text-normal:
     bind:
       F6: git-log
@@ -462,7 +462,10 @@ tables:
             run_command(app, "git-log");
         }),
         ("Normal that types text", |app| {
-            configure(app, "tables: {text-normal: {unbound-keys: pass-to-buffer}}");
+            configure(
+                app,
+                "key-tables: {text-normal: {unbound-keys: pass-to-buffer}}",
+            );
             run_command(app, "git-log");
         }),
         ("a binding", |app| function(app, 6)),

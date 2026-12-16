@@ -1614,7 +1614,7 @@ mod tests {
         // Five letters after F12 per entry: distinct, equally long, and clear
         // of the count keys.
         let section = |count: usize| {
-            let mut source = String::from("tables:\n  text-normal:\n    bind:\n");
+            let mut source = String::from("key-tables:\n  text-normal:\n    bind:\n");
             for n in 0..count {
                 let letters = format!("{n:05}")
                     .bytes()
@@ -1647,10 +1647,10 @@ mod tests {
         let sections = [
             None,
             Some(
-                "keys:\n  variables:\n    Leader: Ctrl-x\n    Window: Ctrl-a\n    Git: Leader G\ntables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n      Git x: select-all\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
+                "keys:\n  variables:\n    Leader: Ctrl-x\n    Window: Ctrl-a\n    Git: Leader G\nkey-tables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n      Git x: select-all\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
@@ -1690,7 +1690,7 @@ mod tests {
     #[test]
     fn internal_mode_programs_are_removed_without_the_preset() {
         use super::{BindingScope, Key, KeySequence, Mode, Value};
-        let source: Value = serde_yaml::from_str("keys:\n  preset: null\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let source: Value = serde_yaml::from_str("keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,
@@ -1753,7 +1753,7 @@ mod tests {
     #[test]
     fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
         let source: serde_yaml::Value = serde_yaml::from_str(
-            "tables:\n  text-normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
+            "key-tables:\n  text-normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
         )
         .unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();

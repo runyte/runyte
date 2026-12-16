@@ -16,7 +16,7 @@ pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
 pub const VIM: &str = include_str!("presets/vim.yaml");
 static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| vim_overlay(VIM));
 
-/// The Vim-style preset from its text, with its `tables` split as the
+/// The Vim-style preset from its text, with its `key-tables` split as the
 /// compiler reads them.
 fn vim_overlay(source: &str) -> Overlay {
     let document = serde_yaml::from_str(source).expect("embedded Vim-style preset YAML");
@@ -155,7 +155,13 @@ pub(super) fn selection_errors(config: &crate::config::Config) -> Vec<String> {
             .flat_map(Mapping::keys)
         {
             let name = key.as_str().unwrap_or("a key that is no string");
-            if !matches!(name, "keys" | "modes" | "buffer-types") {
+            if name == "tables" {
+                errors.push(format!(
+                    "{}: {}",
+                    file.path(),
+                    super::table_section::UNREAD_TABLES
+                ));
+            } else if !matches!(name, "keys" | "modes" | "buffer-types") {
                 errors.push(format!(
                     "{}: {name} is ignored; a preset has {}",
                     file.path(),
@@ -494,7 +500,7 @@ struct Preset {
 struct RawPreset {
     #[serde(default)]
     keys: PresetKeys,
-    #[serde(default)]
+    #[serde(default, rename = "key-tables")]
     tables: Ordered<EmbeddedTable>,
     #[serde(default)]
     buffer_types: mode_graph::BufferTypes,
@@ -514,7 +520,7 @@ struct PresetKeys {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct FastPane {
-    #[serde(default)]
+    #[serde(default, rename = "key-tables")]
     tables: Ordered<EmbeddedTable>,
 }
 /// One table of the embedded preset: the mode properties, which declare the
@@ -599,7 +605,7 @@ impl TryFrom<RawPreset> for Preset {
                 } => fast.bind.0.push((name, bind)),
                 _ => {
                     return Err(format!(
-                        "fast-pane.tables.{name}: a fast-pane table has only bind"
+                        "fast-pane.key-tables.{name}: a fast-pane table has only bind"
                     ));
                 }
             }
@@ -1363,7 +1369,7 @@ mod tests {
         let config: crate::config::Config = serde_yaml::from_str(
             "keys:\n  \
              preset: vim\n\
-             tables:\n  \
+             key-tables:\n  \
              vim-normal:\n    \
              display-name: MINE\n    \
              bind:\n      \
@@ -1389,7 +1395,8 @@ mod tests {
         // and an empty section adds nothing and removes nothing.
         let table = |bind: &str| {
             let config: crate::config::Config =
-                serde_yaml::from_str(&format!("keys:\n  preset: vim\ntables:\n{bind}")).unwrap();
+                serde_yaml::from_str(&format!("keys:\n  preset: vim\nkey-tables:\n{bind}"))
+                    .unwrap();
             let compiled = super::super::configured::compile_configuration(
                 &config,
                 &super::super::keymap_for(false),
@@ -1457,7 +1464,7 @@ mod tests {
         }
         // An empty property keeps the preset's value and is not the person's.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\ntables:\n  directory-normal: {motions: ~}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\nkey-tables:\n  directory-normal: {motions: ~}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1474,7 +1481,7 @@ mod tests {
         assert!(!graph.property_is_configured("directory-normal", "motions"));
         // A person's own motions in a preset mode still meet the shorthand.
         let config: crate::config::Config = serde_yaml::from_str(
-            "editor:\n  selecting_motions: true\ntables:\n  directory-normal: {motions: move}\nkeys:\n  preset: vim\n",
+            "editor:\n  selecting_motions: true\nkey-tables:\n  directory-normal: {motions: move}\nkeys:\n  preset: vim\n",
         )
         .unwrap();
         let compiled = super::super::configured::compile_configuration(
@@ -1485,7 +1492,7 @@ mod tests {
             compiled
                 .errors
                 .iter()
-                .any(|error| error.contains("tables.directory-normal.motions")),
+                .any(|error| error.contains("key-tables.directory-normal.motions")),
             "{:?}",
             compiled.errors
         );
@@ -1562,7 +1569,7 @@ mod tests {
             };
         let every = |_: &KeySequence| true;
         for (section, tables) in [
-            ("tables", &DOCUMENT.keys.bind),
+            ("key-tables", &DOCUMENT.keys.bind),
             ("fast-pane", &DOCUMENT.fast_pane.bind),
         ] {
             for (table, entries) in &tables.0 {
@@ -1583,12 +1590,12 @@ mod tests {
         let leader_or_window =
             |keys: &KeySequence| [Key::char(' '), Key::ctrl('w')].contains(&keys.as_slice()[0]);
         let vim: Value = serde_yaml::from_str(VIM).unwrap();
-        for (table, members) in vim["tables"].as_mapping().unwrap() {
+        for (table, members) in vim["key-tables"].as_mapping().unwrap() {
             let Some(keys) = members.get("bind").and_then(Value::as_mapping) else {
                 continue;
             };
             for (key, value) in keys {
-                let place = format!("vim tables.{}", table.as_str().unwrap());
+                let place = format!("vim key-tables.{}", table.as_str().unwrap());
                 check(
                     &place,
                     key.as_str().unwrap(),
@@ -1743,7 +1750,7 @@ mod tests {
             "escape\u{1b}".into(),
             "é".repeat(513),
         ] {
-            let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":label}}}}})).unwrap()).unwrap();
+            let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"key-tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":label}}}}})).unwrap()).unwrap();
             let result = configured::compile_configuration(&value, &base);
             assert!(
                 result.errors.iter().any(|e| e.contains("description")),
@@ -1752,7 +1759,7 @@ mod tests {
             );
             assert_eq!(result.keymap.bindings(), base.bindings());
         }
-        let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}}})).unwrap()).unwrap();
+        let value: crate::config::Config = serde_yaml::from_value(serde_yaml::to_value(serde_json::json!({"key-tables":{"text-normal":{"bind":{"F6":{"steps":["move-left"],"description":"é".repeat(512)}}}}})).unwrap()).unwrap();
         assert!(
             configured::compile_configuration(&value, &base)
                 .errors
@@ -1767,7 +1774,7 @@ mod tests {
             "platforms: [macos]",
         ] {
             let value = serde_yaml::from_str(&format!(
-                "tables: {{text-normal: {{bind: {{F6: {{steps: [move-left], {extra}}}}}}}}}"
+                "key-tables: {{text-normal: {{bind: {{F6: {{steps: [move-left], {extra}}}}}}}}}"
             ))
             .unwrap();
             assert!(
@@ -1779,7 +1786,7 @@ mod tests {
         }
         for steps in ["null", "move-left", "[]"] {
             let value = serde_yaml::from_str(&format!(
-                "tables: {{text-normal: {{bind: {{F6: {{steps: {steps}}}}}}}}}"
+                "key-tables: {{text-normal: {{bind: {{F6: {{steps: {steps}}}}}}}}}"
             ))
             .unwrap();
             assert!(
@@ -1794,32 +1801,32 @@ mod tests {
     fn preset_schema_rejects_unknown_and_duplicate_authored_fields() {
         // What the rejections below change from.
         for source in [
-            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [macos]}}}}",
-            "tables: {text-normal: {inherits: modal}, modal: {}}",
-            "fast-pane: {tables: {modal: {bind: {x: move-left}}}}",
+            "key-tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [macos]}}}}",
+            "key-tables: {text-normal: {inherits: modal}, modal: {}}",
+            "fast-pane: {key-tables: {modal: {bind: {x: move-left}}}}",
         ] {
             assert!(serde_yaml::from_str::<Preset>(source).is_ok(), "{source}");
         }
         for source in [
             "mystery: true",
-            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: []}}}}",
-            "tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [unknown]}}}}",
-            "tables: {text-normal: {bind: {x: {action: move-left, platforms: [macos]}}}}",
-            "tables: {text-normal: {bind: {x: move-left, x: move-right}}}",
-            "tables: {text-normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
-            "tables: {text-normal: {bind: {x: {steps: [move-left], role: other}}}}",
-            "tables: {text-normal: {colour: red}}",
-            "tables: {text-normal: {display-name: A, bind: {}, display-name: B}}",
-            "tables: {text-normal: {bind: {}, inherits: modal, bind: {}}}",
-            "tables: {text-normal: {bind: {}}, text-normal: {}}",
+            "key-tables: {text-normal: {bind: {x: {steps: [move-left], platforms: []}}}}",
+            "key-tables: {text-normal: {bind: {x: {steps: [move-left], platforms: [unknown]}}}}",
+            "key-tables: {text-normal: {bind: {x: {action: move-left, platforms: [macos]}}}}",
+            "key-tables: {text-normal: {bind: {x: move-left, x: move-right}}}",
+            "key-tables: {text-normal: {bind: {x: {steps: [move-left], mystery: true}}}}",
+            "key-tables: {text-normal: {bind: {x: {steps: [move-left], role: other}}}}",
+            "key-tables: {text-normal: {colour: red}}",
+            "key-tables: {text-normal: {display-name: A, bind: {}, display-name: B}}",
+            "key-tables: {text-normal: {bind: {}, inherits: modal, bind: {}}}",
+            "key-tables: {text-normal: {bind: {}}, text-normal: {}}",
             "namespaces: [{scope: global, modes: [normal], key: g, description: Goto, capability: Other}]",
             // The embedded presets write tables alone.
             "modes: {normal: {inherits: modal}}",
             "keys: {bind: {normal: {x: move-left}}}",
             // A fast-pane table has keys and nothing else.
             "fast-pane: {bind: {modal: {x: move-left}}}",
-            "fast-pane: {tables: {modal: {inherits: common, bind: {x: move-left}}}}",
-            "fast-pane: {tables: {modal: {}}}",
+            "fast-pane: {key-tables: {modal: {inherits: common, bind: {x: move-left}}}}",
+            "fast-pane: {key-tables: {modal: {}}}",
         ] {
             assert!(serde_yaml::from_str::<Preset>(source).is_err(), "{source}");
         }
@@ -1849,7 +1856,7 @@ mod tests {
                 assert!(!result.errors.is_empty(), "{source}");
                 assert_eq!(result.keymap.bindings(), base.bindings());
             }
-            let described = configured::compile_configuration(&serde_yaml::from_str("keys:\n  preset: runyte\ntables:\n  text-normal:\n    bind:\n      F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
+            let described = configured::compile_configuration(&serde_yaml::from_str("keys:\n  preset: runyte\nkey-tables:\n  text-normal:\n    bind:\n      F6: {steps: [select-all, yank], description: Copy document}").unwrap(), &base);
             assert!(described.errors.is_empty(), "{:?}", described.errors);
             let Lookup::Exact(binding) = described
                 .keymap

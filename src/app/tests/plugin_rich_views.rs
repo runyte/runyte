@@ -816,7 +816,7 @@ fn configured_list_acceptance_preserves_plugin_handoff_authority_for_fresh_input
             if let Some(binding) = configured {
                 let compiled = crate::keymap::configured::compile_configuration(
                     &serde_yaml::from_str(&format!(
-                        "tables: {{list: {{bind: {{'{binding}': list-accept}}}}}}"
+                        "key-tables: {{list: {{bind: {{'{binding}': list-accept}}}}}}"
                     ))
                     .unwrap(),
                     &app.keymap,

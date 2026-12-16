@@ -3,7 +3,7 @@
 Most people need only what is in this chapter: choose a preset, change or move a few
 keys, and write a macro.
 
-All of it goes in your `config.yaml`: your keys under `tables`, and the preset
+All of it goes in your `config.yaml`: your keys under `key-tables`, and the preset
 and the other settings for all keys under `keys`. The [Configuration
 chapter](configuration.md#where-the-configuration-lives) says where that file is. After a
 change, run `:config-reload`.
@@ -54,7 +54,7 @@ own](key-binding-advanced.md#presets-of-your-own).
 2. Add this and save:
 
    ```yaml
-   tables:
+   key-tables:
      text-normal:
        bind:
          Ctrl-p: open-file-picker
@@ -88,7 +88,7 @@ Write a list. The actions run in order. This copies the whole buffer to the syst
 clipboard:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F6: [select-all, clipboard-yank]
@@ -97,7 +97,7 @@ tables:
 Add a description and Runyte shows it in help and key hints:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F6:
@@ -111,7 +111,7 @@ Some actions need to know more, such as which file to open. This sorts the selec
 lines with the `sort` program:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       Alt-s: { action: pipe, arg: sort }
@@ -123,7 +123,7 @@ tables:
 Each of these is a single key:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F10: { action: theme, arg: mocha }      # switch to a theme
@@ -144,7 +144,7 @@ does neither, so `F7` keeps the selection.
 To remove a key, give it `null`. `J` joins lines, and now it does nothing:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       J: null
@@ -153,7 +153,7 @@ tables:
 To move it, also bind its action to the new key:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       J: null
@@ -164,7 +164,7 @@ To move a whole menu at once, see [Variables](#variables).
 
 #### Where a key works
 
-Under `tables`, the name of the table says where the key works. So far that was
+Under `key-tables`, the name of the table says where the key works. So far that was
 `text-normal`. These are the ones you need most often:
 
 | Where the key should work | With Runyte's keys | With Vim's keys |
@@ -188,7 +188,7 @@ not a mode, and modes inherit its keys. `modal` and `git-lists` are shared table
 This opens the Navigator with `F9` from anywhere, terminals included:
 
 ```yaml
-tables:
+key-tables:
   modal:
     bind:
       F9: open-navigator
@@ -212,7 +212,7 @@ work in all of them. This adds `Alt-j` and `Alt-k` for moving, and gives `Alt-j`
 another use in the log:
 
 ```yaml
-tables:
+key-tables:
   git-lists:
     bind:
       Alt-j: move-down
@@ -258,7 +258,7 @@ You make a menu by binding its keys. Here `F5` becomes a prefix, with two keys i
 its menu:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F5 a: select-all
@@ -269,7 +269,7 @@ The key hints show a menu's title on its prefix's row, such as "Goto" for `g`. T
 your menu one, write `menu` and the title in the place of an action:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F5: { menu: My tools }
@@ -302,7 +302,7 @@ That can be what you want. `Ctrl-w` is the prefix of the window menu, also while
 type. In a shell, `Ctrl-w` deletes a word, and this makes it do the same in Insert mode:
 
 ```yaml
-tables:
+key-tables:
   text-insert:
     bind:
       Ctrl-w: delete-word-backward
@@ -316,7 +316,7 @@ tables:
 You can't keep some of the menu's keys:
 
 ```yaml
-tables:
+key-tables:
   text-insert:
     bind:
       Ctrl-w: delete-word-backward
@@ -331,7 +331,7 @@ this `Ctrl-w` already, as Vim does.
 
 #### When something is wrong
 
-A mistake in `keys` or `tables` never stops Runyte from starting. It tells you what is
+A mistake in `keys` or `key-tables` never stops Runyte from starting. It tells you what is
 wrong in a `Key bindings` notification and keeps the key it had before. If a key does
 something you didn't expect, `:describe-key` shows what it runs and which file and line
 that came from.
@@ -407,7 +407,7 @@ can move them all by changing one line:
 keys:
   variables:
     Tools: Leader F5
-tables:
+key-tables:
   text-normal:
     bind:
       Tools: { menu: My tools }
@@ -427,7 +427,7 @@ A variable moves only the keys written with it. To move one key of a menu, or a 
 that is in no menu, remove it with `null` and bind its action to the new key:
 
 ```yaml
-tables:
+key-tables:
   modal:
     bind:
       Git l: null
@@ -523,7 +523,7 @@ You can make a menu that stays active on any key, with a mode of your own.
 `scrolling` is a new table, and `F5` enters it, so it is a mode:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F5: { action: mode-enter, arg: scrolling }
@@ -553,7 +553,7 @@ moment, so it changes when you change those keys.
 `F7` here does the same as typing `x` and then `d`:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F7: { macro-keys: "xd" }
@@ -570,7 +570,7 @@ keys:
       keys: "ihello<Esc>"
       description: Insert a greeting
     next-word: "w"
-tables:
+key-tables:
   text-normal:
     bind:
       F6: { macro: greeting }

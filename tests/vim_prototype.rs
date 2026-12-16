@@ -10895,7 +10895,7 @@ fn probe_compile_time() {
     for (label, config) in [
         (
             "defaults, one bind",
-            serde_yaml::from_str("tables: {text-normal: {bind: {F5: save}}}").unwrap(),
+            serde_yaml::from_str("key-tables: {text-normal: {bind: {F5: save}}}").unwrap(),
         ),
         ("vim prototype", config()),
     ] {
@@ -10950,7 +10950,7 @@ fn counted_character_edits_keep_graphemes_and_one_undo_unit() {
 fn runyte_selection_edits_still_leave_the_count_for_a_later_motion() {
     let root = OwnedTempDir::new().unwrap();
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\ntables: {text-normal: {bind: {F6: [cut-selection, move-right]}}}",
+        "editor: {scratch_markdown: false}\nkey-tables: {text-normal: {bind: {F6: [cut-selection, move-right]}}}",
     ).unwrap();
     let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
     assert!(editor.key_configuration_errors().is_empty());

@@ -17,7 +17,7 @@ fn send(app: &mut App, spelling: &str) {
 #[test]
 fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
     let (mut app, terminal) = terminal_app(
-        "tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n",
+        "key-tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n",
     );
     for spelling in ["Ctrl-4", "Ctrl-\\", "Esc", "a", "Shift-F6"] {
         let before = app.terminals.get(terminal).unwrap().input_generation();
@@ -41,7 +41,7 @@ fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
 #[test]
 fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
     let (mut app, terminal) =
-        terminal_app("tables:\n  terminal-insert:\n    bind:\n      F7 z: toggle-zen\n");
+        terminal_app("key-tables:\n  terminal-insert:\n    bind:\n      F7 z: toggle-zen\n");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F7");
     assert!(!app.grammar.pending_sequence().is_empty());
@@ -70,8 +70,9 @@ fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
 #[test]
 #[cfg(any(unix, windows))]
 fn explicit_session_action_in_standalone_reports_unavailable_without_child_input() {
-    let (mut app, terminal) =
-        terminal_app("tables:\n  terminal-insert:\n    bind:\n      F8: session-next-running\n");
+    let (mut app, terminal) = terminal_app(
+        "key-tables:\n  terminal-insert:\n    bind:\n      F8: session-next-running\n",
+    );
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F8");
     assert_eq!(app.status, "session navigation needs mux mode");
@@ -493,7 +494,7 @@ fn configured_modal_terminal_binding_replaces_the_default() {
             "terminal-select"
         };
         let (mut app, terminal) =
-            terminal_app(&format!("tables: {{{owner}: {{bind: {{p: yank}}}}}}"));
+            terminal_app(&format!("key-tables: {{{owner}: {{bind: {{p: yank}}}}}}"));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
             bytes: b"foo".to_vec(),
@@ -888,7 +889,7 @@ fn counted_terminal_undo_consumes_line_gesture_without_restoring_mode() {
 #[test]
 fn terminal_input_refuses_missing_insert_role_before_discarding_review() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal-normal}\nkeys:\n  preset: null\ntables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
     ).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -957,7 +958,7 @@ fn terminal_configuration_rejects_document_editing_identities() {
         "enter-replace-mode",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  terminal-normal:\n    bind:\n      F6: {name}\n"
+            "key-tables:\n  terminal-normal:\n    bind:\n      F6: {name}\n"
         ))
         .unwrap();
         let result = crate::keymap::configured::compile_configuration(
@@ -972,7 +973,7 @@ fn terminal_configuration_rejects_document_editing_identities() {
 #[test]
 fn terminal_undo_refusal_stops_its_program_before_leaving_the_terminal() {
     let config: Config = serde_yaml::from_str(
-        "tables: {terminal-normal: {bind: {F6: [terminal-undo-paste, terminal-leave]}}}",
+        "key-tables: {terminal-normal: {bind: {F6: [terminal-undo-paste, terminal-leave]}}}",
     )
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -1007,7 +1008,7 @@ fn switching_terminal_sessions_discards_a_temporary_mode() {
 fn supplied_terminal_search_continues_only_after_a_match() {
     for (pattern, found) in [("foo", true), ("absent", false), ("[", false)] {
         let (mut app, terminal) = terminal_app(&format!(
-            "tables: {{terminal-normal: {{bind: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}}}"
+            "key-tables: {{terminal-normal: {{bind: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1025,7 +1026,7 @@ fn supplied_terminal_search_continues_only_after_a_match() {
 #[test]
 fn a_typed_terminal_search_runs_the_steps_after_it() {
     let (mut app, terminal) = terminal_app(
-        "tables: {terminal-normal: {bind: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}}",
+        "key-tables: {terminal-normal: {bind: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}}",
     );
     app.apply_terminal_output(TerminalOutput::Bytes {
         id: terminal,
@@ -1081,8 +1082,9 @@ fn a_typed_terminal_search_runs_the_steps_after_it() {
 #[test]
 fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
     for change in ["cancel", "review", "left"] {
-        let (mut app, terminal) =
-            terminal_app("tables: {terminal-normal: {bind: {F6: [terminal-search, toggle-zen]}}}");
+        let (mut app, terminal) = terminal_app(
+            "key-tables: {terminal-normal: {bind: {F6: [terminal-search, toggle-zen]}}}",
+        );
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
             bytes: b"foo bar foo".to_vec(),
@@ -1108,7 +1110,7 @@ fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
 #[test]
 fn step_extension_and_register_overrides_apply_to_terminal_review() {
     let (mut app, terminal) = terminal_app(
-        "tables: {terminal-normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}}",
+        "key-tables: {terminal-normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}}",
     );
     app.apply_terminal_output(TerminalOutput::Bytes {
         id: terminal,
@@ -1149,7 +1151,7 @@ fn conditions_read_terminal_review_instead_of_the_backing_buffer() {
         ("{buffer-type: terminal}", vec![Range::point(0)], true),
     ] {
         let (mut app, terminal) = terminal_app(&format!(
-            "tables: {{terminal-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
+            "key-tables: {{terminal-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1218,7 +1220,7 @@ fn mode_entry_captures_and_focuses_terminal_review_without_editing_hidden_buffer
 #[test]
 fn configured_terminal_macro_replays_into_the_live_pty_route() {
     let (mut app, terminal) =
-        terminal_app("tables: {terminal-insert: {bind: {F6: {macro-keys: 'hello<Enter>'}}}}");
+        terminal_app("key-tables: {terminal-insert: {bind: {F6: {macro-keys: 'hello<Enter>'}}}}");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F6");
     finish_macro_replay(&mut app);
@@ -1255,7 +1257,7 @@ fn text_boundary_actions_do_not_touch_the_buffer_behind_terminal_review() {
 #[test]
 fn shared_exclusive_motion_is_admitted_per_buffer_without_running_a_refused_tail() {
     let source = r#"
-tables:
+key-tables:
   shared:
     bind:
       F6: [{action: move-right, extend: true, exclusive: true}, toggle-zen]

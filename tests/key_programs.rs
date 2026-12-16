@@ -390,8 +390,8 @@ fn removed_action_names_report_migrations_in_both_configuration_forms() {
                 .contains(replacement)
         );
         for source in [
-            format!("tables: {{text-normal: {{bind: {{F6: {old}}}}}}}"),
-            format!("tables: {{terminal-normal: {{bind: {{F6: {old}}}}}}}"),
+            format!("key-tables: {{text-normal: {{bind: {{F6: {old}}}}}}}"),
+            format!("key-tables: {{terminal-normal: {{bind: {{F6: {old}}}}}}}"),
         ] {
             let value = serde_yaml::from_str(&source).unwrap();
             let result = configured::compile_configuration(&value, default_keymap());
@@ -551,7 +551,7 @@ fn scoped_configuration_and_discovery_admit_branch_only_tree_actions() {
     ] {
         let name = command.metadata().name;
         let source = format!(
-            "tables: {{directory-tree-normal: {{bind: {{F6: {name}}}}}, directory-tree-select: {{bind: {{F6: {name}}}}}}}"
+            "key-tables: {{directory-tree-normal: {{bind: {{F6: {name}}}}}, directory-tree-select: {{bind: {{F6: {name}}}}}}}"
         );
         let result = configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
@@ -580,7 +580,7 @@ fn scoped_admission_preserves_representative_actions_rewritten_as_programs() {
         command::discovery,
         keymap::{BindingScope, configured},
     };
-    let source = serde_yaml::from_str("tables:\n  media-normal:\n    bind:\n      F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]\n").unwrap();
+    let source = serde_yaml::from_str("key-tables:\n  media-normal:\n    bind:\n      F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]\n").unwrap();
     let result = configured::compile_configuration(&source, default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(discovery::admitted_here(

@@ -3450,7 +3450,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     ] {
         let mut app = configurable_completion(
             source,
-            "keys:\n  ui: {completion: {cancel-or-continue: [F9]}}\ntables: {text-insert: {bind: {F9: insert-newline}}}",
+            "keys:\n  ui: {completion: {cancel-or-continue: [F9]}}\nkey-tables: {text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3462,7 +3462,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     }
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "tables: {text-insert: {bind: {Esc: insert-newline}}}",
+        "key-tables: {text-insert: {bind: {Esc: insert-newline}}}",
     );
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(text(&app).matches('\n').count(), 1);
@@ -3506,7 +3506,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     ] {
         let mut app = configurable_completion(
             source,
-            "keys:\n  ui: {completion: {dismiss-and-continue: [F9]}}\ntables: {text-insert: {bind: {F9: insert-newline}}}",
+            "keys:\n  ui: {completion: {dismiss-and-continue: [F9]}}\nkey-tables: {text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3515,7 +3515,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     }
     let mut app = configurable_completion(
         CompletionSource::Path,
-        "keys:\n  ui: {completion: {cancel-or-continue: [F9]}}\ntables: {text-insert: {bind: {F9: insert-newline}}}",
+        "keys:\n  ui: {completion: {cancel-or-continue: [F9]}}\nkey-tables: {text-insert: {bind: {F9: insert-newline}}}",
     );
     app.buffers[0].kind = BufferKind::Directory;
     key(&mut app, KeyCode::Function(9), Modifiers::NONE);
@@ -5080,7 +5080,7 @@ fn completion_does_not_request_or_open_overlay_when_insert_role_is_absent() {
     let (mut app, _, mut queue) = rust_app("left\n");
     ready(&mut app, Encoding::Utf8);
     drain(&mut queue);
-    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: text-normal}}\nkeys: {preset: null}\ntables: {text-normal: {bind: {F5: open-command-palette}}}").unwrap();
+    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: text-normal}}\nkeys: {preset: null}\nkey-tables: {text-normal: {bind: {F5: open-command-palette}}}").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

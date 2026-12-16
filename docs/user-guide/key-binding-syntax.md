@@ -10,7 +10,7 @@ modes](#vim-modes).
 
 A key binding configuration mixes two kinds of words:
 
-- **Keywords**, such as `keys`, `tables`, `bind`, `steps` and `inherits`. Runyte gives
+- **Keywords**, such as `keys`, `key-tables`, `bind`, `steps` and `inherits`. Runyte gives
   them their meaning, and you can't rename them or add new ones.
 - Names and keys, such as `text-normal`, `delete-pending` and `Ctrl-p`. You choose
   these. Some names come with Runyte, and others you make up.
@@ -32,7 +32,7 @@ keys:
     CONTROL:
       CONTROL-ACTION: [KEY]
 
-tables:
+key-tables:
   TABLE:
     inherits: TABLE
     use-bindings: [TABLE]
@@ -102,7 +102,7 @@ Variables work in some places and not yet in others:
 
 | Where | Variables |
 | --- | --- |
-| Keys under `bind` in `tables`, with menu titles | Work |
+| Keys under `bind` in `key-tables`, with menu titles | Work |
 | Keys in a [preset of your own](key-binding-advanced.md#presets-of-your-own) in `presets.d` | Work |
 | The presets' own keys, their `alias` keys and the keys `editor.fast_pane_keys` adds | Written with them |
 | Keys of prompts, menus and other controls under `keys.ui` | Not yet: write the keys |
@@ -141,7 +141,7 @@ macro can't be in a list.
 Curly brackets and indented lines mean the same in YAML, so these two keys are alike:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F6: { action: pipe, arg: sort }
@@ -166,7 +166,7 @@ and tables that inherit them. Anywhere else the key is reported and left out.
 The preset closes an overlay list with the leader this way:
 
 ```yaml
-tables:
+key-tables:
   list:
     bind:
       Leader: { steps: [list-close], when: input-empty }
@@ -197,7 +197,7 @@ argument that the action doesn't take.
 Here `F8` waits for another key, and `F8 d` deletes the line:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F8: { action: mode-enter, arg: delete-pending }
@@ -211,7 +211,7 @@ tables:
 
 | Word | What it is |
 | --- | --- |
-| `tables`, `bind`, `action`, `arg`, `inherits`, `motions`, `after-each` | Keywords |
+| `key-tables`, `bind`, `action`, `arg`, `inherits`, `motions`, `after-each` | Keywords |
 | `delete-pending` | A table we made up. `F8` enters it, so it is a mode. |
 | `text-normal` | A mode that comes with the preset |
 | `F8`, `d` | Keys |
@@ -266,7 +266,7 @@ reasons:
 
 #### Which name do you need?
 
-- Under `tables`, the name of the **table**, because that is where the keys are.
+- Under `key-tables`, the name of the **table**, because that is where the keys are.
 - Under `buffer-types`, both: the **role** on the left, and the **mode** it starts in
   on the right.
 - To change mode, either one. `{ action: mode-enter, arg: select }` enters the **role**,
@@ -282,7 +282,7 @@ Normal mode:
 ```yaml
 keys:
   preset: vim
-tables:
+key-tables:
   modal:
     bind:
       F9: open-navigator
@@ -312,7 +312,7 @@ inherits `text-normal`. Here `F6` copies the whole buffer in Normal mode, and on
 selection in Select mode:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F6: [select-all, clipboard-yank]
@@ -368,7 +368,7 @@ keys:
   preset: runyte            # step 1
   variables:                # step 2
     Leader: Ctrl-x
-tables:                     # step 3
+key-tables:                     # step 3
   text-normal:
     bind:
       Ctrl-p: open-file-picker
@@ -381,9 +381,9 @@ what happens to it:
 | --- | --- | --- |
 | 1. `preset` | Runyte starts with the keys of the preset, with `Leader` on `Space` | `Space g g` |
 | 2. `variables` | Your variables give their keys to every key written with them | `Ctrl-x g g` |
-| 3. `tables` | Your own keys from `config.yaml` are added | `Ctrl-x g g` |
+| 3. `key-tables` | Your own keys from `config.yaml` are added | `Ctrl-x g g` |
 
-So write a key in `tables` with the variables, as the preset does. A new key in the Git
+So write a key in `key-tables` with the variables, as the preset does. A new key in the Git
 menu is `Git x`, and it moves with the Git menu and with the leader.
 
 ### Runyte modes

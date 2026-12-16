@@ -3,7 +3,8 @@ use super::*;
 
 fn editor() -> App {
     let mut config: Config =
-        serde_yaml::from_str("keys:\n  preset: vim\ntables:\n  vim-normal: {bind: {}}\n").unwrap();
+        serde_yaml::from_str("keys:\n  preset: vim\nkey-tables:\n  vim-normal: {bind: {}}\n")
+            .unwrap();
     config.editor.scratch_markdown = false;
     for (key, action) in [("F6", "goto-word"), ("F7", "describe-key")] {
         config.tables.as_mut().unwrap()["vim-normal"]["bind"][key] = action.into();
@@ -195,7 +196,7 @@ fn one_command_deferred_count_finishes_before_the_next_insert_key() {
 fn one_command_custom_entry_returns_only_at_entry_or_a_role_root() {
     let mut config: Config = serde_yaml::from_str(
         r#"
-tables:
+key-tables:
   text-insert:
     bind:
       F6: {action: mode-enter, arg: command-root, temporary: command}

@@ -5,7 +5,7 @@
 //! Vim preset's `git-browser-visual` were renamed, and every mode is named
 //! after its buffer type and role: `normal` became `text-normal`, `directory`
 //! became `directory-normal`. A configuration that names an old table under
-//! `tables`, in `inherits` or `use-bindings`, or as a mode under
+//! `key-tables`, in `inherits` or `use-bindings`, or as a mode under
 //! `buffer-types`, has that part left out, and each old name is reported once
 //! with its new one. A buffer type is left out whole, so it keeps the preset's
 //! modes. The rest of the configuration loads as it would without it. An old

@@ -270,7 +270,7 @@ fn exiting_float_returns_to_live_terminal_input_and_removes_only_its_pane() {
 
 #[test]
 fn remapped_float_toggle_owns_terminal_input_and_original_terminal_action_stays_bindable() {
-    let config: Config = serde_yaml::from_str("tables:\n  terminal-insert:\n    bind:\n      F6: terminal-floating-toggle\n      Ctrl-w t: terminal-open\n").unwrap();
+    let config: Config = serde_yaml::from_str("key-tables:\n  terminal-insert:\n    bind:\n      F6: terminal-floating-toggle\n      Ctrl-w t: terminal-open\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     app.prepare_view(geometry());
     let terminal = app.terminals.insert_test_session(80, 24);
@@ -693,7 +693,7 @@ fn shifted_window_p_always_opens_a_new_scratch_float() {
 #[test]
 fn pane_floating_open_composes_in_a_configured_program() {
     let config: Config = serde_yaml::from_str(
-        "tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-navigator]\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-navigator]\n",
     )
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -716,7 +716,7 @@ fn a_step_after_pane_floating_open_must_be_available_in_every_mode() {
     // Opening a float can change the mode (from a terminal, for one), so a
     // following step limited to Normal and Select is refused, not run late.
     let config: Config = serde_yaml::from_str(
-        "tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-file-picker]\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6:\n        steps: [pane-floating-open, open-file-picker]\n",
     )
     .unwrap();
     let app = App::new(config, None).unwrap();

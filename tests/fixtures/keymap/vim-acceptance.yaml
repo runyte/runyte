@@ -5,7 +5,7 @@ buffer-types:
   text: {normal: vim-normal, select: visual, insert: vim-insert}
 keys:
   preset: null
-tables:
+key-tables:
   vim-normal:
     motions: move
     display-name: NORMAL

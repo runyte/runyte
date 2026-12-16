@@ -6,7 +6,7 @@ fn app() -> App {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F7: {action: mode-enter, arg: waiting}
@@ -237,14 +237,14 @@ fn changed_live_binding_is_used_and_recursion_is_bounded() {
     let mut app = app();
     press(&mut app, "x");
     let config: Config =
-        serde_yaml::from_str("tables: {text-normal: {bind: {x: toggle-case}}}").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {x: toggle-case}}}").unwrap();
     app.keymap =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap;
     press(&mut app, ".");
     assert!(text(&app).starts_with("Ne"), "{}", text(&app));
     let config: Config =
-        serde_yaml::from_str("tables: {text-normal: {bind: {x: repeat-last-change}}}").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {x: repeat-last-change}}}").unwrap();
     app.keymap =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap;
@@ -293,7 +293,7 @@ fn clipboard_or_prompt_after_an_edit_excludes_whole_unit() {
     press(&mut app, "Esc");
     assert_eq!(recorded(&app), "x");
     let config: Config = serde_yaml::from_str(
-        "tables: {text-normal: {bind: {F6: [cut-selection, open-command-palette]}}}",
+        "key-tables: {text-normal: {bind: {F6: [cut-selection, open-command-palette]}}}",
     )
     .unwrap();
     let compiled =
@@ -365,7 +365,7 @@ fn explicit_step_register_none_overrides_recorded_register() {
     press(&mut app, "\" a d d");
     let named = app.registers[&'a'].text.clone();
     let config: Config = serde_yaml::from_str(
-        "tables: {text-normal: {bind: {F6: {action: repeat-last-change, register: none}}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: repeat-last-change, register: none}}}}",
     )
     .unwrap();
     let mut full = app.config.clone();
@@ -391,7 +391,7 @@ fn register_first_consumer_and_inherit_apply_to_repeat_step() {
         let mut app = app();
         press(&mut app, "\" a d d");
         let config: Config = serde_yaml::from_str(&format!(
-            "tables: {{text-normal: {{bind: {{F6: [yank, {{action: repeat-last-change{options}}}]}}}}}}"
+            "key-tables: {{text-normal: {{bind: {{F6: [yank, {{action: repeat-last-change{options}}}]}}}}}}"
         ))
         .unwrap();
         let mut full = app.config.clone();

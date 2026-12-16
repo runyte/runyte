@@ -1,7 +1,7 @@
 ## Custom key bindings
 
 You can change almost any key in Runyte: move it, remove it, or make it do something
-else. Your keys live in the `tables` section of the [configuration
+else. Your keys live in the `key-tables` section of the [configuration
 file](configuration.md#where-the-configuration-lives), and what applies to all of
 them, such as the preset, in the `keys` section. You write both by hand. The
 settings page can only choose the preset.
@@ -23,7 +23,7 @@ Here is one of each:
 keys:
   variables:
     Leader: Ctrl-x                 # a variable: Space g g is now Ctrl-x g g
-tables:
+key-tables:
   text-normal:
     bind:
       Alt-j: join-lines            # bind: this key runs this action
@@ -47,7 +47,7 @@ presses.
 
 Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
 Does yours still have `modes` or `keys.bind`? See [Migrating to
-0.6](migrating-to-0.6.md#modes-and-keysbind-are-now-tables).
+0.6](migrating-to-0.6.md#modes-and-keysbind-are-now-key-tables).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Basics](key-binding-basics.md)

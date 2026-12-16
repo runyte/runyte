@@ -52,7 +52,7 @@ theme: mocha
 | `notifications` | Notification history | [Other settings](configuration.md#other-settings) |
 | `lsp` | Language servers | [Language servers](language-support.md#language-servers) |
 | `keys` | The key preset, prefixes, remapped keys and macros | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
-| `tables` | Your keys, and modes of your own | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `key-tables` | Your keys, and modes of your own | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
 | `buffer-types` | Which mode each kind of buffer starts in | [Named modes and buffer types](key-binding-advanced.md#named-modes-and-buffer-types) |
 | `focus` | Cursor focus fading | [Focus mode](#focus-mode) |
 | `theme` | The active theme | [Themes](themes.md#themes) |
@@ -92,7 +92,7 @@ says so when you save them:
 | `mode` | The run mode is chosen before the editor starts. The saved value applies to future launches. |
 
 Restart settings are not previewed. The key preset applies when you save it,
-and the page writes it as `keys.preset`. It never writes your keys in `tables`,
+and the page writes it as `keys.preset`. It never writes your keys in `key-tables`,
 or the rest of `keys`.
 
 ### Editing the file and reloading
@@ -154,7 +154,7 @@ A theme file replaces a theme of the same name, built-in or inline. A preset
 goes under your own keys instead. Inline `themes:` keep working alongside
 these files.
 
-Your own keys go in the `tables` section of the configuration file, or in a
+Your own keys go in the `key-tables` section of the configuration file, or in a
 preset of your own in `presets.d/`. Runyte 0.5 also read a `keybinds.d/`
 directory. Runyte no longer reads it, and reports it if it is still there. See
 [Migrating to 0.6](migrating-to-0.6.md#keybindsd-is-no-longer-read).
@@ -347,7 +347,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
 | `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `tables.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `key-tables.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.native_cursor` | `false` | boolean | Let the terminal you run Runyte in draw the main cursor, with its own shape, colour, and blinking. See [The cursor](the-screen.md#the-cursor). Applies immediately. The desktop edition ignores it. |
@@ -510,7 +510,7 @@ Unix accepts the setting, so one file can be shared, but ignores it.
 `:write-config [path]` writes your whole effective configuration: every
 setting at its current value, the theme in use, configured plugins, and every
 language server, including the built-in ones. It's a good way to see
-everything you could set. Your keys are written in the `keys` and `tables` sections
+everything you could set. Your keys are written in the `keys` and `key-tables` sections
 of the file, as you configured them. Themes and your preset go into [files of their
 own](configuration.md#themes-presets-and-macros-in-their-own-files) beside it:
 

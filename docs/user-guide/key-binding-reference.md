@@ -1,6 +1,6 @@
 ## Key binding reference
 
-Everything you can write in `keys`, `tables` and `buffer-types`, with the defaults
+Everything you can write in `keys`, `key-tables` and `buffer-types`, with the defaults
 and the allowed values. The [Specification](key-binding-syntax.md#specification)
 shows how the parts fit together. For the actions themselves, see the [Action
 reference](actions-reference.md#action-reference).
@@ -13,11 +13,11 @@ reference](actions-reference.md#action-reference).
 | `keys.variables` | Name: keys | `Leader: Space`, `Window: Ctrl-w` | [Variables](#key-variables): names for keys, which move every key written with them. |
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
-| `tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
+| `key-tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
 | `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
 | `pointer` | Region: gesture: action | [the built-in tables](#pointer-regions) | [Mouse gestures](#mouse-gestures). |
 
-`tables`, `buffer-types` and `pointer` are beside `keys`, at the top of the file.
+`key-tables`, `buffer-types` and `pointer` are beside `keys`, at the top of the file.
 
 Plugin commands are bound separately, with `plugins[].bindings` in the [plugin
 guide](../plugins.md).
@@ -32,7 +32,7 @@ a directory listing, Normal is the mode `directory-normal` and Select is
 `text-insert`.
 
 To bind a key, use the name of the mode as the name of the table, as in
-`tables.directory-normal.bind`. The name of the buffer type goes under `buffer-types`.
+`key-tables.directory-normal.bind`. The name of the buffer type goes under `buffer-types`.
 
 | Buffer type | What it is | Mode in Normal | Mode in Select | Mode in Insert | Mode in Replace |
 | --- | --- | --- | --- | --- | --- |
@@ -74,7 +74,7 @@ the answer, such as `x` or `Backspace`.
 
 #### Where a key works, in full
 
-Under `tables`, the name of the table says where a key works. The
+Under `key-tables`, the name of the table says where a key works. The
 [Basics](key-binding-basics.md#where-a-key-works) show the names you need most often.
 This is the whole table:
 
@@ -259,7 +259,7 @@ and where each comes from, and `Space h k` shows which mode supplied a key.
 A short example:
 
 ```yaml
-tables:
+key-tables:
   text-normal:
     motions: move
     display-name: NAV
@@ -354,7 +354,7 @@ The Vim preset uses it for `=`. If the lines can't be indented, you still get ba
 Normal, with a caret and no selected rows:
 
 ```yaml
-tables:
+key-tables:
   reindent-pending:
     after-each:
       - {action: reindent, continue-on-failure: true}
@@ -461,7 +461,7 @@ names the buffer type, the mode, the key and the step.
 | What is wrong | What Runyte leaves out |
 | --- | --- |
 | A key | That key |
-| A property in `tables`, or something under `buffer-types` | The properties of that table, or that buffer type, or all your properties and buffer types if it has to. Your keys that are still valid stay. |
+| A property in `key-tables`, or something under `buffer-types` | The properties of that table, or that buffer type, or all your properties and buffer types if it has to. Your keys that are still valid stay. |
 
 Three things are easy to miss:
 
@@ -547,7 +547,7 @@ before something is closed is under [`keys.ui.list-close`](#the-owners).
 A key in a list can run a program too:
 
 ```yaml
-tables:
+key-tables:
   list:
     bind:
       F6: { action: list-next, count: 5 }
@@ -572,7 +572,7 @@ tables:
 - A step that fails ends the program, unless it has `continue-on-failure`.
 - Steps in the list can't be undone, because they change nothing in the pane. Steps in
   the editor are one undo step and can wait for a prompt. `.` repeats neither.
-- `tables.list.after-each` runs after a key whose steps all worked, if the list is still
+- `key-tables.list.after-each` runs after a key whose steps all worked, if the list is still
   open. It doesn't run when you only change the filter. The editor's own `after-each`
   doesn't run after a key in a list.
 - A step that approves something has to be the first one, so that the question was on
@@ -1125,7 +1125,7 @@ all your entries when `pointer` is no mapping. The built-in entries stay.
 
 | Limit | Value |
 | --- | --- |
-| Keys in `tables`, across all files | 65,536 |
+| Keys in `key-tables`, across all files | 65,536 |
 | Keys per sequence | 8, with every variable replaced by its keys |
 | Variables | 256, each name at most 32 bytes |
 | Steps in a program | 16, and at least one action |
@@ -1138,12 +1138,12 @@ all your entries when `pointer` is no mapping. The built-in entries stay.
 | Inheritance | 64 levels |
 | Table name | 1-64 letters, digits, hyphens or underscores |
 
-Problems in `keys` and `tables` never stop Runyte from starting. Malformed sections,
+Problems in `keys` and `key-tables` never stop Runyte from starting. Malformed sections,
 unknown fields, bad key spellings, defaults that don't exist, overlong
 sequences and conflicts are reported in a `Key bindings` notification. The
 problem section or rule is dropped and the built-in behavior stays. One bad
 rule doesn't cancel the good ones, and conflicting rules are rejected whatever
-their order. YAML syntax errors, and invalid settings outside `keys` and `tables`, still
+their order. YAML syntax errors, and invalid settings outside `keys` and `key-tables`, still
 stop startup.
 
 An empty list is rejected. Use `null` to remove a binding. Mode changes are

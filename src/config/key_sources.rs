@@ -19,11 +19,11 @@ impl KeySources {
     /// Records where the `keys` members and the mode properties of `source`,
     /// a configuration or preset document read from `file`, are.
     ///
-    /// The members of `tables` are recorded under the paths the compiler
-    /// reads them by: `tables.NAME.bind.KEY` as `bind.NAME.KEY` and
-    /// `tables.NAME.PROPERTY` as `modes.NAME.PROPERTY`, with the line of the
-    /// entry in `tables`. [`crate::keymap::table_section::source_path`]
-    /// spells them as `tables` does again. `bind` under `keys`, removed in
+    /// The members of `key-tables` are recorded under the paths the compiler
+    /// reads them by: `key-tables.NAME.bind.KEY` as `bind.NAME.KEY` and
+    /// `key-tables.NAME.PROPERTY` as `modes.NAME.PROPERTY`, with the line of the
+    /// entry in `key-tables`. [`crate::keymap::table_section::source_path`]
+    /// spells them as `key-tables` does again. `bind` under `keys`, removed in
     /// 0.6, is not recorded.
     pub(crate) fn merge(&mut self, source: &str, file: &Path) {
         let Ok(document) = serde_yaml::from_str::<Value>(source) else {
@@ -34,14 +34,14 @@ impl KeySources {
         self.merge_tables(&document, &positions, file);
     }
 
-    /// The members of `tables`.
+    /// The members of `key-tables`.
     fn merge_tables(
         &mut self,
         document: &Value,
         positions: &BTreeMap<Vec<String>, usize>,
         file: &Path,
     ) {
-        let Some(tables) = document.get("tables").and_then(Value::as_mapping) else {
+        let Some(tables) = document.get("key-tables").and_then(Value::as_mapping) else {
             return;
         };
         let line = |path: &[&str]| {
@@ -73,20 +73,20 @@ impl KeySources {
                 if member != "bind" {
                     record(
                         vec!["modes".into(), name.into(), member.into()],
-                        line(&["tables", name, member]),
+                        line(&["key-tables", name, member]),
                     );
                     continue;
                 }
-                record(vec!["bind".into()], line(&["tables"]));
+                record(vec!["bind".into()], line(&["key-tables"]));
                 record(
                     vec!["bind".into(), name.into()],
-                    line(&["tables", name, "bind"]),
+                    line(&["key-tables", name, "bind"]),
                 );
                 for key in value.as_mapping().into_iter().flat_map(Mapping::keys) {
                     if let Some(key) = key.as_str() {
                         record(
                             vec!["bind".into(), name.into(), key.into()],
-                            line(&["tables", name, "bind", key]),
+                            line(&["key-tables", name, "bind", key]),
                         );
                     }
                 }
@@ -150,7 +150,7 @@ impl KeySources {
         if let Some(mapping) = value.as_mapping() {
             for (k, v) in mapping {
                 if let Some(k) = k.as_str() {
-                    // Removed in 0.6; `tables` and `variables` take their
+                    // Removed in 0.6; `key-tables` and `variables` take their
                     // place.
                     if matches!(k, "bind" | "leader" | "window" | "rebind" | "pointer") {
                         continue;

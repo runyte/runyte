@@ -161,7 +161,7 @@ buffer-types:
     select: markdown-select
     insert: text-insert
     replace: text-replace
-tables:
+key-tables:
   common: {}
   modal:
     inherits: common
@@ -2710,7 +2710,7 @@ context-actions:
     description: Choose the order the explorer lists entries in
     context: buffer
 fast-pane:
-  tables:
+  key-tables:
     modal:
       bind:
         Ctrl-h:

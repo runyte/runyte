@@ -27,17 +27,17 @@ fn message(old: &str, new: &str, places: &str) -> String {
 #[test]
 fn a_table_with_an_old_name_is_left_out_and_reported_with_the_new_one() {
     let (keymap, errors) = compiled(&configuration(
-        "tables: {modal-keys: {bind: {F6: undo}}, text-normal: {bind: {F7: redo}}}",
+        "key-tables: {modal-keys: {bind: {F6: undo}}, text-normal: {bind: {F7: redo}}}",
     ));
     assert_eq!(
         errors,
-        [message("modal-keys", "modal", "tables.modal-keys")]
+        [message("modal-keys", "modal", "key-tables.modal-keys")]
     );
     assert_eq!(runs(&keymap, "text-normal", "F6"), None);
     assert_eq!(runs(&keymap, "text-normal", "F7").as_deref(), Some("redo"));
 
     // The new name is the table the old one was.
-    let (keymap, errors) = compiled(&configuration("tables: {modal: {bind: {F6: undo}}}"));
+    let (keymap, errors) = compiled(&configuration("key-tables: {modal: {bind: {F6: undo}}}"));
     assert!(errors.is_empty(), "{errors:?}");
     for mode in ["text-normal", "directory-normal", "git-log-normal"] {
         assert_eq!(runs(&keymap, mode, "F6").as_deref(), Some("undo"), "{mode}");
@@ -47,22 +47,22 @@ fn a_table_with_an_old_name_is_left_out_and_reported_with_the_new_one() {
 #[test]
 fn each_old_name_is_reported_once_with_every_place_that_names_it() {
     let config = configuration(
-        "tables:\n  insert-keys: {display-name: TYPE, bind: {F6: undo}}\n  scrolling: {inherits: modal-keys, use-bindings: [insert-keys, common], bind: {F7: redo}}\n  text-normal: {use-bindings: [git-browser-keys]}\n",
+        "key-tables:\n  insert-keys: {display-name: TYPE, bind: {F6: undo}}\n  scrolling: {inherits: modal-keys, use-bindings: [insert-keys, common], bind: {F7: redo}}\n  text-normal: {use-bindings: [git-browser-keys]}\n",
     );
     let (keymap, errors) = compiled(&config);
     assert_eq!(
         errors,
         [
-            message("modal-keys", "modal", "tables.scrolling.inherits"),
+            message("modal-keys", "modal", "key-tables.scrolling.inherits"),
             message(
                 "insert-keys",
                 "typing",
-                "tables.insert-keys, tables.scrolling.use-bindings"
+                "key-tables.insert-keys, key-tables.scrolling.use-bindings"
             ),
             message(
                 "git-browser-keys",
                 "git-lists",
-                "tables.text-normal.use-bindings"
+                "key-tables.text-normal.use-bindings"
             ),
         ]
     );
@@ -82,14 +82,14 @@ fn each_old_name_is_reported_once_with_every_place_that_names_it() {
 #[test]
 fn the_vim_presets_old_visual_table_is_reported_with_its_new_name() {
     let (keymap, errors) = compiled(&configuration(
-        "keys: {preset: vim}\ntables: {git-browser-visual: {bind: {F6: undo}}, git-lists-visual: {bind: {F7: redo}}}",
+        "keys: {preset: vim}\nkey-tables: {git-browser-visual: {bind: {F6: undo}}, git-lists-visual: {bind: {F7: redo}}}",
     ));
     assert_eq!(
         errors,
         [message(
             "git-browser-visual",
             "git-lists-visual",
-            "tables.git-browser-visual"
+            "key-tables.git-browser-visual"
         )]
     );
     assert_eq!(runs(&keymap, "git-log-select", "F6"), None);
@@ -102,10 +102,10 @@ fn the_vim_presets_old_visual_table_is_reported_with_its_new_name() {
 #[test]
 fn a_preset_of_your_own_that_names_an_old_table_is_reported_with_its_file() {
     let directory = Directory::new(
-        "keys: {preset: mine}\ntables: {text-normal: {bind: {F8: yank}}}\n",
+        "keys: {preset: mine}\nkey-tables: {text-normal: {bind: {F8: yank}}}\n",
         &[(
             "mine",
-            "tables: {modal-keys: {bind: {F6: undo}}, text-normal: {bind: {F7: redo}}}\n",
+            "key-tables: {modal-keys: {bind: {F6: undo}}, text-normal: {bind: {F7: redo}}}\n",
         )],
     );
     let (keymap, errors) = compiled(&directory.config());
@@ -113,7 +113,7 @@ fn a_preset_of_your_own_that_names_an_old_table_is_reported_with_its_file() {
         errors,
         [format!(
             "presets.d/mine.yaml: {}",
-            message("modal-keys", "modal", "tables.modal-keys")
+            message("modal-keys", "modal", "key-tables.modal-keys")
         )]
     );
     assert_eq!(runs(&keymap, "text-normal", "F6"), None);
@@ -129,12 +129,12 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
             message("modal-keys", "modal", "buffer-types.directory"),
         ),
         (
-            "tables: {text-normal: {bind: {F6: {action: mode-enter, arg: insert-keys}}}}",
-            "tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6".into(),
+            "key-tables: {text-normal: {bind: {F6: {action: mode-enter, arg: insert-keys}}}}",
+            "key-tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6".into(),
         ),
         (
-            "tables: {text-normal: {bind: {F6: [{if: {mode: git-browser-keys}, then: [undo], else: [redo]}]}}}",
-            "tables.text-normal.bind.F6: unknown editor mode condition \"git-browser-keys\"; git-browser-keys was renamed to git-lists in 0.6".into(),
+            "key-tables: {text-normal: {bind: {F6: [{if: {mode: git-browser-keys}, then: [undo], else: [redo]}]}}}",
+            "key-tables.text-normal.bind.F6: unknown editor mode condition \"git-browser-keys\"; git-browser-keys was renamed to git-lists in 0.6".into(),
         ),
     ] {
         let (_, errors) = compiled(&configuration(source));
@@ -145,7 +145,7 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
         "keys: {preset: mine}\n",
         &[(
             "mine",
-            "tables: {text-normal: {bind: {F6: {action: mode-enter, arg: modal-keys}}}}\n",
+            "key-tables: {text-normal: {bind: {F6: {action: mode-enter, arg: modal-keys}}}}\n",
         )],
     );
     let (_, errors) = compiled(&directory.config());
@@ -163,7 +163,7 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
 #[test]
 fn a_mode_under_its_old_name_is_left_out_and_reported_once() {
     let (keymap, errors) = compiled(&configuration(
-        "tables:\n  normal: {bind: {F6: undo}}\n  directory: {bind: {F7: undo}}\n  mine: {inherits: normal, bind: {F8: redo}}\n  text-normal: {bind: {F9: yank}}\n",
+        "key-tables:\n  normal: {bind: {F6: undo}}\n  directory: {bind: {F7: undo}}\n  mine: {inherits: normal, bind: {F8: redo}}\n  text-normal: {bind: {F9: yank}}\n",
     ));
     assert_eq!(
         errors,
@@ -171,9 +171,9 @@ fn a_mode_under_its_old_name_is_left_out_and_reported_once() {
             message(
                 "normal",
                 "text-normal",
-                "tables.normal, tables.mine.inherits"
+                "key-tables.normal, key-tables.mine.inherits"
             ),
-            message("directory", "directory-normal", "tables.directory"),
+            message("directory", "directory-normal", "key-tables.directory"),
         ]
     );
     let graph = keymap.mode_graph().unwrap();
@@ -192,9 +192,9 @@ fn a_mode_under_its_old_name_is_left_out_and_reported_once() {
 #[test]
 fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
     for source in [
-        "tables: {text-normal: {bind: {F6: {action: mode-enter, arg: normal}}}}",
-        "tables: {text-normal: {bind: {F6: [{if: {mode: select}, then: [undo], else: [redo]}]}}}",
-        "tables: {text-normal: {bind: {F6: [{if: {buffer-type: directory}, then: [undo], else: [redo]}]}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: mode-enter, arg: normal}}}}",
+        "key-tables: {text-normal: {bind: {F6: [{if: {mode: select}, then: [undo], else: [redo]}]}}}",
+        "key-tables: {text-normal: {bind: {F6: [{if: {buffer-type: directory}, then: [undo], else: [redo]}]}}}",
         "buffer-types: {directory: {normal: directory-normal, select: directory-select, insert: text-insert, replace: text-replace}}",
     ] {
         let (_, errors) = compiled(&configuration(source));
@@ -202,12 +202,12 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
     }
     for (source, expected) in [
         (
-            "tables: {text-normal: {bind: {F6: {action: mode-enter, arg: directory}}}}",
-            "tables.text-normal.bind.F6: unknown editor mode \"directory\"; directory was renamed to directory-normal in 0.6",
+            "key-tables: {text-normal: {bind: {F6: {action: mode-enter, arg: directory}}}}",
+            "key-tables.text-normal.bind.F6: unknown editor mode \"directory\"; directory was renamed to directory-normal in 0.6",
         ),
         (
-            "tables: {text-normal: {bind: {F6: [{if: {mode: markdown}, then: [undo], else: [redo]}]}}}",
-            "tables.text-normal.bind.F6: unknown editor mode condition \"markdown\"; markdown was renamed to markdown-normal in 0.6",
+            "key-tables: {text-normal: {bind: {F6: [{if: {mode: markdown}, then: [undo], else: [redo]}]}}}",
+            "key-tables.text-normal.bind.F6: unknown editor mode condition \"markdown\"; markdown was renamed to markdown-normal in 0.6",
         ),
     ] {
         let (_, errors) = compiled(&configuration(source));
@@ -233,7 +233,7 @@ fn a_role_is_still_a_role_and_an_old_mode_elsewhere_is_unknown() {
 /// 0.5" taught and what the Vim preset had for text.
 #[test]
 fn a_buffer_type_with_an_old_mode_keeps_the_presets_and_the_rest_loads() {
-    let source = "tables:\n  my-dir: {inherits: directory-normal, display-name: MYDIR, bind: {F6: undo}}\n  text-normal: {display-name: XX}\n\
+    let source = "key-tables:\n  my-dir: {inherits: directory-normal, display-name: MYDIR, bind: {F6: undo}}\n  text-normal: {display-name: XX}\n\
                   buffer-types:\n  directory: {normal: my-dir, select: directory-select, insert: insert, replace: replace}\n  \
                   text: {normal: vim-normal, select: visual, insert: insert, replace: replace}\n  help: settings\n\
                   keys: {preset: vim}\n";
@@ -284,7 +284,7 @@ fn a_key_in_text_normal_reaches_text_and_markdown_with_either_preset() {
     let key = KeySequence::parse("F6").unwrap();
     for preset in ["runyte", "vim"] {
         let (keymap, errors) = compiled(&configuration(&format!(
-            "keys: {{preset: {preset}}}\ntables: {{text-normal: {{bind: {{F6: undo}}}}}}"
+            "keys: {{preset: {preset}}}\nkey-tables: {{text-normal: {{bind: {{F6: undo}}}}}}"
         )));
         assert!(errors.is_empty(), "{errors:?}");
         for scope in [
@@ -311,7 +311,7 @@ fn a_key_in_text_normal_reaches_text_and_markdown_with_either_preset() {
         // inherits it in the Vim preset; in the Runyte preset it inherits
         // `markdown-normal`, as Select inherits Normal there.
         let (keymap, _) = compiled(&configuration(&format!(
-            "keys: {{preset: {preset}}}\ntables: {{text-select: {{bind: {{F6: undo}}}}}}"
+            "keys: {{preset: {preset}}}\nkey-tables: {{text-select: {{bind: {{F6: undo}}}}}}"
         )));
         for (scope, bound) in [
             (BindingScope::Global, true),
@@ -336,7 +336,7 @@ fn a_key_in_text_normal_reaches_text_and_markdown_with_either_preset() {
 fn the_runyte_presets_text_normal_and_text_select_have_no_keys() {
     let preset: serde_yaml::Value = serde_yaml::from_str(crate::keymap::presets::RUNYTE).unwrap();
     for name in ["text-normal", "text-select"] {
-        assert!(preset["tables"][name].get("bind").is_none(), "{name}");
+        assert!(preset["key-tables"][name].get("bind").is_none(), "{name}");
         assert!(
             crate::keymap::default_keymap()
                 .bindings()
@@ -355,7 +355,7 @@ fn a_mode_of_your_own_takes_its_role_from_the_text_mode_it_inherits() {
     use crate::keymap::mode_graph::EditingRole;
     let (keymap, errors) = compiled(&configuration(
         "keys: {preset: vim}\n\
-         tables:\n  \
+         key-tables:\n  \
          old-select: {inherits: visual}\n  \
          new-select: {inherits: text-select}\n  \
          old-normal: {inherits: vim-normal}\n  \
@@ -378,7 +378,7 @@ fn a_mode_of_your_own_takes_its_role_from_the_text_mode_it_inherits() {
 fn the_short_form_takes_the_text_modes_with_the_vim_preset() {
     use crate::keymap::mode_graph::EditingRole;
     let (keymap, errors) = compiled(&configuration(
-        "keys: {preset: vim}\ntables: {plain: {inherits: commit-message-normal}}\nbuffer-types: {commit-message: plain}\n",
+        "keys: {preset: vim}\nkey-tables: {plain: {inherits: commit-message-normal}}\nbuffer-types: {commit-message: plain}\n",
     ));
     assert!(errors.is_empty(), "{errors:?}");
     let graph = keymap.mode_graph().unwrap();
@@ -440,10 +440,10 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
     let names = |document: &Value| -> Vec<String> {
         let mut found = Vec::new();
         let tables = [
-            document.get("tables"),
+            document.get("key-tables"),
             document
                 .get("fast-pane")
-                .and_then(|fast| fast.get("tables")),
+                .and_then(|fast| fast.get("key-tables")),
         ];
         for (name, table) in tables
             .into_iter()
@@ -453,12 +453,12 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
         {
             let name = name.as_str().unwrap_or_default();
             if old(name) {
-                found.push(format!("tables.{name}"));
+                found.push(format!("key-tables.{name}"));
             }
             if let Some(parent) = table.get("inherits").and_then(Value::as_str)
                 && old(parent)
             {
-                found.push(format!("tables.{name}.inherits: {parent}"));
+                found.push(format!("key-tables.{name}.inherits: {parent}"));
             }
             for import in table
                 .get("use-bindings")
@@ -468,7 +468,7 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
                 .filter_map(Value::as_str)
             {
                 if old(import) {
-                    found.push(format!("tables.{name}.use-bindings: {import}"));
+                    found.push(format!("key-tables.{name}.use-bindings: {import}"));
                 }
             }
             for member in ["bind", "after-each"] {
@@ -506,8 +506,8 @@ fn nothing_names_an_old_table_where_a_table_is_named() {
     // tables are a commented-out block.
     let example = read(&root.join("config.example.yaml"))
         .lines()
-        .skip_while(|line| *line != "# tables:")
-        .take_while(|line| *line == "# tables:" || line.starts_with("#   "))
+        .skip_while(|line| *line != "# key-tables:")
+        .take_while(|line| *line == "# key-tables:" || line.starts_with("#   "))
         .map(|line| &line[2..])
         .collect::<Vec<_>>()
         .join("\n");

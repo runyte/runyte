@@ -60,7 +60,7 @@ fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Optio
 
 /// Render a fragment against the same built-in preset. No compiler or runtime
 /// state is changed; keys hidden by inheritance remain in their owning table.
-/// The tables are written under `tables`, each with its mode properties and
+/// The tables are written under `key-tables`, each with its mode properties and
 /// then its keys under `bind`.
 pub fn yaml(map: &Keymap) -> Result<String, String> {
     let tables = map
@@ -209,7 +209,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         );
     }
     document.insert(
-        "tables".into(),
+        "key-tables".into(),
         serde_yaml::to_value(written).map_err(|e| e.to_string())?,
     );
     keys.insert("ui".into(), map.ui.export());
@@ -266,7 +266,7 @@ mod tests {
         const MOVED: &str =
             "variables: {Leader: F12, Window: Ctrl-q, Git: Leader G, Tools: Leader F5}";
         const OWN: &str =
-            "tables: {text-normal: {bind: {Tools x: select-all, Tools: {menu: Mine}}}}";
+            "key-tables: {text-normal: {bind: {Tools x: select-all, Tools: {menu: Mine}}}}";
         for (source, preset) in [
             ("{}".to_owned(), None),
             ("keys: {preset: vim}".to_owned(), Some("vim")),
@@ -292,10 +292,10 @@ mod tests {
                     assert_eq!(variables["Tools"], Value::from("Leader F5"));
                     assert_eq!(variables["Git"], Value::from("Leader G"));
                     assert_eq!(variables["LspGoto"], Value::from("Lsp g"));
-                    let text = &document["tables"]["text-normal"]["bind"];
+                    let text = &document["key-tables"]["text-normal"]["bind"];
                     assert!(text.get("Tools x").is_some(), "{text:?}");
                     assert!(text.get("Tools").is_some(), "{text:?}");
-                    let modal = &document["tables"]["modal"]["bind"];
+                    let modal = &document["key-tables"]["modal"]["bind"];
                     assert!(modal.get("Git g").is_some(), "{modal:?}");
                     assert_eq!(modal["Git"]["menu"], Value::from("Git"));
                 }
@@ -430,7 +430,7 @@ mod tests {
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "tables: {text-normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help-normal: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
+            "key-tables: {text-normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help-normal: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
             false,
         );
     }
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn explicit_mode_property_resets_round_trip() {
         round_trip(
-            "tables: {text-normal: {display-name: null}, text-insert: {unbound-keys: null, insert-exit-previous: null}}",
+            "key-tables: {text-normal: {display-name: null}, text-insert: {unbound-keys: null, insert-exit-previous: null}}",
             false,
         );
     }
@@ -446,14 +446,14 @@ mod tests {
     #[test]
     fn macro_bindings_and_definitions_round_trip() {
         round_trip(
-            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\ntables:\n  text-normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
+            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\nkey-tables:\n  text-normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
             false,
         );
     }
 
     /// Every kind of row in every list and merge review table.
     const OWNERS: &str = r#"
-tables:
+key-tables:
   list:
     after-each: [list-first]
     bind:
@@ -547,11 +547,11 @@ tables:
                 // The whole table is there, and says what each key does.
                 assert!(exported.contains("Ctrl-Alt-Shift-Enter"), "{exported}");
                 let document: Value = serde_yaml::from_str(&exported).unwrap();
-                let row = &document["tables"]["list"]["bind"]["Esc"];
+                let row = &document["key-tables"]["list"]["bind"]["Esc"];
                 assert_eq!(row["steps"][0], "list-close");
                 assert!(row["description"].is_string());
                 // An entry with a condition keeps it.
-                let row = &document["tables"]["list"]["bind"]["Leader"];
+                let row = &document["key-tables"]["list"]["bind"]["Leader"];
                 assert_eq!(row["steps"][0], "list-close");
                 assert_eq!(row["when"], "input-empty");
             }
@@ -629,7 +629,7 @@ tables:
         let argument = format!("\"{}\"", "a".repeat(1100));
         let config = serde_yaml::to_string(
             &serde_yaml::from_str::<Value>(&format!(
-                "tables: {{text-normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
+                "key-tables: {{text-normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
             ))
             .unwrap(),
         )
@@ -677,7 +677,7 @@ tables:
             r#"
 keys:
   preset: null
-tables:
+key-tables:
   text-normal:
     bind:
       ':': open-command-palette
@@ -700,7 +700,7 @@ tables:
     fn configured_programs_and_owner_overrides_round_trip() {
         round_trip(
             r#"
-tables:
+key-tables:
   text-normal:
     bind:
       F2: move-right

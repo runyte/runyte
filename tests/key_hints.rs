@@ -245,8 +245,10 @@ fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
 #[test]
 fn remapped_session_destination_keeps_individual_hints() {
     let compiled = runyte::keymap::configured::compile_configuration(
-        &serde_yaml::from_str("tables: {modal: {bind: {Leader 5: null, Leader 0: session-5}}}\n")
-            .unwrap(),
+        &serde_yaml::from_str(
+            "key-tables: {modal: {bind: {Leader 5: null, Leader 0: session-5}}}\n",
+        )
+        .unwrap(),
         default_keymap(),
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

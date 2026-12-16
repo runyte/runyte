@@ -400,7 +400,7 @@ fn explorer_native_chords_honor_fast_panes_and_leave_navigation_keys_intact() {
     let config_path = root.join("remapped.yaml");
     std::fs::write(
         &config_path,
-        "tables: {modal: {bind: {Window l: null, Ctrl-h: pane-focus-right}}}\n",
+        "key-tables: {modal: {bind: {Window l: null, Ctrl-h: pane-focus-right}}}\n",
     )
     .unwrap();
     let (config, _) = Config::load(Some(&config_path)).unwrap();

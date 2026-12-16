@@ -582,7 +582,7 @@ step of a program, even when you give it `arg`.
 
 ### Scoped actions
 
-Use an action name or null in `tables.<mode>.bind`. Named modes also support
+Use an action name or null in `key-tables.<mode>.bind`. Named modes also support
 the applicable shared actions above. These additional actions belong to the
 indicated buffer owner; raw UI input remains under `keys.ui`.
 

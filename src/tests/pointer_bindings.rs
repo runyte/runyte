@@ -25,7 +25,7 @@ fn a_bad_entry_is_left_out_and_does_not_affect_keyboard() {
         assert_eq!(errors.len(), 1, "{source}");
     }
     let section = serde_yaml::from_str(
-        "keys:\n  pointer: {pane-extend: [Alt-LeftDrag]}\ntables: {text-normal: {bind: {F9: move-right}}}",
+        "keys:\n  pointer: {pane-extend: [Alt-LeftDrag]}\nkey-tables: {text-normal: {bind: {F9: move-right}}}",
     )
     .unwrap();
     let result =

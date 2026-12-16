@@ -5464,7 +5464,7 @@ fn background_finder_keeps_selected_surviving_result_when_a_terminal_exits() {
 #[test]
 fn configurable_list_actions_execute_without_old_navigation_or_close_handlers() {
     let mut app = App::new(Config::default(), None).unwrap();
-    let section: Config = serde_yaml::from_str("tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n      F8: list-previous\n      Esc: null\n      Ctrl-c: null\n      F7: list-close\n").unwrap();
+    let section: Config = serde_yaml::from_str("key-tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n      F8: list-previous\n      Esc: null\n      Ctrl-c: null\n      F7: list-close\n").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -5500,7 +5500,7 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
         crate::keymap::BindingScope::Markdown
     );
     let section: Config = serde_yaml::from_str(
-        "tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n",
+        "key-tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n",
     )
     .unwrap();
     let compiled =
@@ -5690,7 +5690,7 @@ fn configured_list_actions_keep_filter_target_and_report_ownership() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "tables:\n  list:\n    bind:\n      Enter: null\n      Tab: null\n      Backspace: null\n      F6: list-backspace\n      F7: list-open-actions\n      F8: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      Tab: null\n      Backspace: null\n      F6: list-backspace\n      F7: list-open-actions\n      F8: list-accept\n",
     );
     let root = temporary("configured-list-target");
     fs::create_dir_all(&root).unwrap();
@@ -5763,7 +5763,7 @@ fn the_list_leader_entry_holds_while_the_filter_is_empty() {
         configure_picker_actions(
             &mut app,
             &format!(
-                "keys:\n  variables:\n    Leader: F12\ntables: {{list: {{bind: {{Esc: {escape}}}}}}}"
+                "keys:\n  variables:\n    Leader: F12\nkey-tables: {{list: {{bind: {{Esc: {escape}}}}}}}"
             ),
         );
         app.list = list();
@@ -5786,7 +5786,7 @@ fn the_list_leader_entry_holds_while_the_filter_is_empty() {
     assert!(app.list.is_none());
     // Without the entry, Space is always text.
     let mut app = App::new(Config::default(), None).unwrap();
-    configure_picker_actions(&mut app, "tables: {list: {bind: {Leader: null}}}");
+    configure_picker_actions(&mut app, "key-tables: {list: {bind: {Leader: null}}}");
     app.list = list();
     press(&mut app, ' ');
     assert_eq!(app.list.as_ref().unwrap().filter, " ");
@@ -5797,7 +5797,7 @@ fn configured_list_acceptance_requires_presented_lsp_permission() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n      Esc: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n      Esc: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5831,7 +5831,7 @@ fn configured_list_acceptance_cannot_override_covering_decision_or_nested_guards
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5897,7 +5897,7 @@ fn configured_report_hints_follow_removed_arrows_and_rebound_navigation() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n",
+        "key-tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n",
     );
     app.list = Some(
         ListPicker::new(

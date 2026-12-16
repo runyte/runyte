@@ -84,7 +84,7 @@ notifications:
 #     Tools: Leader F5
 #
 # Your keys, one table for each mode they work in.
-# tables:
+# key-tables:
 #   text-normal:
 #     bind:
 #       F5: { menu: My tools }       # the title of the menu F5 opens

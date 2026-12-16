@@ -71,7 +71,7 @@ keys:
 
 # The tables: where each gets more keys from (inherits), how it behaves when
 # it is a mode, and its keys (bind).
-tables:
+key-tables:
   common: {}
   # Normal and Select, in almost every buffer type.
   modal:

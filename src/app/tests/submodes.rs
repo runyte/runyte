@@ -10,7 +10,7 @@ fn configured_app(leave_on_failure: bool) -> App {
     let mut config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
@@ -260,7 +260,7 @@ fn hook_inheritance_null_override_direct_escape_and_export() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F5: open-command-palette
@@ -309,11 +309,11 @@ keys:
 #[test]
 fn invalid_hook_admission_ui_ownership_and_shared_bounds_are_rejected() {
     for source in [
-        "tables: {text-normal: {after-each: [insert-newline]}}",
-        "tables: {list: {after-each: [move-right]}}",
-        "tables: {session-manager: {after-each: [move-right]}}",
-        "tables: {git-merge-review-normal: {after-each: [move-right]}}",
-        "tables: {text-normal: {after-each: [does-not-exist]}}",
+        "key-tables: {text-normal: {after-each: [insert-newline]}}",
+        "key-tables: {list: {after-each: [move-right]}}",
+        "key-tables: {session-manager: {after-each: [move-right]}}",
+        "key-tables: {git-merge-review-normal: {after-each: [move-right]}}",
+        "key-tables: {text-normal: {after-each: [does-not-exist]}}",
     ] {
         let config: Config = serde_yaml::from_str(source).unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
@@ -323,8 +323,9 @@ fn invalid_hook_admission_ui_ownership_and_shared_bounds_are_rejected() {
         assert!(!compiled.errors.is_empty(), "{source}");
     }
     let body = vec!["move-right"; 16].join(", ");
-    let source =
-        format!("tables: {{text-normal: {{after-each: [move-right], bind: {{F6: [{body}]}}}}}}");
+    let source = format!(
+        "key-tables: {{text-normal: {{after-each: [move-right], bind: {{F6: [{body}]}}}}}}"
+    );
     let config: Config = serde_yaml::from_str(&source).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -336,7 +337,7 @@ fn exact_motion_witness_handles_input_eof_and_many_ranges() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: scribe}
@@ -381,7 +382,7 @@ fn same_mode_reentry_preserves_return_and_source_hook_preserves_carry() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
@@ -412,7 +413,7 @@ tables:
 
 #[test]
 fn terminal_motion_hooks_use_review_selection() {
-    let config: Config = serde_yaml::from_str("tables: {terminal-normal: {after-each: [{action: yank, register: a}], bind: {F6: {action: move-right, extend: true}}}}").unwrap();
+    let config: Config = serde_yaml::from_str("key-tables: {terminal-normal: {after-each: [{action: yank, register: a}], bind: {F6: {action: move-right, extend: true}}}}").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -438,7 +439,7 @@ fn replay_reserves_flat_body_before_effects_and_skips_departed_hook_budget() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: carrier}
@@ -499,7 +500,7 @@ tables:
 fn ui_owner_can_explicitly_disable_inherited_hook() {
     let config: Config = serde_yaml::from_str(
         r#"
-tables:
+key-tables:
   shared: {after-each: [move-right]}
   child: {inherits: shared}
   list: {inherits: shared, after-each: null}
@@ -514,7 +515,7 @@ tables:
 #[test]
 fn media_motion_hooks_observe_native_view_requests() {
     let config: Config = serde_yaml::from_str(
-        "tables: {media-normal: {after-each: [media-zoom-in], bind: {F6: move-right}}}",
+        "key-tables: {media-normal: {after-each: [media-zoom-in], bind: {F6: move-right}}}",
     )
     .unwrap();
     let compiled =
@@ -535,7 +536,7 @@ fn cancellation_drops_register_and_reload_drops_removed_return() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
@@ -555,7 +556,7 @@ tables:
     let updated: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   source: {inherits: text-normal}
 "#,
     )
@@ -573,7 +574,7 @@ fn empty_body_path_does_not_admit_unreachable_hook() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   quiet:
     after-each: [insert-newline]
     bind:
@@ -596,7 +597,7 @@ fn reload_promoting_submode_to_root_clears_return() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: source}
@@ -613,7 +614,7 @@ tables:
     let updated: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   source: {inherits: text-normal}
   child: {inherits: text-normal}
 buffer-types:
@@ -634,7 +635,7 @@ fn opening_picker_runs_hook_after_visible_effect() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: child}
@@ -659,7 +660,7 @@ tables:
 fn tree_expansion_effect_runs_hook_but_repeated_collapse_does_not() {
     let config: Config = serde_yaml::from_str(
         r#"
-tables:
+key-tables:
   directory-tree-normal:
     after-each: [directory-tree-legend]
     bind:
@@ -692,7 +693,7 @@ fn opening_path_popup_runs_hook_after_visible_effect() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: child}
@@ -778,7 +779,7 @@ fn failure_policy_inherits_overrides_and_works_without_a_hook() {
         let config: Config = serde_yaml::from_str(&format!(
             r#"
 editor: {{scratch_markdown: false}}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending, keep-count: true, keep-register: true}}
@@ -836,7 +837,7 @@ fn failure_policy_consumes_unbound_input_before_pass_through() {
             let config: Config = serde_yaml::from_str(&format!(
                 r#"
 editor: {{scratch_markdown: false}}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending}}
@@ -885,7 +886,7 @@ fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
     assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
     // A key configured to cancel counts, and one that is not a character.
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\ntables:\n  text-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n",
+        "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n",
     )
     .unwrap();
     for keys in ["F6 f F8", "F6 g F8", "F6 3 F8", "F6 f Left"] {
@@ -913,7 +914,7 @@ fn a_failed_step_can_let_its_program_go_on() {
         let config: Config = serde_yaml::from_str(&format!(
             r#"
 editor: {{scratch_markdown: false}}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {{action: mode-enter, arg: pending}}
@@ -944,7 +945,7 @@ fn a_binding_that_went_on_after_a_failure_still_skips_its_hook() {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: pending}

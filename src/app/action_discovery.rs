@@ -506,7 +506,7 @@ impl App {
                         discovery::display::binding_availability(binding.availability)
                     ));
                     // The keys section that supplies the binding, with the
-                    // keys of `tables` under `bind`.
+                    // keys of `key-tables` under `bind`.
                     let preset_file = binding
                         .from_preset_file
                         .then(|| crate::keymap::presets::file(&self.config))

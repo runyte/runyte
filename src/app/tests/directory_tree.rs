@@ -2001,7 +2001,7 @@ fn directory_tree_configuration_uses_tree_search_identities() {
         ("directory-tree-search-previous", true),
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  directory-tree-normal:\n    bind:\n      F6: {name}\n"
+            "key-tables:\n  directory-tree-normal:\n    bind:\n      F6: {name}\n"
         ))
         .unwrap();
         let result = crate::keymap::configured::compile_configuration(

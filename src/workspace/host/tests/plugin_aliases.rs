@@ -333,7 +333,7 @@ fn view_bindings_follow_available_editing_roles_in_default_and_no_select_presets
         let (root, mut host) = super::host();
         if no_select {
             let config = serde_yaml::from_str(
-                "tables: {plugin-normal: {bind: {F6: open-command-palette}}}\nbuffer-types: {text: {normal: plugin-normal}}\nkeys: {preset: null}\n",
+                "key-tables: {plugin-normal: {bind: {F6: open-command-palette}}}\nbuffer-types: {text: {normal: plugin-normal}}\nkeys: {preset: null}\n",
             ).unwrap();
             host.app = App::new_configured_in_isolated_project(
                 root.path(),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! `tables`: the split the compiler reads, the messages a `tables` document
+//! `key-tables`: the split the compiler reads, the messages a `key-tables` document
 //! gets, and the members removed in 0.6.
 use super::{
     REMOVED_BIND, REMOVED_MODES, REMOVED_NAMESPACES, TAGGED_KEYS, normalised, normalised_document,
@@ -43,7 +43,7 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
     let (document, errors, removed) = normalised_document(
         serde_yaml::from_str(
             "keys: {preset: vim}\n\
-             tables:\n  \
+             key-tables:\n  \
                both: {inherits: modal, display-name: BOTH, bind: {F9: save}}\n  \
                keys-only: {bind: {F8: save}}\n  \
                properties-only: {inherits: modal}\n  \
@@ -82,7 +82,7 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
     );
     // A YAML tag on `keys` leaves all of it out, reported once.
     let (document, errors, removed) = normalised_document(
-        serde_yaml::from_str("keys: !t {preset: vim, bind: {a: {F9: save}}}\ntables: {b: {}}")
+        serde_yaml::from_str("keys: !t {preset: vim, bind: {a: {F9: save}}}\nkey-tables: {b: {}}")
             .unwrap(),
     );
     assert!(removed.is_empty(), "{removed:?}");
@@ -95,7 +95,7 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
 
 #[test]
 fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
-    let original = config("tables: {text-normal: {display-name: NAV, bind: {F9: save}}}\n");
+    let original = config("key-tables: {text-normal: {display-name: NAV, bind: {F9: save}}}\n");
     let (normalised, errors) = normalised(&original);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(normalised.tables.is_none());
@@ -110,13 +110,16 @@ fn a_configuration_keeps_its_own_tables_when_it_is_normalised() {
     // What is written back is what the person wrote.
     assert!(original.tables.is_some() && original.table_properties.is_none());
     let written = original.to_yaml().unwrap();
-    assert!(written.contains("\ntables:\n  text-normal:\n"), "{written}");
+    assert!(
+        written.contains("\nkey-tables:\n  text-normal:\n"),
+        "{written}"
+    );
     assert!(!written.contains("\nmodes:"), "{written}");
 }
 
 #[test]
 fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
-    let source = "tables:\n  text-normal:\n    bind:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
+    let source = "key-tables:\n  text-normal:\n    bind:\n      y: yank\n      n: search-next\n      Y: yank\n      N: search-previous\n";
     assert!(errors(source).is_empty(), "{:?}", errors(source));
     for (key, action) in [
         ("y", "yank"),
@@ -132,7 +135,7 @@ fn keys_that_yaml_1_1_reads_as_booleans_stay_keys() {
     }
 }
 
-/// The acceptance fixtures are written in `tables`, and load cleanly with
+/// The acceptance fixtures are written in `key-tables`, and load cleanly with
 /// both fast-pane settings.
 #[test]
 fn the_acceptance_fixtures_are_written_in_tables() {
@@ -141,7 +144,7 @@ fn the_acceptance_fixtures_are_written_in_tables() {
         include_str!("../../../tests/fixtures/keymap/no-select-acceptance.yaml"),
     ] {
         let document: Value = serde_yaml::from_str(source).unwrap();
-        assert!(document.get("tables").is_some() && document.get("modes").is_none());
+        assert!(document.get("key-tables").is_some() && document.get("modes").is_none());
         assert!(errors(source).is_empty(), "{:?}", errors(source));
     }
 }
@@ -167,9 +170,9 @@ fn yaml_blocks(text: &str) -> Vec<String> {
     found
 }
 
-/// Whether `document` writes its tables in `tables` alone.
+/// Whether `document` writes its tables in `key-tables` alone.
 fn in_tables_alone(document: &Value) -> bool {
-    document.get("tables").is_some()
+    document.get("key-tables").is_some()
         && document.get("modes").is_none()
         && document
             .get("keys")
@@ -178,7 +181,7 @@ fn in_tables_alone(document: &Value) -> bool {
 }
 
 /// The presets the editor embeds, the keymap the guide shows and the
-/// configurations in the guide are written in `tables`.
+/// configurations in the guide are written in `key-tables`.
 #[test]
 fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     for (name, source) in [
@@ -217,7 +220,7 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         let mut moving = false;
         for line in text.lines() {
             if line.starts_with("### ") {
-                moving = line == "### `modes` and `keys.bind` are now `tables`"
+                moving = line == "### `modes` and `keys.bind` are now `key-tables`"
                     || line == "### `leader`, `window` and `rebind` are now variables"
                     || line == "### `keys.pointer` is now `pointer`";
             }
@@ -237,7 +240,7 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
                 continue;
             }
             let document = Value::Mapping(document);
-            if document.get("tables").is_some() {
+            if document.get("key-tables").is_some() {
                 checked += 1;
             }
             assert!(
@@ -255,112 +258,112 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     assert!(checked > 40, "only {checked} configurations in tables");
 }
 
-/// A mistake in `tables` is named by its path there.
+/// A mistake in `key-tables` is named by its path there.
 #[test]
 fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
     let restored = "table properties rejected; Runyte preset restored: ";
     let cases: &[(&str, &[&str])] = &[
         // An unknown action, and a key that cannot be read.
         (
-            "tables: {text-normal: {bind: {F9: no-such-action}}}",
-            &["tables.text-normal.bind.F9: unknown command: no-such-action"],
+            "key-tables: {text-normal: {bind: {F9: no-such-action}}}",
+            &["key-tables.text-normal.bind.F9: unknown command: no-such-action"],
         ),
         (
-            "tables: {text-normal: {bind: {Ctrl-Nope: save}}}",
-            &["tables.text-normal.bind.Ctrl-Nope: unknown key code \"Nope\""],
+            "key-tables: {text-normal: {bind: {Ctrl-Nope: save}}}",
+            &["key-tables.text-normal.bind.Ctrl-Nope: unknown key code \"Nope\""],
         ),
         (
-            "keys: {preset: vim}\ntables: {vim-normal: {bind: {x: does-not-exist}}}",
-            &["tables.vim-normal.bind.x: unknown command: does-not-exist"],
+            "keys: {preset: vim}\nkey-tables: {vim-normal: {bind: {x: does-not-exist}}}",
+            &["key-tables.vim-normal.bind.x: unknown command: does-not-exist"],
         ),
         (
-            "tables: {mine: {inherits: text-normal, bind: {F9: {action: mode-enter, arg: nowhere}}}}",
-            &["tables.mine.bind.F9: unknown editor mode \"nowhere\""],
+            "key-tables: {mine: {inherits: text-normal, bind: {F9: {action: mode-enter, arg: nowhere}}}}",
+            &["key-tables.mine.bind.F9: unknown editor mode \"nowhere\""],
         ),
         // A key and a longer sequence it begins.
         (
-            "tables: {text-normal: {bind: {F9: save, F9 a: save}}}",
+            "key-tables: {text-normal: {bind: {F9: save, F9 a: save}}}",
             &[
-                "tables.text-normal.bind.F9: F9 is executable and prefixes F9 a in table text-normal",
-                "tables.text-normal.bind.F9 a: F9 is executable and prefixes F9 a in table text-normal",
+                "key-tables.text-normal.bind.F9: F9 is executable and prefixes F9 a in table text-normal",
+                "key-tables.text-normal.bind.F9 a: F9 is executable and prefixes F9 a in table text-normal",
             ],
         ),
         // Keys that are no mapping.
         (
-            "tables: {text-normal: {bind: [save]}}",
-            &["tables.text-normal.bind: expected key mappings"],
+            "key-tables: {text-normal: {bind: [save]}}",
+            &["key-tables.text-normal.bind: expected key mappings"],
         ),
         // Mode properties.
         (
-            "tables: {mine: {inherits: missing}}",
+            "key-tables: {mine: {inherits: missing}}",
             &[
-                "table properties rejected; Runyte preset restored: tables.mine.inherits names missing table \"missing\"",
+                "table properties rejected; Runyte preset restored: key-tables.mine.inherits names missing table \"missing\"",
             ],
         ),
         (
-            "keys: {preset: vim}\ntables: {vim-normal: {inherits: missing}}",
+            "keys: {preset: vim}\nkey-tables: {vim-normal: {inherits: missing}}",
             &[
-                "table properties rejected; Vim preset restored: tables.vim-normal.inherits names missing table \"missing\"",
+                "table properties rejected; Vim preset restored: key-tables.vim-normal.inherits names missing table \"missing\"",
             ],
         ),
         (
-            "tables: {one: {inherits: two, bind: {F9: save}}, two: {inherits: one}}",
+            "key-tables: {one: {inherits: two, bind: {F9: save}}, two: {inherits: one}}",
             &[
                 "table properties rejected; Runyte preset restored: inheritance cycle from table \"one\" through \"one\"",
             ],
         ),
         (
-            "tables: {text-normal: {display-name: ''}}",
+            "key-tables: {text-normal: {display-name: ''}}",
             &[
-                "table properties rejected; Runyte preset restored: tables.text-normal.display-name must be 1 through 64 bytes, with a visible character and no control or invisible format characters",
+                "table properties rejected; Runyte preset restored: key-tables.text-normal.display-name must be 1 through 64 bytes, with a visible character and no control or invisible format characters",
             ],
         ),
         (
-            "editor: {selecting_motions: false}\ntables: {text-normal: {motions: extend}}",
+            "editor: {selecting_motions: false}\nkey-tables: {text-normal: {motions: extend}}",
             &[
-                "tables.text-normal.motions (extend) overrides the conflicting editor.selecting_motions shorthand (move)",
+                "key-tables.text-normal.motions (extend) overrides the conflicting editor.selecting_motions shorthand (move)",
             ],
         ),
         // A key removed that nothing binds is no mistake.
-        ("tables: {text-normal: {bind: {F12: null}}}", &[]),
+        ("key-tables: {text-normal: {bind: {F12: null}}}", &[]),
         // The way out that `keys.preset: null` needs.
         (
-            "keys: {preset: null}\ntables: {text-normal: {bind: {F9: save}}}",
+            "keys: {preset: null}\nkey-tables: {text-normal: {bind: {F9: save}}}",
             &[
                 "preset: null rejected: no table has open-command-palette in normal; the built-in bindings were kept",
             ],
         ),
         // Old names of shared tables.
         (
-            "tables: {modal-keys: {bind: {F9: save}}, mine: {inherits: insert-keys, use-bindings: [git-browser-keys]}}",
+            "key-tables: {modal-keys: {bind: {F9: save}}, mine: {inherits: insert-keys, use-bindings: [git-browser-keys]}}",
             &[
-                "modal-keys was renamed to modal in 0.6; left out: tables.modal-keys (see \"Migrating to 0.6\" in the user guide)",
-                "insert-keys was renamed to typing in 0.6; left out: tables.mine.inherits (see \"Migrating to 0.6\" in the user guide)",
-                "git-browser-keys was renamed to git-lists in 0.6; left out: tables.mine.use-bindings (see \"Migrating to 0.6\" in the user guide)",
+                "modal-keys was renamed to modal in 0.6; left out: key-tables.modal-keys (see \"Migrating to 0.6\" in the user guide)",
+                "insert-keys was renamed to typing in 0.6; left out: key-tables.mine.inherits (see \"Migrating to 0.6\" in the user guide)",
+                "git-browser-keys was renamed to git-lists in 0.6; left out: key-tables.mine.use-bindings (see \"Migrating to 0.6\" in the user guide)",
             ],
         ),
-        // The shape of `tables` itself.
+        // The shape of `key-tables` itself.
         (
-            "tables: {'bad name': {}, 5: {}, ok: 7}",
+            "key-tables: {'bad name': {}, 5: {}, ok: 7}",
             &[
-                "tables.bad name: invalid table name \"bad name\": expected 1 through 64 ASCII letters, digits, '-' or '_'",
-                "tables.5: table names must be strings",
-                "tables.ok: expected a mapping of table properties and bind",
+                "key-tables.bad name: invalid table name \"bad name\": expected 1 through 64 ASCII letters, digits, '-' or '_'",
+                "key-tables.5: table names must be strings",
+                "key-tables.ok: expected a mapping of table properties and bind",
             ],
         ),
         (
-            "tables: [1]",
-            &["tables rejected: expected a mapping of table names"],
+            "key-tables: [1]",
+            &["key-tables rejected: expected a mapping of table names"],
         ),
     ];
     for (source, expected) in cases {
         assert_eq!(&errors(source), expected, "{source}");
     }
-    let unknown_property = errors("tables: {text-normal: {colour: red}}");
+    let unknown_property = errors("key-tables: {text-normal: {colour: red}}");
     assert_eq!(unknown_property.len(), 1);
     assert!(
         unknown_property[0].starts_with(&format!(
-            "{restored}tables.text-normal: unknown field `colour`"
+            "{restored}key-tables.text-normal: unknown field `colour`"
         )),
         "{unknown_property:?}"
     );
@@ -398,10 +401,10 @@ fn each_removed_member_is_reported_once_and_not_read() {
         ),
         Some("Goto")
     );
-    // Beside `tables` and every other member that still applies.
+    // Beside `key-tables` and every other member that still applies.
     let source = "keys: {variables: {Leader: Ctrl-x}, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
                   modes: {normal: {display-name: X}}\n\
-                  tables: {text-normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help-normal}}\n\
+                  key-tables: {text-normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help-normal}}\n\
                   buffer-types: {help: mine}\n";
     assert_eq!(errors(source), [REMOVED_MODES, REMOVED_BIND]);
     assert_eq!(runs(source, "text-normal", "F9").as_deref(), Some("save"));
@@ -417,7 +420,7 @@ fn each_removed_member_is_reported_once_and_not_read() {
         Some("mine")
     );
     // With the Vim preset.
-    let source = "keys: {preset: vim, bind: {vim-normal: {F8: save}}}\nmodes: {vim-normal: {display-name: X}}\ntables: {vim-normal: {bind: {F9: save}}}";
+    let source = "keys: {preset: vim, bind: {vim-normal: {F8: save}}}\nmodes: {vim-normal: {display-name: X}}\nkey-tables: {vim-normal: {bind: {F9: save}}}";
     assert_eq!(errors(source), [REMOVED_MODES, REMOVED_BIND]);
     assert_eq!(runs(source, "vim-normal", "F9").as_deref(), Some("save"));
     assert_eq!(runs(source, "vim-normal", "F8"), None);
@@ -465,11 +468,11 @@ fn what_a_removed_member_holds_is_never_read() {
         errors("modes: !t {normal: {display-name: X}}"),
         [REMOVED_MODES]
     );
-    // A tagged `tables`, or a tagged table, is reported, and nothing of it
+    // A tagged `key-tables`, or a tagged table, is reported, and nothing of it
     // is read either.
     for source in [
-        "tables: !t {mine: {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
-        "tables: {mine: !t {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
+        "key-tables: !t {mine: {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
+        "key-tables: {mine: !t {bind: {F8: save}}}\nbuffer-types: {help: mine}\n",
     ] {
         assert!(!errors(source).is_empty(), "{source}");
         assert_eq!(
@@ -484,16 +487,16 @@ fn what_a_removed_member_holds_is_never_read() {
 #[test]
 fn too_many_tables_or_keys_are_rejected_whole() {
     let tables = format!(
-        "tables:\n{}",
+        "key-tables:\n{}",
         (0..=super::MAX_TABLES)
             .map(|i| format!("  t{i}: {{}}\n"))
             .collect::<String>()
     );
-    assert_eq!(errors(&tables), ["tables rejected: at most 256 tables"]);
+    assert_eq!(errors(&tables), ["key-tables rejected: at most 256 tables"]);
     crate::keymap::actions::with_max_bindings(2, || {
         assert_eq!(
-            errors("tables: {text-normal: {bind: {F7: save, F8: save, F9: save}}}"),
-            ["bindings in tables rejected: at most 2 keys and 256 tables"]
+            errors("key-tables: {text-normal: {bind: {F7: save, F8: save, F9: save}}}"),
+            ["bindings in key-tables rejected: at most 2 keys and 256 tables"]
         );
     });
 }
@@ -502,13 +505,13 @@ fn too_many_tables_or_keys_are_rejected_whole() {
 fn a_list_table_cannot_become_an_editing_mode() {
     // `list` and `session-manager` are the built-in list tables. A person
     // binds keys in them; making one inherit an editing table is rejected by
-    // what its keys could then do, and named by its path in `tables`.
-    let errors = errors("tables: {list: {inherits: modal}}");
+    // what its keys could then do, and named by its path in `key-tables`.
+    let errors = errors("key-tables: {list: {inherits: modal}}");
     assert!(!errors.is_empty());
     assert!(
         errors
             .iter()
-            .all(|error| error.starts_with("tables.list rejected: buffer type ")),
+            .all(|error| error.starts_with("key-tables.list rejected: buffer type ")),
         "{errors:?}"
     );
 }
@@ -516,7 +519,7 @@ fn a_list_table_cannot_become_an_editing_mode() {
 #[test]
 fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
     for keys in ["5", "[]", "text"] {
-        let source = format!("keys: {keys}\ntables: {{text-normal: {{bind: {{F9: save}}}}}}\n");
+        let source = format!("keys: {keys}\nkey-tables: {{text-normal: {{bind: {{F9: save}}}}}}\n");
         assert_eq!(
             errors(&source),
             ["keys section rejected: expected a mapping"],
@@ -534,20 +537,20 @@ fn the_keys_of_tables_stay_when_keys_is_no_mapping() {
         );
     }
     // An empty `keys:` is nothing to report.
-    assert!(errors("keys:\ntables: {text-normal: {bind: {F9: save}}}\n").is_empty());
+    assert!(errors("keys:\nkey-tables: {text-normal: {bind: {F9: save}}}\n").is_empty());
 }
 
 /// A table left out for its mistake takes its keys and the buffer types that
 /// use it, and is named once.
 #[test]
 fn a_rejected_table_is_named_once_with_its_keys() {
-    let source = "tables:\n  \
+    let source = "key-tables:\n  \
            mine: {inherits: help-normal, after-each: [yank, insert-newline], bind: {F7: move-right}}\n  \
            other: {inherits: settings-normal, display-name: OTHER, bind: {F8: undo}}\n\
          buffer-types: {help: mine, settings: other}\n";
     let errors = compiled(source, false).errors;
     assert!(
-        errors[0].starts_with("tables.mine rejected: "),
+        errors[0].starts_with("key-tables.mine rejected: "),
         "{errors:?}"
     );
     assert_eq!(

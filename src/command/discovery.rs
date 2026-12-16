@@ -333,7 +333,7 @@ fn argument_text(value: &super::InvocationParameters) -> String {
 
 /// Copy only forms the current compiler can represent. The original accepted
 /// value preserves configured argument strings, step order and authored prose.
-/// The copy is a configuration with the key in its table under `tables`.
+/// The copy is a configuration with the key in its table under `key-tables`.
 /// `config` is the configuration the binding came from.
 pub fn binding_yaml(
     binding: &Binding,
@@ -415,7 +415,7 @@ pub(crate) fn binding_yaml_from(
         })
         .collect();
     let mut document = Mapping::new();
-    document.insert(Value::String("tables".into()), Value::Mapping(tables));
+    document.insert(Value::String("key-tables".into()), Value::Mapping(tables));
     serde_yaml::to_string(&document).map_err(|e| e.to_string())
 }
 

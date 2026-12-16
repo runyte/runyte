@@ -3380,7 +3380,7 @@ mod tests {
     #[test]
     fn configured_character_binding_keeps_count_and_operand_progress() {
         let config: Config = serde_yaml::from_str(
-            "tables:\n  text-normal:\n    bind:\n      'F12': surround-replace\n",
+            "key-tables:\n  text-normal:\n    bind:\n      'F12': surround-replace\n",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(

@@ -798,7 +798,7 @@ mod tests {
     };
 
     fn app() -> App {
-        let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\ntables:\n  first: {inherits: text-normal, bind: {'F6 Down': move-right}}\n  second: {inherits: text-normal, bind: {'F6 x': move-left}}\nbuffer-types:\n  text: first\n").unwrap();
+        let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  first: {inherits: text-normal, bind: {'F6 Down': move-right}}\n  second: {inherits: text-normal, bind: {'F6 x': move-left}}\nbuffer-types:\n  text: first\n").unwrap();
         let mut app = App::new(config, None).unwrap();
         app.insert_text("abc");
         app.active_mut()
@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn inactive_pane_preserves_mode_linewise_projection() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\ntables:\n  text-normal: {selection-extent: linewise}\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {selection-extent: linewise}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -844,7 +844,7 @@ mod tests {
     #[test]
     fn linewise_mode_property_applies_at_role_restore_and_reload_boundaries() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\ntables:\n  text-normal: {selection-extent: linewise}\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {selection-extent: linewise}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -878,7 +878,7 @@ mod tests {
         let config: Config = serde_yaml::from_str(
             r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   text-normal:
     bind:
       F6: {action: mode-enter, arg: rows}
@@ -1001,7 +1001,7 @@ tables:
         let config: Config = serde_yaml::from_str(
             r#"
 editor: {scratch_markdown: false}
-tables:
+key-tables:
   custom-normal:
     inherits: text-normal
     bind:
@@ -1164,7 +1164,7 @@ buffer-types:
         assert_ne!(previous, app.current_binding_mode());
         assert_eq!(app.binding_mode_name().as_deref(), Some("second"));
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\ntables:\n  text-normal: {bind: {F5: open-command-palette}}\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F5: open-command-palette}}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -1175,7 +1175,7 @@ buffer-types:
     #[test]
     fn missing_roles_reject_bindings_and_refuse_direct_entry_before_editing() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\ntables:\n  text-normal:\n    bind:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal}\nkeys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
         ).unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
@@ -1240,7 +1240,7 @@ buffer-types:
         let mut app = app();
         app.enter_named_binding_mode("second");
         let config: Config = serde_yaml::from_str(
-            "tables:\n  first: {inherits: text-normal}\n  second: {inherits: text-insert}\nbuffer-types:\n  text: first\n",
+            "key-tables:\n  first: {inherits: text-normal}\n  second: {inherits: text-insert}\nbuffer-types:\n  text: first\n",
         ).unwrap();
         let rebuilt = crate::keymap::configured::compile_configuration(
             &config,
@@ -1260,7 +1260,7 @@ buffer-types:
         ] {
             for paste in [false, true] {
                 let config: Config = serde_yaml::from_str(&format!(
-                    "editor: {{scratch_markdown: false}}\ntables:\n  scribe: {{unbound-keys: {policy}, bind: {{':': open-command-palette}}}}\nbuffer-types:\n  text: scribe\n",
+                    "editor: {{scratch_markdown: false}}\nkey-tables:\n  scribe: {{unbound-keys: {policy}, bind: {{':': open-command-palette}}}}\nbuffer-types:\n  text: scribe\n",
                 )).unwrap();
                 let mut app = App::new(config, None).unwrap();
                 app.insert_text("abc");
@@ -1287,7 +1287,7 @@ buffer-types:
         let path =
             std::env::temp_dir().join(format!("runyte-mode-theme-{}.yaml", std::process::id()));
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\ntables:\n  text-normal:\n    bind:\n      F6: [{action: theme, arg: dark}, move-right]\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal:\n    bind:\n      F6: [{action: theme, arg: dark}, move-right]\n",
         ).unwrap();
         let mut app = App::new(config, None).unwrap();
         app.note_loaded_config(&path);
@@ -1308,7 +1308,7 @@ buffer-types:
         app.enter_named_binding_mode("insert");
         assert_eq!(app.mode, Mode::Insert);
         let config: Config =
-            serde_yaml::from_str("buffer-types: {text: {normal: text-normal}}\nkeys: {preset: null}\ntables: {text-normal: {bind: {F5: open-command-palette}}}").unwrap();
+            serde_yaml::from_str("buffer-types: {text: {normal: text-normal}}\nkeys: {preset: null}\nkey-tables: {text-normal: {bind: {F5: open-command-palette}}}").unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),
@@ -1328,7 +1328,7 @@ buffer-types:
             std::env::temp_dir().join(format!("runyte-mode-focus-{}.md", std::process::id()));
         std::fs::write(&path, "markdown").unwrap();
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\ntables: {review-markdown: {bind: {\":\": open-command-palette}}}\nbuffer-types: {markdown: {normal: review-markdown}}",
+            "editor: {scratch_markdown: false}\nkey-tables: {review-markdown: {bind: {\":\": open-command-palette}}}\nbuffer-types: {markdown: {normal: review-markdown}}",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();

@@ -19,7 +19,7 @@ fn supplied_arguments_validate_shapes_and_keep_valid_neighbors() {
         ("insert-text", "null"),
         ("insert-text", "42"),
     ] {
-        let config: Config = serde_yaml::from_str(&format!("tables:\n  text-normal:\n    bind:\n      F6: {{action: {action}, arg: {argument}}}\n      F7: yank\n")).unwrap();
+        let config: Config = serde_yaml::from_str(&format!("key-tables:\n  text-normal:\n    bind:\n      F6: {{action: {action}, arg: {argument}}}\n      F7: yank\n")).unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
         assert_eq!(
             compiled.errors.len(),
@@ -32,7 +32,7 @@ fn supplied_arguments_validate_shapes_and_keep_valid_neighbors() {
 
 #[test]
 fn shared_mode_guide_examples_compile_together() {
-    let config: Config = serde_yaml::from_str("tables:\n  common:\n    bind:\n      Ctrl-s: save\n  modal:\n    bind:\n      F6: yank\n  typing:\n    bind:\n      Alt-Left: move-left\n").unwrap();
+    let config: Config = serde_yaml::from_str("key-tables:\n  common:\n    bind:\n      Ctrl-s: save\n  modal:\n    bind:\n      F6: yank\n  typing:\n    bind:\n      Alt-Left: move-left\n").unwrap();
     let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 }
@@ -49,7 +49,7 @@ fn other_prompts_and_background_work_remain_last_only() {
         "{action: macro-replay, arg: a}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables: {{text-normal: {{bind: {{F6: [{step}, yank]}}}}}}"
+            "key-tables: {{text-normal: {{bind: {{F6: [{step}, yank]}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -80,7 +80,7 @@ fn search_filter_and_join_prompts_take_steps_after_them() {
             format!("[{{if: selection-has-text, then: [{step}], else: []}}, yank]"),
         ] {
             let config: Config = serde_yaml::from_str(&format!(
-                "tables: {{text-normal: {{bind: {{F6: {steps}}}}}}}"
+                "key-tables: {{text-normal: {{bind: {{F6: {steps}}}}}}}"
             ))
             .unwrap();
             let compiled = configured::compile_configuration(&config, default_keymap());
@@ -97,7 +97,7 @@ fn search_filter_and_join_prompts_take_steps_after_them() {
         ),
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables: {{{view}: {{bind: {{F6: [{step}, {after}]}}}}}}"
+            "key-tables: {{{view}: {{bind: {{F6: [{step}, {after}]}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -112,7 +112,7 @@ fn literal_requires_an_argument_and_temporary_search_restores_before_admission()
         "[{action: mode-enter, arg: select, temporary: true}, {action: search, arg: b}, move-right]",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
-            "tables: {{text-insert: {{bind: {{F6: {steps}}}}}}}"
+            "key-tables: {{text-insert: {{bind: {{F6: {steps}}}}}}}"
         ))
         .unwrap();
         let compiled = configured::compile_configuration(&config, default_keymap());
@@ -140,7 +140,7 @@ fn literal_bounds_allow_newlines_and_tabs_but_reject_other_controls() {
         assert_eq!(invocation.is_ok(), valid);
         let value = serde_json::to_string(&text).unwrap();
         let config: Config = serde_yaml::from_str(&format!(
-            "tables:\n  text-normal:\n    bind:\n      F6: {{action: insert-text, arg: {}}}\n",
+            "key-tables:\n  text-normal:\n    bind:\n      F6: {{action: insert-text, arg: {}}}\n",
             value.trim()
         ))
         .unwrap();

@@ -5,7 +5,7 @@ buffer-types:
   text: {normal: kak-normal, insert: kak-insert}
 keys:
   preset: null
-tables:
+key-tables:
   kak-normal:
     motions: select
     display-name: NORMAL

@@ -86,10 +86,11 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub keys: Option<serde_yaml::Value>,
-    /// Each table's mode properties and its keys under `bind`. Raw for the
-    /// same reason as `keys`.
+    /// `key-tables`: each table's mode properties and its keys under
+    /// `bind`. Raw for the same reason as `keys`.
     #[serde(
         default,
+        rename = "key-tables",
         deserialize_with = "deserialize_present_yaml_value",
         skip_serializing_if = "Option::is_none"
     )]
@@ -102,7 +103,7 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub pointer: Option<serde_yaml::Value>,
-    /// The properties of each table in `tables`, which the keymap compiler
+    /// The properties of each table in `key-tables`, which the keymap compiler
     /// reads apart from the keys. Only `keymap::table_section::normalised`
     /// sets it; no file can.
     #[doc(hidden)]
@@ -126,6 +127,16 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub removed_namespaces: Option<serde_yaml::Value>,
+    /// A top-level `tables`, the member's name before 0.6 was released: noted
+    /// once, to say that the member is `key-tables`, never read, and written
+    /// back as it was, so the keys in it are not lost.
+    #[serde(
+        default,
+        rename = "tables",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unread_tables: Option<serde_yaml::Value>,
     #[serde(
         default,
         rename = "buffer-types",
@@ -1318,6 +1329,7 @@ impl Default for Config {
             table_properties: None,
             removed_modes: None,
             removed_namespaces: None,
+            unread_tables: None,
             buffer_types: None,
             key_sources: KeySources::default(),
             preset_file: None,

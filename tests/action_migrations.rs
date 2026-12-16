@@ -86,7 +86,7 @@ fn every_removed_program_hint_parses_and_loads_in_its_former_contexts() {
         .map(|(mode, keys)| (mode, std::collections::BTreeMap::from([("bind", keys)])))
         .collect::<std::collections::BTreeMap<_, _>>();
     let source = serde_yaml::from_value(
-        serde_yaml::to_value(std::collections::BTreeMap::from([("tables", tables)])).unwrap(),
+        serde_yaml::to_value(std::collections::BTreeMap::from([("key-tables", tables)])).unwrap(),
     )
     .unwrap();
     let result = configured::compile_configuration(&source, map);
@@ -125,7 +125,7 @@ fn removed_mode_actions_are_rejected_without_installing_any_prefix() {
         ] {
             let result = configured::compile_configuration(
                 &serde_yaml::from_str(&format!(
-                    "tables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
+                    "key-tables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
                 ))
                 .unwrap(),
                 default_keymap(),

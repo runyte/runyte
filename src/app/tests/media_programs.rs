@@ -48,7 +48,7 @@ fn taken(app: &mut App) -> Vec<ViewAction> {
 #[test]
 fn media_conditions_follow_the_view_the_window_reports() {
     let root = TestRuntimeRoot::new("media-conditions").unwrap();
-    let source = "tables:\n  media-normal:\n    bind:\n      F6: {if: media-at-fit, then: [media-zoom-in], else: [media-fit]}\n      F7: {if: media-has-selection, then: [media-selection-clear], else: [media-select-all]}\n";
+    let source = "key-tables:\n  media-normal:\n    bind:\n      F6: {if: media-at-fit, then: [media-zoom-in], else: [media-fit]}\n      F7: {if: media-has-selection, then: [media-selection-clear], else: [media-select-all]}\n";
     for name in ["pages.pdf", "photo.png"] {
         let mut app = media_app(&root, name, source);
         let report = |app: &App, zoom, selected, revision| ViewReport {
@@ -98,7 +98,7 @@ fn media_programs_of_several_steps_see_what_earlier_steps_did() {
     let mut app = media_app(
         &root,
         "pages.pdf",
-        "tables:
+        "key-tables:
   media-normal:
     bind:
       F6:
@@ -132,7 +132,7 @@ fn media_programs_of_several_steps_see_what_earlier_steps_did() {
 #[test]
 fn media_leave_and_selection_clear_do_one_thing_and_keep_the_mode() {
     let root = TestRuntimeRoot::new("media-leave").unwrap();
-    let source = "tables:\n  media-normal: {bind: {F6: media-leave, F7: media-selection-clear, F8: [media-leave, pane-split-vertical]}}\n";
+    let source = "key-tables:\n  media-normal: {bind: {F6: media-leave, F7: media-selection-clear, F8: [media-leave, pane-split-vertical]}}\n";
     for name in ["pages.pdf", "photo.png"] {
         let mut app = media_app(&root, name, source);
         // Neither looks at the zoom or the other's state, unlike the back key.
@@ -197,7 +197,7 @@ fn macros_replay_media_programs_against_the_view_they_meet() {
         "pages.pdf",
         "keys:
   macros: {step-back: '<F6><F6>'}
-tables:
+key-tables:
   media-normal:
     bind:
       F6: {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}
@@ -234,9 +234,10 @@ tables:
 #[test]
 fn only_media_buffer_types_accept_the_media_programs() {
     let compile = |mode: &str, binding: &str| {
-        let config: Config =
-            serde_yaml::from_str(&format!("tables: {{{mode}: {{bind: {{F6: {binding}}}}}}}"))
-                .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "key-tables: {{{mode}: {{bind: {{F6: {binding}}}}}}}"
+        ))
+        .unwrap();
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .errors
     };
@@ -330,7 +331,7 @@ fn media_back_keys_do_what_media_back_does() {
     };
     for preset in ["runyte", "vim"] {
         let source = format!(
-            "tables:
+            "key-tables:
   media-normal:
     bind:
       F7: media-back
@@ -459,7 +460,7 @@ fn page_list_back_keys_do_what_media_back_does() {
     };
     for preset in ["runyte", "vim"] {
         let source = format!(
-            "keys:\n  preset: {preset}\ntables: {{pdf-pages-normal: {{bind: {{F7: media-back}}}}}}\n"
+            "keys:\n  preset: {preset}\nkey-tables: {{pdf-pages-normal: {{bind: {{F7: media-back}}}}}}\n"
         );
         for gone in [false, true] {
             for setup in ["", "v", "v j", "v C j", "C", "x"] {

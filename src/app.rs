@@ -5768,6 +5768,7 @@ struct KeymapConfiguration {
     /// reported. What they hold is not read.
     removed_modes: bool,
     removed_namespaces: bool,
+    unread_tables: bool,
     buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
@@ -5795,6 +5796,7 @@ impl From<&Config> for KeymapConfiguration {
             pointer: config.pointer.clone().map(OrderedKeymapValue),
             removed_modes: config.removed_modes.is_some(),
             removed_namespaces: config.removed_namespaces.is_some(),
+            unread_tables: config.unread_tables.is_some(),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
@@ -5891,6 +5893,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         || config.pointer.is_some()
         || config.removed_modes.is_some()
         || config.removed_namespaces.is_some()
+        || config.unread_tables.is_some()
         || config.buffer_types.is_some()
         || !config.macro_errors.is_empty()
         || !config.fragment_errors.is_empty())

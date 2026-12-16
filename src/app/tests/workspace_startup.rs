@@ -222,7 +222,7 @@ fn workspace_echo_is_identical_in_tui_native_and_wire_roundtrip_snapshots() {
 fn configuration_errors_from_editor_construction_keep_the_interaction_line() {
     let root = TestRuntimeRoot::new("startup-config-error").unwrap();
     let config: Config =
-        serde_yaml::from_str("tables:\n  text-normal:\n    bind:\n      F5: no-such-command\n")
+        serde_yaml::from_str("key-tables:\n  text-normal:\n    bind:\n      F5: no-such-command\n")
             .unwrap();
     let mut trace = StartupTrace::new();
     let mut app = App::new_with_boundaries(

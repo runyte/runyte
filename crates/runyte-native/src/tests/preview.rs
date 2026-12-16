@@ -662,7 +662,7 @@ fn effective_preview_navigation_keeps_pane_precedence_and_remapped_semantics() {
         command::Mode,
         keymap::{BindingScope, KeySequence},
     };
-    let config: runyte::config::Config = serde_json::from_value(serde_json::json!({"keys": {"ui": {"native-preview": {"back": ["F8"]}}}, "tables": {"media-normal": {"bind": {"F7": "media-zoom-in"}}}})).unwrap();
+    let config: runyte::config::Config = serde_json::from_value(serde_json::json!({"keys": {"ui": {"native-preview": {"back": ["F8"]}}}, "key-tables": {"media-normal": {"bind": {"F7": "media-zoom-in"}}}})).unwrap();
     let compiled = runyte::keymap::configured::compile_configuration(
         &config,
         runyte::keymap::default_keymap(),
@@ -1050,7 +1050,7 @@ fn focus_from_an_old_overlay_preserves_commands_across_intervening_preview_paint
     let destination = Some((1, 4));
     let down = KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL);
     let config: runyte::config::Config = serde_json::from_value(
-        serde_json::json!({"tables": {"text-normal": {"bind": {"Ctrl-Down": "pane-focus-down"}}}}),
+        serde_json::json!({"key-tables": {"text-normal": {"bind": {"Ctrl-Down": "pane-focus-down"}}}}),
     )
     .unwrap();
     let compiled = runyte::keymap::configured::compile_configuration(

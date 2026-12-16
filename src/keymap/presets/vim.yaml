@@ -4,7 +4,7 @@
 # Vim-style, never Vim-compatible: docs/user-guide/vim-preset.md lists the
 # accepted differences, and tests/vim_prototype.rs checks these keys against
 # Vim's behaviour. This file is ordinary configuration. Its two sections
-# (buffer-types and tables) are layered under the person's own, so a property
+# (buffer-types and key-tables) are layered under the person's own, so a property
 # or key they define replaces the preset's. Built-in keys stay on:
 # vim-nav inherits Runyte's shared modal table, so the Leader (Space) and
 # Window (Ctrl-w) menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep
@@ -33,7 +33,7 @@
 buffer-types:
   text: {normal: text-normal, select: text-select, insert: text-insert, replace: text-replace}
 
-tables:
+key-tables:
   # ── Motions. The mode's `motions` property decides whether they move the
   #    cursor (Normal) or extend the selection (Visual, operators).
   #

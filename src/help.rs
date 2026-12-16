@@ -1284,7 +1284,7 @@ mod tests {
     fn direct_configured_action_descriptions_remain_literal_prose() {
         let argument = "echo {key:nope} {binding:Space e} `literal`";
         let source = format!(
-            "tables: {{text-normal: {{bind: {{F12: {{action: pipe, arg: '{argument}'}}}}}}}}"
+            "key-tables: {{text-normal: {{bind: {{F12: {{action: pipe, arg: '{argument}'}}}}}}}}"
         );
         let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
@@ -1591,7 +1591,7 @@ mod tests {
     #[test]
     fn configured_insert_bindings_and_live_indent_descriptions_reach_help() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "tables: {typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
+            "key-tables: {typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());

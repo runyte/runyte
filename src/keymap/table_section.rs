@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-//! The `tables` section: each table's mode properties, and its keys under
+//! The `key-tables` section: each table's mode properties, and its keys under
 //! `bind`.
 //!
-//! `tables` is the format. Inside, the compiler reads a table's properties
+//! `key-tables` is the format. Inside, the compiler reads a table's properties
 //! and its keys apart, as [`Config::table_properties`] and as `bind` in the `keys`
-//! section: [`normalised`] and [`normalised_document`] split `tables` into
+//! section: [`normalised`] and [`normalised_document`] split `key-tables` into
 //! them before anything else reads a configuration or a preset. That split
 //! is an implementation detail. No file writes it, and the paths below name
-//! every place as `tables` writes it.
+//! every place as `key-tables` writes it.
 //!
 //! A file's own `modes` and `namespaces`, and `bind`, `leader`, `window`,
 //! `rebind` and `pointer` under its `keys`, were removed in 0.6.
@@ -21,20 +21,20 @@ use std::borrow::Cow;
 const MAX_TABLES: usize = super::mode_graph::MAX_MODES;
 
 /// The keys of every table together, as a message about all of them names
-/// them: `bindings in tables rejected: …`.
-pub(crate) const ALL_KEYS: &str = "bindings in tables";
+/// them: `bindings in key-tables rejected: …`.
+pub(crate) const ALL_KEYS: &str = "bindings in key-tables";
 
 /// The members a preset file can have.
-pub(crate) const PRESET_MEMBERS: &str = "keys, tables and buffer-types";
+pub(crate) const PRESET_MEMBERS: &str = "keys, key-tables and buffer-types";
 
 /// The report of a top-level `modes`.
 pub(crate) const REMOVED_MODES: &str = "modes was removed in 0.6 and is not read; \
-     write each mode's properties in its table under tables \
+     write each mode's properties in its table under key-tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
 /// The report of `bind` under `keys`.
 pub(crate) const REMOVED_BIND: &str = "keys.bind was removed in 0.6 and is not read; \
-     write each table's keys under bind in the table under tables \
+     write each table's keys under bind in the table under key-tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
 /// The report of `leader` under `keys`.
@@ -50,7 +50,7 @@ pub(crate) const REMOVED_WINDOW: &str = "keys.window was removed in 0.6 and is n
 /// The report of `rebind` under `keys`.
 pub(crate) const REMOVED_REBIND: &str = "keys.rebind was removed in 0.6 and is not read; \
      move a menu with its variable under keys.variables, and one key with null \
-     and a binding of its action in its table under tables \
+     and a binding of its action in its table under key-tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
 /// The report of `pointer` under `keys`.
@@ -68,29 +68,33 @@ pub(crate) const REMOVED_KEYS: [(&str, &str); 5] = [
     ("pointer", REMOVED_POINTER),
 ];
 
+/// The note for a top-level `tables`, which is not a member: the member is
+/// `key-tables`, and the name was used before 0.6 was released.
+pub(crate) const UNREAD_TABLES: &str = "tables is not read; write key-tables";
+
 /// The report of a top-level `namespaces`.
 pub(crate) const REMOVED_NAMESPACES: &str = "namespaces was removed in 0.6 and is not read; \
-     give a prefix its title with { menu: TITLE } in its table under tables \
+     give a prefix its title with { menu: TITLE } in its table under key-tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
 /// The path of the keys of table `name`.
 pub(crate) fn keys_path(name: &str) -> String {
-    format!("tables.{name}.bind")
+    format!("key-tables.{name}.bind")
 }
 
 /// The path of key `key` in table `name`.
 pub(crate) fn key_path(name: &str, key: &str) -> String {
-    format!("tables.{name}.bind.{key}")
+    format!("key-tables.{name}.bind.{key}")
 }
 
 /// The path of table `name`, as its properties are named together.
 pub(crate) fn table_path(name: &str) -> String {
-    format!("tables.{name}")
+    format!("key-tables.{name}")
 }
 
 /// The path of one property of table `name`.
 pub(crate) fn property_path(name: &str, property: &str) -> String {
-    format!("tables.{name}.{property}")
+    format!("key-tables.{name}.{property}")
 }
 
 /// Whether `error` reports one key or table of keys, rather than a property
@@ -98,13 +102,13 @@ pub(crate) fn property_path(name: &str, property: &str) -> String {
 pub(crate) fn is_key_error(error: &str) -> bool {
     // Table names have no dots, spaces or colons.
     error
-        .strip_prefix("tables.")
+        .strip_prefix("key-tables.")
         .and_then(|rest| rest.find(['.', ' ', ':']).map(|end| &rest[end..]))
         .and_then(|after| after.strip_prefix(".bind"))
         .is_some_and(|after| after.starts_with(['.', ' ', ':']))
 }
 
-/// An internal source path, such as `["bind", "text-normal", "F9"]`, as `tables`
+/// An internal source path, such as `["bind", "text-normal", "F9"]`, as `key-tables`
 /// and `keys` spell it.
 pub(crate) fn source_path(path: &[String]) -> String {
     match path {
@@ -154,7 +158,7 @@ pub(crate) fn removed_members(config: &Config) -> Vec<String> {
     )
 }
 
-/// Splits `tables` into the mode properties and the keys it stands for. A
+/// Splits `key-tables` into the mode properties and the keys it stands for. A
 /// table with keys gives a `bind` table; one with other members, or with
 /// nothing, gives a mode with those properties.
 fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Value>) {
@@ -162,12 +166,12 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
         Value::Null => return (None, None),
         Value::Mapping(tables) => tables,
         _ => {
-            errors.push("tables rejected: expected a mapping of table names".into());
+            errors.push("key-tables rejected: expected a mapping of table names".into());
             return (None, None);
         }
     };
     if tables.len() > MAX_TABLES {
-        errors.push(format!("tables rejected: at most {MAX_TABLES} tables"));
+        errors.push(format!("key-tables rejected: at most {MAX_TABLES} tables"));
         return (None, None);
     }
     let mut modes = Mapping::new();
@@ -179,15 +183,15 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
                 Value::Bool(name) => name.to_string(),
                 Value::Number(name) => name.to_string(),
                 _ => {
-                    errors.push("tables: table names must be strings".into());
+                    errors.push("key-tables: table names must be strings".into());
                     continue;
                 }
             };
-            errors.push(format!("tables.{name}: table names must be strings"));
+            errors.push(format!("key-tables.{name}: table names must be strings"));
             continue;
         };
         if let Err(reason) = super::mode_graph::valid_name(text) {
-            errors.push(format!("tables.{text}: {reason}"));
+            errors.push(format!("key-tables.{text}: {reason}"));
             continue;
         }
         match table {
@@ -207,7 +211,7 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
                 }
             }
             _ => errors.push(format!(
-                "tables.{text}: expected a mapping of table properties and bind"
+                "key-tables.{text}: expected a mapping of table properties and bind"
             )),
         }
     }
@@ -230,9 +234,9 @@ fn untagged(keys: &mut Option<Value>) -> Vec<String> {
     Vec::new()
 }
 
-/// Puts what `tables` stands for into the mode properties and `keys`, in
+/// Puts what `key-tables` stands for into the mode properties and `keys`, in
 /// place of the `bind` that `keys` had, which is removed. Returns the mode
-/// properties and what was wrong with `tables`.
+/// properties and what was wrong with `key-tables`.
 fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, Vec<String>) {
     let mut errors = Vec::new();
     // Through a YAML tag too, as `Value::get` reads it: what is left must
@@ -265,8 +269,8 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
     (modes, errors)
 }
 
-/// `config` with its `tables` split into [`Config::table_properties`] and `keys.bind`,
-/// and what was wrong with `tables`. Borrowed when it has neither `tables`
+/// `config` with its `key-tables` split into [`Config::table_properties`] and `keys.bind`,
+/// and what was wrong with `key-tables`. Borrowed when it has neither `key-tables`
 /// nor a removed member of `keys` to take out.
 pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let removed = removed_keys(config.keys.as_ref()).next().is_some();
@@ -283,8 +287,8 @@ pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     (Cow::Owned(normalised), errors)
 }
 
-/// `document`, a preset, with its `tables` split into `modes` and
-/// `keys.bind`, what was wrong with `tables`, and the reports of the members
+/// `document`, a preset, with its `key-tables` split into `modes` and
+/// `keys.bind`, what was wrong with `key-tables`, and the reports of the members
 /// removed in 0.6 that it has, which it no longer has after this.
 pub(crate) fn normalised_document(mut document: Value) -> (Value, Vec<String>, Vec<String>) {
     let Some(members) = document.as_mapping_mut() else {
@@ -293,7 +297,7 @@ pub(crate) fn normalised_document(mut document: Value) -> (Value, Vec<String>, V
     let modes = members.remove("modes").is_some();
     let namespaces = members.remove("namespaces").is_some();
     let removed = removed(modes, namespaces, members.get("keys"));
-    let tables = members.remove("tables");
+    let tables = members.remove("key-tables");
     let mut keys = members.remove("keys");
     let mut errors = untagged(&mut keys);
     let (modes, mut more) = absorb(tables.as_ref(), &mut keys);

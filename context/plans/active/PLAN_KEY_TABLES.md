@@ -123,7 +123,7 @@ keys:
   macros:
     MACRO: "the keys to press"
 
-tables:
+key-tables:
   normal:                   # a table that is a mode
     bind:
       Ctrl-p: open-file-picker
@@ -152,7 +152,7 @@ pointer:
 
 buffer-types:
   directory:
-    normal: directory
+    normal: directory-normal
 ```
 
 A preset file has the same sections. `keys.preset` inside it still says what it
@@ -160,7 +160,7 @@ builds on.
 
 ### Tables
 
-- `tables.NAME` replaces both `modes.NAME` and `keys.bind.NAME`. Its members
+- `key-tables.NAME` replaces both `modes.NAME` and `keys.bind.NAME`. Its members
   are today's mode properties plus `bind`.
 - A table is a **mode** when a buffer type names it for a role or a binding
   enters it with `mode-enter`. Nothing is declared for this.
@@ -230,7 +230,7 @@ builds on.
 - The Vim preset keeps its own names (`vim-nav`, `vim-normal`, `visual`,
   `visual-line`, `visual-block`, the `-pending` tables) between `modal` and
   the leaves, and gains `text-normal` and `text-select` as tables that inherit
-  `vim-normal` and `visual`, so a key bound in `tables.text-normal` works for
+  `vim-normal` and `visual`, so a key bound in `key-tables.text-normal` works for
   text in either preset.
 - A key that types a character cannot start a binding in a typing table.
   Today such a binding loads and loses the typed text. Support with a timeout
@@ -305,7 +305,7 @@ set of conditions as control tables.
 
 - The `keys.ui` owners become control tables:
   `keys.ui.completion.accept: [Ctrl-y]` becomes
-  `tables.completion.bind.Ctrl-y: accept`.
+  `key-tables.completion.bind.Ctrl-y: accept`.
 - The 45 owners become 38 tables with shared parents, as proposed in the
   control-defaults inventory: a `navigation` mixin, and `menu`, `prompt`,
   `picker`, `confirmation` and `pane-preview` parents. A control table may
@@ -385,8 +385,8 @@ set of conditions as control tables.
 
 | Removed | Replacement |
 | --- | --- |
-| `keys.bind` | `tables.NAME.bind` |
-| `modes` | `tables` |
+| `keys.bind` | `key-tables.NAME.bind` |
+| `modes` | `key-tables` |
 | `keys.leader`, `keys.window`, `keys.rebind` | `keys.variables` |
 | `keys.ui` | control tables |
 | `keys.pointer` | `pointer` |

@@ -1355,7 +1355,7 @@ pub fn write_config(
             .merge_prospective_fragments(path, fragments)
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
-    // Bindings may name modes that only `tables`, `buffer-types` or the
+    // Bindings may name modes that only `key-tables`, `buffer-types` or the
     // Vim-style preset declare, so they are checked as loading them does.
     // A `keys` with a YAML tag is not read, and loading says so; the file
     // keeps it as the person wrote it, and the rest is checked without it.
@@ -2963,7 +2963,7 @@ mod tests {
         assert!(
             fs::read_to_string(&path)
                 .unwrap()
-                .contains("\ntables:\n  text-normal:\n    bind:\n      F5: save\n")
+                .contains("\nkey-tables:\n  text-normal:\n    bind:\n      F5: save\n")
         );
         // A file it did not write is left where it was.
         assert_eq!(

@@ -11,13 +11,13 @@ fn compile(source: &str) -> configured::CompiledKeymap {
 }
 fn accepts(program: &str) {
     let result = compile(&format!(
-        "tables:\n  text-normal:\n    bind:\n      F6: {program}\n"
+        "key-tables:\n  text-normal:\n    bind:\n      F6: {program}\n"
     ));
     assert!(result.errors.is_empty(), "{program}: {:?}", result.errors);
 }
 fn rejects(program: &str, detail: &str) {
     let result = compile(&format!(
-        "tables:\n  text-normal:\n    bind:\n      F6: {program}\n      F7: yank\n"
+        "key-tables:\n  text-normal:\n    bind:\n      F6: {program}\n      F7: yank\n"
     ));
     assert!(
         result.errors.iter().any(|e| e.contains(detail)),
@@ -101,11 +101,11 @@ fn public_program_schema_is_strict_and_nonfatal() {
 #[test]
 fn role_conditions_include_inherited_named_submodes() {
     let result = compile(
-        "tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: custom-select}, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n  custom-select: {inherits: text-select}\nbuffer-types:\n  text: {normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}\n",
+        "key-tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: custom-select}, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n  custom-select: {inherits: text-select}\nbuffer-types:\n  text: {normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let result = compile(
-        "tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: select}, {if: {mode: custom-select}, then: [insert-newline], else: [yank]}]\n  custom-select: {inherits: text-select}\nbuffer-types:\n  text: {normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}\n",
+        "key-tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: select}, {if: {mode: custom-select}, then: [insert-newline], else: [yank]}]\n  custom-select: {inherits: text-select}\nbuffer-types:\n  text: {normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -113,7 +113,7 @@ fn role_conditions_include_inherited_named_submodes() {
 #[test]
 fn history_keeps_the_saved_temporary_return_mode() {
     let result = compile(
-        "tables:\n  text-insert:\n    bind:\n      F6: {action: mode-enter, arg: select, temporary: true}\n  text-select:\n    bind:\n      F7: select-all\n  text-normal:\n    bind:\n      F8: [selection-undo, {if: {mode: select}, then: [move-word-forward], else: []}]\n",
+        "key-tables:\n  text-insert:\n    bind:\n      F6: {action: mode-enter, arg: select, temporary: true}\n  text-select:\n    bind:\n      F7: select-all\n  text-normal:\n    bind:\n      F8: [selection-undo, {if: {mode: select}, then: [move-word-forward], else: []}]\n",
     );
     assert!(
         result
@@ -128,7 +128,7 @@ fn history_keeps_the_saved_temporary_return_mode() {
 #[test]
 fn changing_buffer_type_rechecks_named_conditions() {
     let result = compile(
-        "editor: {scratch_markdown: false}\ntables:\n  directory-normal:\n    bind:\n      F6: [new-buffer, {if: {mode: directory-normal}, then: [], else: [insert-newline]}]\n      F7: [show-help, move-file-end]\n",
+        "editor: {scratch_markdown: false}\nkey-tables:\n  directory-normal:\n    bind:\n      F6: [new-buffer, {if: {mode: directory-normal}, then: [], else: [insert-newline]}]\n      F7: [show-help, move-file-end]\n",
     );
     assert!(
         result
@@ -158,7 +158,7 @@ fn temporary_return_is_applied_before_action_admission() {
 #[test]
 fn completed_inheritance_tables_include_removals_before_flow_validation() {
     let good = compile(
-        "tables:\n  parent: {bind: {F6: insert-newline}}\n  child: {inherits: parent, bind: {F6: null, Enter: null, Tab: null, S-Tab: null}}\nbuffer-types:\n  text: {normal: child, select: text-select, insert: parent, replace: text-replace}\nkeys:\n  preset: null\n",
+        "key-tables:\n  parent: {bind: {F6: insert-newline}}\n  child: {inherits: parent, bind: {F6: null, Enter: null, Tab: null, S-Tab: null}}\nbuffer-types:\n  text: {normal: child, select: text-select, insert: parent, replace: text-replace}\nkeys:\n  preset: null\n",
     );
     // This graph still inherits other Insert defaults, so the graph as a whole
     // may be restored, but the removed authored F6 must never cause an error.
@@ -168,7 +168,7 @@ fn completed_inheritance_tables_include_removals_before_flow_validation() {
         good.errors
     );
     let bad = compile(
-        "tables:\n  parent: {bind: {F6: insert-newline}}\n  text-normal: {bind: {F7: yank}}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: text-select, insert: parent, replace: text-replace}\nkeys:\n  preset: null\n",
+        "key-tables:\n  parent: {bind: {F6: insert-newline}}\n  text-normal: {bind: {F7: yank}}\n  child: {inherits: parent}\nbuffer-types:\n  text: {normal: child, select: text-select, insert: parent, replace: text-replace}\nkeys:\n  preset: null\n",
     );
     assert!(
         bad.errors
@@ -182,7 +182,7 @@ fn completed_inheritance_tables_include_removals_before_flow_validation() {
 #[test]
 fn tree_early_dispatch_preserves_the_temporary_gesture() {
     let result = compile(
-        "tables:\n  directory-tree-normal:\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, directory-tree-down, {if: {mode: select}, then: [directory-tree-down], else: [insert-newline]}]\n",
+        "key-tables:\n  directory-tree-normal:\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, directory-tree-down, {if: {mode: select}, then: [directory-tree-down], else: [insert-newline]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -190,7 +190,7 @@ fn tree_early_dispatch_preserves_the_temporary_gesture() {
 #[test]
 fn scratch_buffer_preserves_the_editing_role() {
     let result = compile(
-        "tables:\n  text-normal:\n    bind:\n      F6: [{action: mode-enter, arg: select}, new-buffer, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6: [{action: mode-enter, arg: select}, new-buffer, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -198,7 +198,7 @@ fn scratch_buffer_preserves_the_editing_role() {
 #[test]
 fn unreachable_named_entry_does_not_activate_its_table() {
     let result = compile(
-        "tables:\n  text-normal:\n    bind:\n      F6: {if: {mode: insert}, then: [{action: mode-enter, arg: unreachable}], else: []}\n  unreachable:\n    display-name: UNREACHABLE\n    bind:\n      F7: insert-newline\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6: {if: {mode: insert}, then: [{action: mode-enter, arg: unreachable}], else: []}\n  unreachable:\n    display-name: UNREACHABLE\n    bind:\n      F7: insert-newline\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -206,7 +206,7 @@ fn unreachable_named_entry_does_not_activate_its_table() {
 #[test]
 fn scope_conditions_are_checked_only_on_reachable_paths() {
     let result = compile(
-        "tables:\n  text-normal:\n    bind:\n      F6: {if: {mode: directory-tree-normal}, then: [{if: tree-entry-is-directory, then: [directory-tree-down], else: []}], else: [yank]}\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6: {if: {mode: directory-tree-normal}, then: [{if: tree-entry-is-directory, then: [directory-tree-down], else: []}], else: [yank]}\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -219,7 +219,7 @@ fn context_only_actions_remain_configurable() {
         "remove-setting-override",
     ] {
         let result = compile(&format!(
-            "tables:\n  settings-normal:\n    bind:\n      F6: {action}\n"
+            "key-tables:\n  settings-normal:\n    bind:\n      F6: {action}\n"
         ));
         assert!(result.errors.is_empty(), "{action}: {:?}", result.errors);
     }
@@ -228,7 +228,7 @@ fn context_only_actions_remain_configurable() {
 #[test]
 fn scratch_markdown_destination_is_included_in_branch_analysis() {
     let result = compile(
-        "tables:\n  directory-normal:\n    bind:\n      F6: [new-buffer, {if: {mode: markdown-normal}, then: [insert-newline], else: [yank]}]\n",
+        "key-tables:\n  directory-normal:\n    bind:\n      F6: [new-buffer, {if: {mode: markdown-normal}, then: [insert-newline], else: [yank]}]\n",
     );
     assert!(
         result
@@ -243,7 +243,7 @@ fn scratch_markdown_destination_is_included_in_branch_analysis() {
 #[test]
 fn tree_focus_discards_a_cross_view_temporary_origin_for_the_next_key() {
     let result = compile(
-        "tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, directory-tree-focus]\n  directory-tree-normal:\n    bind:\n      F7: {if: {mode: custom-normal}, then: [insert-newline], else: [directory-tree-down]}\nbuffer-types:\n  text: custom-normal\n",
+        "key-tables:\n  custom-normal:\n    inherits: text-normal\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, directory-tree-focus]\n  directory-tree-normal:\n    bind:\n      F7: {if: {mode: custom-normal}, then: [insert-newline], else: [directory-tree-down]}\nbuffer-types:\n  text: custom-normal\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -266,7 +266,7 @@ fn counted_file_boundary_joins_counted_and_uncounted_restoration() {
 #[test]
 fn same_view_reopening_does_not_recreate_a_consumed_gesture() {
     let result = compile(
-        "tables:\n  help-normal:\n    bind:\n      F5: {action: mode-enter, arg: custom-help}\n  custom-help:\n    inherits: help-normal\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, show-help, move-right, {if: {mode: custom-help}, then: [insert-newline], else: [yank]}]\n",
+        "key-tables:\n  help-normal:\n    bind:\n      F5: {action: mode-enter, arg: custom-help}\n  custom-help:\n    inherits: help-normal\n    bind:\n      F6: [{action: mode-enter, arg: select, temporary: true}, show-help, move-right, {if: {mode: custom-help}, then: [insert-newline], else: [yank]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -280,7 +280,7 @@ fn legacy_maps_keep_starting_mode_admission_without_a_graph() {
         "{if: {mode: normal}, then: [yank], else: []}",
     ] {
         let section = serde_yaml::from_str(&format!(
-            "tables:\n  text-normal:\n    bind:\n      F6: {program}\n      F7: yank\n"
+            "key-tables:\n  text-normal:\n    bind:\n      F6: {program}\n      F7: yank\n"
         ))
         .unwrap();
         let result = configured::compile_configuration(&section, &base);
@@ -303,7 +303,7 @@ fn legacy_maps_keep_starting_mode_admission_without_a_graph() {
 #[test]
 fn standalone_program_does_not_inherit_removed_temporary_origins() {
     let result = compile(
-        "keys:\n  preset: null\ntables:\n  text-normal:\n    bind:\n      F5: open-command-palette\n  text-select:\n    bind:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
+        "keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      F5: open-command-palette\n  text-select:\n    bind:\n      F6: [move-right, {if: {mode: select}, then: [yank], else: [insert-newline]}]\n",
     );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }
@@ -324,7 +324,7 @@ fn buffer_type_guards_narrow_reachable_conditions_and_actions() {
         "{buffer-type: text, mode: normal}",
     ] {
         let result = compile(&format!(
-            "tables: {{text-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
+            "key-tables: {{text-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
         ));
         assert!(!result.errors.is_empty(), "{condition}");
     }
@@ -340,7 +340,7 @@ fn selection_conditions_reject_non_text_owners_but_allow_generated_text() {
     ] {
         for condition in ["selection-has-text", "multiple-selections"] {
             let result = compile(&format!(
-                "tables: {{{owner}: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
+                "key-tables: {{{owner}: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
             ));
             assert!(!result.errors.is_empty(), "{owner}: {condition}");
         }
@@ -354,7 +354,7 @@ fn selection_conditions_reject_non_text_owners_but_allow_generated_text() {
         "directory-normal",
     ] {
         let result = compile(&format!(
-            "tables: {{{owner}: {{bind: {{F6: {{if: selection-has-text, then: [yank], else: []}}}}}}}}"
+            "key-tables: {{{owner}: {{bind: {{F6: {{if: selection-has-text, then: [yank], else: []}}}}}}}}"
         ));
         assert!(result.errors.is_empty(), "{owner}: {:?}", result.errors);
     }
@@ -403,7 +403,7 @@ fn a_failure_in_a_temporary_mode_may_have_ended_it() {
     let tail = "{if: {mode: select}, then: [yank], else: [insert-newline]}";
     for (option, accepted) in [("", true), (", continue-on-failure: true", false)] {
         let result = compile(&format!(
-            "tables: {{text-select: {{bind: {{F6: [{{action: search, arg: zz{option}}}, {tail}]}}}}}}"
+            "key-tables: {{text-select: {{bind: {{F6: [{{action: search, arg: zz{option}}}, {tail}]}}}}}}"
         ));
         assert_eq!(result.errors.is_empty(), accepted, "{:?}", result.errors);
     }
@@ -413,7 +413,7 @@ fn a_failure_in_a_temporary_mode_may_have_ended_it() {
 fn a_completion_program_follows_failures_of_its_own_steps_only() {
     let compiled = |after_each: &str, binding: &str| {
         compile(&format!(
-            "tables:\n  text-normal: {{bind: {{F6: {{action: mode-enter, arg: waiting}}}}}}\n  waiting: {{after-each: [{after_each}], bind: {{F7: {binding}}}}}\n"
+            "key-tables:\n  text-normal: {{bind: {{F6: {{action: mode-enter, arg: waiting}}}}}}\n  waiting: {{after-each: [{after_each}], bind: {{F7: {binding}}}}}\n"
         ))
         .errors
     };
@@ -435,8 +435,12 @@ fn a_completion_program_follows_failures_of_its_own_steps_only() {
 
 #[test]
 fn a_list_step_that_continues_on_failure_keeps_the_list_reachable() {
-    let compiled =
-        |program: &str| compile(&format!("tables: {{list: {{bind: {{F6: {program}}}}}}}")).errors;
+    let compiled = |program: &str| {
+        compile(&format!(
+            "key-tables: {{list: {{bind: {{F6: {program}}}}}}}"
+        ))
+        .errors
+    };
     // Once the list has closed, its actions are impossible.
     assert!(!compiled("[list-close, list-next]").is_empty());
     assert!(!compiled("[list-accept, view-align-center, list-previous]").is_empty());
@@ -477,7 +481,9 @@ fn list_owners_accept_programs_of_their_own_actions() {
             "[{if: recording-macro, then: [], else: [list-next]}, list-accept]",
             "{if: list-filter-empty, then: [list-close], else: [list-clear-filter]}",
         ] {
-            let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+            let result = compile(&format!(
+                "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+            ));
             assert!(
                 result.errors.is_empty(),
                 "{owner}: {value}: {:?}",
@@ -535,7 +541,7 @@ fn list_owners_accept_programs_of_their_own_actions() {
             ("[]", "null".into()),
         ] {
             let result = compile(&format!(
-                "keys:\n  macros: {{hello: x}}\ntables: {{{owner}: {{bind: {{F6: {value}}}}}}}\n"
+                "keys:\n  macros: {{hello: x}}\nkey-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}\n"
             ));
             assert!(
                 result.errors.iter().any(|error| error.contains(&reason)),
@@ -554,7 +560,7 @@ fn session_manager_actions_take_no_argument() {
         "git-worktrees",
     ] {
         let result = compile(&format!(
-            "tables: {{session-manager: {{bind: {{F6: {{action: {action}, arg: x}}}}}}}}"
+            "key-tables: {{session-manager: {{bind: {{F6: {{action: {action}, arg: x}}}}}}}}"
         ));
         assert!(
             result.errors.iter().any(|error| error.contains("argument")),
@@ -578,7 +584,9 @@ fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
             "{if: list-filter-empty, then: [list-close, select-all], else: [list-clear-filter]}",
             "[{if: list-filter-empty, then: [list-close], else: [list-accept]}, view-align-center]",
         ] {
-            let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+            let result = compile(&format!(
+                "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+            ));
             assert!(
                 result.errors.is_empty(),
                 "{owner}: {value}: {:?}",
@@ -608,7 +616,9 @@ fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
             ("[list-accept, {macro-keys: jj}]", "macro"),
             ("[list-close, {action: select-all, extend: true}]", "extend"),
         ] {
-            let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+            let result = compile(&format!(
+                "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+            ));
             assert!(
                 result.errors.iter().any(|error| error.contains(reason)),
                 "{owner}: {value}: {:?}",
@@ -622,7 +632,7 @@ fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
         "[git-review-enter, view-align-center]",
     ] {
         let result = compile(&format!(
-            "tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
+            "key-tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
         ));
         assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
     }
@@ -632,7 +642,7 @@ fn steps_after_a_list_closes_are_checked_against_a_text_buffer() {
         "[git-review-cancel, media-zoom-in]",
     ] {
         let result = compile(&format!(
-            "tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
+            "key-tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
         ));
         assert!(!result.errors.is_empty(), "{value}");
     }
@@ -648,7 +658,7 @@ fn only_lists_can_ask_about_their_filter() {
         "media-normal",
     ] {
         let result = compile(&format!(
-            "tables: {{{owner}: {{bind: {{F6: {{if: list-filter-empty, then: [], else: []}}}}}}}}"
+            "key-tables: {{{owner}: {{bind: {{F6: {{if: list-filter-empty, then: [], else: []}}}}}}}}"
         ));
         assert!(!result.errors.is_empty(), "{owner}");
     }
@@ -661,7 +671,7 @@ fn a_lists_completion_program_is_checked_after_each_of_its_bindings() {
             "[list-next]",
             "[{if: list-filter-empty, then: [list-first], else: []}]",
         ] {
-            let result = compile(&format!("tables: {{{mode}: {{after-each: {hook}}}}}"));
+            let result = compile(&format!("key-tables: {{{mode}: {{after-each: {hook}}}}}"));
             assert!(
                 result.errors.is_empty(),
                 "{mode}: {hook}: {:?}",
@@ -673,12 +683,12 @@ fn a_lists_completion_program_is_checked_after_each_of_its_bindings() {
             "[{action: mode-enter, arg: normal}]",
             "[{if: read-only, then: [list-first], else: []}]",
         ] {
-            let result = compile(&format!("tables: {{{mode}: {{after-each: {hook}}}}}"));
+            let result = compile(&format!("key-tables: {{{mode}: {{after-each: {hook}}}}}"));
             assert!(!result.errors.is_empty(), "{mode}: {hook}");
         }
         let steps = vec!["list-next"; 16].join(", ");
         let result = compile(&format!(
-            "tables: {{{mode}: {{after-each: [list-next], bind: {{F6: [{steps}]}}}}}}"
+            "key-tables: {{{mode}: {{after-each: [list-next], bind: {{F6: [{steps}]}}}}}}"
         ));
         assert!(!result.errors.is_empty(), "{mode}");
     }
@@ -704,7 +714,7 @@ fn a_table_shared_with_the_list_is_checked_there_too() {
         ("{macro-keys: jj}", "bindings in list cannot run macros"),
     ] {
         let errors = compile(&format!(
-            "tables:\n  custom-normal:\n    inherits: shared\n    bind:\n      Space p: open-command-palette\n  shared:\n    inherits: text-normal\n    bind:\n      F6: {binding}\n  list: {{inherits: shared}}\nbuffer-types:\n  text: {{normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}}\n"
+            "key-tables:\n  custom-normal:\n    inherits: shared\n    bind:\n      Space p: open-command-palette\n  shared:\n    inherits: text-normal\n    bind:\n      F6: {binding}\n  list: {{inherits: shared}}\nbuffer-types:\n  text: {{normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}}\n"
         ))
         .errors;
         assert!(
@@ -731,7 +741,9 @@ fn merge_review_owners_accept_programs_of_their_own_actions() {
             "{if: register-empty, then: [git-review-next], else: [git-review-previous]}",
             "[git-review-enter, git-review-next]",
         ] {
-            let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+            let result = compile(&format!(
+                "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+            ));
             assert!(
                 result.errors.is_empty(),
                 "{owner}: {value}: {:?}",
@@ -768,7 +780,9 @@ fn merge_review_owners_accept_programs_of_their_own_actions() {
             ),
             ("{action: git-review-enter, count: 2}", "count".into()),
         ] {
-            let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+            let result = compile(&format!(
+                "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+            ));
             assert!(
                 result.errors.iter().any(|error| error.contains(&reason)),
                 "{owner}: {value}: {:?}",
@@ -787,7 +801,9 @@ fn merge_review_owners_accept_programs_of_their_own_actions() {
             "[git-review-enter, git-review-back]",
         ),
     ] {
-        let result = compile(&format!("tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"));
+        let result = compile(&format!(
+            "key-tables: {{{owner}: {{bind: {{F6: {value}}}}}}}"
+        ));
         assert!(
             result.errors.is_empty(),
             "{owner}: {value}: {:?}",
@@ -795,7 +811,7 @@ fn merge_review_owners_accept_programs_of_their_own_actions() {
         );
     }
     let result = compile(
-        "tables: {git-merge-review-normal: {bind: {F6: [git-review-next, git-review-back]}}}",
+        "key-tables: {git-merge-review-normal: {bind: {F6: [git-review-next, git-review-back]}}}",
     );
     assert!(
         result
@@ -828,7 +844,7 @@ fn only_a_first_step_may_approve_a_merge() {
         "{if: recording-macro, then: [git-review-approve], else: [git-review-next]}",
     ] {
         let result = compile(&format!(
-            "tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
+            "key-tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
         ));
         assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
     }
@@ -838,7 +854,7 @@ fn only_a_first_step_may_approve_a_merge() {
         "[{if: recording-macro, then: [], else: [git-review-next]}, git-review-approve]",
     ] {
         let result = compile(&format!(
-            "tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
+            "key-tables: {{git-merge-review-normal: {{bind: {{F6: {value}}}}}}}"
         ));
         assert!(
             result
@@ -849,7 +865,8 @@ fn only_a_first_step_may_approve_a_merge() {
             result.errors
         );
     }
-    let result = compile("tables: {git-merge-review-normal: {after-each: [git-review-approve]}}");
+    let result =
+        compile("key-tables: {git-merge-review-normal: {after-each: [git-review-approve]}}");
     assert!(
         result
             .errors
@@ -868,11 +885,11 @@ fn a_reviews_completion_program_is_checked_after_each_of_its_bindings() {
         "git-merge-input-normal",
     ] {
         let result = compile(&format!(
-            "tables: {{{mode}: {{after-each: [git-review-next]}}}}"
+            "key-tables: {{{mode}: {{after-each: [git-review-next]}}}}"
         ));
         assert!(result.errors.is_empty(), "{mode}: {:?}", result.errors);
         for hook in ["yank", "move-right"] {
-            let result = compile(&format!("tables: {{{mode}: {{after-each: [{hook}]}}}}"));
+            let result = compile(&format!("key-tables: {{{mode}: {{after-each: [{hook}]}}}}"));
             assert!(!result.errors.is_empty(), "{mode}: {hook}");
         }
     }
@@ -886,7 +903,9 @@ fn a_table_merge_reviews_inherit_may_run_programs_elsewhere() {
         "{macro-keys: jj}",
         "{if: read-only, then: [pane-focus-left], else: []}",
     ] {
-        let result = compile(&format!("tables: {{common: {{bind: {{F6: {value}}}}}}}"));
+        let result = compile(&format!(
+            "key-tables: {{common: {{bind: {{F6: {value}}}}}}}"
+        ));
         assert!(result.errors.is_empty(), "{value}: {:?}", result.errors);
     }
 }
@@ -935,7 +954,7 @@ fn a_hook_is_checked_after_the_prompts_it_follows() {
         ("open-command-palette", false),
     ] {
         let result = compile(&format!(
-            "tables:\n  text-normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    after-each: [insert-newline]\n    bind:\n      F6: {action}\n"
+            "key-tables:\n  text-normal:\n    bind:\n      F5: {{action: mode-enter, arg: pending}}\n  pending:\n    after-each: [insert-newline]\n    bind:\n      F6: {action}\n"
         ));
         assert_eq!(
             result
@@ -955,8 +974,8 @@ fn a_buffer_type_without_select_keeps_its_search_binding() {
     let source = include_str!("fixtures/keymap/no-select-acceptance.yaml");
     for binding in ["search", "[search, yank]"] {
         let mut config: serde_yaml::Value = serde_yaml::from_str(source).unwrap();
-        config["tables"]["kak-normal"]["after-each"] = serde_yaml::from_str("[yank]").unwrap();
-        config["tables"]["kak-normal"]["bind"]["s"] = serde_yaml::from_str(binding).unwrap();
+        config["key-tables"]["kak-normal"]["after-each"] = serde_yaml::from_str("[yank]").unwrap();
+        config["key-tables"]["kak-normal"]["bind"]["s"] = serde_yaml::from_str(binding).unwrap();
         let result = compile(&serde_yaml::to_string(&config).unwrap());
         assert!(result.errors.is_empty(), "{binding}: {:?}", result.errors);
     }

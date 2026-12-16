@@ -84,7 +84,7 @@ fn memo_evicts_least_recently_used_configuration() {
 #[test]
 fn memo_reuses_both_compiled_keymaps() {
     let config: Config =
-        serde_yaml::from_str("tables: {text-normal: {bind: {F6: move-left}}}").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {F6: move-left}}}").unwrap();
     let memo = KeymapMemo::new();
     let first = memo.get_or_init(KeymapConfiguration::from(&config), || {
         compile_configured_keymaps_uncached(&config)
@@ -105,7 +105,7 @@ fn memo_reuses_both_compiled_keymaps() {
 #[test]
 fn macro_conflict_changes_invalidate_reload_and_process_memo() {
     let mut config: Config =
-        serde_yaml::from_str("tables: {text-normal: {bind: {F6: {macro: missing}}}}").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {F6: {macro: missing}}}}").unwrap();
     config
         .macro_conflicts
         .insert("missing".into(), "first conflict".into());
@@ -126,11 +126,11 @@ fn macro_conflict_changes_invalidate_reload_and_process_memo() {
 #[test]
 fn reordered_equivalent_key_spellings_do_not_reuse_compilation() {
     let first: Config = serde_yaml::from_str(
-        "tables: {text-normal: {bind: {Ctrl-Alt-F6: move-left, Alt-Ctrl-F6: move-right}}}",
+        "key-tables: {text-normal: {bind: {Ctrl-Alt-F6: move-left, Alt-Ctrl-F6: move-right}}}",
     )
     .unwrap();
     let second: Config = serde_yaml::from_str(
-        "tables: {text-normal: {bind: {Alt-Ctrl-F6: move-right, Ctrl-Alt-F6: move-left}}}",
+        "key-tables: {text-normal: {bind: {Alt-Ctrl-F6: move-right, Ctrl-Alt-F6: move-left}}}",
     )
     .unwrap();
     assert!(
@@ -216,10 +216,10 @@ fn disk_verification_preserves_compilation_and_skips_no_flow_configs() {
     assert!(!directory.exists());
 
     for source in [
-        "tables: {text-normal: {bind: {F6: move-left}}}",
+        "key-tables: {text-normal: {bind: {F6: move-left}}}",
         include_str!("../../../tests/fixtures/keymap/no-select-acceptance.yaml"),
         include_str!("../../../tests/fixtures/keymap/vim-acceptance.yaml"),
-        "tables: {text-normal: {bind: {Ctrl-Alt-F6: move-left, Alt-Ctrl-F6: move-right}}}",
+        "key-tables: {text-normal: {bind: {Ctrl-Alt-F6: move-left, Alt-Ctrl-F6: move-right}}}",
     ] {
         let mut config: Config = serde_yaml::from_str(source).unwrap();
         config.verified_keymaps = Some(store.clone());
@@ -264,7 +264,7 @@ fn discarded_flow_failures_never_record_a_marker() {
         "[insert-newline, {action: mode-enter, arg: insert}]",
     ] {
         let mut config: Config = serde_yaml::from_str(&format!(
-            "tables: {{text-normal: {{bind: {{F6: {program}, F7: move-left}}}}}}"
+            "key-tables: {{text-normal: {{bind: {{F6: {program}, F7: move-left}}}}}}"
         ))
         .unwrap();
         config.verified_keymaps = Some(store.clone());
@@ -283,7 +283,7 @@ fn disk_verification_fresh_process() {
             directory.into(),
         ));
         let mut config: Config =
-            serde_yaml::from_str("tables: {text-normal: {bind: {F9: move-left}}}").unwrap();
+            serde_yaml::from_str("key-tables: {text-normal: {bind: {F9: move-left}}}").unwrap();
         config.verified_keymaps = Some(store.clone());
         let key = crate::verified_keymaps::Store::key(&config).unwrap();
         let warm = std::env::var_os("RUNYTE_VERIFIED_KEYMAP_TEST_WARM").is_some();
@@ -334,7 +334,7 @@ fn reload_retains_explicit_store_and_uses_new_configuration_identity() {
     // Distinct from other process-memo fixtures so this reload must compile.
     std::fs::write(
         &path,
-        "tables: {text-normal: {bind: {Ctrl-Alt-F11: move-word-forward}}}",
+        "key-tables: {text-normal: {bind: {Ctrl-Alt-F11: move-word-forward}}}",
     )
     .unwrap();
     app.execute(crate::command::parse_colon_command("config-reload").unwrap())
@@ -347,7 +347,7 @@ fn reload_retains_explicit_store_and_uses_new_configuration_identity() {
     assert!(store.contains(&first));
     std::fs::write(
         &path,
-        "tables: {text-normal: {bind: {Ctrl-Alt-F11: move-word-backward}}}",
+        "key-tables: {text-normal: {bind: {Ctrl-Alt-F11: move-word-backward}}}",
     )
     .unwrap();
     app.execute(crate::command::parse_colon_command("config-reload").unwrap())
@@ -365,7 +365,7 @@ fn reload_retains_explicit_store_and_uses_new_configuration_identity() {
 fn the_rejected_count_tells_reports_apart_by_what_they_are() {
     let message = crate::keymap::table_section::REMOVED_LEADER;
     let config: Config = serde_yaml::from_str(&format!(
-        "keys: {{leader: x, variables: {{Unused: F5}}}}\ntables: {{text-normal: {{bind: {{F6: '{message}', Space: save}}}}}}\n"
+        "keys: {{leader: x, variables: {{Unused: F5}}}}\nkey-tables: {{text-normal: {{bind: {{F6: '{message}', Space: save}}}}}}\n"
     ))
     .unwrap();
     let compiled = compile_configured_keymaps_uncached(&config);

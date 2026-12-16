@@ -8,10 +8,11 @@ A change here never stops Runyte from starting. Runyte reports what it no
 longer reads in the `Key bindings` notification and loads the rest of your
 configuration.
 
-### `modes` and `keys.bind` are now `tables`
+<a id="modes-and-keysbind-are-now-tables"></a>
+### `modes` and `keys.bind` are now `key-tables`
 
 In 0.5 a mode's properties were under `modes`, and its keys under `keys.bind`.
-In 0.6 both go in one place: the mode's **table** under `tables`. A table has
+In 0.6 both go in one place: the mode's **table** under `key-tables`. A table has
 its properties first, and then its keys under `bind`. A table is a mode when
 the editor can be in it. Shared tables such as `modal` are tables too, with
 keys and no mode of their own.
@@ -36,7 +37,7 @@ modes:
 # 0.6
 keys:
   preset: vim
-tables:
+key-tables:
   vim-normal:
     bind:
       F5: { action: mode-enter, arg: scrolling }
@@ -50,7 +51,7 @@ tables:
 
 To move your configuration:
 
-1. Add a `tables` section at the top level of the file, beside `keys`.
+1. Add a `key-tables` section at the top level of the file, beside `keys`.
 2. Move the properties of each mode under `modes` into a table with the same
    name.
 3. Move the keys of each table under `keys.bind` into `bind` in the table with
@@ -65,26 +66,26 @@ where it is, and so does `buffer-types`. Do the same in a preset of your own
 in `presets.d/`.
 
 Runyte 0.6 doesn't read `modes`, or `bind` under `keys`. If your file still
-has one, Runyte loads the rest of it, the `tables` included, and tells you
+has one, Runyte loads the rest of it, the `key-tables` included, and tells you
 about each in the `Key bindings` notification:
 
 ```text
-modes was removed in 0.6 and is not read; write each mode's properties in its table under tables (see "Migrating to 0.6" in the user guide)
-keys.bind was removed in 0.6 and is not read; write each table's keys under bind in the table under tables (see "Migrating to 0.6" in the user guide)
+modes was removed in 0.6 and is not read; write each mode's properties in its table under key-tables (see "Migrating to 0.6" in the user guide)
+keys.bind was removed in 0.6 and is not read; write each table's keys under bind in the table under key-tables (see "Migrating to 0.6" in the user guide)
 ```
 
 In a preset of your own, the message starts with the name of the file, such
 as `presets.d/mine.yaml:`. `:write-config` writes `modes` and `keys.bind`
 back as they are; it doesn't move them for you.
 
-Messages and `:describe-key` name a place as `tables` writes it, so a key is
-`tables.text-normal.bind.F6` and a property is `tables.text-normal.display-name`:
+Messages and `:describe-key` name a place as `key-tables` writes it, so a key is
+`key-tables.text-normal.bind.F6` and a property is `key-tables.text-normal.display-name`:
 
 ```text
-tables.text-normal.bind.F6: unknown command: no-such-action
+key-tables.text-normal.bind.F6: unknown command: no-such-action
 ```
 
-`:keymap-export` and `:copy-key-binding` write `tables` too.
+`:keymap-export` and `:copy-key-binding` write `key-tables` too.
 
 ### `leader`, `window` and `rebind` are now variables
 
@@ -148,7 +149,7 @@ keys:
 
 ```yaml
 # 0.6
-tables:
+key-tables:
   modal:
     bind:
       Git l: null
@@ -162,7 +163,7 @@ can write a menu of your own that moves in one line:
 keys:
   variables:
     Tools: Leader F5
-tables:
+key-tables:
   text-normal:
     bind:
       Tools a: select-all
@@ -176,7 +177,7 @@ notification, as it does for `keys.bind`:
 ```text
 keys.leader was removed in 0.6 and is not read; write variables: { Leader: KEY } under keys (see "Migrating to 0.6" in the user guide)
 keys.window was removed in 0.6 and is not read; write variables: { Window: KEY } under keys (see "Migrating to 0.6" in the user guide)
-keys.rebind was removed in 0.6 and is not read; move a menu with its variable under keys.variables, and one key with null and a binding of its action in its table under tables (see "Migrating to 0.6" in the user guide)
+keys.rebind was removed in 0.6 and is not read; move a menu with its variable under keys.variables, and one key with null and a binding of its action in its table under key-tables (see "Migrating to 0.6" in the user guide)
 ```
 
 `:write-config` writes them back as they are. `:keymap-export` writes
@@ -219,7 +220,7 @@ In 0.5 the titles of the menus in the key hints, such as "Goto" for `g`, came fr
 entry on the prefix, in the table that has the menu's keys:
 
 ```yaml
-tables:
+key-tables:
   modal:
     bind:
       Space g: { menu: Git }
@@ -253,7 +254,7 @@ read the directory. If it is still there and has `.yaml` files, or Runyte
 can't list what is in it, Runyte tells you once each time it loads the
 configuration.
 
-Move the keys the files hold into the `tables` section of your configuration file, and
+Move the keys the files hold into the `key-tables` section of your configuration file, and
 their other settings into `keys`, or move both into a [preset of your
 own](key-binding-advanced.md#presets-of-your-own) in `presets.d/`. Then delete the
 directory. When two files set the same key, keep the one from the file that came last in
@@ -270,7 +271,7 @@ bind:
 
 ```yaml
 # 0.6: config.yaml
-tables:
+key-tables:
   text-normal:
     bind:
       F5: save
@@ -290,7 +291,7 @@ The presets' shared tables have names without `-keys`:
 | `git-browser-keys` | `git-lists` |
 | `git-browser-visual` (Vim preset) | `git-lists-visual` |
 
-Change the name wherever you wrote it: as the name of a table under `tables`,
+Change the name wherever you wrote it: as the name of a table under `key-tables`,
 in `inherits` and `use-bindings`, in `buffer-types`, in `mode-enter`
 and in an `if: {mode: ...}` condition. Runyte leaves out a table under an old
 name, and an `inherits` or `use-bindings` that names one, and tells you the
@@ -312,7 +313,7 @@ keys:
 
 ```yaml
 # 0.6
-tables:
+key-tables:
   modal:
     bind:
       F9: open-navigator
@@ -362,13 +363,13 @@ tables, such as `vim-normal` and `visual`.
 | `git-merge-input` | `git-merge-input-normal` |
 
 Change the name wherever you wrote it as a table: as the name of a table under
-`tables`, in `inherits` and `use-bindings`, as a mode under `buffer-types`, in
+`key-tables`, in `inherits` and `use-bindings`, as a mode under `buffer-types`, in
 `mode-enter` and in an `if: {mode: ...}` condition. Runyte leaves out a table under an
 old name, and an `inherits` or `use-bindings` that names one, and tells you the new
 name. A table under an old name is not read as a new table of your own:
 
 ```text
-normal was renamed to text-normal in 0.6; left out: tables.normal (see "Migrating to 0.6" in the user guide)
+normal was renamed to text-normal in 0.6; left out: key-tables.normal (see "Migrating to 0.6" in the user guide)
 ```
 
 A buffer type under `buffer-types` that uses an old name for one of its modes is left
@@ -394,7 +395,7 @@ needs no change. The other old names are still the names of buffer types, so
 
 ```yaml
 # Before: the old names
-tables:
+key-tables:
   plain:
     inherits: commit-message
   normal:
@@ -404,7 +405,7 @@ tables:
 
 ```yaml
 # After: the new names
-tables:
+key-tables:
   plain:
     inherits: commit-message-normal
   text-normal:
@@ -424,7 +425,7 @@ A mode of your own gets its role from the mode of text it inherits. If it inheri
 `vim-normal` for Normal:
 
 ```yaml
-tables:
+key-tables:
   my-visual:
     inherits: text-select    # was: visual
 ```
