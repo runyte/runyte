@@ -849,3 +849,48 @@ fn review_navigation_never_grants_a_programs_other_steps() {
     .unwrap();
     assert_eq!(super::review_motion(&binding), None);
 }
+
+/// The review's scrolling keys with the built-in keys: each sequence from
+/// the top or from the end of a 41-line review in an 11-line view.
+#[test]
+fn the_review_scrolls_with_the_default_keys() {
+    let cases: &[(&str, bool, usize)] = &[
+        ("PageDown", false, 11),
+        ("Ctrl-f", false, 11),
+        ("z PageDown", false, 11),
+        ("z Ctrl-f", false, 11),
+        ("Z PageDown", false, 11),
+        ("Z Ctrl-f", false, 11),
+        ("Ctrl-d", false, 5),
+        ("z Ctrl-d", false, 5),
+        ("Z Ctrl-d", false, 5),
+        ("G", false, 30),
+        ("g e", false, 30),
+        ("End", false, 30),
+        ("PageUp", true, 19),
+        ("Ctrl-b", true, 19),
+        ("z PageUp", true, 19),
+        ("z Ctrl-b", true, 19),
+        ("Z PageUp", true, 19),
+        ("Z Ctrl-b", true, 19),
+        ("Ctrl-u", true, 25),
+        ("z Ctrl-u", true, 25),
+        ("Z Ctrl-u", true, 25),
+        ("g g", true, 0),
+        ("Home", true, 0),
+    ];
+    for &(keys, from_end, expected) in cases {
+        let mut app = long_grant(41);
+        present(&mut app, 1);
+        if from_end {
+            press(&mut app, KeyCode::End);
+        }
+        for spelling in keys.split(' ') {
+            app.handle_input(InputEvent::Key(KeyStroke::parse(spelling).unwrap()))
+                .unwrap();
+        }
+        let surface = app.context_ui.surface.as_ref().unwrap();
+        assert_eq!(surface.top, expected, "{keys}");
+        assert!(surface.pending_keys.is_empty(), "{keys}");
+    }
+}
