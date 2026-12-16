@@ -96,6 +96,17 @@ in a menu title's prefix. With `Leader` on `Space`, `Leader g g` is `Space g g`.
 | A variable is whole keys and takes no modifier | `Ctrl-Leader` is an error |
 | A variable can use other variables | `Tools: Leader F5` |
 
+Variables work in some places and not yet in others:
+
+| Where | Variables |
+| --- | --- |
+| Keys under `bind` in `tables`, with menu titles | Work |
+| Keys in a [preset of your own](key-binding-advanced.md#presets-of-your-own) in `presets.d` | Work |
+| The presets' own keys, their `alias` keys and the keys `editor.fast_pane_keys` adds | Written with them |
+| Keys of prompts, menus and other controls under `keys.ui` | Not yet: write the keys |
+| The keys a macro presses | Not yet: write the keys to press |
+| Mouse gestures under `keys.pointer` | No: a gesture is no key |
+
 A key that names a variable nobody declared is an error, like a key that doesn't exist.
 [Variables](key-binding-basics.md#variables) shows what to do with them, and the
 reference lists [their limits](key-binding-reference.md#key-variables).

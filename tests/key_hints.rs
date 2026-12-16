@@ -254,12 +254,14 @@ fn remapped_session_destination_keeps_individual_hints() {
     hints.observe(KeyStroke::char(' '), Mode::Normal, &compiled.keymap);
     let rows = hints.rows(&compiled.keymap, Mode::Normal);
     assert!(rows.iter().all(|row| row.grouped_keys.is_none()));
-    // The key bound again is the person's own row now.
-    assert!(rows.iter().any(|row| key_hint_keys(row) == "Space 0"));
-    assert!(
-        !rows
-            .iter()
-            .any(|row| row.target == Some(BindingTarget::Editor(EditorCommand::Session5)))
+    // The key bound again is the person's own row, which names its action.
+    let remapped = rows
+        .iter()
+        .find(|row| key_hint_keys(row) == "Space 0")
+        .unwrap();
+    assert_eq!(
+        remapped.description,
+        BindingTarget::Editor(EditorCommand::Session5).name()
     );
     assert!(rows.iter().any(|row| key_hint_keys(row) == "Space 1"));
     assert!(!rows.iter().any(|row| key_hint_keys(row) == "Space 5"));

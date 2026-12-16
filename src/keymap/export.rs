@@ -173,14 +173,15 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             ),
         );
     }
-    // Every variable with its keys, so that the keys written with them load
-    // back where they are.
+    // Every variable as written, so that the keys written with them load
+    // back where they are, and a variable written with another still moves
+    // with it when the export is edited.
     keys.insert(
         "variables".into(),
         Value::Mapping(
             map.variables()
                 .iter()
-                .map(|(name, variable)| (name.into(), variable.keys.to_string().into()))
+                .map(|(name, variable)| (name.into(), variable.written.to_string().into()))
                 .collect(),
         ),
     );
@@ -281,7 +282,7 @@ mod tests {
                     // the variables they were written with.
                     let variables = &document["keys"]["variables"];
                     assert_eq!(variables["Leader"], Value::from("F12"));
-                    assert_eq!(variables["Tools"], Value::from("F12 F5"));
+                    assert_eq!(variables["Tools"], Value::from("Leader F5"));
                     let text = &document["tables"]["text-normal"]["bind"];
                     assert!(text.get("Tools x").is_some(), "{text:?}");
                     assert!(text.get("Tools").is_some(), "{text:?}");

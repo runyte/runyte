@@ -237,3 +237,36 @@ fn hostile_nesting_is_resolved_in_work_linear_in_what_is_written() {
     assert_eq!(keys(&variables, "C255").as_deref(), Some("F1"));
     assert!(WORK.with(std::cell::Cell::get) <= MAX_VARIABLES + 2);
 }
+
+/// A preset's variable written with another, as `LspGoto: Lsp g`, fails
+/// when an override makes it too long. The override is left out for it, and
+/// both keep the preset's keys.
+#[test]
+fn an_override_that_breaks_a_nested_preset_variable_is_left_out() {
+    let preset = Variables::declared(&entries(&[
+        ("Leader", "Space"),
+        ("Lsp", "Leader l"),
+        ("LspGoto", "Lsp g"),
+    ]))
+    .unwrap();
+    let (variables, errors) = preset.layer(&entries(&[("Lsp", "a b c d e f g h")]), true);
+    assert_eq!(
+        errors,
+        [(
+            "Lsp".into(),
+            "it leaves LspGoto without keys: Lsp g is more than 8 keys with its variables expanded"
+                .into()
+        )]
+    );
+    assert_eq!(keys(&variables, "Lsp").as_deref(), Some("Space l"));
+    assert_eq!(keys(&variables, "LspGoto").as_deref(), Some("Space l g"));
+    // Through an override of the outer one as well.
+    let (variables, errors) = preset.layer(
+        &entries(&[("Leader", "F12"), ("Lsp", "Leader a b c d e f g")]),
+        true,
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "Lsp");
+    assert_eq!(keys(&variables, "Leader").as_deref(), Some("F12"));
+    assert_eq!(keys(&variables, "LspGoto").as_deref(), Some("F12 l g"));
+}

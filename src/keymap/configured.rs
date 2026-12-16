@@ -11,7 +11,7 @@ use crate::command::Mode;
 use crate::input::KeyStroke;
 
 use super::variables::{self, Authored, Variables};
-use super::{Binding, BindingNamespace, BindingScope, KeySequence, Keymap, validate};
+use super::{Binding, BindingNamespace, KeySequence, Keymap, validate};
 
 const MAX_REPORTED: usize = 32;
 
@@ -34,7 +34,6 @@ struct Resolution {
     namespaces: Vec<BindingNamespace>,
     spelling: HashMap<KeySequence, KeySequence>,
     provenance: HashMap<KeySequence, Provenance>,
-    default_provenance: HashMap<KeySequence, Provenance>,
     /// Keys the overridden variables would make longer than the limit.
     too_long: Vec<(Authored, Provenance)>,
 }
@@ -103,17 +102,28 @@ fn blamed(provenance: &Provenance) -> Option<Arc<str>> {
         .cloned()
 }
 
-/// The path of variable `name` in messages, with a name too long to be one
-/// cut short.
+/// The path of variable `name` in messages. A name that can't be one is
+/// quoted, so that no character of it is shown raw, and one too long is cut
+/// short.
 fn variable_path(name: &str) -> String {
-    if name.len() <= variables::MAX_NAME_BYTES {
+    if variables::check_name(name).is_ok() {
         return format!("keys.variables.{name}");
     }
-    let mut end = variables::MAX_NAME_BYTES;
+    let mut end = name.len().min(variables::MAX_NAME_BYTES);
     while !name.is_char_boundary(end) {
         end -= 1;
     }
-    format!("keys.variables.{}…", &name[..end])
+    let more = if end < name.len() { "…" } else { "" };
+    format!("keys.variables.{:?}{more}", &name[..end])
+}
+
+/// A number or boolean as YAML wrote it.
+fn yaml_scalar(value: &Value) -> String {
+    match value {
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        _ => String::new(),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1035,41 +1045,13 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             &base.overrides,
             (!defer_policy).then_some(&input_policy),
         );
-        // A namespace whose defaults are gone may still be continued by
-        // `bind`, which prunes it afterwards; until then it is not a conflict.
-        if parsed.standalone {
-            violations.retain(|violation| {
-                violation.kind != validate::ViolationKind::NamespaceUnreachable
-            });
-        }
-        // A configured mode graph can give a role a mode that inherits none
-        // of a namespace's keys, as a preset of its own does. Only a namespace
-        // that mode reached before the variables moved it was emptied by
-        // them. Otherwise `bind` may still continue it, and `apply` prunes it
-        // if it does not, as it does without the defaults.
-        violations.retain(|violation| {
-            if violation.kind != validate::ViolationKind::NamespaceUnreachable {
-                return true;
-            }
-            let Some(default) = default_namespace(&candidate, violation, base) else {
-                return false;
-            };
-            if !base
-                .bindings_for_scope(violation.mode, violation.scope)
-                .any(|binding| {
-                    binding.sequence != default && binding.sequence.starts_with(&default)
-                })
-            {
-                return false;
-            }
-            let mut provenance = unreachable_namespace_provenance(&candidate, violation, base);
-            for sequence in &violation.sequences {
-                if let Some(source) = candidate.provenance.get(sequence) {
-                    provenance.extend(source.iter().cloned());
-                }
-            }
-            !provenance.is_empty()
-        });
+        // A menu and its keys are written with the same variables, so no
+        // variable moves a menu away from its keys. A menu without keys here
+        // is one whose defaults are gone or one a configured mode graph
+        // doesn't reach: `bind` may still continue it, and `apply` prunes it
+        // if it does not.
+        violations
+            .retain(|violation| violation.kind != validate::ViolationKind::NamespaceUnreachable);
         // Nothing need be under the leader or window yet, so a key a special
         // view uses on its own would conflict only once `bind` continued the
         // prefix, and `apply` would then reject each entry, not the prefix.
@@ -1113,11 +1095,6 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 if let Some(source) = candidate.provenance.get(sequence) {
                     provenance.extend(source.iter().cloned());
                 }
-            }
-            if violation.kind == validate::ViolationKind::NamespaceUnreachable {
-                provenance.extend(unreachable_namespace_provenance(
-                    &candidate, violation, base,
-                ));
             }
         }
         let Some(name) = blamed(&provenance) else {
@@ -1330,10 +1307,17 @@ fn parse_variables(value: Option<&Value>, errors: &mut Vec<String>) -> Vec<(Stri
             continue;
         };
         let Some(value) = value.as_str() else {
-            errors.push(format!(
-                "{} rejected: expected its keys, as text",
-                variable_path(name)
-            ));
+            let reason = match value {
+                // YAML reads `5` and `yes` as a number and a boolean.
+                Value::Number(_) | Value::Bool(_) => {
+                    format!(
+                        "expected its keys, as text; quote them, as in '{}'",
+                        yaml_scalar(value)
+                    )
+                }
+                _ => "expected its keys, as text".to_owned(),
+            };
+            errors.push(format!("{} rejected: {reason}", variable_path(name)));
             continue;
         };
         declared.push((name.to_owned(), value.to_owned()));
@@ -1353,26 +1337,39 @@ fn unused_variables(
     declared: &[(String, String)],
     bind: Option<&Value>,
 ) -> Vec<String> {
-    let mut used = HashSet::new();
-    for (name, value) in declared {
-        used.extend(
-            value
-                .split_whitespace()
-                .filter(|word| *word != name.as_str()),
-        );
-    }
+    // What the keys of the tables and the preset's variables use is used,
+    // and so is what a used variable uses. A variable only an unused one
+    // uses is unused too.
+    let values = declared
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut pending = variables
+        .iter()
+        .filter(|(_, variable)| variable.preset)
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
     for table in bind
         .and_then(Value::as_mapping)
         .into_iter()
         .flat_map(Mapping::values)
         .filter_map(Value::as_mapping)
     {
-        used.extend(
+        pending.extend(
             table
                 .keys()
                 .filter_map(Value::as_str)
                 .flat_map(str::split_whitespace),
         );
+    }
+    let mut used = HashSet::new();
+    while let Some(word) = pending.pop() {
+        if !used.insert(word) {
+            continue;
+        }
+        if let Some(value) = values.get(word) {
+            pending.extend(value.split_whitespace());
+        }
     }
     declared
         .iter()
@@ -1389,7 +1386,6 @@ fn unused_variables(
 fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
     let mut spelling = HashMap::new();
     let mut provenance_by_sequence: HashMap<KeySequence, Provenance> = HashMap::new();
-    let mut provenance_by_default: HashMap<KeySequence, Provenance> = HashMap::new();
     let mut too_long = Vec::new();
     let mut rewrite =
         |default: &KeySequence, authored: Option<&Authored>| -> (KeySequence, Provenance) {
@@ -1413,10 +1409,6 @@ fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
                 }
             };
             spelling.insert(default.clone(), rewritten.clone());
-            provenance_by_default
-                .entry(default.clone())
-                .or_default()
-                .extend(source.iter().cloned());
             provenance_by_sequence
                 .entry(rewritten.clone())
                 .or_default()
@@ -1446,7 +1438,6 @@ fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
         namespaces,
         spelling,
         provenance: provenance_by_sequence,
-        default_provenance: provenance_by_default,
         too_long,
     }
 }
@@ -1456,50 +1447,6 @@ fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
 /// variables, without validation or the configuration's own keys.
 pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
     expand(map.variables(), &super::keymap_for(map.fast_pane_keys())).bindings
-}
-
-/// The default spelling of the namespace an unreachable-namespace violation
-/// names in its remapped spelling.
-fn default_namespace(
-    resolution: &Resolution,
-    violation: &validate::Violation,
-    built_in: &Keymap,
-) -> Option<KeySequence> {
-    let effective_namespace = violation.sequences.first()?;
-    built_in
-        .namespaces()
-        .iter()
-        .zip(&resolution.namespaces)
-        .find(|(default, effective)| {
-            effective.scope == violation.scope
-                && effective.modes.contains(&violation.mode)
-                && effective.sequence == *effective_namespace
-                && default.scope == effective.scope
-        })
-        .map(|(default, _)| default.sequence.clone())
-}
-
-fn unreachable_namespace_provenance(
-    resolution: &Resolution,
-    violation: &validate::Violation,
-    built_in: &Keymap,
-) -> Provenance {
-    let Some(default_namespace) = default_namespace(resolution, violation, built_in) else {
-        return Provenance::new();
-    };
-
-    let mut provenance = Provenance::new();
-    for binding in built_in.bindings().iter().filter(|binding| {
-        binding.is_active_in(violation.mode)
-            && (binding.scope == BindingScope::Global || binding.scope == violation.scope)
-            && binding.sequence != default_namespace
-            && binding.sequence.starts_with(&default_namespace)
-    }) {
-        if let Some(source) = resolution.default_provenance.get(&binding.sequence) {
-            provenance.extend(source.iter().cloned());
-        }
-    }
-    provenance
 }
 
 pub fn format_errors(errors: &[String]) -> String {
@@ -3008,6 +2955,47 @@ mod tests {
             "keys: {variables: {Base: F5, Tools: Base t}}\ntables: {text-normal: {bind: {Tools a: select-all}}}\n",
         );
         assert!(chained.errors.is_empty(), "{:?}", chained.errors);
+        // One only an unused variable uses is unused too.
+        let unused = configured("keys: {variables: {Aa: F5, Bb: Aa x}}\n");
+        assert_eq!(
+            unused.errors,
+            [
+                "keys.variables.Aa is not used by any key, menu title or other variable",
+                "keys.variables.Bb is not used by any key, menu title or other variable",
+            ]
+        );
+        // A person's variable that an override of the preset's uses is used.
+        let override_uses = configured("keys: {variables: {Mine: F12, Leader: Mine}}\n");
+        assert!(
+            override_uses.errors.is_empty(),
+            "{:?}",
+            override_uses.errors
+        );
+        assert_eq!(
+            override_uses.keymap.leader(),
+            Key::plain(KeyCode::Function(12))
+        );
+    }
+
+    #[test]
+    fn a_variable_that_is_no_text_or_no_name_is_reported_quoted() {
+        for (value, quoted) in [("5", "'5'"), ("true", "'true'")] {
+            let compiled = configured(&format!("keys: {{variables: {{Tools: {value}}}}}\n"));
+            assert_eq!(
+                compiled.errors,
+                [format!(
+                    "keys.variables.Tools rejected: expected its keys, as text; quote them, as in {quoted}"
+                )]
+            );
+        }
+        let compiled = configured("keys: {variables: {\"Bad\\u001b[2J\": F5}}\n");
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].starts_with("keys.variables.\"Bad\\u{1b}[2J\" rejected: "),
+            "{:?}",
+            compiled.errors
+        );
+        assert!(!compiled.errors[0].contains('\u{1b}'));
     }
 
     #[test]

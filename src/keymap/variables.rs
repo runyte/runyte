@@ -349,16 +349,33 @@ impl Variables {
         let mut failed = Vec::new();
         let mut dependent = Vec::new();
         let mut map = BTreeMap::new();
+        // A preset's variable whose own keys fail, as `LspGoto: Lsp g` does
+        // once `Lsp` is overridden with eight keys, fails through the
+        // overrides it uses, which are left out for it.
+        let mut blamed = BTreeMap::<Arc<str>, String>::new();
         for name in names {
             match pass.done.remove(&name).expect("resolved") {
                 Ok(variable) => {
                     map.insert(name, variable);
                 }
-                // A preset's variable fails only through an override, which
-                // is left out with its own message.
+                Err(Failure::Own(message)) if !overrides.contains_key(&name) => {
+                    for culprit in self.overrides_used_by(&name, overrides) {
+                        blamed
+                            .entry(culprit)
+                            .or_insert_with(|| format!("it leaves {name} without keys: {message}"));
+                    }
+                }
+                // Through a cycle or another variable, an override in it is
+                // left out with its own message.
                 Err(_) if !overrides.contains_key(&name) => {}
                 Err(failure @ Failure::Uses(_)) => dependent.push((name, failure_message(failure))),
                 Err(failure) => failed.push((name, failure_message(failure))),
+            }
+        }
+        for (name, message) in blamed {
+            if !failed.iter().any(|(failing, _)| *failing == name) {
+                dependent.retain(|(failing, _)| *failing != name);
+                failed.push((name, message));
             }
         }
         if failed.is_empty() && dependent.is_empty() {
@@ -368,6 +385,38 @@ impl Variables {
         } else {
             Err(failed)
         }
+    }
+}
+
+impl Variables {
+    /// The nearest overrides `name`'s keys come through: those reached
+    /// through the preset's own variables alone.
+    fn overrides_used_by(
+        &self,
+        name: &Arc<str>,
+        overrides: &BTreeMap<Arc<str>, Vec<KeyToken>>,
+    ) -> BTreeSet<Arc<str>> {
+        let mut found = BTreeSet::new();
+        let mut seen = HashSet::new();
+        let mut pending = vec![name.clone()];
+        while let Some(next) = pending.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            if overrides.contains_key(&next) {
+                found.insert(next);
+                continue;
+            }
+            let Some(variable) = self.get(&next) else {
+                continue;
+            };
+            let tokens = variable.written.tokens();
+            pending.extend(tokens.iter().filter_map(|token| match token {
+                KeyToken::Variable(used) => Some(used.clone()),
+                KeyToken::Key(_) => None,
+            }));
+        }
+        found
     }
 }
 
