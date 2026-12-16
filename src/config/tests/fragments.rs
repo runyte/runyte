@@ -86,7 +86,7 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
+        "theme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
     );
     root.write("themes.d/mine.yaml", "accent: '#000002'\n");
     root.write("themes.d/ocean-dark.yaml", "accent: '#000003'\n");
@@ -99,7 +99,7 @@ fn directories_beside_the_file_add_to_it_in_name_order() {
     // A file named after a built-in replaces it, as an inline definition does.
     assert_eq!(config.themes["ocean-dark"].accent, "#000003");
     assert!(config.themes.contains_key(DEFAULT_THEME));
-    assert_eq!(keys(&config), "leader: Ctrl-x\n");
+    assert_eq!(keys(&config), "variables:\n  Leader: Ctrl-x\n");
     assert_eq!(tables(&config), "text-normal:\n  bind:\n    F5: save\n");
     assert!(config.fragment_errors.is_empty());
 }
@@ -175,7 +175,7 @@ fn a_broken_theme_file_is_named_in_the_error() {
 #[test]
 fn files_split_themes_out_and_keep_keys_inline() {
     let mut config: Config = serde_yaml::from_str(
-        "themes:\n  mine:\n    accent: '#000001'\n  Mine:\n    accent: '#000002'\n  'not/a file':\n    accent: '#000003'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n  text-insert:\n    bind:\n      Ctrl-s: save\n  visual:\n    bind:\n      F5: save\n",
+        "themes:\n  mine:\n    accent: '#000001'\n  Mine:\n    accent: '#000002'\n  'not/a file':\n    accent: '#000003'\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n  text-insert:\n    bind:\n      Ctrl-s: save\n  visual:\n    bind:\n      F5: save\n",
     )
     .unwrap();
     config.merge_builtin_defaults();
@@ -200,7 +200,7 @@ fn files_split_themes_out_and_keep_keys_inline() {
     // has, which is still reported when the file is read.
     assert!(
         main.contains(
-            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
+            "\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
         ),
         "{main}"
     );
@@ -213,7 +213,7 @@ fn files_split_themes_out_and_keep_keys_inline() {
 fn written_files_load_back_to_the_same_configuration() {
     let root = Root::new();
     let mut config: Config = serde_yaml::from_str(
-        "editor:\n  tab_width: 3\ntheme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      F5: save\n      J: null\n",
+        "editor:\n  tab_width: 3\ntheme: mine\nthemes:\n  mine:\n    accent: '#000001'\nkeys:\n  variables:\n    Git: Leader G\ntables:\n  text-normal:\n    bind:\n      F5: save\n      J: null\n",
     )
     .unwrap();
     config.merge_builtin_defaults();

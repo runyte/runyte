@@ -641,7 +641,7 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
 fn provider_reload_enter_leader_keeps_inherited_repeat_guard_and_explicit_cancel_can_repeat() {
     let (mut app, _) = fixture(true);
     app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-    configure_reload(&mut app, "leader: Enter");
+    configure_reload(&mut app, "variables: {Leader: Enter}");
     let intent = queue(&mut app);
     show(&mut app, intent);
     let input = InputEvent::Key(KeyStroke::plain(KeyCode::Enter));

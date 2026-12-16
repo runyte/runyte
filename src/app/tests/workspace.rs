@@ -2506,7 +2506,7 @@ fn leader_digits_jump_without_opening_the_manager_in_both_modal_modes() {
 #[test]
 fn direct_session_bindings_follow_the_leader_and_require_persistent_mode() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();

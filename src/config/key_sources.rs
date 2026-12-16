@@ -150,14 +150,15 @@ impl KeySources {
         if let Some(mapping) = value.as_mapping() {
             for (k, v) in mapping {
                 if let Some(k) = k.as_str() {
-                    // Removed in 0.6; `tables` takes its place.
-                    if k == "bind" {
+                    // Removed in 0.6; `tables` and `variables` take their
+                    // place.
+                    if matches!(k, "bind" | "leader" | "window" | "rebind") {
                         continue;
                     }
                     let levels = match k {
                         "scopes" => 3,
                         "ui" => 2,
-                        "rebind" | "pointer" | "macros" => 1,
+                        "variables" | "pointer" | "macros" => 1,
                         _ => 0,
                     };
                     apply(self, v, &mut vec![k.into()], levels, positions, file);

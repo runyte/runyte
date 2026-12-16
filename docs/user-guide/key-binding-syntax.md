@@ -24,10 +24,8 @@ Replace the words in capitals. The rest are keywords:
 ```yaml
 keys:
   preset: PRESET
-  leader: KEY
-  window: KEY
-  rebind:
-    KEYS: KEYS               # the keys in the preset, then yours
+  variables:
+    VARIABLE: KEYS
   macros:
     MACRO: "the keys to press"
   ui:
@@ -71,7 +69,8 @@ buffer type and its role, such as `text-normal` or `directory-select`.
 | --- | --- |
 | `PRESET` | `runyte`, `vim`, or [another preset](key-binding-basics.md#presets) |
 | `KEY` | One key, such as `F5`, `x` or `Ctrl-p` |
-| `KEYS` | One key, or several with spaces between them, such as `g d`. `Leader` and `Window` stand for the [leader and window keys](key-binding-basics.md#leaders). |
+| `KEYS` | One key, or several with spaces between them, such as `g d`. A [variable](#variables-in-keys) stands for its keys, as `Leader` stands for the [leader](key-binding-basics.md#leaders). |
+| `VARIABLE` | A name for keys: one the preset has, such as `Leader`, or a name you make up. See [Variables in keys](#variables-in-keys). |
 | `TABLE` | A table that [comes with the preset](key-binding-reference.md#built-in-buffer-types-and-modes), or a name you make up for a new one |
 | `MODE` | A table that a buffer type starts in. That makes it a mode. |
 | `BINDING` | What the key does. See [What a key can do](#what-a-key-can-do). |
@@ -83,6 +82,23 @@ buffer type and its role, such as `text-normal` or `directory-select`.
 
 Check the spelling of a table. A name that Runyte doesn't know makes a new table, so
 `nromal` gives no error, but its keys never work.
+
+#### Variables in keys
+
+A variable's name stands for its keys wherever you write keys: in a key of `bind`, and
+in a menu title's prefix. With `Leader` on `Space`, `Leader g g` is `Space g g`.
+
+| Rule | Example |
+| --- | --- |
+| A name starts with a capital letter and has only letters and digits | `Leader`, `Tools`, `Git2` |
+| A name can't be a key | `Space`, `Enter`, `F5` and `G` are keys |
+| A variable can stand anywhere in a key | `g Tools`, `Leader Tools x` |
+| A variable is whole keys and takes no modifier | `Ctrl-Leader` is an error |
+| A variable can use other variables | `Tools: Leader F5` |
+
+A key that names a variable nobody declared is an error, like a key that doesn't exist.
+[Variables](key-binding-basics.md#variables) shows what to do with them, and the
+reference lists [their limits](key-binding-reference.md#key-variables).
 
 #### What a key can do
 
@@ -305,33 +321,30 @@ give one a mode of your own.
 <a id="how-bindings-are-resolved"></a>
 #### From the preset to your keys
 
-Runyte puts your keymap together in four steps, when it starts and again when you
+Runyte puts your keymap together in three steps, when it starts and again when you
 run `:config-reload`. Take this configuration:
 
 ```yaml
 keys:
   preset: runyte            # step 1
-  leader: Ctrl-x            # step 2
-  rebind:                   # step 3
-    Space g: Leader G
-tables:                     # step 4
+  variables:                # step 2
+    Leader: Ctrl-x
+tables:                     # step 3
   text-normal:
     bind:
       Ctrl-p: open-file-picker
 ```
 
-In the Runyte preset, `Space g g` opens the Git status. This is what happens to it:
+The Runyte preset writes the Git status as `Leader g g`. This is what happens to it:
 
-![Four steps. First the preset, where Git status is Space g g. Then leader and window: with leader Ctrl-x it is Ctrl-x g g. Then rebind: with Space g moved to Leader G it is Ctrl-x G g. Last come your own keys from bind.](https://runyte.com/images/guide/keymap-steps.svg)
+| Step | What it does | The Git status |
+| --- | --- | --- |
+| 1. `preset` | Runyte starts with the keys of the preset, with `Leader` on `Space` | `Space g g` |
+| 2. `variables` | Your variables give their keys to every key written with them | `Ctrl-x g g` |
+| 3. `tables` | Your own keys from `config.yaml` are added | `Ctrl-x g g` |
 
-1. Runyte starts with the keys of the preset.
-2. `leader` and `window` change the two keys most menus start with.
-3. `rebind` moves keys inside those menus.
-4. `tables` adds your own keys from `config.yaml`.
-
-So write a key in `tables` the way it is after the moves. A new key in the Git menu is
-`Leader G x` here, and not `Space g x`. (`Leader` and `Window` stand for the two
-keys from step 2, also in `tables`.)
+So write a key in `tables` with the variables, as the preset does. A new key in the Git
+menu is `Leader g x`, and it moves with the leader.
 
 ### Runyte modes
 

@@ -224,9 +224,7 @@ fn a_preset_over_nothing_starts_without_the_built_in_keys() {
 #[test]
 fn a_preset_can_set_everything_under_keys() {
     let preset = "keys:\n  \
-leader: Ctrl-x\n  \
-window: F2\n  \
-rebind: {Space g: Leader G}\n  \
+variables: {Leader: Ctrl-x, Window: F2}\n  \
 macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}\n  \
 ui: {completion: {next: [F3], previous: [F4]}}\n  \
 pointer: {copy: [MiddleClick]}\n\
@@ -237,7 +235,7 @@ buffer-types:\n  \
 text: {normal: mine, select: text-select, insert: text-insert, replace: text-replace}\n";
     let directory = Directory::new("keys: {preset: mine}\n", &[("mine", preset)]);
     let keymap = directory.clean();
-    assert!(runs(&keymap, "text-normal", "Ctrl-x G g").is_some());
+    assert!(runs(&keymap, "text-normal", "Ctrl-x g g").is_some());
     assert_eq!(runs(&keymap, "text-normal", "Space g g"), None);
     assert!(runs(&keymap, "text-normal", "F2 v").is_some());
     let ui = crate::keymap::export::yaml(&keymap).unwrap();
@@ -247,11 +245,12 @@ text: {normal: mine, select: text-select, insert: text-insert, replace: text-rep
     // The person changes one of each and keeps the rest.
     directory.write(
         "config.yaml",
-        "keys:\n  preset: mine\n  leader: Ctrl-a\n  rebind: {Space f: Leader F}\n  macros: {bye: 'iciao<Esc>'}\n  ui: {completion: {next: [F8]}}\ntables: {mine: {display-name: OURS}}\n",
+        "keys:\n  preset: mine\n  variables:\n    Leader: Ctrl-a\n  macros: {bye: 'iciao<Esc>'}\n  ui: {completion: {next: [F8]}}\ntables: {mine: {display-name: OURS}, modal: {bind: {Leader f: null, Leader F: open-file-picker}}}\n",
     );
     let keymap = directory.clean();
-    assert!(runs(&keymap, "text-normal", "Ctrl-a G g").is_some());
+    assert!(runs(&keymap, "text-normal", "Ctrl-a g g").is_some());
     assert!(runs(&keymap, "text-normal", "Ctrl-a F").is_some());
+    assert_eq!(runs(&keymap, "text-normal", "Ctrl-a f"), None);
     let ui = crate::keymap::export::yaml(&keymap).unwrap();
     assert!(ui.contains("F8") && ui.contains("F4"), "{ui}");
     assert!(!ui.contains("F3"), "{ui}");
@@ -554,7 +553,7 @@ fn the_remembered_verification_depends_on_the_text_of_the_preset() {
 #[test]
 fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
     for base in ["runyte", "vim", "null"] {
-        for mistake in ["leeder: Space", "leader: 12", "window: [F2]"] {
+        for mistake in ["leeder: Space", "1: F2"] {
             let directory = Directory::new(
                 "keys:\n  preset: mine\ntables: {text-normal: {bind: {F7: undo}}}\n",
                 &[(
@@ -579,18 +578,20 @@ fn a_rejected_keys_section_in_a_preset_leaves_the_persons_keys() {
     // The person's own mistake leaves the preset alone in the same way.
     for base in ["runyte", "vim"] {
         let directory = Directory::new(
-            "keys: {preset: mine, leader: 12}\n",
+            "keys: {preset: mine, leeder: F2}\n",
             &[(
                 "mine",
                 &format!(
-                    "keys: {{preset: {base}, leader: F9}}\ntables: {{modal: {{bind: {{F6: yank}}}}}}\n"
+                    "keys: {{preset: {base}, variables: {{Leader: F9}}}}\ntables: {{modal: {{bind: {{F6: yank}}}}}}\n"
                 ),
             )],
         );
         let (keymap, errors) = directory.compiled();
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("keys section rejected; mine preset restored: leader must be"),
+            errors[0].starts_with(
+                "keys section rejected; mine preset restored: unknown member \"leeder\""
+            ),
             "{errors:?}"
         );
         let normal = if base == "vim" {
@@ -609,7 +610,7 @@ fn each_mistake_outside_bind_is_reported_once_with_the_file() {
         "keys:\n  preset: mine\ntables: {text-normal: {bind: {F7: undo}}}\n",
         &[(
             "mine",
-            "keys:\n  leader: g l\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {no-such-owner: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
+            "keys:\n  variables: {Leader: g l}\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {no-such-owner: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
         )],
     );
     let (keymap, errors) = directory.compiled();
@@ -708,10 +709,10 @@ fn a_null_in_the_preset_removes_a_key_of_its_base() {
 #[test]
 fn the_presets_leader_keys_follow_the_persons_leader() {
     let directory = Directory::new(
-        "keys: {preset: mine, leader: Ctrl-a}\n",
+        "keys: {preset: mine, variables: {Leader: Ctrl-a}}\n",
         &[(
             "mine",
-            "keys: {leader: Ctrl-x}\ntables: {text-normal: {bind: {Leader F6: yank, Window F6: undo}}}\n",
+            "keys: {variables: {Leader: Ctrl-x}}\ntables: {text-normal: {bind: {Leader F6: yank, Window F6: undo}}}\n",
         )],
     );
     let keymap = directory.clean();

@@ -3803,7 +3803,8 @@ fn configurable_context_actions_keep_choices_and_do_not_leak_removed_keys() {
 
 #[test]
 fn configured_leader_is_an_inherited_menu_cancel_without_rewriting_other_owners() {
-    let mut app = configurable_path_menu("leader: F12\nui: {path-actions: {cancel: []}}");
+    let mut app =
+        configurable_path_menu("variables: {Leader: F12}\nui: {path-actions: {cancel: []}}");
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     key(&mut app, KeyCode::Function(12), Modifiers::NONE);
     assert!(
@@ -3846,7 +3847,8 @@ fn macro_replay_cancel_preserves_modifiers_and_ignores_other_input() {
 fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
     for aliases in ["[F8]", "[]"] {
         let mut app = App::new(Config::default(), None).unwrap();
-        let source = format!("leader: F8\nui: {{macro-replay: {{cancel: {aliases}}}}}");
+        let source =
+            format!("variables: {{Leader: F8}}\nui: {{macro-replay: {{cancel: {aliases}}}}}");
         let result = crate::keymap::configured::compile(
             &serde_yaml::from_str(&source).unwrap(),
             crate::keymap::default_keymap(),
@@ -3931,7 +3933,7 @@ fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
 fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     for source in [
         "ui: {hover: {accept: [F8]}}",
-        "leader: F8\nui: {hover: {accept: [F8]}}",
+        "variables: {Leader: F8}\nui: {hover: {accept: [F8]}}",
     ] {
         let mut app = configured_hover(source, 20);
         press(&mut app, 'g');
@@ -3955,7 +3957,7 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     assert_ne!(app.active_buffer().display_name(), "[documentation]");
     assert_eq!(app.active().selection.primary().head, 3);
 
-    let mut app = configured_hover("leader: F8\nui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover("variables: {Leader: F8}\nui: {hover: {accept: [F8]}}", 20);
     assert_eq!(app.hover_accept_label(), "F8");
     app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
         .unwrap();

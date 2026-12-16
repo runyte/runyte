@@ -425,7 +425,7 @@ fn terminal_help_and_routing_follow_scoped_remaps_and_removals() {
         help::{self, HelpTopic},
     };
     let map = configured(
-        "keys:\n  window: F10\ntables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n      F7 z: toggle-zen\n",
+        "keys:\n  variables:\n    Window: F10\ntables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n      F7 z: toggle-zen\n",
     );
     let document = help::render(
         HelpTopic::Terminal,

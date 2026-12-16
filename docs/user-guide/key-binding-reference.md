@@ -10,9 +10,7 @@ reference](actions-reference.md#action-reference).
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
 | `keys.preset` | `runyte`, `vim`, `null`, or the name of a file in `presets.d/` | `runyte` | The keys you [start from](key-binding-basics.md#presets). |
-| `keys.leader` | One key | `Space` | The [leader](key-binding-basics.md#leaders). |
-| `keys.window` | One key that isn't a plain character | `Ctrl-w` | The [window key](key-binding-basics.md#leaders). |
-| `keys.rebind` | Key in the preset: your key | empty | [Moves](key-binding-basics.md#move-a-whole-menu) keys under `Space` and `Ctrl-w`, and a few short keys that repeat them. |
+| `keys.variables` | Name: keys | `Leader: Space`, `Window: Ctrl-w` | [Variables](#key-variables): names for keys, which move every key written with them. |
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `keys.pointer` | Action: gestures | see [the list](#mouse-gestures) | [Mouse gestures](#mouse-gestures). |
@@ -150,8 +148,38 @@ In Normal and Select, some keys keep their job whatever you bind:
 | `Tab` at the start | Opens the actions for what is under the caret |
 | `Esc` and `Backspace` inside a sequence | Leave the sequence, or go back one key |
 
-A prefix or a `rebind` that could never be reached because of this is reported, and
+A prefix or a variable that could never be reached because of this is reported, and
 the key it had before stays.
+
+### Key variables
+
+`keys.variables` gives each [variable](key-binding-basics.md#variables) its keys. The
+Runyte preset declares two:
+
+| Variable | Keys in the preset | What it is |
+| --- | --- | --- |
+| `Leader` | `Space` | The [leader](key-binding-basics.md#leaders), which starts the application menus |
+| `Window` | `Ctrl-w` | The [window key](key-binding-basics.md#leaders), which starts the pane menu |
+
+The Vim preset has the same two and declares none of its own. A preset of your own in
+`presets.d` can declare more, and your configuration goes over it.
+
+| Limit | Value |
+| --- | --- |
+| Variables in `keys.variables` | 256 |
+| Length of a name | 32 bytes |
+| Keys in a sequence, with every variable in it replaced by its keys | 8 |
+| `Leader` and `Window` | One key each. `Window` can't be a character you type, such as `a`. |
+
+| You write | What happens |
+| --- | --- |
+| A name the preset has | Your keys replace the preset's |
+| A name the preset doesn't have | A new variable |
+| A variable of yours that no key, title or other variable uses | Reported, so that a misspelled name shows up |
+| A variable that uses itself, also through others | Reported and left out |
+| A key with a variable nobody declared | That key is reported and left out |
+| A modifier on a variable, such as `Ctrl-Leader` | Reported and left out |
+| A `Leader` or `Window` whose keys conflict with a key of the preset | Reported, and the preset's keys put back. The rest of the file loads. |
 
 ### Menu titles
 
@@ -983,7 +1011,8 @@ gestures in effect, and removed ones as `unbound`.
 | Limit | Value |
 | --- | --- |
 | Keys in `tables`, across all files | 65,536 |
-| Keys per sequence | 8 |
+| Keys per sequence | 8, with every variable replaced by its keys |
+| Variables | 256, each name at most 32 bytes |
 | Steps in a program | 16, and at least one action |
 | Argument length | 4,096 bytes. `insert-text` allows LF, CR and tab, and other arguments allow no control characters. |
 | Conditions inside conditions | 4 levels |

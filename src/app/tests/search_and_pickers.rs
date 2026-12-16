@@ -969,7 +969,7 @@ fn space_closes_a_new_picker_but_remains_a_query_separator_after_text() {
 #[test]
 fn configured_leader_dismisses_an_empty_picker_and_space_becomes_query_text() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -990,7 +990,7 @@ fn configured_leader_dismisses_an_empty_picker_and_space_becomes_query_text() {
 #[test]
 fn shifted_character_leader_uses_canonical_input_for_overlay_ownership() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Q\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Q}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -5751,7 +5751,9 @@ fn configured_list_leader_follows_escape_and_consumes_tombstones() {
         let mut app = App::new(Config::default(), None).unwrap();
         configure_picker_actions(
             &mut app,
-            &format!("keys:\n  leader: F12\ntables: {{list: {{bind: {{Esc: {escape}}}}}}}"),
+            &format!(
+                "keys:\n  variables:\n    Leader: F12\ntables: {{list: {{bind: {{Esc: {escape}}}}}}}"
+            ),
         );
         app.list = Some(ListPicker::fuzzy(
             "Results",
@@ -5877,7 +5879,7 @@ fn list_hints_resolve_named_leader_before_advertising_acceptance() {
         ])
         .unwrap(),
     );
-    configure_picker_actions(&mut app, "keys: {leader: Enter}");
+    configure_picker_actions(&mut app, "keys: {variables: {Leader: Enter}}");
     app.list = Some(ListPicker::fuzzy(
         "Results",
         vec![PickerItem::new("alpha", "", 0)],

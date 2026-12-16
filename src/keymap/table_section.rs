@@ -9,8 +9,8 @@
 //! is an implementation detail. No file writes it, and the paths below name
 //! every place as `tables` writes it.
 //!
-//! A file's own `modes` and `namespaces`, and `bind` under its `keys`, were
-//! removed in 0.6.
+//! A file's own `modes` and `namespaces`, and `bind`, `leader`, `window` and
+//! `rebind` under its `keys`, were removed in 0.6.
 //! The split leaves them out, and [`removed_members`] reports each once. Their
 //! content is never read.
 use crate::config::Config;
@@ -37,6 +37,31 @@ pub(crate) const REMOVED_BIND: &str = "keys.bind was removed in 0.6 and is not r
      write each table's keys under bind in the table under tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
+/// The report of `leader` under `keys`.
+pub(crate) const REMOVED_LEADER: &str = "keys.leader was removed in 0.6 and is not read; \
+     write variables: { Leader: KEY } under keys \
+     (see \"Migrating to 0.6\" in the user guide)";
+
+/// The report of `window` under `keys`.
+pub(crate) const REMOVED_WINDOW: &str = "keys.window was removed in 0.6 and is not read; \
+     write variables: { Window: KEY } under keys \
+     (see \"Migrating to 0.6\" in the user guide)";
+
+/// The report of `rebind` under `keys`.
+pub(crate) const REMOVED_REBIND: &str = "keys.rebind was removed in 0.6 and is not read; \
+     move a menu with its variable under keys.variables, and one key with null \
+     and a binding of its action in its table under tables \
+     (see \"Migrating to 0.6\" in the user guide)";
+
+/// The members of `keys` removed in 0.6, with their reports, in the order
+/// they are reported.
+pub(crate) const REMOVED_KEYS: [(&str, &str); 4] = [
+    ("bind", REMOVED_BIND),
+    ("leader", REMOVED_LEADER),
+    ("window", REMOVED_WINDOW),
+    ("rebind", REMOVED_REBIND),
+];
+
 /// The report of a top-level `namespaces`.
 pub(crate) const REMOVED_NAMESPACES: &str = "namespaces was removed in 0.6 and is not read; \
      give a prefix its title with { menu: TITLE } in its table under tables \
@@ -45,13 +70,20 @@ pub(crate) const REMOVED_NAMESPACES: &str = "namespaces was removed in 0.6 and i
 /// Whether `error` reports a member removed in 0.6, alone or after the name
 /// of a preset file. It leaves out no entry that was read.
 pub(crate) fn is_removed_member(error: &str) -> bool {
-    [REMOVED_MODES, REMOVED_BIND, REMOVED_NAMESPACES]
-        .iter()
-        .any(|message| {
-            error
-                .strip_suffix(message)
-                .is_some_and(|before| before.is_empty() || before.ends_with(": "))
-        })
+    [
+        REMOVED_MODES,
+        REMOVED_BIND,
+        REMOVED_LEADER,
+        REMOVED_WINDOW,
+        REMOVED_REBIND,
+        REMOVED_NAMESPACES,
+    ]
+    .iter()
+    .any(|message| {
+        error
+            .strip_suffix(message)
+            .is_some_and(|before| before.is_empty() || before.ends_with(": "))
+    })
 }
 
 /// The path of the keys of table `name`.
@@ -97,19 +129,26 @@ pub(crate) fn source_path(path: &[String]) -> String {
 }
 
 /// What a document has of the members removed in 0.6: its own `modes` and
-/// `namespaces`, and `bind` under its `keys`. Only their presence is looked
-/// at.
+/// `namespaces`, and `bind`, `leader`, `window` and `rebind` under its
+/// `keys`. Only their presence is looked at.
 fn removed(modes: bool, namespaces: bool, keys: Option<&Value>) -> Vec<String> {
-    let bind = keys.and_then(|keys| keys.get("bind")).is_some();
-    [
-        (modes, REMOVED_MODES),
-        (bind, REMOVED_BIND),
-        (namespaces, REMOVED_NAMESPACES),
-    ]
-    .into_iter()
-    .filter(|(present, _)| *present)
-    .map(|(_, message)| message.to_owned())
-    .collect()
+    let mut removed = Vec::new();
+    if modes {
+        removed.push(REMOVED_MODES.to_owned());
+    }
+    removed.extend(removed_keys(keys));
+    if namespaces {
+        removed.push(REMOVED_NAMESPACES.to_owned());
+    }
+    removed
+}
+
+/// The reports of the members of `keys` removed in 0.6 that it has.
+pub(crate) fn removed_keys(keys: Option<&Value>) -> impl Iterator<Item = String> {
+    REMOVED_KEYS
+        .into_iter()
+        .filter(move |(member, _)| keys.and_then(|keys| keys.get(*member)).is_some())
+        .map(|(_, message)| message.to_owned())
 }
 
 /// The reports of the members removed in 0.6 that `config` still has.
@@ -188,9 +227,11 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
 fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, Vec<String>) {
     let mut errors = Vec::new();
     // Through a YAML tag too, as `Value::get` reads it: what is left must
-    // hold no `bind` that any reader could find.
+    // hold no removed member that any reader could find.
     if let Some(members) = keys.as_mut().and_then(Value::as_mapping_mut) {
-        members.remove("bind");
+        for (member, _) in REMOVED_KEYS {
+            members.remove(member);
+        }
     }
     let Some(tables) = tables else {
         return (None, errors);
@@ -217,13 +258,10 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
 
 /// `config` with its `tables` split into [`Config::table_properties`] and `keys.bind`,
 /// and what was wrong with `tables`. Borrowed when it has neither `tables`
-/// nor the removed `keys.bind` to take out.
+/// nor a removed member of `keys` to take out.
 pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
-    let removed_bind = config
-        .keys
-        .as_ref()
-        .is_some_and(|keys| keys.get("bind").is_some());
-    if config.tables.is_none() && !removed_bind {
+    let removed = removed_keys(config.keys.as_ref()).next().is_some();
+    if config.tables.is_none() && !removed {
         return (Cow::Borrowed(config), Vec::new());
     }
     let mut normalised = config.clone();

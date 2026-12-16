@@ -187,10 +187,11 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         assert!(in_tables_alone(&document), "{name}");
     }
     // Every chapter of the guide and the example configuration, in their YAML
-    // and in their prose. Only "Migrating to 0.5", and the part of "Migrating
-    // to 0.6" that moves a 0.5 configuration, show the old format.
+    // and in their prose. Only "Migrating to 0.5", and the parts of "Migrating
+    // to 0.6" that move a 0.5 configuration, show the old format: `modes`,
+    // `keys.bind`, `keys.leader`, `keys.window` and `keys.rebind`.
     static OLD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"`modes\.|\bmodes\.[a-z-]+\.|keys\.bind|bind table|under `modes`|`modes`|^modes:|^# modes:|^#   bind:").unwrap()
+        regex::Regex::new(r"`modes\.|\bmodes\.[a-z-]+\.|keys\.bind|bind table|under `modes`|`modes`|^modes:|^# modes:|^#   bind:|keys\.(leader|window|rebind)\b|`(leader|window|rebind)`|^#?\s*(leader|window|rebind):").unwrap()
     });
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut pages = std::fs::read_dir(root.join("docs/user-guide"))
@@ -210,7 +211,8 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         let mut moving = false;
         for line in text.lines() {
             if line.starts_with("### ") {
-                moving = line == "### `modes` and `keys.bind` are now `tables`";
+                moving = line == "### `modes` and `keys.bind` are now `tables`"
+                    || line == "### `leader`, `window` and `rebind` are now variables";
             }
             // A pointer to that part.
             let pointer = name == "custom-key-bindings.md"
@@ -230,10 +232,12 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
             }
             assert!(
                 document.get("modes").is_none()
-                    && document
-                        .get("keys")
-                        .and_then(|keys| keys.get("bind"))
-                        .is_none(),
+                    && ["bind", "leader", "window", "rebind"].iter().all(|member| {
+                        document
+                            .get("keys")
+                            .and_then(|keys| keys.get(member))
+                            .is_none()
+                    }),
                 "{name}: {source}"
             );
         }
@@ -385,7 +389,7 @@ fn each_removed_member_is_reported_once_and_not_read() {
         Some("Goto")
     );
     // Beside `tables` and every other member that still applies.
-    let source = "keys: {leader: Ctrl-x, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
+    let source = "keys: {variables: {Leader: Ctrl-x}, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
                   modes: {normal: {display-name: X}}\n\
                   tables: {text-normal: {bind: {F9: save, F7: {macro: hi}}}, mine: {inherits: help-normal}}\n\
                   buffer-types: {help: mine}\n";

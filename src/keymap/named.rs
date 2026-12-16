@@ -472,6 +472,7 @@ pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
         {
             binding.alias = None;
             binding.alias_modes = None;
+            binding.alias_authored = None;
         }
     }
 }
@@ -751,6 +752,9 @@ fn apply_candidate(
                         }
                         menus.push(Menu {
                             table: name.into(),
+                            authored: actions::parse_keys(source, &base)
+                                .ok()
+                                .and_then(|(_, authored)| authored),
                             sequence,
                             title,
                             path,
@@ -900,6 +904,7 @@ fn apply_candidate(
                     target,
                 );
                 binding.binding_mode = Some(name.into());
+                binding.authored = rule.authored.clone();
                 binding.program = rule.program.clone();
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.description = rule.description.clone().into();
@@ -1078,6 +1083,8 @@ fn apply_candidate(
 struct Menu {
     table: String,
     sequence: KeySequence,
+    /// The prefix as written, when it uses a variable.
+    authored: Option<super::variables::Authored>,
     title: String,
     /// Where it is written, as messages name it.
     path: String,
@@ -1316,6 +1323,7 @@ fn add_menus(
             modes,
             scope,
             sequence: menu.sequence,
+            authored: menu.authored,
             description: menu.title.into(),
             table: Some(menu.table.as_str().into()),
             capability,
@@ -1717,7 +1725,7 @@ buffer-types:
         use crate::keymap::BindingTarget;
         for window in ["Ctrl-w", "Ctrl-a"] {
             let source = format!(
-                "tables:\n  scribe: {{inherits: text-insert, unbound-keys: pass-to-buffer, bind: {{Ctrl-w: delete-word-backward}}}}\nbuffer-types:\n  text: {{normal: text-normal, select: text-select, insert: scribe, replace: text-replace}}\nkeys:\n  window: {window}\n"
+                "tables:\n  scribe: {{inherits: text-insert, unbound-keys: pass-to-buffer, bind: {{Ctrl-w: delete-word-backward}}}}\nbuffer-types:\n  text: {{normal: text-normal, select: text-select, insert: scribe, replace: text-replace}}\nkeys:\n  variables: {{Window: {window}}}\n"
             );
             let compiled = compile(&source);
             assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -1750,7 +1758,7 @@ buffer-types:
         // when a user's window setting moves only the menu prefixes.
         let preset = compile("tables: {text-insert: {bind: {Ctrl-w: delete-word-backward}}}");
         assert!(preset.errors.is_empty(), "{:?}", preset.errors);
-        let remap = serde_yaml::from_str("keys: {window: Ctrl-a}").unwrap();
+        let remap = serde_yaml::from_str("keys: {variables: {Window: Ctrl-a}}").unwrap();
         let remapped = configured::compile_configuration(&remap, &preset.keymap);
         assert!(remapped.errors.is_empty(), "{:?}", remapped.errors);
         assert!(

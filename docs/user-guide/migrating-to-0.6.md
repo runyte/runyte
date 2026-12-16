@@ -60,7 +60,7 @@ To move your configuration:
 A mode that had no properties and no keys becomes a table with nothing in it,
 such as `scrolling: {}`.
 
-The rest of `keys`, such as `preset`, `leader`, `rebind` and `macros`, stays
+The rest of `keys`, such as `preset` and `macros`, stays
 where it is, and so does `buffer-types`. Do the same in a preset of your own
 in `presets.d/`.
 
@@ -85,6 +85,87 @@ tables.text-normal.bind.F6: unknown command: no-such-action
 ```
 
 `:keymap-export` and `:copy-key-binding` write `tables` too.
+
+### `leader`, `window` and `rebind` are now variables
+
+`keys.leader`, `keys.window` and `keys.rebind` are gone. The presets write their
+menus with **variables**, names for keys, and you move a menu by giving its
+variable other keys under `keys.variables`. The leader is the variable `Leader`,
+and the window key is `Window`:
+
+```yaml
+# 0.5
+keys:
+  leader: Ctrl-x
+  window: Ctrl-a
+```
+
+```yaml
+# 0.6
+keys:
+  variables:
+    Leader: Ctrl-x
+    Window: Ctrl-a
+```
+
+`Leader x` and `Window x` in your tables mean what they did.
+
+`rebind` moved keys of the preset to other keys. What you write instead depends
+on what the rule moved:
+
+| The `rebind` rule moved | What you write in 0.6 |
+| --- | --- |
+| `Space` or `Ctrl-w` | The variable `Leader` or `Window`, as above |
+| A menu under the leader, such as `Space g` | `null` on each key of the menu, and each action on its new key |
+| One key, such as `Space g l`, or a short key such as `,` | `null` on the key, and its action on the new key |
+
+A key you remove and bind again goes in the table the preset has it in. Most of
+the leader's keys are in `modal`, and `:describe-key` names the table of any key.
+This moves the Git log from `Space g l` to `Space L`:
+
+```yaml
+# 0.5
+keys:
+  rebind:
+    Space g l: Leader L
+```
+
+```yaml
+# 0.6
+tables:
+  modal:
+    bind:
+      Leader g l: null
+      Leader L: git-log
+```
+
+A variable moves only the keys written with it. With a variable of your own you
+can write a menu of your own that moves in one line:
+
+```yaml
+keys:
+  variables:
+    Tools: Leader F5
+tables:
+  text-normal:
+    bind:
+      Tools a: select-all
+      Tools b: open-buffer-picker
+```
+
+Runyte 0.6 doesn't read `leader`, `window` or `rebind`. If your file still has
+one, Runyte loads the rest of it and tells you about each in the `Key bindings`
+notification, as it does for `keys.bind`:
+
+```text
+keys.leader was removed in 0.6 and is not read; write variables: { Leader: KEY } under keys (see "Migrating to 0.6" in the user guide)
+keys.window was removed in 0.6 and is not read; write variables: { Window: KEY } under keys (see "Migrating to 0.6" in the user guide)
+keys.rebind was removed in 0.6 and is not read; move a menu with its variable under keys.variables, and one key with null and a binding of its action in its table under tables (see "Migrating to 0.6" in the user guide)
+```
+
+`:write-config` writes them back as they are. `:keymap-export` writes
+`keys.variables`, and every key with the variables it was written with, such as
+`Leader g g`.
 
 ### Menu titles are entries in a table
 

@@ -251,6 +251,8 @@ pub(super) fn resolve_action(
 pub(super) struct Rule {
     pub mode: Mode,
     pub sequence: KeySequence,
+    /// The keys as written, when they use a variable.
+    pub authored: Option<super::variables::Authored>,
     pub source: String,
     pub program: super::program::Program,
     pub macro_binding: Option<super::macros::Binding>,
@@ -312,6 +314,7 @@ fn drop_stale_aliases(bindings: &mut [Binding]) -> Vec<Binding> {
             if !valid {
                 binding.alias = None;
                 binding.alias_modes = None;
+                binding.alias_authored = None;
             }
         }
     }
@@ -981,7 +984,7 @@ pub(super) fn parse_rule_in(
     scope: Option<BindingScope>,
 ) -> Result<Rule, String> {
     validate_owner_binding(value, mode, scope.unwrap_or(BindingScope::Global))?;
-    let sequence = parse_sequence(source, base)?;
+    let (sequence, authored) = parse_keys(source, base)?;
     if let Some(scope) = scope {
         super::scopes::validate_keys(scope, mode, &sequence, value, base)?;
     }
@@ -1044,6 +1047,7 @@ pub(super) fn parse_rule_in(
         return Ok(Rule {
             mode,
             sequence,
+            authored,
             source: source.into(),
             program: super::program::Program::single(BindingTarget::Editor(
                 EditorCommand::ReplayDefaultMacro,
@@ -1138,6 +1142,7 @@ pub(super) fn parse_rule_in(
     Ok(Rule {
         mode,
         sequence,
+        authored,
         source: source.into(),
         program,
         macro_binding: None,
@@ -1280,6 +1285,7 @@ pub(super) fn apply(
                     text_table(rule.mode),
                     rule.source.clone(),
                 ]];
+                binding.authored = rule.authored.clone();
                 binding.program = rule.program.clone();
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.configured_actions = true;
@@ -1345,22 +1351,18 @@ pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence>
     parse_sequence(source, keymap).ok()
 }
 
-/// The keys a `bind` entry's key names, with `Leader` and `Window` as
-/// `keymap` has them: 1 through 8 keys.
+/// The keys a `bind` entry's key names, with the variables `keymap` has in
+/// effect expanded: 1 through 8 keys.
 pub(super) fn parse_sequence(source: &str, keymap: &Keymap) -> Result<KeySequence, String> {
-    let tokens: Vec<_> = source.split_whitespace().collect();
-    if tokens.is_empty() || tokens.len() > 8 {
-        return Err("expected 1 through 8 keys".into());
-    }
-    tokens
-        .iter()
-        .map(|token| match *token {
-            "Leader" => Ok(keymap.leader()),
-            "Window" => Ok(keymap.window_prefix()),
-            _ => Key::parse(token),
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(KeySequence::new)
+    parse_keys(source, keymap).map(|(sequence, _)| sequence)
+}
+
+/// [`parse_sequence`], with the keys as written when they use a variable.
+pub(super) fn parse_keys(
+    source: &str,
+    keymap: &Keymap,
+) -> Result<(KeySequence, Option<super::variables::Authored>), String> {
+    keymap.variables().parse(source)
 }
 
 /// What each optional step field accepts for `command`, in the order `count`,
@@ -1600,10 +1602,10 @@ mod tests {
         let sections = [
             None,
             Some(
-                "keys:\n  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
+                "keys:\n  variables:\n    Leader: Ctrl-x\n    Window: Ctrl-a\n    Git: Leader G\ntables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n      Git x: select-all\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "keys:\n  preset: null\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {

@@ -136,7 +136,7 @@ fn a_modified_enter_leader_cancels_the_overwrite_and_an_enter_leader_accepts() {
     for (leader, accepted) in [("Shift-Enter", false), ("Enter", true)] {
         let (mut app, intent) = fixture("write");
         app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-        configure_overwrite(&mut app, &format!("leader: {leader}"));
+        configure_overwrite(&mut app, &format!("variables: {{Leader: {leader}}}"));
         show(&mut app, &intent, true).unwrap();
         app.handle_input(InputEvent::Key(KeyStroke::parse(leader).unwrap()))
             .unwrap();
@@ -403,7 +403,7 @@ fn provider_overwrite_enter_precedes_leader_and_every_control_c_cancels() {
     }
     let (mut app, intent) = fixture("write");
     app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-    configure_overwrite(&mut app, "leader: Enter");
+    configure_overwrite(&mut app, "variables: {Leader: Enter}");
     show(&mut app, &intent, true).unwrap();
     let input = InputEvent::Key(KeyStroke::plain(KeyCode::Enter));
     assert!(app.input_requires_presented_approval(&input));

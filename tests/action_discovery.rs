@@ -11,13 +11,14 @@ use std::fs;
 fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     let root = TestRuntimeRoot::new("discovery-sources").unwrap();
     let main = root.path().join("config.yaml");
-    fs::write(&main, "keys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory-normal: {bind: {F6: directory-open-parent}}\n").unwrap();
+    fs::write(&main, "keys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory-normal: {bind: {F6: directory-open-parent}}\n").unwrap();
     let (config, _) = Config::load(Some(&main)).unwrap();
     for (path, line) in [
-        (vec!["bind", "text-normal", "F6"], 6),
-        (vec!["bind", "text-normal", "F7"], 7),
-        (vec!["bind", "text-normal", "F9"], 9),
-        (vec!["bind", "directory-normal", "F6"], 11),
+        (vec!["variables", "Leader"], 3),
+        (vec!["bind", "text-normal", "F6"], 7),
+        (vec!["bind", "text-normal", "F7"], 8),
+        (vec!["bind", "text-normal", "F9"], 10),
+        (vec!["bind", "directory-normal", "F6"], 12),
     ] {
         let path = path.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let location = config.key_sources.location(&path).unwrap();
@@ -48,7 +49,7 @@ fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     else {
         panic!()
     };
-    assert!(moved.source_paths.contains(&vec!["leader".into()]));
+    assert_eq!(moved.source_paths, [["variables", "Leader"]]);
 }
 
 #[test]
@@ -102,9 +103,9 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
 }
 
 #[test]
-fn rejected_scoped_overrides_and_rebinds_never_claim_builtin_provenance() {
+fn rejected_scoped_overrides_and_variables_never_claim_builtin_provenance() {
     let section = serde_yaml::from_str(
-        "keys:\n  rebind:\n    w: d\ntables:\n  directory-normal:\n    bind:\n      F6: not-an-action\n",
+        "keys:\n  variables:\n    Leader: w\ntables:\n  directory-normal:\n    bind:\n      F6: not-an-action\n",
     )
     .unwrap();
     let compiled = configured::compile_configuration(&section, default_keymap());
@@ -234,7 +235,7 @@ fn discovery_defaults_follow_the_help_prefix_and_leader_remapping() {
             .iter()
             .any(|ns| ns.sequence == help && ns.description == "Help")
     );
-    let section = serde_yaml::from_str("leader: Ctrl-x").unwrap();
+    let section = serde_yaml::from_str("variables: {Leader: Ctrl-x}").unwrap();
     let compiled = configured::compile(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     assert!(matches!(

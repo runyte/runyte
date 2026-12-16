@@ -329,7 +329,9 @@ mod tests {
             ),
             Lookup::Exact(_)
         ));
-        compile("ui: {grammar-prefix: {cancel: []}}\nrebind: {'Space e': 'F9 Esc'}");
+        compile_document(
+            "keys: {ui: {grammar-prefix: {cancel: []}}}\ntables: {modal: {bind: {Leader e: null, F9 Esc: directory-open}}}",
+        );
     }
 
     #[test]

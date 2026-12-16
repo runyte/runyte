@@ -160,7 +160,7 @@ tables:
       Alt-j: join-lines
 ```
 
-To move a whole menu at once, see [Rebind](#rebind).
+To move a whole menu at once, see [Variables](#variables).
 
 #### Where a key works
 
@@ -325,8 +325,8 @@ tables:
 
 To keep one of them, give it a key of its own, for example `Alt-l: pane-focus-right`.
 
-If you also change the [window key](#leaders), with `window: Ctrl-a`, the menu moves to
-`Ctrl-a` in every mode. `Ctrl-w` still deletes a word in Insert mode. The Vim preset has
+If you also change the [window key](#leaders), with `Window: Ctrl-a` under
+`keys.variables`, the menu moves to `Ctrl-a` in every mode. `Ctrl-w` still deletes a word in Insert mode. The Vim preset has
 this `Ctrl-w` already, as Vim does.
 
 #### When something is wrong
@@ -336,91 +336,89 @@ wrong in a `Key bindings` notification and keeps the key it had before. If a key
 something you didn't expect, `:describe-key` shows what it runs and which file and line
 that came from.
 
-### Rebind
+<a id="rebind"></a>
+### Variables
 
-`rebind` moves the keys of the preset to other keys. It works on the keys that start
-with `Space` or `Ctrl-w`: a whole menu, such as the Git menu under `Space g`, or one
-key in it. It also moves five short keys that repeat a key from those menus, listed
-below. Move every other key, such as those under `g`, `m` or `z`, with `bind`, as in
-[Remove or move one key](#remove-or-move-one-key).
+A **variable** is a name for one or more keys. The presets write their menus with
+variables, so that you can move a whole menu by giving its variable other keys. The
+Runyte preset has two:
+
+| Variable | Keys | What starts with it |
+| --- | --- | --- |
+| `Leader` | `Space` | The application menus, such as `Space f` for the Finder and `Space g` for Git |
+| `Window` | `Ctrl-w` | The pane menu, such as `Ctrl-w v` to split a pane |
 
 <a id="moving-default-bindings"></a>
-#### Move a whole menu
+<a id="move-a-whole-menu"></a>
+#### Move a menu
 
-The Git menu is every key that starts with `Space g`, a dozen of them. To move it
-with `bind`, you would write every one of them twice: once to remove it and once to
-add it. `rebind` does it in one line:
-
-```yaml
-keys:
-  rebind:
-    Space g: Leader G
-```
-
-Now `Space G g` opens the Git status and `Space g` does nothing. You didn't need to
-know the name of a single action, and keys added to the menu in a later version of
-Runyte move too.
-
-| | `rebind` | `bind` |
-| --- | --- | --- |
-| Left side | The key in the preset | The key you want |
-| Right side | The key you want | What it should do |
-| Works on | Keys that start with `Space` or `Ctrl-w`, and five short keys | Every key |
-| Good for | Moving a menu, or one key inside it | Everything else |
-
-You can move one key of a menu somewhere else:
+Give a variable other keys under `keys.variables`, and every key written with it
+moves, in every table:
 
 ```yaml
 keys:
-  rebind:
-    Space g: Leader G
-    Space g l: Leader L
+  variables:
+    Leader: Ctrl-x
+    Window: Ctrl-a
 ```
 
-The order of the lines doesn't matter. Runyte looks up each of its own keys once and
-uses the longest line that matches, so `Space g l` goes to `Space L` and the rest of
-the menu to `Space G`. A key that has moved doesn't move again, so you can swap two
-menus, or move three in a circle. Here the Git menu goes to `Space h`, the help menu
-to `Space m`, and the macro menu to `Space g`:
+Now the Finder is `Ctrl-x f`, and `Ctrl-a v` splits a pane. You didn't need to know the
+name of a single action, and keys added to these menus in a later version of Runyte
+move too.
+
+#### A variable of your own
+
+A name the preset doesn't have makes a new variable. Write your keys with it, and you
+can move them all by changing one line:
 
 ```yaml
 keys:
-  rebind:
-    Space g: Leader h
-    Space h: Leader m
-    Space m: Leader g
+  variables:
+    Tools: Leader F5
+tables:
+  text-normal:
+    bind:
+      Tools: { menu: My tools }
+      Tools a: select-all
+      Tools b: open-buffer-picker
 ```
 
-Your keys in `tables` are added afterwards, so write them with the new keys.
+Here `Space F5 a` selects everything. A variable can use another one, as `Tools` uses
+`Leader` here, and it can stand anywhere in a key, such as `g Tools`.
 
-`Leader` on the right side means your leader key, which is `Space` unless you change
-it. On the left side, always write the key as it is in the preset. The Git menu is
-`Space g` there, even if your leader is `Ctrl-x`.
+Runyte tells you about a variable of yours that no key uses. That is how a misspelled
+name shows up: `Leadr: Ctrl-x` is reported, and the leader stays where it was.
 
-These are the five short keys that `rebind` moves too:
+#### Move one key
 
-| Key | The same as |
-| --- | --- |
-| `,` | `Space s c`, keep only the primary selection |
-| `&` | `Space s a`, align the selections |
-| `Alt-u`, `Alt-U` | `Space s u`, `Space s U`, undo and redo a selection |
-| `Ctrl-x` while typing | `Space l c`, complete |
+A variable moves only the keys written with it. To move one key of a menu, or a key
+that is in no menu, remove it with `null` and bind its action to the new key:
 
-To move `Space` or `Ctrl-w` itself, [set `leader` or `window`](#leaders).
+```yaml
+tables:
+  modal:
+    bind:
+      Leader g l: null
+      Leader L: git-log
+```
+
+Now `Space L` opens the Git log, and `Space g l` does nothing. The rest of the Git
+menu stays where it was.
 
 <a id="changing-the-leader-and-window-keys"></a>
 ### Leaders
 
 Most of Runyte's longer keys start with one of two: the **leader** (`Space`) or the
-**window** key (`Ctrl-w`). Change one, and every key that starts with it moves:
+**window** key (`Ctrl-w`). They are the variables `Leader` and `Window`, so you move
+them as you move [any variable](#variables):
 
 ```yaml
 keys:
-  leader: Ctrl-x
-  window: Ctrl-a
+  variables:
+    Leader: Ctrl-x
 ```
 
-Now the Finder is `Ctrl-x f`, and `Ctrl-a v` splits a pane.
+Now the Finder is `Ctrl-x f`.
 
 In your own keys, write `Leader x` and `Window x`, and not `Space x` and `Ctrl-w x`. Then
 they follow when you change the leader or the window key.
@@ -444,10 +442,10 @@ action menus, and confirmations where you don't have to type a name. It does so 
 key of yours starts with it.
 
 - Binding your keys to another prefix doesn't change what closes an overlay list. Only
-  `leader` does.
+  `Leader` does.
 - You can't bind the leader key itself in Normal or Select mode. If you want
-  `Space` to run an action, set `leader` to another key first.
-- It is one key. `leader: g l` is an error.
+  `Space` to run an action, give `Leader` another key first.
+- It is one key. `Leader: g l` is reported, and the leader stays on `Space`.
 
 #### The window key
 
@@ -456,7 +454,7 @@ does, so that you can always get to another pane. If you set it to `Ctrl-a`, tmu
 shell no longer get that key. It is tmux's usual prefix and the shell's
 beginning-of-line.
 
-- Changing it gives `Ctrl-w` back to your shell, where it deletes a word. Removing
+- Changing `Window` gives `Ctrl-w` back to your shell, where it deletes a word. Removing
   `Ctrl-w` with `null` doesn't, and neither does starting without a preset.
 - It also works while you type, so it can't be a plain character. You couldn't type that
   character any more. (In the Vim preset's Insert mode, `Ctrl-w` deletes a word instead,
@@ -472,8 +470,7 @@ you press `Esc`.
 
 - Only Runyte's own keys do this. If you bind `Z x`, or bind `Z j` again yourself,
   `Z` ends after that key.
-- You can't move it with [`rebind`](#move-a-whole-menu), which works for the `Space` and
-  `Ctrl-w` menus.
+- It has no [variable](#variables), so you can't move it with one.
 
 You can make a menu that stays active on any key, with a mode of your own.
 `scrolling` is a new table, and `F5` enters it, so it is a mode:

@@ -6,6 +6,15 @@ use std::collections::BTreeMap;
 
 const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
 
+/// A binding's keys as written: with the variables they use, as the export
+/// loads them back under the variables it writes.
+fn keys(binding: &Binding) -> String {
+    match &binding.authored {
+        Some(authored) => authored.to_string(),
+        None => binding.sequence.to_string(),
+    }
+}
+
 fn value(binding: &Binding) -> Result<Value, String> {
     if let Some(mac) = &binding.macro_binding {
         return Ok(mac.yaml());
@@ -82,7 +91,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         {
             bind.entry(owner.into())
                 .or_default()
-                .insert(binding.sequence.to_string(), Value::Null);
+                .insert(keys(binding), Value::Null);
         }
     }
     for (owner, sequences) in &tables.removed {
@@ -121,7 +130,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         };
         bind.entry(owner.into())
             .or_default()
-            .insert(binding.sequence.to_string(), serialized);
+            .insert(keys(binding), serialized);
     }
     // Each table's menu titles, as `{ menu: TITLE }` on the prefix.
     for namespace in &map.namespaces {
@@ -133,9 +142,13 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         }
         let mut menu = Mapping::new();
         menu.insert("menu".into(), namespace.description.to_string().into());
+        let prefix = match &namespace.authored {
+            Some(authored) => authored.to_string(),
+            None => namespace.sequence.to_string(),
+        };
         bind.entry(owner.into())
             .or_default()
-            .entry(namespace.sequence.to_string())
+            .entry(prefix)
             .or_insert(menu.into());
     }
     let count: usize = bind.values().map(BTreeMap::len).sum();
@@ -160,8 +173,17 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             ),
         );
     }
-    keys.insert("leader".into(), map.leader.to_string().into());
-    keys.insert("window".into(), map.window.to_string().into());
+    // Every variable with its keys, so that the keys written with them load
+    // back where they are.
+    keys.insert(
+        "variables".into(),
+        Value::Mapping(
+            map.variables()
+                .iter()
+                .map(|(name, variable)| (name.into(), variable.keys.to_string().into()))
+                .collect(),
+        ),
+    );
     let mut document = Mapping::new();
     let mut written = BTreeMap::<String, Mapping>::new();
     for (name, properties) in modes {
@@ -230,10 +252,23 @@ mod tests {
 
     /// An export loads back to the same keys, as the guide says to load it:
     /// as it is from the Runyte preset, and with `preset: vim` added from the
-    /// Vim preset. Each fast-pane setting with its own.
+    /// Vim preset. Each fast-pane setting with its own, with the variables as
+    /// the presets have them and moved, and with a variable of one's own.
     #[test]
     fn an_export_loads_back_to_the_same_keys_with_each_preset() {
-        for (source, preset) in [("{}", None), ("keys: {preset: vim}", Some("vim"))] {
+        const MOVED: &str = "variables: {Leader: F12, Window: Ctrl-q, Tools: Leader F5}";
+        const OWN: &str =
+            "tables: {text-normal: {bind: {Tools x: select-all, Tools: {menu: Mine}}}}";
+        for (source, preset) in [
+            ("{}".to_owned(), None),
+            ("keys: {preset: vim}".to_owned(), Some("vim")),
+            (format!("keys: {{{MOVED}}}\n{OWN}"), None),
+            (
+                format!("keys: {{preset: vim, {MOVED}}}\n{OWN}"),
+                Some("vim"),
+            ),
+        ] {
+            let source = source.as_str();
             for fast in [false, true] {
                 let built_in = super::super::keymap_for(fast);
                 let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
@@ -241,6 +276,18 @@ mod tests {
                 assert!(first.errors.is_empty(), "{:?}", first.errors);
                 let mut document: Value =
                     serde_yaml::from_str(&yaml(&first.keymap).unwrap()).unwrap();
+                if source.contains(MOVED) {
+                    // Variables are written with their keys, and keys with
+                    // the variables they were written with.
+                    let variables = &document["keys"]["variables"];
+                    assert_eq!(variables["Leader"], Value::from("F12"));
+                    assert_eq!(variables["Tools"], Value::from("F12 F5"));
+                    let text = &document["tables"]["text-normal"]["bind"];
+                    assert!(text.get("Tools x").is_some(), "{text:?}");
+                    assert!(text.get("Tools").is_some(), "{text:?}");
+                    let modal = &document["tables"]["modal"]["bind"];
+                    assert!(modal.get("Leader g g").is_some(), "{modal:?}");
+                }
                 if let Some(preset) = preset {
                     document["keys"]["preset"] = preset.into();
                 }
@@ -662,6 +709,9 @@ tables:
       Alt-F11: { action: write-config }
       Ctrl-Super-F12: move-left
       x: null
+      Leader f: null
+      F9: open-file-picker
+      Tools z: select-all
   review:
     inherits: text-normal
     bind:
@@ -676,9 +726,7 @@ tables:
       Down: list-previous
       Up: null
 keys:
-  leader: Ctrl-x
-  window: Ctrl-z
-  rebind: { 'Space f': 'F9' }
+  variables: { Leader: Ctrl-x, Window: Ctrl-z, Tools: Leader t }
   ui:
     context-launcher: {open-actions: []}
     command-prompt: {cancel: [F12]}

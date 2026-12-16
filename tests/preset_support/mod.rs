@@ -59,6 +59,12 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
             {
                 continue;
             }
+            // The keys as written with key variables are the last fields of
+            // a binding and a menu title, and came after this fixture.
+            let line = match line.find(", authored: ") {
+                Some(start) => format!("{} }}", &line[..start]),
+                None => line,
+            };
             // A menu title now names the table it is in, and the titles come
             // in the order of their tables.
             if line.starts_with("BindingNamespace {") {

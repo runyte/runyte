@@ -42,6 +42,7 @@ pub(crate) use scopes::admit as admits_scoped_action;
 pub mod terminal_input;
 pub mod ui;
 pub mod validate;
+pub mod variables;
 
 /// Compatibility name for a keymap key while callers migrate to the owned
 /// input vocabulary.
@@ -415,6 +416,11 @@ pub struct Binding {
     /// Modes in which `alias` reaches the command when they differ from this
     /// binding's modes. `None` means the alias is active in `modes` too.
     pub alias_modes: Option<&'static [Mode]>,
+    /// The keys as written, when they use a variable: `Leader g g` for the
+    /// keys `sequence` has with the leader on `Space`.
+    pub authored: Option<variables::Authored>,
+    /// `alias` as written, when it uses a variable.
+    pub alias_authored: Option<variables::Authored>,
 }
 
 impl Binding {
@@ -560,6 +566,8 @@ impl Binding {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
         }
     }
 
@@ -589,6 +597,8 @@ impl Binding {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
         }
     }
 
@@ -653,6 +663,8 @@ impl Binding {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
         }
     }
 
@@ -682,6 +694,8 @@ impl Binding {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
         }
     }
 }
@@ -705,6 +719,8 @@ pub struct BindingNamespace {
     /// commands. The prefix remains navigable while unavailable so discovery
     /// can explain the state and expose recovery commands.
     pub capability: Option<CommandCapability>,
+    /// The prefix as written, when it uses a variable.
+    pub authored: Option<variables::Authored>,
 }
 
 /// One action offered by the contextual menu for a buffer scope.
@@ -788,6 +804,7 @@ impl BindingNamespace {
             description: description.into(),
             table: None,
             capability: None,
+            authored: None,
         }
     }
 
@@ -870,6 +887,8 @@ pub struct Keymap {
     context_actions: Vec<ContextAction>,
     leader: KeyStroke,
     window: KeyStroke,
+    /// The variables in effect, which a configuration's keys can use.
+    variables: Arc<variables::Variables>,
     default_spellings: HashMap<KeySequence, KeySequence>,
     /// The mode-flow analysis `bind` ran on these bindings, while a
     /// configured keymap is compiled; cleared once it has been checked.
@@ -886,6 +905,14 @@ enum LookupContext {
 struct IndexedLookup {
     exact: Option<usize>,
     continuations: Vec<usize>,
+}
+
+/// The variables of a keymap built without a preset: `Leader` on `Space`
+/// and `Window` on `Ctrl-w`.
+fn fallback_variables() -> Arc<variables::Variables> {
+    static FALLBACK: std::sync::LazyLock<Arc<variables::Variables>> =
+        std::sync::LazyLock::new(|| Arc::new(variables::Variables::fallback()));
+    FALLBACK.clone()
 }
 
 impl Default for Keymap {
@@ -1107,6 +1134,7 @@ impl Keymap {
             context_actions: Vec::new(),
             leader: Key::char(' '),
             window: Key::ctrl('w'),
+            variables: fallback_variables(),
             default_spellings: HashMap::new(),
             analysed: None,
         };
@@ -1237,15 +1265,30 @@ impl Keymap {
 
     pub(crate) fn with_spelling_metadata(
         mut self,
-        leader: KeyStroke,
-        window: KeyStroke,
+        variables: Arc<variables::Variables>,
         default_spellings: HashMap<KeySequence, KeySequence>,
     ) -> Self {
-        self.leader = leader;
-        self.window = window;
+        self.set_variables(variables);
         self.default_spellings = default_spellings;
         self.terminal_input = terminal_input::Index::build(&self);
         self
+    }
+
+    /// Puts `variables` in effect: the leader and the window key are what
+    /// `Leader` and `Window` are there.
+    pub(crate) fn set_variables(&mut self, variables: Arc<variables::Variables>) {
+        self.leader = variables
+            .single_key(variables::LEADER)
+            .unwrap_or(Key::char(' '));
+        self.window = variables
+            .single_key(variables::WINDOW)
+            .unwrap_or(Key::ctrl('w'));
+        self.variables = variables;
+    }
+
+    /// The variables in effect, as a configuration's keys use them.
+    pub fn variables(&self) -> &variables::Variables {
+        &self.variables
     }
 
     fn record_identity_spellings(&mut self) {
@@ -1804,16 +1847,13 @@ mod tests {
         assert_index_matches_effective_bindings(default_keymap(), &[]);
         assert_index_matches_effective_bindings(&keymap_for(true), &[]);
 
-        let section: serde_yaml::Value = serde_yaml::from_str(
-            "leader: Ctrl-x\nrebind:\n  Space g: Leader G\n  Space e: Space\n",
-        )
-        .unwrap();
+        let section: serde_yaml::Value =
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n").unwrap();
         let compiled = configured::compile(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_index_matches_effective_bindings(&compiled.keymap, &[]);
 
-        let invalid: serde_yaml::Value =
-            serde_yaml::from_str("rebind:\n  Space e: Space\n  Space g: Space\n").unwrap();
+        let invalid: serde_yaml::Value = serde_yaml::from_str("variables: {Leader: q}\n").unwrap();
         let rolled_back = configured::compile(&invalid, default_keymap());
         assert!(!rolled_back.errors.is_empty());
         assert_index_matches_effective_bindings(&rolled_back.keymap, &[]);
@@ -1912,9 +1952,9 @@ mod tests {
     }
 
     #[test]
-    fn indent_command_names_are_not_key_config_rebinding_aliases() {
+    fn indent_command_names_are_not_key_variables() {
         let section: serde_yaml::Value = serde_yaml::from_str(
-            "rebind:\n  insert-tab: F12\n  insert-literal-tab: F11\n  insert-indent: F10\n",
+            "variables:\n  insert-tab: F12\n  insert-literal-tab: F11\n  insert-indent: F10\n",
         )
         .unwrap();
         let compiled = configured::compile(&section, default_keymap());
@@ -1923,7 +1963,7 @@ mod tests {
             compiled
                 .errors
                 .iter()
-                .all(|error| error.contains("rebind") && error.contains("rejected"))
+                .all(|error| error.starts_with("keys.variables.") && error.contains("rejected"))
         );
         assert!(matches!(
             compiled

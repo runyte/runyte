@@ -526,8 +526,7 @@ fn review_scroll_uses_the_live_registry_and_its_hint_spellings() {
     }
     spellings.insert(old, new);
     let keymap = Keymap::new(bindings).unwrap().with_spelling_metadata(
-        KeyStroke::char(' '),
-        KeyStroke::ctrl('w'),
+        std::sync::Arc::new(crate::keymap::variables::Variables::fallback()),
         spellings,
     );
     let mut app = long_grant(41);

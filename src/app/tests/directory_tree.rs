@@ -940,8 +940,7 @@ fn tree_cached_legend_and_help_follow_remapped_keys_and_resize() {
         spellings.insert(old, new);
     }
     let remapped = Keymap::new(bindings).unwrap().with_spelling_metadata(
-        KeyStroke::char(' '),
-        KeyStroke::ctrl('w'),
+        std::sync::Arc::new(crate::keymap::variables::Variables::fallback()),
         spellings,
     );
     app.set_keymap(Arc::new(remapped));
@@ -1696,7 +1695,7 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
         }
     }
     app.keymap = Arc::new(crate::keymap::Keymap::new(vec![]).unwrap());
-    let source = serde_yaml::from_str("leader: y").unwrap();
+    let source = serde_yaml::from_str("variables: {Leader: y}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;

@@ -44,8 +44,9 @@ a table, or a whole section. If you bind one of the preset's keys and your
 binding has a mistake, the key keeps the preset's binding. The `Key bindings`
 notification says what was left out.
 
-`keys.rebind`, `keys.leader`, `keys.window`, and the other `keys` settings work
-as they do with the Runyte preset.
+`keys.variables`, with `Leader` and `Window`, and the other `keys` settings work
+as they do with the Runyte preset. The Vim preset declares no variables of its
+own: its `g`, `z`, `i` and `a` are written as Vim spells them.
 
 Your configuration file is never rewritten to include the preset. Help and
 key hints show the same bindings the keys run, and the

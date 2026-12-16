@@ -304,7 +304,8 @@ revocation. Started partial writes have an uncertain outcome and are never
 replayed. Context snapshots have independent 8 MiB per-reader and 64 MiB
 per-host retention limits, without charging native terminal history or review.
 
-The window prefix is `Ctrl-w` by default and may be moved by `keys.window`.
+The window prefix is `Ctrl-w` by default and may be moved with the `Window`
+variable under `keys.variables`.
 Terminal Insert reserves the effective prefix for Runyte's complete window
 grammar and hands the old `Ctrl-w` back to the child. The trade is exact: a
 configured `Ctrl-a`, for example, is no longer available to tmux or readline

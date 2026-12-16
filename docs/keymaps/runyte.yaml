@@ -41,6 +41,11 @@ buffer-types:
 
 keys:
   preset: runyte
+  # The variables the keys below are written with. Give one other keys in
+  # your own keys.variables, and every key written with it moves.
+  variables:
+    Leader: Space
+    Window: Ctrl-w
 
 # The tables: where each gets more keys from (inherits), how it behaves when
 # it is a mode, and its keys (bind).
@@ -51,31 +56,31 @@ tables:
     inherits: common
     bind:
       # Menu titles: the key hints show them for these prefixes.
-      Space: {menu: Application commands}
+      Leader: {menu: Application commands}
       g: {menu: Goto}
       m: {menu: Match}
       m i: {menu: Select inside}
       m a: {menu: Select around}
       z: {menu: View alignment}
       Z: {menu: "View alignment, staying open"}
-      Ctrl-w: {menu: Pane commands}
-      Space b: {menu: Buffers}
-      Space c: {menu: Clipboard}
-      Space d: {menu: Directory tree}
-      Space g: {menu: Git}
-      Space l: {menu: Language (LSP)}
-      Space h: {menu: Help}
-      Space m: {menu: Macros}
-      Space o: {menu: Configuration}
-      Space p: {menu: Text layout and whitespace}
-      Space l g: {menu: Language navigation}
-      Space s: {menu: Selections}
-      Space t: {menu: Terminals}
-      Space /: {menu: Look past this buffer}
-      Space w: {menu: Windows}
-      Space x: {menu: Syntax (Tree-sitter)}
-      Space x [: {menu: Previous syntax object}
-      Space x ]: {menu: Next syntax object}
+      Window: {menu: Pane commands}
+      Leader b: {menu: Buffers}
+      Leader c: {menu: Clipboard}
+      Leader d: {menu: Directory tree}
+      Leader g: {menu: Git}
+      Leader l: {menu: Language (LSP)}
+      Leader h: {menu: Help}
+      Leader m: {menu: Macros}
+      Leader o: {menu: Configuration}
+      Leader p: {menu: Text layout and whitespace}
+      Leader l g: {menu: Language navigation}
+      Leader s: {menu: Selections}
+      Leader t: {menu: Terminals}
+      Leader /: {menu: Look past this buffer}
+      Leader w: {menu: Windows}
+      Leader x: {menu: Syntax (Tree-sitter)}
+      Leader x [: {menu: Previous syntax object}
+      Leader x ]: {menu: Next syntax object}
       .: repeat-last-change
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -125,8 +130,8 @@ tables:
       '~': [toggle-case, {action: mode-enter, arg: normal}]
       Alt-u: selection-undo
       Alt-U: selection-redo
-      Space s u: selection-undo
-      Space s U: selection-redo
+      Leader s u: selection-undo
+      Leader s U: selection-redo
       u: undo
       U: redo
       'y': [yank, selection-collapse, {action: mode-enter, arg: normal}]
@@ -159,13 +164,13 @@ tables:
       '&': selections-align
       _: trim-trailing-whitespace
       Alt-_: selections-trim
-      Space p w: hard-wrap
-      Space p r: reflow
-      Space p s: toggle-soft-wrap
-      Space p .: toggle-whitespace
-      Space p j: join-selections
+      Leader p w: hard-wrap
+      Leader p r: reflow
+      Leader p s: toggle-soft-wrap
+      Leader p .: toggle-whitespace
+      Leader p j: join-selections
       J: join-lines
-      Space p t: format-table
+      Leader p t: format-table
       s: search
       /: search-regex
       'n': [search-next, {action: mode-enter, arg: select}]
@@ -230,154 +235,154 @@ tables:
       Z PageUp: view-page-up
       Z Ctrl-u: view-page-up-half
       Z Ctrl-d: view-page-down-half
-      Space e: directory-open
-      Space d t: directory-tree-toggle
-      Space d d: directory-tree-focus
-      Space E: directory-open-working-directory
-      Space Space: session-list
-      Space 1: session-1
-      Space 2: session-2
-      Space 3: session-3
-      Space 4: session-4
-      Space 5: session-5
-      Space 6: session-6
-      Space 7: session-7
-      Space 8: session-8
-      Space 9: session-9
-      Space n: open-navigator
-      Ctrl-w n: open-navigator
-      Ctrl-w p: pane-floating-toggle-all
-      Ctrl-w P: pane-floating-new
-      Ctrl-w a: session-previous
+      Leader e: directory-open
+      Leader d t: directory-tree-toggle
+      Leader d d: directory-tree-focus
+      Leader E: directory-open-working-directory
+      Leader Space: session-list
+      Leader 1: session-1
+      Leader 2: session-2
+      Leader 3: session-3
+      Leader 4: session-4
+      Leader 5: session-5
+      Leader 6: session-6
+      Leader 7: session-7
+      Leader 8: session-8
+      Leader 9: session-9
+      Leader n: open-navigator
+      Window n: open-navigator
+      Window p: pane-floating-toggle-all
+      Window P: pane-floating-new
+      Window a: session-previous
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
-      'Space ?': show-help
-      Space h k: describe-key
-      Space h m: describe-mode
-      Space h a: browse-actions
-      Space b b: open-buffer-picker
-      Space b c: close
-      Space b d: diff-disk
-      Space b n: new-buffer
-      Space t t: terminal-open-list
-      Space t n: terminal-open
-      Space t f: terminal-floating-toggle
-      Space t N: terminal-floating-new
-      Space t c: terminal-floating-next
-      Space t q: terminal-leave
-      Space t r: terminal-rename
-      Space t y: terminal-copy-output
-      Space t s: terminal-send
-      Space / s: search-workspace
-      Space / /: search-workspace-regex
-      Space / f: open-file-picker
-      Space f: open-file-picker
-      Space / a: open-all-files-picker
-      Space / p: open-path-file-picker
-      Space s e: [selection-split-at-line-ends, {action: mode-enter, arg: normal}]
-      Space s b: [selection-split-at-line-starts, {action: mode-enter, arg: normal}]
-      Space s c: selection-keep-primary
-      Space s a: selections-align
-      Space s k: selections-keep-matching
-      Space s r: selections-remove-matching
-      Space r: reload
-      Space g b: git-branches
-      Space g g: git-status
-      Space g w: git-worktrees
-      Space g l: git-log
-      Space g n: git-network
-      Space g f: git-search-commits
-      Space g B: git-blame-file
-      Space g d: git-diff
-      Space g D: git-diff-side-by-side
-      Space g r: git-refresh
-      Space g t: git-stashes
-      Space c y: clipboard-yank
-      Space c p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
-      Space c P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
-      Space l h: show-documentation
-      Space l c: trigger-completion
-      Space l s: document-symbols
-      Space l S: workspace-symbols
-      Space l d: diagnostics
-      Space l r: rename-symbol
-      Space l a: code-action
-      Space l f: format
-      Space l R: lsp-restart
-      'Space l ?': lsp-status
-      Space o o: open-settings
-      Space o t: open-theme-settings
-      Space o s: service-health
-      Space l g d: goto-definition
-      Space l g D: goto-declaration
-      Space l g y: goto-type-definition
-      Space l g r: goto-references
-      Space l g i: goto-implementation
-      Space x e: [syntax-extend-selection, {action: mode-enter, arg: select}]
-      Space x s: syntax-shrink-selection
-      Space x p: [select-syntax-parent, {action: mode-enter, arg: select}]
-      Space x c: [select-syntax-child, {action: mode-enter, arg: select}]
-      Space x h: [select-previous-syntax-sibling, {action: mode-enter, arg: select}]
-      Space x l: [select-next-syntax-sibling, {action: mode-enter, arg: select}]
-      Space x o: syntax-document-outline
-      Space x f: syntax-fold-all
-      Space x x: syntax-toggle-fold
-      Space x u: syntax-unfold-all
-      'Space x [ f': goto-previous-syntax-function
-      'Space x [ c': goto-previous-syntax-class
-      'Space x [ p': goto-previous-syntax-parameter
-      'Space x ] f': goto-next-syntax-function
-      'Space x ] c': goto-next-syntax-class
-      'Space x ] p': goto-next-syntax-parameter
-      Ctrl-w x: pane-swap
-      Ctrl-w H: pane-move-left
-      Ctrl-w J: pane-move-down
-      Ctrl-w K: pane-move-up
-      Ctrl-w L: pane-move-right
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w c: pane-close
-      Ctrl-w o: pane-only
-      Ctrl-w Ctrl-o: pane-only
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w h: pane-focus-left
-      Ctrl-w Ctrl-h: pane-focus-left
-      Ctrl-w j: pane-focus-down
-      Ctrl-w Ctrl-j: pane-focus-down
-      Ctrl-w k: pane-focus-up
-      Ctrl-w Ctrl-k: pane-focus-up
-      Ctrl-w l: pane-focus-right
-      Ctrl-w Ctrl-l: pane-focus-right
-      Space w w: pane-next
-      Space w x: pane-swap
-      Space w v: pane-split-vertical
-      Space w s: pane-split-horizontal
-      Space w c: pane-close
-      Space w o: pane-only
-      Space w =: pane-equalize
-      Space w f: toggle-fullscreen
-      Space w z: toggle-zen
-      Space w h: pane-focus-left
-      Space w j: pane-focus-down
-      Space w k: pane-focus-up
-      Space w l: pane-focus-right
-      Space w H: pane-move-left
-      Space w J: pane-move-down
-      Space w K: pane-move-up
-      Space w L: pane-move-right
+      'Leader ?': show-help
+      Leader h k: describe-key
+      Leader h m: describe-mode
+      Leader h a: browse-actions
+      Leader b b: open-buffer-picker
+      Leader b c: close
+      Leader b d: diff-disk
+      Leader b n: new-buffer
+      Leader t t: terminal-open-list
+      Leader t n: terminal-open
+      Leader t f: terminal-floating-toggle
+      Leader t N: terminal-floating-new
+      Leader t c: terminal-floating-next
+      Leader t q: terminal-leave
+      Leader t r: terminal-rename
+      Leader t y: terminal-copy-output
+      Leader t s: terminal-send
+      Leader / s: search-workspace
+      Leader / /: search-workspace-regex
+      Leader / f: open-file-picker
+      Leader f: open-file-picker
+      Leader / a: open-all-files-picker
+      Leader / p: open-path-file-picker
+      Leader s e: [selection-split-at-line-ends, {action: mode-enter, arg: normal}]
+      Leader s b: [selection-split-at-line-starts, {action: mode-enter, arg: normal}]
+      Leader s c: selection-keep-primary
+      Leader s a: selections-align
+      Leader s k: selections-keep-matching
+      Leader s r: selections-remove-matching
+      Leader r: reload
+      Leader g b: git-branches
+      Leader g g: git-status
+      Leader g w: git-worktrees
+      Leader g l: git-log
+      Leader g n: git-network
+      Leader g f: git-search-commits
+      Leader g B: git-blame-file
+      Leader g d: git-diff
+      Leader g D: git-diff-side-by-side
+      Leader g r: git-refresh
+      Leader g t: git-stashes
+      Leader c y: clipboard-yank
+      Leader c p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
+      Leader c P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
+      Leader l h: show-documentation
+      Leader l c: trigger-completion
+      Leader l s: document-symbols
+      Leader l S: workspace-symbols
+      Leader l d: diagnostics
+      Leader l r: rename-symbol
+      Leader l a: code-action
+      Leader l f: format
+      Leader l R: lsp-restart
+      'Leader l ?': lsp-status
+      Leader o o: open-settings
+      Leader o t: open-theme-settings
+      Leader o s: service-health
+      Leader l g d: goto-definition
+      Leader l g D: goto-declaration
+      Leader l g y: goto-type-definition
+      Leader l g r: goto-references
+      Leader l g i: goto-implementation
+      Leader x e: [syntax-extend-selection, {action: mode-enter, arg: select}]
+      Leader x s: syntax-shrink-selection
+      Leader x p: [select-syntax-parent, {action: mode-enter, arg: select}]
+      Leader x c: [select-syntax-child, {action: mode-enter, arg: select}]
+      Leader x h: [select-previous-syntax-sibling, {action: mode-enter, arg: select}]
+      Leader x l: [select-next-syntax-sibling, {action: mode-enter, arg: select}]
+      Leader x o: syntax-document-outline
+      Leader x f: syntax-fold-all
+      Leader x x: syntax-toggle-fold
+      Leader x u: syntax-unfold-all
+      'Leader x [ f': goto-previous-syntax-function
+      'Leader x [ c': goto-previous-syntax-class
+      'Leader x [ p': goto-previous-syntax-parameter
+      'Leader x ] f': goto-next-syntax-function
+      'Leader x ] c': goto-next-syntax-class
+      'Leader x ] p': goto-next-syntax-parameter
+      Window x: pane-swap
+      Window H: pane-move-left
+      Window J: pane-move-down
+      Window K: pane-move-up
+      Window L: pane-move-right
+      Window v: pane-split-vertical
+      Window Ctrl-v: pane-split-vertical
+      Window s: pane-split-horizontal
+      Window Ctrl-s: pane-split-horizontal
+      Window c: pane-close
+      Window o: pane-only
+      Window Ctrl-o: pane-only
+      Window f: toggle-fullscreen
+      Window z: toggle-zen
+      Window t: terminal-floating-toggle
+      Window h: pane-focus-left
+      Window Ctrl-h: pane-focus-left
+      Window j: pane-focus-down
+      Window Ctrl-j: pane-focus-down
+      Window k: pane-focus-up
+      Window Ctrl-k: pane-focus-up
+      Window l: pane-focus-right
+      Window Ctrl-l: pane-focus-right
+      Leader w w: pane-next
+      Leader w x: pane-swap
+      Leader w v: pane-split-vertical
+      Leader w s: pane-split-horizontal
+      Leader w c: pane-close
+      Leader w o: pane-only
+      Leader w =: pane-equalize
+      Leader w f: toggle-fullscreen
+      Leader w z: toggle-zen
+      Leader w h: pane-focus-left
+      Leader w j: pane-focus-down
+      Leader w k: pane-focus-up
+      Leader w l: pane-focus-right
+      Leader w H: pane-move-left
+      Leader w J: pane-move-down
+      Leader w K: pane-move-up
+      Leader w L: pane-move-right
       '"': register-select
-      Space m m:
+      Leader m m:
         steps: [{if: recording-macro, then: [macro-stop-recording], else: [macro-record-default]}]
         description: 'Record the default macro, or stop recording'
-      Space m M: macro-record
-      Space m r: macro-replay-default
-      Space m R: macro-replay
-      Space m l: macro-list
-      Space g c: git-conflicts
+      Leader m M: macro-record
+      Leader m r: macro-replay-default
+      Leader m R: macro-replay
+      Leader m l: macro-list
+      Leader g c: git-conflicts
       m m: match-bracket
       m s: [surround-add, {action: mode-enter, arg: normal}]
       m r: [surround-replace, {action: mode-enter, arg: normal}]
@@ -424,30 +429,30 @@ tables:
     inherits: common
     bind:
       # Menu title: the key hints show it for this prefix.
-      Ctrl-w: {menu: Move between panes}
+      Window: {menu: Move between panes}
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
       Ctrl-v: clipboard-paste
       Alt-v: clipboard-paste
-      Ctrl-w n: open-navigator
-      Ctrl-w p: pane-floating-toggle-all
-      Ctrl-w P: pane-floating-new
-      Ctrl-w a: session-previous
+      Window n: open-navigator
+      Window p: pane-floating-toggle-all
+      Window P: pane-floating-new
+      Window a: session-previous
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
-      Ctrl-w x: pane-swap
-      Ctrl-w H: pane-move-left
-      Ctrl-w J: pane-move-down
-      Ctrl-w K: pane-move-up
-      Ctrl-w L: pane-move-right
-      Ctrl-w h: pane-focus-left
-      Ctrl-w Ctrl-h: pane-focus-left
-      Ctrl-w j: pane-focus-down
-      Ctrl-w Ctrl-j: pane-focus-down
-      Ctrl-w k: pane-focus-up
-      Ctrl-w Ctrl-k: pane-focus-up
-      Ctrl-w l: pane-focus-right
-      Ctrl-w Ctrl-l: pane-focus-right
+      Window x: pane-swap
+      Window H: pane-move-left
+      Window J: pane-move-down
+      Window K: pane-move-up
+      Window L: pane-move-right
+      Window h: pane-focus-left
+      Window Ctrl-h: pane-focus-left
+      Window j: pane-focus-down
+      Window Ctrl-j: pane-focus-down
+      Window k: pane-focus-up
+      Window Ctrl-k: pane-focus-up
+      Window l: pane-focus-right
+      Window Ctrl-l: pane-focus-right
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Ctrl-4: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -604,7 +609,7 @@ tables:
         steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]}]
         description: Open or expand the selected tree entry
       Esc: directory-tree-close
-      Space r: directory-tree-refresh
+      Leader r: directory-tree-refresh
   directory-tree-select: {inherits: directory-tree-normal, motions: extend, display-name: SEL}
   # The settings page.
   settings-normal:
@@ -705,8 +710,8 @@ tables:
       'N': terminal-search-previous
       ): terminal-search-next
       (: terminal-search-previous
-      Space c p: terminal-clipboard-paste-text
-      Space c P: terminal-clipboard-paste-text
+      Leader c p: terminal-clipboard-paste-text
+      Leader c P: terminal-clipboard-paste-text
   terminal-select: {inherits: terminal-normal, motions: extend, display-name: SEL}
   terminal-insert:
     inherits: typing
@@ -714,26 +719,26 @@ tables:
     display-name: INS
     unbound-keys: pass-to-buffer
     bind:
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
+      Window t: terminal-floating-toggle
+      Window v: pane-split-vertical
+      Window Ctrl-v: pane-split-vertical
+      Window s: pane-split-horizontal
+      Window Ctrl-s: pane-split-horizontal
+      Window f: toggle-fullscreen
+      Window z: toggle-zen
   terminal-replace:
     inherits: typing
     motions: move
     display-name: REP
     unbound-keys: overwrite
     bind:
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
+      Window t: terminal-floating-toggle
+      Window v: pane-split-vertical
+      Window Ctrl-v: pane-split-vertical
+      Window s: pane-split-horizontal
+      Window Ctrl-s: pane-split-horizontal
+      Window f: toggle-fullscreen
+      Window z: toggle-zen
   git-worktrees-normal:
     inherits: git-lists
     display-name: NOR

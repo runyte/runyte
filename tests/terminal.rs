@@ -462,7 +462,7 @@ fn control_w_starts_pane_navigation_without_leaving_terminal_input() {
 #[test]
 fn configured_window_prefix_is_reserved_and_control_w_returns_to_the_child() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("window: Ctrl-a\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Window: Ctrl-a}\n").unwrap()),
         ..Config::default()
     };
     let mut session =
@@ -482,7 +482,7 @@ fn configured_window_prefix_is_reserved_and_control_w_returns_to_the_child() {
 #[test]
 fn shifted_modified_character_window_prefix_is_canonicalized_before_terminal_routing() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("window: Ctrl-Q\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap()),
         ..Config::default()
     };
     let mut session =

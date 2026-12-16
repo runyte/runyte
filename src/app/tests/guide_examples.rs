@@ -138,9 +138,9 @@ const LINES: &str = "one two three\nsecond line\nthird line\n";
 fn the_steps_example_moves_the_git_status_and_adds_a_key() {
     let source = block_after("#### From the preset to your keys", 0);
     let app = app_with(&source, LINES);
-    assert!(bound(&app, "Ctrl-x G g"));
+    assert!(bound(&app, "Ctrl-x g g"));
     assert!(bound(&app, "Ctrl-p"));
-    for old in ["Space g g", "Ctrl-x g g", "Space G g"] {
+    for old in ["Space g g", "Ctrl-x G g"] {
         assert!(!bound(&app, old), "{old}");
     }
 }
@@ -334,23 +334,24 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
             .replace("BUFFER-TYPE", "text")
             .replace("MACRO", "greeting")
             .replace("TABLE", "my-mode")
-            .replace("KEYS", if parent == "rebind" { "Space g" } else { "F6" });
+            .replace("VARIABLE", "Leader")
+            .replace("KEYS", "F6");
         let right = right
             .replace("PRESET", "runyte")
-            .replace("KEYS", "Leader G")
+            .replace(
+                "KEYS",
+                if parent == "variables" {
+                    "Ctrl-x"
+                } else {
+                    "Leader G"
+                },
+            )
             .replace("the keys to press", "xd")
             .replace("GESTURE", "MiddleClick")
             .replace("BINDING", "select-line")
             .replace("ACTION", "select-line")
             .replace("TEXT", "MINE")
-            .replace(
-                "KEY",
-                match left.trim() {
-                    "leader" => "Space",
-                    "window" => "Ctrl-w",
-                    _ => "Ctrl-j",
-                },
-            );
+            .replace("KEY", "Ctrl-j");
         // A role under `buffer-types` starts in the text buffer type's mode.
         let mode = match left.trim() {
             "inherits" => "text-normal".to_owned(),
@@ -423,14 +424,14 @@ fn the_syntax_page_names_what_a_binding_can_be() {
     assert!(compile("tables: {nromal: {bind: {F6: save}}}").is_empty());
 }
 
-/// The table at the start of the chapter: one example each of `bind`, `rebind`
-/// and a macro.
+/// The table at the start of the chapter: one example each of `bind`, a
+/// variable and a macro.
 #[test]
 fn the_three_ways_to_change_a_key_do_what_the_table_says() {
-    let source = block_after("#### bind, rebind or a macro?", 0);
+    let source = block_after("#### bind, a variable or a macro?", 0);
     assert!(compile(&source).is_empty());
     let mut app = app_with(&source, LINES);
-    for (key, works) in [("Space G g", true), ("Space g g", false), ("Alt-j", true)] {
+    for (key, works) in [("Ctrl-x g g", true), ("Space g g", false), ("Alt-j", true)] {
         assert_eq!(bound(&app, key), works, "{key}");
     }
     press(&mut app, "F7");
@@ -475,10 +476,21 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
             .any(|error| error.contains("reserved for the leader")),
         "{errors:?}"
     );
-    assert!(compile("keys: {leader: F2}\ntables: {text-normal: {bind: {Space: save}}}").is_empty());
-    assert!(!compile("keys: {leader: g l}").is_empty());
-    assert!(!compile("keys: {window: Space}").is_empty());
-    assert!(!compile("keys: {rebind: {Z: F5}}").is_empty());
+    assert!(
+        compile("keys: {variables: {Leader: F2}}\ntables: {text-normal: {bind: {Space: save}}}")
+            .is_empty()
+    );
+    assert!(!compile("keys: {variables: {Leader: g l}}").is_empty());
+    assert!(!compile("keys: {variables: {Window: Space}}").is_empty());
+    // Z has no variable: a name of one's own for it moves nothing and is
+    // reported as unused.
+    assert!(!compile("keys: {variables: {Sticky: F5}}").is_empty());
+    // A misspelled leader is reported and the leader stays.
+    let app = app_with("keys: {variables: {Leadr: Ctrl-x}}", "");
+    assert_eq!(
+        app.keymap.leader(),
+        KeySequence::parse("Space").unwrap().as_slice()[0]
+    );
 
     let reaches_the_program = |keys: &str| {
         let app = app_with(&format!("keys: {keys}"), "");
@@ -489,7 +501,7 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     assert!(!reaches_the_program(
         "{}\ntables: {typing: {bind: {Ctrl-w: null}}, terminal-insert: {bind: {Ctrl-w: null}}}"
     ));
-    assert!(reaches_the_program("{window: F2}"));
+    assert!(reaches_the_program("{variables: {Window: F2}}"));
 
     let mut app = app_with("tables: {typing: {bind: {F5 a: save}}}", "");
     press(&mut app, "i");
@@ -1135,7 +1147,7 @@ fn a_temporary_command_returns_to_insert() {
 #[test]
 fn ctrl_w_replaces_the_window_menu_in_insert_only() {
     let source = block_after("#### Replacing a menu in one mode", 0);
-    for window in ["", "  window: Ctrl-a\n"] {
+    for window in ["", "  variables:\n    Window: Ctrl-a\n"] {
         let source = if window.is_empty() {
             source.clone()
         } else {
@@ -1369,60 +1381,24 @@ fn the_inheritance_table_matches_both_presets() {
     }
 }
 
+/// The examples in "Variables" move what they say they move.
 #[test]
-fn rebind_moves_the_short_keys_the_table_lists_and_no_others() {
-    let start = CHAPTER.find("| Key | The same as |").unwrap();
-    let mut listed = Vec::new();
-    for line in CHAPTER[start..]
-        .lines()
-        .skip(2)
-        .take_while(|line| line.starts_with('|'))
-    {
-        let mut cells = line.split('|').skip(1);
-        let (keys, same) = (cells.next().unwrap(), cells.next().unwrap());
-        for (key, menu) in keys.split('`').zip(same.split('`')).skip(1).step_by(2) {
-            listed.push((
-                key.to_owned(),
-                menu.to_owned(),
-                keys.contains("while typing"),
-            ));
-        }
+fn the_variable_examples_move_the_keys_written_with_them() {
+    let menu = block_after("#### Move a menu", 0);
+    let app = app_with(&menu, LINES);
+    for (key, works) in [("Ctrl-x f", true), ("Ctrl-a v", true), ("Space f", false)] {
+        assert_eq!(bound(&app, key), works, "{key}");
     }
-    let mut actual = std::collections::BTreeSet::new();
-    for binding in crate::keymap::default_keymap().bindings() {
-        let first = |sequence: &KeySequence| sequence.to_string();
-        if let Some(alias) = &binding.alias
-            && !first(alias).starts_with("Space ")
-            && !first(alias).starts_with("Ctrl-w ")
-            && first(&binding.sequence).starts_with("Space ")
-        {
-            actual.insert((alias.to_string(), binding.sequence.to_string()));
-        }
+    let own = block_after("#### A variable of your own", 0);
+    assert!(compile(&own).is_empty());
+    let app = app_with(&own, LINES);
+    assert!(bound(&app, "Space F5 a"));
+    let one = block_after("#### Move one key", 0);
+    assert!(compile(&one).is_empty());
+    let app = app_with(&one, LINES);
+    for (key, works) in [("Space L", true), ("Space g l", false), ("Space g g", true)] {
+        assert_eq!(bound(&app, key), works, "{key}");
     }
-    assert_eq!(
-        listed
-            .iter()
-            .map(|(key, menu, _)| (key.clone(), menu.clone()))
-            .collect::<std::collections::BTreeSet<_>>(),
-        actual
-    );
-    for (key, _, typing) in listed {
-        let source = format!("keys: {{rebind: {{{key:?}: F12}}}}");
-        let errors = compile(&source);
-        assert!(errors.is_empty(), "{key}: {errors:?}");
-        let mut app = app_with(&source, LINES);
-        if typing {
-            press(&mut app, "i");
-        }
-        assert!(bound(&app, "F12"), "{key}");
-        assert!(!bound(&app, &key), "{key}");
-    }
-    for key in ["g d", "m i", "z z", "i", "Space", "Ctrl-w"] {
-        assert!(!compile(&format!("keys: {{rebind: {{{key:?}: F12}}}}")).is_empty());
-    }
-    // The left side is the key in the preset, whatever the leader is.
-    let app = app_with("keys: {leader: Ctrl-x, rebind: {Space g: Leader G}}", LINES);
-    assert!(bound(&app, "Ctrl-x G g"));
 }
 
 /// The table of where Runyte looks for a key in a text file, with the Vim preset.

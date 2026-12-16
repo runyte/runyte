@@ -2,59 +2,31 @@
 
 //! Non-fatal compilation of the `keys` section in `config.yaml`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_yaml::{Mapping, Value};
 
 use crate::command::Mode;
-use crate::input::{KeyCode, KeyStroke, Modifiers};
+use crate::input::KeyStroke;
 
-use super::{Binding, BindingNamespace, BindingScope, Key, KeySequence, Keymap, validate};
+use super::variables::{self, Authored, Variables};
+use super::{Binding, BindingNamespace, BindingScope, KeySequence, Keymap, validate};
 
-const MAX_REBINDS: usize = 256;
-const MAX_SEQUENCE_KEYS: usize = 8;
 const MAX_REPORTED: usize = 32;
-
-#[derive(Clone, Debug)]
-enum TargetKey {
-    Key(KeyStroke),
-    Leader,
-    Window,
-}
-
-#[derive(Clone, Debug)]
-struct Rebind {
-    source: String,
-    target: String,
-    from: KeySequence,
-    to: Vec<TargetKey>,
-}
 
 #[derive(Clone, Debug, Default)]
 struct Parsed {
     /// `keys.preset: null`: the built-in global bindings `bind` could
     /// recreate are left out, so `bind` is the whole of them.
     standalone: bool,
-    leader: Option<(String, KeyStroke)>,
-    window: Option<(String, KeyStroke)>,
-    rebinds: Vec<Rebind>,
+    /// `keys.variables` as written, in order.
+    variables: Vec<(String, String)>,
 }
 
-#[derive(Clone, Debug, Default)]
-struct Provenance {
-    rebinds: HashSet<String>,
-    leader: bool,
-    window: bool,
-}
-
-impl Provenance {
-    fn merge(&mut self, other: &Self) {
-        self.rebinds.extend(other.rebinds.iter().cloned());
-        self.leader |= other.leader;
-        self.window |= other.window;
-    }
-}
+/// The variables of the preset, overridden by the configuration, that a
+/// key's keys come through.
+type Provenance = BTreeSet<Arc<str>>;
 
 #[derive(Clone, Debug)]
 struct Resolution {
@@ -63,8 +35,85 @@ struct Resolution {
     spelling: HashMap<KeySequence, KeySequence>,
     provenance: HashMap<KeySequence, Provenance>,
     default_provenance: HashMap<KeySequence, Provenance>,
-    leader: KeyStroke,
-    window: KeyStroke,
+    /// Keys the overridden variables would make longer than the limit.
+    too_long: Vec<(Authored, Provenance)>,
+}
+
+/// The configuration's overrides of the preset's variables, and those of
+/// them a conflict left out, one a pass.
+struct Overrides<'a> {
+    preset: &'a Variables,
+    declared: &'a [(String, String)],
+    dropped: BTreeSet<Arc<str>>,
+    current: Variables,
+}
+
+impl Overrides<'_> {
+    /// The preset's variable `name` moved by the configuration, while that
+    /// override is in effect.
+    fn moved_key(&self, name: &str) -> Option<KeyStroke> {
+        self.current
+            .get(name)
+            .filter(|variable| variable.preset && variable.configured)
+            .and_then(|_| self.current.single_key(name))
+    }
+
+    /// The overrides that can be left out.
+    fn count(&self) -> usize {
+        self.current
+            .iter()
+            .filter(|(_, variable)| variable.preset && variable.configured)
+            .count()
+    }
+
+    /// Leaves out the override of `name` and restores the preset's value,
+    /// with the report that says so.
+    fn restore(&mut self, name: Arc<str>, reason: &str) -> String {
+        let default = self
+            .preset
+            .get(&name)
+            .map(|variable| variable.written.to_string())
+            .unwrap_or_default();
+        self.dropped.insert(name.clone());
+        let kept = self
+            .declared
+            .iter()
+            .filter(|(declared, _)| !self.dropped.contains(declared.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        self.current = self.preset.layer(&kept, true).0;
+        format!(
+            "{} rejected; the preset's {default} was restored: {reason}",
+            variable_path(&name)
+        )
+    }
+}
+
+/// Which override to leave out for a conflict its keys are in: any other
+/// first, then `Window`, and `Leader` last, which moves the most.
+fn blamed(provenance: &Provenance) -> Option<Arc<str>> {
+    let rank = |name: &Arc<str>| match &**name {
+        variables::LEADER => 2,
+        variables::WINDOW => 1,
+        _ => 0,
+    };
+    provenance
+        .iter()
+        .min_by_key(|name| (rank(name), name.to_string()))
+        .cloned()
+}
+
+/// The path of variable `name` in messages, with a name too long to be one
+/// cut short.
+fn variable_path(name: &str) -> String {
+    if name.len() <= variables::MAX_NAME_BYTES {
+        return format!("keys.variables.{name}");
+    }
+    let mut end = variables::MAX_NAME_BYTES;
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("keys.variables.{}…", &name[..end])
 }
 
 #[derive(Clone, Debug)]
@@ -867,18 +916,20 @@ fn plural(count: usize) -> &'static str {
 
 /// Compiles a `keys` section for one built-in keymap variant. Invalid entries
 /// are rejected independently and the returned keymap is always usable. Its
-/// `bind`, removed in 0.6, is reported and not read: keys go in `tables`,
-/// which [`compile_configuration`] reads.
+/// members removed in 0.6 are reported and not read: keys go in `tables`,
+/// which [`compile_configuration`] reads, and the leader and window key in
+/// `variables`.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
-    if section.get("bind").is_none() {
+    let removed = super::table_section::removed_keys(Some(section)).collect::<Vec<_>>();
+    if removed.is_empty() {
         return compile_section(section, built_in);
     }
     let mut members = section.as_mapping().cloned().unwrap_or_default();
-    members.remove("bind");
+    for (member, _) in super::table_section::REMOVED_KEYS {
+        members.remove(member);
+    }
     let mut compiled = compile_section(&Value::Mapping(members), built_in);
-    compiled
-        .errors
-        .insert(0, super::table_section::REMOVED_BIND.into());
+    compiled.errors.splice(0..0, removed);
     compiled
 }
 
@@ -917,42 +968,38 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         }
     };
     let built_in = &expanded;
-    let Some(mut parsed) = parse_section(section, &mut errors) else {
+    let Some(parsed) = parse_section(section, &mut errors) else {
         return CompiledKeymap {
             keymap: Arc::new(built_in.clone()),
             errors,
         };
     };
     // These owners do not inherit the leader. Their ownership policy can be
-    // checked before namespace resolution; all UI diagnostics are reported once
-    // after the final leader is known.
+    // checked before the variables are resolved; all UI diagnostics are
+    // reported once after the final leader is known.
     let input_policy = super::ui::compile(section.get("ui"), built_in.leader(), &mut Vec::new());
     let defer_policy = input_policy.input_policy_configured();
-    // Reported only if the defaults do stay out: a rejected `preset: null`
-    // compiles again with these rebinds applied.
-    let ignored_rebinds = if parsed.standalone {
-        parsed
-            .rebinds
-            .drain(..)
-            .map(|rule| {
-                format!(
-                    "rebind {:?} ignored: keys.preset is null, so there is no built-in binding to move",
-                    rule.source
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
+    // The configuration's variables over the preset's.
+    let preset_variables = built_in.variables().clone();
+    let (layered, rejected) = preset_variables.layer(&parsed.variables, true);
+    errors.extend(
+        rejected
+            .into_iter()
+            .map(|(name, error)| format!("{} rejected: {error}", variable_path(&name))),
+    );
+    let mut overrides = Overrides {
+        preset: &preset_variables,
+        declared: &parsed.variables,
+        dropped: BTreeSet::new(),
+        current: layered,
     };
-    admit_rebinds(&mut parsed, built_in, &mut errors);
     // Without the defaults, the prefixes are resolved against what is left of
     // the keymap, so a leader may take a key only a dropped default used.
     let stripped;
     let base = if parsed.standalone {
-        // A moved prefix may take a key only a dropped default used.
         let prefixes = super::actions::Prefixes::new(
-            parsed.leader.as_ref().map(|(_, stroke)| *stroke),
-            parsed.window.as_ref().map(|(_, stroke)| *stroke),
+            overrides.moved_key(variables::LEADER),
+            overrides.moved_key(variables::WINDOW),
         );
         stripped = super::actions::without_defaults(built_in.clone(), prefixes);
         &stripped
@@ -960,42 +1007,26 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         built_in
     };
 
-    let mut active = parsed
-        .rebinds
-        .iter()
-        .map(|rule| rule.source.clone())
-        .collect::<HashSet<_>>();
-    let mut leader_active = parsed.leader.is_some();
-    let mut window_active = parsed.window.is_some();
+    let passes_allowed = overrides.count() + 2;
     let mut passes = 0;
     let resolution = loop {
         passes += 1;
-        let candidate = resolve(&parsed, &active, leader_active, window_active, base);
-        if let Some(sequence) = candidate
-            .bindings
-            .iter()
-            .flat_map(|binding| {
-                [
-                    &binding.sequence,
-                    binding.alias.as_ref().unwrap_or(&binding.sequence),
-                ]
-            })
-            .chain(
-                candidate
-                    .namespaces
-                    .iter()
-                    .map(|namespace| &namespace.sequence),
-            )
-            .find(|sequence| sequence.len() > MAX_SEQUENCE_KEYS)
-        {
-            errors.clear();
-            errors.push(format!(
-                "keys section rejected: resolved sequence {sequence} exceeds the {MAX_SEQUENCE_KEYS}-key limit"
-            ));
-            return CompiledKeymap {
-                keymap: Arc::new(built_in.clone()),
-                errors,
+        let candidate = expand(&overrides.current, base);
+        if let Some((authored, provenance)) = candidate.too_long.first() {
+            let Some(name) = blamed(provenance) else {
+                errors.clear();
+                errors.push(format!(
+                    "keys section rejected: {authored} is more than {} keys with its variables expanded",
+                    variables::MAX_KEYS
+                ));
+                return CompiledKeymap {
+                    keymap: Arc::new(built_in.clone()),
+                    errors,
+                };
             };
+            let reason = format!("{authored} would be more than {} keys", variables::MAX_KEYS);
+            errors.push(overrides.restore(name, &reason));
+            continue;
         }
         let mut violations = validate::with_input_policy(
             &candidate.bindings,
@@ -1013,9 +1044,9 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         }
         // A configured mode graph can give a role a mode that inherits none
         // of a namespace's keys, as a preset of its own does. Only a namespace
-        // that mode reached before remapping was emptied by a rebind or a
-        // moved prefix. Otherwise `bind` may still continue it, and `apply`
-        // prunes it if it does not, as it does without the defaults.
+        // that mode reached before the variables moved it was emptied by
+        // them. Otherwise `bind` may still continue it, and `apply` prunes it
+        // if it does not, as it does without the defaults.
         violations.retain(|violation| {
             if violation.kind != validate::ViolationKind::NamespaceUnreachable {
                 return true;
@@ -1034,10 +1065,10 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             let mut provenance = unreachable_namespace_provenance(&candidate, violation, base);
             for sequence in &violation.sequences {
                 if let Some(source) = candidate.provenance.get(sequence) {
-                    provenance.merge(source);
+                    provenance.extend(source.iter().cloned());
                 }
             }
-            !provenance.rebinds.is_empty() || provenance.leader || provenance.window
+            !provenance.is_empty()
         });
         // Nothing need be under the leader or window yet, so a key a special
         // view uses on its own would conflict only once `bind` continued the
@@ -1051,28 +1082,24 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             };
             let modal = [Mode::Normal, Mode::Select];
             let all = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
-            if window_active
-                && let Some(binding) = executable(candidate.window, &all)
-                && !(candidate.window == base.window_prefix()
+            if let Some(window) = overrides.moved_key(variables::WINDOW)
+                && let Some(binding) = executable(window, &all)
+                && !(window == base.window_prefix()
                     && base.bindings().iter().any(|original| {
                         original.sequence == binding.sequence
                             && original.binding_mode == binding.binding_mode
                             && original.program == binding.program
                     }))
             {
-                window_active = false;
-                errors.push(format!(
-                    "window prefix rejected; the default Ctrl-w prefix was restored: {} is executable in {:?}",
-                    binding.sequence, binding.scope
-                ));
+                let reason = format!("{} is executable in {:?}", binding.sequence, binding.scope);
+                errors.push(overrides.restore(variables::WINDOW.into(), &reason));
                 continue;
             }
-            if leader_active && let Some(binding) = executable(candidate.leader, &modal) {
-                leader_active = false;
-                errors.push(format!(
-                    "leader prefix rejected; the default Space prefix was restored: {} is executable in {:?}",
-                    binding.sequence, binding.scope
-                ));
+            if let Some(leader) = overrides.moved_key(variables::LEADER)
+                && let Some(binding) = executable(leader, &modal)
+            {
+                let reason = format!("{} is executable in {:?}", binding.sequence, binding.scope);
+                errors.push(overrides.restore(variables::LEADER.into(), &reason));
                 continue;
             }
         }
@@ -1080,42 +1107,20 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             break candidate;
         }
 
-        let mut provenance = Provenance::default();
+        let mut provenance = Provenance::new();
         for violation in &violations {
             for sequence in &violation.sequences {
                 if let Some(source) = candidate.provenance.get(sequence) {
-                    provenance.merge(source);
+                    provenance.extend(source.iter().cloned());
                 }
             }
             if violation.kind == validate::ViolationKind::NamespaceUnreachable {
-                provenance.merge(&unreachable_namespace_provenance(
+                provenance.extend(unreachable_namespace_provenance(
                     &candidate, violation, base,
                 ));
             }
         }
-        if let Some(rule) = provenance.rebinds.iter().min().cloned() {
-            active.remove(&rule);
-            let details = summarize_violations(&violations);
-            let target = parsed
-                .rebinds
-                .iter()
-                .find(|candidate| candidate.source == rule)
-                .map(|candidate| candidate.target.as_str())
-                .unwrap_or_default();
-            errors.push(format!("rebind {rule:?} -> {target:?} rejected: {details}"));
-        } else if provenance.window && window_active {
-            window_active = false;
-            errors.push(format!(
-                "window prefix rejected; the default Ctrl-w prefix was restored: {}",
-                violations[0].message
-            ));
-        } else if provenance.leader && leader_active {
-            leader_active = false;
-            errors.push(format!(
-                "leader prefix rejected; the default Space prefix was restored: {}",
-                violations[0].message
-            ));
-        } else {
+        let Some(name) = blamed(&provenance) else {
             // This is a built-in invariant failure, not a reader error. Keep
             // the editor usable and make the problem visible.
             errors.push(format!(
@@ -1126,8 +1131,9 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 keymap: Arc::new(built_in.clone()),
                 errors,
             };
-        }
-        if passes > parsed.rebinds.len() + 2 {
+        };
+        errors.push(overrides.restore(name, &summarize_violations(&violations)));
+        if passes > passes_allowed {
             errors.push("configured keymap exceeded its bounded resolution passes".to_owned());
             return CompiledKeymap {
                 keymap: Arc::new(built_in.clone()),
@@ -1135,13 +1141,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             };
         }
     };
+    let variables = Arc::new(overrides.current);
 
     // Help and tutorials name default sequences whose bindings may be gone,
     // so without the defaults their spellings still come from the whole
-    // built-in keymap, under the same prefixes.
-    let complete = parsed
-        .standalone
-        .then(|| resolve(&parsed, &active, leader_active, window_active, built_in));
+    // built-in keymap, under the same variables.
+    let complete = parsed.standalone.then(|| expand(&variables, built_in));
     let spelling = match &complete {
         Some(complete) => complete.spelling.clone(),
         None => resolution.spelling,
@@ -1150,7 +1155,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         .expect("the configured-keymap validator rejected every duplicate")
         .with_context_actions(built_in.all_context_actions().to_vec())
         .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
-        .with_spelling_metadata(resolution.leader, resolution.window, spelling);
+        .with_spelling_metadata(variables, spelling);
     keymap.defaults_disabled = parsed.standalone;
     keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
     keymap.overrides = base.overrides.clone();
@@ -1183,7 +1188,11 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         compiled.errors = reported;
         return compiled;
     }
-    errors.extend(ignored_rebinds);
+    errors.extend(unused_variables(
+        keymap.variables(),
+        &parsed.variables,
+        section.get("bind"),
+    ));
     let mut keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
@@ -1242,13 +1251,16 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
             errors.push("keys section rejected: member names must be strings".to_owned());
             return None;
         };
+        // `bind`, `leader`, `window` and `rebind` were removed in 0.6. They
+        // are reported once, by `table_section`, and never read.
         if !matches!(
             key,
             "preset"
+                | "variables"
+                | "bind"
                 | "leader"
                 | "window"
                 | "rebind"
-                | "bind"
                 | "macros"
                 | "defaults"
                 | "pointer"
@@ -1260,13 +1272,6 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
         }
     }
 
-    let string = |name: &str| -> Result<Option<String>, String> {
-        match mapping.get(Value::String(name.to_owned())) {
-            None => Ok(None),
-            Some(Value::String(value)) => Ok(Some(value.clone())),
-            Some(_) => Err(format!("keys section rejected: {name} must be a string")),
-        }
-    };
     // An explicit null starts without a preset. A missing key is the Runyte
     // preset, so the two must not be confused.
     let standalone = match mapping.get(Value::String("preset".to_owned())) {
@@ -1292,302 +1297,150 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
                 .into(),
         );
     }
-    let leader_source = match string("leader") {
-        Ok(value) => value,
-        Err(error) => {
-            errors.push(error);
-            return None;
-        }
-    };
-    let window_source = match string("window") {
-        Ok(value) => value,
-        Err(error) => {
-            errors.push(error);
-            return None;
-        }
-    };
-
-    let rebind_mapping = match mapping.get(Value::String("rebind".to_owned())) {
-        None => Mapping::new(),
-        Some(Value::Mapping(mapping)) => mapping.clone(),
-        Some(_) => {
-            errors.push(
-                "keys section rejected: rebind must be a string-to-string mapping".to_owned(),
-            );
-            return None;
-        }
-    };
-    if rebind_mapping.len() > MAX_REBINDS {
-        errors.push(format!(
-            "keys section rejected: rebind has {} entries; the limit is {MAX_REBINDS}",
-            rebind_mapping.len()
-        ));
-        return None;
-    }
-    let mut ordered = BTreeMap::new();
-    for (from, to) in rebind_mapping {
-        let (Value::String(from), Value::String(to)) = (from, to) else {
-            errors.push(
-                "keys section rejected: rebind must be a string-to-string mapping".to_owned(),
-            );
-            return None;
-        };
-        ordered.insert(from, to);
-    }
-    if let Some((from, to)) = ordered.iter().find(|(from, to)| {
-        from.split_whitespace().count() > MAX_SEQUENCE_KEYS
-            || to.split_whitespace().count() > MAX_SEQUENCE_KEYS
-    }) {
-        errors.clear();
-        errors.push(format!(
-            "keys section rejected: rebind {from:?} -> {to:?} exceeds the {MAX_SEQUENCE_KEYS}-key sequence limit"
-        ));
-        return None;
-    }
-
-    let mut parsed = Parsed {
+    Some(Parsed {
         standalone,
-        ..Parsed::default()
-    };
-    if let Some(source) = leader_source {
-        match parse_named_prefix("leader", &source, false) {
-            Ok(key) => parsed.leader = Some((source, key)),
-            Err(error) => errors.push(error),
-        }
-    }
-    if let Some(source) = window_source {
-        match parse_named_prefix("window", &source, true) {
-            Ok(key) => parsed.window = Some((source, key)),
-            Err(error) => errors.push(error),
-        }
-    }
-    for (from_source, to_source) in ordered {
-        match parse_rebind(&from_source, &to_source) {
-            Ok(rule) => parsed.rebinds.push(rule),
-            Err(error) => errors.push(format!("rebind {from_source:?} rejected: {error}")),
-        }
-    }
-    let mut canonical_sources = HashMap::new();
-    parsed.rebinds.retain(|rule| {
-        if let Some(previous) = canonical_sources.insert(rule.from.clone(), rule.source.clone()) {
-            errors.push(format!(
-                "rebind {:?} rejected: it duplicates the default sequence already written as {:?}",
-                rule.source, previous
-            ));
-            false
-        } else {
-            true
-        }
-    });
-    Some(parsed)
-}
-
-fn parse_named_prefix(name: &str, source: &str, window: bool) -> Result<KeyStroke, String> {
-    let sequence =
-        KeySequence::parse(source).map_err(|error| format!("{name} rejected: {error}"))?;
-    if sequence.len() != 1 {
-        return Err(format!("{name} rejected: it must be exactly one key"));
-    }
-    let key = sequence.as_slice()[0];
-    if window
-        && matches!(
-            key,
-            KeyStroke {
-                code: KeyCode::Char(_),
-                modifiers: Modifiers::NONE
-            }
-        )
-    {
-        return Err(
-            "window rejected: an unmodified character would consume ordinary text input".to_owned(),
-        );
-    }
-    Ok(key)
-}
-
-fn parse_rebind(from_source: &str, to_source: &str) -> Result<Rebind, String> {
-    if from_source
-        .split_whitespace()
-        .any(|part| matches!(part, "Leader" | "Window"))
-    {
-        return Err(
-            "the left side uses default spellings; write Space or Ctrl-w instead".to_owned(),
-        );
-    }
-    let from = KeySequence::parse(from_source)?;
-    let mut to = Vec::new();
-    for token in to_source.split_whitespace() {
-        to.push(match token {
-            "Leader" => TargetKey::Leader,
-            "Window" => TargetKey::Window,
-            _ => TargetKey::Key(KeyStroke::parse(token)?),
-        });
-    }
-    if to.is_empty() {
-        return Err("the right side cannot be empty".to_owned());
-    }
-    Ok(Rebind {
-        source: from_source.to_owned(),
-        target: to_source.to_owned(),
-        from,
-        to,
+        variables: parse_variables(mapping.get("variables"), errors),
     })
 }
 
-fn admit_rebinds(parsed: &mut Parsed, built_in: &Keymap, errors: &mut Vec<String>) {
-    let aliases = built_in
-        .bindings()
-        .iter()
-        .filter_map(|binding| binding.alias.as_ref())
-        .cloned()
-        .collect::<HashSet<_>>();
-    parsed.rebinds.retain(|rule| {
-        let reject = if rule.from == KeySequence::from(Key::char(' ')) {
-            Some("use keys.leader to move the bare Space prefix".to_owned())
-        } else if rule.from == KeySequence::from(Key::ctrl('w')) {
-            Some("use keys.window to move the bare Ctrl-w prefix".to_owned())
-        } else {
-            let is_alias = aliases.contains(&rule.from);
-            let in_scope = matches!(rule.from.as_slice().first(), Some(key) if *key == Key::char(' ') || *key == Key::ctrl('w')) || is_alias;
-            let matches = built_in.bindings().iter().any(|binding| {
-                binding.sequence == rule.from || binding.sequence.starts_with(&rule.from)
-            }) || is_alias;
-            if !matches {
-                Some("the left side matches no default binding, alias, or prefix".to_owned())
-            } else if !in_scope {
-                Some("the left side is outside the Space and Ctrl-w namespaces".to_owned())
-            } else {
-                None
-            }
-        };
-        if let Some(reason) = reject {
-            errors.push(format!("rebind {:?} rejected: {reason}", rule.source));
-            false
-        } else {
-            true
+/// `keys.variables` as written: each name with its keys. Entries that are no
+/// name and text are reported and left out; anything else leaves out all.
+fn parse_variables(value: Option<&Value>, errors: &mut Vec<String>) -> Vec<(String, String)> {
+    let entries = match value {
+        None | Some(Value::Null) => return Vec::new(),
+        Some(Value::Mapping(entries)) => entries,
+        Some(_) => {
+            errors.push(
+                "keys.variables rejected: expected a mapping of variable names to keys".into(),
+            );
+            return Vec::new();
         }
-    });
+    };
+    if entries.len() > variables::MAX_VARIABLES {
+        errors.push(format!(
+            "keys.variables rejected: at most {} variables",
+            variables::MAX_VARIABLES
+        ));
+        return Vec::new();
+    }
+    let mut declared = Vec::new();
+    for (name, value) in entries {
+        let Some(name) = name.as_str() else {
+            errors.push("keys.variables: a variable's name must be text".into());
+            continue;
+        };
+        let Some(value) = value.as_str() else {
+            errors.push(format!(
+                "{} rejected: expected its keys, as text",
+                variable_path(name)
+            ));
+            continue;
+        };
+        declared.push((name.to_owned(), value.to_owned()));
+    }
+    declared
 }
 
-fn resolve(
-    parsed: &Parsed,
-    active: &HashSet<String>,
-    leader_active: bool,
-    window_active: bool,
-    built_in: &Keymap,
-) -> Resolution {
-    let leader = parsed
-        .leader
-        .as_ref()
-        .filter(|_| leader_active)
-        .map_or(Key::char(' '), |(_, key)| *key);
-    let window = parsed
-        .window
-        .as_ref()
-        .filter(|_| window_active)
-        .map_or(Key::ctrl('w'), |(_, key)| *key);
-    let rules = parsed
-        .rebinds
+/// The reports of the variables the configuration declares that nothing
+/// uses: no key of its tables, no menu title and no other variable. A name
+/// nothing uses is most often a misspelled override.
+fn unused_variables(
+    variables: &Variables,
+    declared: &[(String, String)],
+    bind: Option<&Value>,
+) -> Vec<String> {
+    let mut used = HashSet::new();
+    for (name, value) in declared {
+        used.extend(
+            value
+                .split_whitespace()
+                .filter(|word| *word != name.as_str()),
+        );
+    }
+    for table in bind
+        .and_then(Value::as_mapping)
+        .into_iter()
+        .flat_map(Mapping::values)
+        .filter_map(Value::as_mapping)
+    {
+        used.extend(
+            table
+                .keys()
+                .filter_map(Value::as_str)
+                .flat_map(str::split_whitespace),
+        );
+    }
+    declared
         .iter()
-        .filter(|rule| active.contains(&rule.source))
-        .collect::<Vec<_>>();
+        .filter(|(name, _)| {
+            variables.get(name).is_some_and(|variable| !variable.preset)
+                && !used.contains(name.as_str())
+        })
+        .map(|(name, _)| {
+            format!(
+                "{} is not used by any key, menu title or other variable",
+                variable_path(name)
+            )
+        })
+        .collect()
+}
 
-    let rewrite = |default: &KeySequence, namespace: bool| -> (KeySequence, Provenance) {
-        let matched = rules
-            .iter()
-            .filter(|rule| default.starts_with(&rule.from))
-            .max_by_key(|rule| rule.from.len());
-        let mut keys = Vec::new();
-        let mut provenance = Provenance::default();
-        if let Some(rule) = matched {
-            provenance.rebinds.insert(rule.source.clone());
-            for token in &rule.to {
-                match token {
-                    TargetKey::Key(key) => keys.push(*key),
-                    TargetKey::Leader => {
-                        keys.push(leader);
-                        provenance.leader = leader_active;
-                    }
-                    TargetKey::Window => {
-                        keys.push(window);
-                        provenance.window = window_active;
-                    }
-                }
-            }
-            keys.extend_from_slice(&default.as_slice()[rule.from.len()..]);
-        } else {
-            keys.extend_from_slice(default.as_slice());
-            if let Some(first) = keys.first_mut() {
-                if *first == Key::char(' ') {
-                    *first = leader;
-                    provenance.leader = leader_active;
-                } else if *first == Key::ctrl('w') && (namespace || default.len() > 1) {
-                    *first = window;
-                    provenance.window = window_active;
-                }
-            }
-        }
-        (KeySequence::new(keys), provenance)
-    };
-
+/// The keys of `built_in` with the variables written in them expanded as
+/// `variables` has them.
+fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
     let mut spelling = HashMap::new();
     let mut provenance_by_sequence: HashMap<KeySequence, Provenance> = HashMap::new();
     let mut provenance_by_default: HashMap<KeySequence, Provenance> = HashMap::new();
-    let mut bindings = built_in.bindings().to_vec();
-    for binding in &mut bindings {
-        let default = binding.sequence.clone();
-        let (rewritten, source) = rewrite(&default, false);
-        spelling.insert(default.clone(), rewritten.clone());
-        provenance_by_default
-            .entry(default.clone())
-            .or_default()
-            .merge(&source);
-        provenance_by_sequence
-            .entry(rewritten.clone())
-            .or_default()
-            .merge(&source);
-        binding.source_paths = source
-            .rebinds
-            .iter()
-            .map(|name| vec!["rebind".into(), name.clone()])
-            .collect();
-        binding.source_paths.sort();
-        if source.leader {
-            binding.source_paths.push(vec!["leader".into()]);
-        }
-        if source.window {
-            binding.source_paths.push(vec!["window".into()]);
-        }
-        binding.sequence = rewritten;
-        if let Some(alias) = &mut binding.alias {
-            let default = alias.clone();
-            let (rewritten, source) = rewrite(&default, false);
+    let mut too_long = Vec::new();
+    let mut rewrite =
+        |default: &KeySequence, authored: Option<&Authored>| -> (KeySequence, Provenance) {
+            let (rewritten, source) = match authored {
+                None => (default.clone(), Provenance::new()),
+                Some(authored) => {
+                    // Only an override of the preset's own variables can be left
+                    // out to restore its keys.
+                    let source = variables
+                        .moved_by(authored)
+                        .into_iter()
+                        .filter(|name| variables.get(name).is_some_and(|variable| variable.preset))
+                        .collect::<Provenance>();
+                    match variables.expand(authored.tokens()) {
+                        Ok(keys) => (keys, source),
+                        Err(_) => {
+                            too_long.push((authored.clone(), source.clone()));
+                            (default.clone(), source)
+                        }
+                    }
+                }
+            };
             spelling.insert(default.clone(), rewritten.clone());
             provenance_by_default
                 .entry(default.clone())
                 .or_default()
-                .merge(&source);
+                .extend(source.iter().cloned());
             provenance_by_sequence
                 .entry(rewritten.clone())
                 .or_default()
-                .merge(&source);
-            *alias = rewritten;
+                .extend(source.iter().cloned());
+            (rewritten, source)
+        };
+    let mut bindings = built_in.bindings().to_vec();
+    for binding in &mut bindings {
+        let (rewritten, source) = rewrite(&binding.sequence, binding.authored.as_ref());
+        if binding.authored.is_some() {
+            binding.source_paths = source
+                .iter()
+                .map(|name| vec!["variables".into(), name.to_string()])
+                .collect();
+        }
+        binding.sequence = rewritten;
+        if let Some(alias) = &mut binding.alias {
+            *alias = rewrite(alias, binding.alias_authored.as_ref()).0;
         }
     }
     let mut namespaces = built_in.namespaces().to_vec();
     for namespace in &mut namespaces {
-        let default = namespace.sequence.clone();
-        let (rewritten, source) = rewrite(&default, true);
-        spelling.insert(default.clone(), rewritten.clone());
-        provenance_by_default
-            .entry(default.clone())
-            .or_default()
-            .merge(&source);
-        provenance_by_sequence
-            .entry(rewritten.clone())
-            .or_default()
-            .merge(&source);
-        namespace.sequence = rewritten;
+        namespace.sequence = rewrite(&namespace.sequence, namespace.authored.as_ref()).0;
     }
     Resolution {
         bindings,
@@ -1595,28 +1448,15 @@ fn resolve(
         spelling,
         provenance: provenance_by_sequence,
         default_provenance: provenance_by_default,
-        leader,
-        window,
+        too_long,
     }
 }
 
-/// The preset assignments an exported fragment will inherit after its two
-/// named prefixes are applied. Reuse the compiler's rewrite without validation
-/// or authored remaps; the exported assignments supply the final collision policy.
+/// The preset assignments an exported fragment will inherit once its
+/// variables are applied: the preset's keys expanded as the keymap has its
+/// variables, without validation or the configuration's own keys.
 pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
-    let parsed = Parsed {
-        leader: Some((map.leader().to_string(), map.leader())),
-        window: Some((map.window_prefix().to_string(), map.window_prefix())),
-        ..Default::default()
-    };
-    resolve(
-        &parsed,
-        &HashSet::new(),
-        true,
-        true,
-        &super::keymap_for(map.fast_pane_keys()),
-    )
-    .bindings
+    expand(map.variables(), &super::keymap_for(map.fast_pane_keys())).bindings
 }
 
 /// The default spelling of the namespace an unreachable-namespace violation
@@ -1646,10 +1486,10 @@ fn unreachable_namespace_provenance(
     built_in: &Keymap,
 ) -> Provenance {
     let Some(default_namespace) = default_namespace(resolution, violation, built_in) else {
-        return Provenance::default();
+        return Provenance::new();
     };
 
-    let mut provenance = Provenance::default();
+    let mut provenance = Provenance::new();
     for binding in built_in.bindings().iter().filter(|binding| {
         binding.is_active_in(violation.mode)
             && (binding.scope == BindingScope::Global || binding.scope == violation.scope)
@@ -1657,7 +1497,7 @@ fn unreachable_namespace_provenance(
             && binding.sequence.starts_with(&default_namespace)
     }) {
         if let Some(source) = resolution.default_provenance.get(&binding.sequence) {
-            provenance.merge(source);
+            provenance.extend(source.iter().cloned());
         }
     }
     provenance
@@ -1695,10 +1535,6 @@ pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> us
         .map(|error| {
             if let Some((entry, _)) = error.split_once(" rejected:") {
                 entry
-            } else if error.starts_with("leader prefix rejected;") {
-                "leader"
-            } else if error.starts_with("window prefix rejected;") {
-                "window"
             } else if error.starts_with("keys section rejected:")
                 || error.starts_with("configured keymap")
             {
@@ -1735,7 +1571,8 @@ fn summarize_violations(violations: &[validate::Violation]) -> String {
 mod tests {
     use crate::{
         command::{ColonCommand, Mode},
-        keymap::{BindingScope, BindingTarget, Lookup, default_keymap},
+        input::KeyCode,
+        keymap::{BindingScope, BindingTarget, Key, Lookup, default_keymap},
     };
 
     use super::*;
@@ -1851,13 +1688,13 @@ mod tests {
         // A leader and window on one key is the window's fault, as with the
         // defaults, rather than a reason to drop all of `bind`.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["leader"] = Value::String("Ctrl-a".into());
-        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["keys"]["variables"]["Leader"] = Value::String("Ctrl-a".into());
+        value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
         value["tables"]["text-normal"]["bind"]["Leader h"] = Value::String("move-down".into());
         let compiled = compile_document(&value, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
-            compiled.errors[0].starts_with("window prefix rejected"),
+            compiled.errors[0].starts_with("keys.variables.Window rejected"),
             "{:?}",
             compiled.errors
         );
@@ -1871,12 +1708,12 @@ mod tests {
 
         // So is a leader a special view uses on its own, as Media uses `-`.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["leader"] = Value::String("-".into());
+        value["keys"]["variables"]["Leader"] = Value::String("-".into());
         value["tables"]["text-normal"]["bind"]["Leader f"] = Value::String("move-down".into());
         let compiled = compile_document(&value, default_keymap());
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert!(
-            compiled.errors[0].starts_with("leader prefix rejected"),
+            compiled.errors[0].starts_with("keys.variables.Leader rejected"),
             "{:?}",
             compiled.errors
         );
@@ -1889,7 +1726,7 @@ mod tests {
 
         // When the rejected entry was the way out, the rejection says why.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["leader"] = Value::String("x".into());
+        value["keys"]["variables"]["Leader"] = Value::String("x".into());
         value["tables"]["text-normal"]["bind"] =
             serde_yaml::from_str("{ x: open-command-palette }").unwrap();
         let compiled = compile_document(&value, default_keymap());
@@ -1965,7 +1802,7 @@ mod tests {
     #[test]
     fn without_defaults_terminals_keep_their_insert_keys() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         let keymap = &compiled.keymap;
@@ -1994,7 +1831,7 @@ mod tests {
         // prefix may still take one only a dropped Insert default used.
         assert_eq!(terminal("Ctrl-s"), None);
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["window"] = Value::String("Ctrl-s".into());
+        value["keys"]["variables"]["Window"] = Value::String("Ctrl-s".into());
         value["tables"]["text-insert"]["bind"]["Window l"] =
             Value::String("pane-focus-right".into());
         let compiled = compile_document(&value, default_keymap());
@@ -2010,8 +1847,8 @@ mod tests {
     #[test]
     fn without_defaults_prefixes_take_keys_only_dropped_defaults_used() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["leader"] = Value::String("x".into());
-        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["keys"]["variables"]["Leader"] = Value::String("x".into());
+        value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
         value["tables"]["text-normal"]["bind"]["Leader h"] = Value::String("move-down".into());
         value["tables"]["text-insert"]["bind"]["Window l"] =
             Value::String("pane-focus-right".into());
@@ -2049,7 +1886,7 @@ mod tests {
         // A built-in namespace key is free too: its name goes with its keys.
         for leader in ["g", "z"] {
             let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-            value["keys"]["leader"] = Value::String(leader.into());
+            value["keys"]["variables"]["Leader"] = Value::String(leader.into());
             value["tables"]["text-normal"]["bind"]["Leader h"] = Value::String("move-down".into());
             let compiled = compile_document(&value, default_keymap());
             assert!(standalone(&compiled), "{leader}: {:?}", compiled.errors);
@@ -2076,7 +1913,7 @@ mod tests {
     #[test]
     fn without_defaults_help_still_spells_every_built_in_prefix() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["window"] = Value::String("Ctrl-a".into());
+        value["keys"]["variables"]["Window"] = Value::String("Ctrl-a".into());
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         // Every default prefix keeps its configured spelling, whether or not
@@ -2563,7 +2400,7 @@ mod tests {
         let config: crate::config::Config = serde_yaml::from_str(
             "tables: {composing: {bind: {':': open-command-palette, Leader f: open-file-picker, Window h: pane-focus-left}}}\n\
              buffer-types: {text: {normal: composing, select: text-select, insert: text-insert, replace: text-replace}}\n\
-             keys: {leader: F12, window: Ctrl-a}\n",
+             keys: {variables: {Leader: F12, Window: Ctrl-a}}\n",
         )
         .unwrap();
         let compiled = compile_configuration(&config, default_keymap());
@@ -2707,16 +2544,18 @@ mod tests {
     }
 
     #[test]
-    fn without_defaults_rebind_is_ignored() {
+    fn without_defaults_a_removed_rebind_is_reported_and_not_read() {
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["keys"]["rebind"] = serde_yaml::from_str("{Space g: Leader G}").unwrap();
         let compiled = compile_document(&value, default_keymap());
         assert_eq!(
             compiled.errors,
-            [
-                "rebind \"Space g\" ignored: keys.preset is null, so there is no built-in binding to move"
-            ]
+            [super::super::table_section::REMOVED_REBIND]
         );
+        assert!(standalone(&CompiledKeymap {
+            keymap: compiled.keymap.clone(),
+            errors: Vec::new(),
+        }));
     }
 
     #[test]
@@ -2827,16 +2666,30 @@ mod tests {
     }
 
     #[test]
-    fn longest_rebind_wins_and_named_prefixes_expand() {
-        let value: Value = serde_yaml::from_str(
-            "leader: Ctrl-x\nrebind:\n  Space g: Leader G\n  Space g l: Leader G q\n",
-        )
-        .unwrap();
+    fn a_variable_moves_every_key_written_with_it() {
+        let value: Value = serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap();
         let compiled = compile(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
+        let found = |keys: &str| match compiled
+            .keymap
+            .lookup(Mode::Normal, &KeySequence::parse(keys).unwrap())
+        {
+            Lookup::Exact(binding) => Some(binding.clone()),
+            _ => None,
+        };
+        let log = found("Ctrl-x g l").unwrap();
+        assert_eq!(log.target, BindingTarget::Colon(ColonCommand::GitLog));
+        assert_eq!(log.source_paths, [["variables", "Leader"]]);
+        assert_eq!(log.authored.unwrap().to_string(), "Leader g l");
+        assert!(found("Space g l").is_none());
+        // A literal Space after the leader stays Space.
+        assert!(found("Ctrl-x Space").is_some());
         assert!(matches!(
-            compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("Ctrl-x G q").unwrap()),
-            Lookup::Exact(binding) if binding.target == BindingTarget::Colon(ColonCommand::GitLog)
+            compiled
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("Ctrl-x g").unwrap()),
+            Lookup::Prefix(_)
         ));
     }
 
@@ -2856,12 +2709,8 @@ mod tests {
         };
 
         for source in [
-            "keys: {leader: '1'}",
-            "keys: {leader: Tab}",
-            "keys: {rebind: {'Space e': '2 e'}}",
-            "keys: {rebind: {'Space e': 'Tab e'}}",
-            "keys: {rebind: {'Space e': 'F12 Esc e'}}",
-            "keys: {rebind: {'Space e': 'F12 Ctrl-Backspace e'}}",
+            "keys: {variables: {Leader: '1'}}",
+            "keys: {variables: {Leader: Tab}}",
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "accepted {source}");
@@ -2888,9 +2737,11 @@ mod tests {
             }
         }
 
+        // A key the grammar reserves leaves out its own entry and nothing else.
         let compiled = configured(
-            "keys:\n  leader: Ctrl-x\n  rebind: {'Space e': 'F12 Esc e', 'Space f': F10}",
+            "keys: {variables: {Leader: Ctrl-x}}\ntables: {text-normal: {bind: {'F12 Esc e': open-explorer, F10: open-file-picker}}}",
         );
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
         assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
         assert!(matches!(
             compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("F10").unwrap()),
@@ -2922,8 +2773,6 @@ mod tests {
     #[test]
     fn hint_scroll_keys_cannot_replace_prefix_continuations() {
         for source in [
-            "keys: {rebind: {'Space e': 'F12 Ctrl-n'}}",
-            "keys: {rebind: {'Ctrl-w h': 'Ctrl-w Ctrl-p'}}",
             "tables: {text-normal: {bind: {'F12 Ctrl-n': move-left}}}",
             "tables: {text-insert: {bind: {'Ctrl-w Ctrl-p': move-left}}}",
         ] {
@@ -2972,7 +2821,9 @@ mod tests {
 
     #[test]
     fn leader_and_literal_space_have_distinct_meanings() {
-        let compiled = configured("keys:\n  leader: Ctrl-x\n  rebind:\n    Space e: Space\n");
+        let compiled = configured(
+            "keys: {variables: {Leader: Ctrl-x}}\ntables: {text-normal: {bind: {Space: directory-open}}}\n",
+        );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
         assert!(matches!(
@@ -2980,12 +2831,14 @@ mod tests {
             Lookup::Exact(binding) if binding.target == BindingTarget::Editor(crate::command::EditorCommand::OpenExplorer)
         ));
 
-        let rejected = configured("keys:\n  rebind:\n    Space e: Space\n");
+        let rejected = configured("tables: {text-normal: {bind: {Space: directory-open}}}\n");
         assert!(
             rejected
                 .errors
                 .iter()
-                .any(|error| error.contains("Space e"))
+                .any(|error| error.contains("reserved for the leader prefix")),
+            "{:?}",
+            rejected.errors
         );
         assert!(matches!(
             rejected
@@ -2996,8 +2849,9 @@ mod tests {
     }
 
     #[test]
-    fn advertised_alias_moves_with_its_registry_advertisement() {
-        let compiled = configured("keys:\n  rebind:\n    \",\": F12\n");
+    fn an_alias_key_moves_with_null_and_a_binding() {
+        let compiled =
+            configured("tables: {modal: {bind: {',': null, F12: selection-keep-primary}}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let binding = compiled
             .keymap
@@ -3005,7 +2859,12 @@ mod tests {
             .iter()
             .find(|binding| binding.sequence == KeySequence::parse("Space s c").unwrap())
             .unwrap();
-        assert_eq!(binding.alias, Some(KeySequence::parse("F12").unwrap()));
+        assert!(matches!(
+            compiled
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse(",").unwrap()),
+            Lookup::NoMatch
+        ));
         assert!(matches!(
             compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("F12").unwrap()),
             Lookup::Exact(found) if found.target == binding.target
@@ -3013,47 +2872,51 @@ mod tests {
     }
 
     #[test]
-    fn invalid_window_and_conflicting_rules_are_rolled_back() {
-        let invalid = configured("keys: {window: a}\n");
+    fn invalid_window_and_conflicting_variables_are_rolled_back() {
+        let invalid = configured("keys: {variables: {Window: a}}\n");
         assert_eq!(invalid.keymap.window_prefix(), Key::ctrl('w'));
         assert!(invalid.errors[0].contains("ordinary text"));
 
-        let collision = configured("keys: {leader: q}\n");
+        let collision = configured("keys: {variables: {Leader: q}}\n");
         assert_eq!(collision.keymap.leader(), Key::char(' '));
         assert!(
-            collision
-                .errors
-                .iter()
-                .any(|error| error.contains("leader prefix rejected"))
+            collision.errors.iter().any(|error| error
+                .starts_with("keys.variables.Leader rejected; the preset's Space was restored: ")),
+            "{:?}",
+            collision.errors
         );
-
-        let rebind = configured("keys:\n  rebind:\n    Space e: Space f\n");
-        assert!(rebind.errors.iter().any(|error| error.contains("Space e")));
         assert!(matches!(
-            rebind
+            collision
                 .keymap
                 .lookup(Mode::Normal, &KeySequence::parse("Space e").unwrap()),
             Lookup::Exact(_)
         ));
 
-        let rebind_with_leader =
-            configured("keys:\n  leader: Ctrl-a\n  rebind:\n    Space e: Leader f\n");
-        assert_eq!(rebind_with_leader.keymap.leader(), Key::ctrl('a'));
-        assert!(
-            rebind_with_leader
-                .errors
-                .iter()
-                .any(|error| error.starts_with("rebind "))
-        );
-
-        let window_collision = configured("keys: {window: Ctrl-x}\n");
+        let window_collision = configured("keys: {variables: {Window: Ctrl-x}}\n");
         assert_eq!(window_collision.keymap.window_prefix(), Key::ctrl('w'));
         assert!(
-            window_collision
-                .errors
-                .iter()
-                .any(|error| error.contains("window prefix rejected"))
+            window_collision.errors.iter().any(|error| error
+                .starts_with("keys.variables.Window rejected; the preset's Ctrl-w was restored: ")),
+            "{:?}",
+            window_collision.errors
         );
+
+        // The rest of the file loads: a variable of one's own, and the keys
+        // written with it.
+        let rest = configured(
+            "keys: {variables: {Leader: q, Tools: F5}}\ntables: {text-normal: {bind: {Tools a: select-all, Leader q: move-left}}}\n",
+        );
+        assert_eq!(rest.errors.len(), 1, "{:?}", rest.errors);
+        assert!(matches!(
+            rest.keymap
+                .lookup(Mode::Normal, &KeySequence::parse("F5 a").unwrap()),
+            Lookup::Exact(_)
+        ));
+        assert!(matches!(
+            rest.keymap
+                .lookup(Mode::Normal, &KeySequence::parse("Space q").unwrap()),
+            Lookup::Exact(_)
+        ));
     }
 
     #[test]
@@ -3061,115 +2924,72 @@ mod tests {
         for source in [
             "keys:\n  unknown: true\n",
             "keys:\n  rebind: nope\n",
-            "keys:\n  leader: Space e\n",
-            "keys:\n  leader: NotAKey\n",
-            "keys:\n  rebind:\n    Space e: Shift-g\n",
-            "keys:\n  rebind:\n    Leader g: Space G\n",
-            "keys:\n  rebind:\n    Space a b c d e f g h i: Space e\n",
+            "keys:\n  variables: nope\n",
+            "keys:\n  variables: {Leader: Space e}\n",
+            "keys:\n  variables: {Leader: NotAKey}\n",
+            "keys:\n  variables: {Leader: Shift-g}\n",
+            "keys:\n  variables: {Leader: Ctrl-Window}\n",
+            "keys:\n  variables: {Leader: [Space]}\n",
+            "keys:\n  variables: {Tools: a b c d e f g h i}\n",
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "{source}");
             assert_eq!(compiled.keymap.leader(), Key::char(' '));
         }
 
-        let bound = configured(
-            "keys:\n  leader: Ctrl-x\n  rebind:\n    Space a b c d e f g h i: Space e\n",
-        );
-        assert_eq!(bound.errors.len(), 1);
-        assert!(bound.errors[0].starts_with("keys section rejected:"));
-        assert_eq!(bound.keymap.leader(), Key::char(' '));
-
-        let resolved_bound =
-            configured("keys:\n  leader: Ctrl-x\n  rebind:\n    Space g: F13 a b c d e f g\n");
-        assert_eq!(resolved_bound.errors.len(), 1);
-        assert!(resolved_bound.errors[0].contains("resolved sequence"));
-        assert_eq!(resolved_bound.keymap.leader(), Key::char(' '));
-    }
-
-    #[test]
-    fn canonical_duplicate_sources_reject_the_later_source() {
-        let compiled =
-            configured("keys:\n  rebind:\n    \"Space  g\": Leader G\n    Space g: Leader H\n");
+        let bound = configured("keys:\n  variables: {Leader: Ctrl-x, Long: a b c d e f g h i}\n");
         assert_eq!(
-            compiled
-                .errors
-                .iter()
-                .filter(|error| error.contains("duplicates the default sequence"))
-                .count(),
-            1
+            bound.errors,
+            ["keys.variables.Long rejected: expected 1 through 8 keys"]
         );
+        assert_eq!(bound.keymap.leader(), Key::ctrl('x'));
+
+        let resolved_bound = configured(
+            "keys:\n  variables: {Leader: Ctrl-x, Git: F13 a b c d e f g}\ntables: {text-normal: {bind: {Git x: move-left, Git: {menu: Mine}}}}\n",
+        );
+        assert_eq!(
+            resolved_bound.errors,
+            [
+                "tables.text-normal.bind.Git x: Git x is more than 8 keys with its variables expanded",
+                "tables.text-normal.bind.Git: no key of table text-normal or of a table that inherits it begins with F13 a b c d e f g; the title is left out",
+            ]
+        );
+        assert_eq!(resolved_bound.keymap.leader(), Key::ctrl('x'));
     }
 
     #[test]
     fn modified_character_window_prefixes_are_accepted() {
-        let compiled = configured("keys: {window: Ctrl-a}\n");
+        let compiled = configured("keys: {variables: {Window: Ctrl-a}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(compiled.keymap.window_prefix(), Key::ctrl('a'));
     }
 
     #[test]
-    fn rules_that_empty_a_namespace_are_attributed_and_rolled_back() {
-        let namespace = KeySequence::parse("Space o").unwrap();
-        let descendants = default_keymap()
-            .bindings()
-            .iter()
-            .filter(|binding| {
-                binding.sequence != namespace && binding.sequence.starts_with(&namespace)
-            })
-            .map(|binding| binding.sequence.to_string())
-            .collect::<HashSet<_>>();
-        assert!(!descendants.is_empty());
-        let mut source = String::from("keys:\n  rebind:\n");
-        for (index, descendant) in descendants.iter().enumerate() {
-            source.push_str(&format!("    {descendant}: F13 {index}\n"));
-        }
-        let compiled = configured(&source);
-        assert!(
-            compiled
-                .errors
-                .iter()
-                .any(|error| error.starts_with("rebind ")),
-            "{:?}",
-            compiled.errors
-        );
-        assert!(
-            !compiled
-                .errors
-                .iter()
-                .any(|error| { error.starts_with("configured keymap could not be validated") })
-        );
-        assert!(compiled.keymap.namespaces().iter().any(|candidate| {
-            candidate.sequence == namespace
-                && compiled.keymap.bindings().iter().any(|binding| {
-                    binding.sequence != namespace && binding.sequence.starts_with(&namespace)
-                })
-        }));
-    }
-
-    #[test]
-    fn the_rebind_count_bound_rejects_257_entries() {
-        let rebind = (0..257)
+    fn the_variable_count_bound_rejects_257_entries() {
+        let declared = (0..257)
             .map(|index| {
                 (
-                    Value::String(format!("Space invalid-{index}")),
+                    Value::String(format!("Tool{index}")),
                     Value::String("F12".to_owned()),
                 )
             })
             .collect::<Mapping>();
         let section = Value::Mapping(Mapping::from_iter([(
-            Value::String("rebind".to_owned()),
-            Value::Mapping(rebind),
+            Value::String("variables".to_owned()),
+            Value::Mapping(declared),
         )]));
         let compiled = compile(&section, default_keymap());
-        assert_eq!(compiled.errors.len(), 1);
-        assert!(compiled.errors[0].contains("257 entries"));
+        assert_eq!(
+            compiled.errors,
+            ["keys.variables rejected: at most 256 variables"]
+        );
     }
 
     #[test]
     fn named_prefix_diagnostics_count_as_one_entry_across_variants() {
         let normal = crate::keymap::keymap_for(false);
         let fast = crate::keymap::keymap_for(true);
-        let section: Value = serde_yaml::from_str("window: Ctrl-j\n").unwrap();
+        let section: Value = serde_yaml::from_str("variables: {Window: Ctrl-j}\n").unwrap();
         let normal = compile(&section, &normal);
         let fast = compile(&section, &fast);
         assert_eq!(

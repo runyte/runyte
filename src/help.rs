@@ -1575,8 +1575,11 @@ mod tests {
 
     #[test]
     fn configured_insert_bindings_and_live_indent_descriptions_reach_help() {
-        let section: serde_yaml::Value = serde_yaml::from_str("rebind:\n  Ctrl-x: F12\n").unwrap();
-        let compiled = crate::keymap::configured::compile(&section, default_keymap());
+        let config: crate::config::Config = serde_yaml::from_str(
+            "tables: {typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let document = render(
             HelpTopic::Text,
@@ -1663,8 +1666,8 @@ mod tests {
 
     #[test]
     fn terminal_insert_help_follows_effective_first_key_admission() {
-        // These direct registry edits exercise dispatchable maps even though
-        // keys.rebind currently only accepts Space/Ctrl-w namespace sources.
+        // These direct registry edits exercise dispatchable maps that no
+        // configuration writes.
         let cases = [
             (false, "Shift-Left", "F12 p", "F12 p "),
             (true, "Ctrl-h", "F12", "Ctrl-j "),

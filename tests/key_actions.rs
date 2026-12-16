@@ -14,7 +14,7 @@ fn compile(source: &str) -> configured::CompiledKeymap {
 #[test]
 fn action_bindings_override_after_remapping_and_follow_declared_inheritance() {
     let compiled = compile(
-        "keys:\n  leader: Ctrl-x\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      X: select-line-up\n      Leader G z: [select-all, yank]\n      F7: { action: pipe, arg: sort }\n  text-insert:\n    bind:\n      F8: insert-newline\n  text-replace:\n    bind:\n      F8: insert-other-indent\n",
+        "keys:\n  variables:\n    Leader: Ctrl-x\n    Git: Leader G\ntables:\n  text-normal:\n    bind:\n      X: select-line-up\n      Git z: [select-all, yank]\n      F7: { action: pipe, arg: sort }\n  text-insert:\n    bind:\n      F8: insert-newline\n  text-replace:\n    bind:\n      F8: insert-other-indent\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -45,7 +45,7 @@ fn action_bindings_override_after_remapping_and_follow_declared_inheritance() {
 #[test]
 fn action_binding_conflicts_roll_back_without_losing_valid_remaps() {
     let compiled = compile(
-        "keys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F1: yank\n      F1 x: select-all\n      F2: [search-workspace, yank]\n      F3: not-an-action\n      F4: insert-newline\n      F5: commit-undo-checkpoint\n      F6: {action: pipe}\n      Leader g: yank\n      F8: yank\n",
+        "keys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F1: yank\n      F1 x: select-all\n      F2: [search-workspace, yank]\n      F3: not-an-action\n      F4: insert-newline\n      F5: commit-undo-checkpoint\n      F6: {action: pipe}\n      Leader g: yank\n      F8: yank\n",
     );
     assert!(compiled.errors.len() >= 7, "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -175,7 +175,7 @@ fn action_binding_hints_keep_sequences_and_teaching_tracks_each_mode() {
 fn action_bindings_preserve_terminal_input_and_its_window_commands() {
     use runyte::keymap::BindingScope;
     let compiled = compile(
-        "keys:\n  window: Ctrl-a\ntables:\n  text-insert:\n    bind:\n      Window h: insert-newline\n      Window F1: insert-newline\n      Window l: null\n      F2: insert-indent\n",
+        "keys:\n  variables:\n    Window: Ctrl-a\ntables:\n  text-insert:\n    bind:\n      Window h: insert-newline\n      Window F1: insert-newline\n      Window l: null\n      F2: insert-indent\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);

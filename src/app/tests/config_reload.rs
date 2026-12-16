@@ -244,7 +244,7 @@ fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
     let (mut app, path) = editor("keys.yaml", "editor:\n  tab_width: 4\n");
     assert_eq!(app.keymap().leader(), Key::char(' '));
 
-    fs::write(&path, "keys:\n  leader: Ctrl-x\n").unwrap();
+    fs::write(&path, "keys:\n  variables:\n    Leader: Ctrl-x\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
     assert_eq!(app.keymap().leader(), Key::ctrl('x'));
@@ -268,7 +268,7 @@ fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
 fn rejected_key_entries_are_counted_without_failing_the_reload() {
     let (mut app, path) = editor("keys-bad.yaml", "editor:\n  tab_width: 4\n");
 
-    fs::write(&path, "keys:\n  rebind:\n    Space e: Space\n").unwrap();
+    fs::write(&path, "keys:\n  variables:\n    Leader: q\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
     assert!(!app.status_error, "{}", app.status);

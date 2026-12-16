@@ -2692,7 +2692,11 @@ mod tests {
     fn a_setting_sees_and_keeps_the_themes_beside_the_file() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
-        fs::write(&path, "editor:\n  tab_width: 4\nkeys:\n  leader: Ctrl-x\n").unwrap();
+        fs::write(
+            &path,
+            "editor:\n  tab_width: 4\nkeys:\n  variables:\n    Leader: Ctrl-x\n",
+        )
+        .unwrap();
         fs::create_dir(directory.path("themes.d")).unwrap();
         fs::write(directory.path("themes.d/mine.yaml"), "accent: '#000002'\n").unwrap();
 
@@ -2703,11 +2707,11 @@ mod tests {
         assert_eq!(config.themes["mine"].accent, "#000002");
         assert_eq!(
             serde_yaml::to_string(config.keys.as_ref().unwrap()).unwrap(),
-            "leader: Ctrl-x\n"
+            "variables:\n  Leader: Ctrl-x\n"
         );
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "editor:\n  tab_width: 4\nkeys:\n  leader: Ctrl-x\ntheme: 'mine'\n"
+            "editor:\n  tab_width: 4\nkeys:\n  variables:\n    Leader: Ctrl-x\ntheme: 'mine'\n"
         );
     }
 
@@ -2729,14 +2733,14 @@ mod tests {
     fn the_key_preset_is_saved_under_keys_and_read_back() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
-        fs::write(&path, "# mine\nkeys:\n  leader: Ctrl-x\n").unwrap();
+        fs::write(&path, "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n").unwrap();
         let vim = SettingValue::KeyPreset(KeyPreset::Vim);
 
         let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
         assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: vim\n"
+            "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n  preset: vim\n"
         );
 
         let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
@@ -2744,7 +2748,7 @@ mod tests {
         assert_eq!(SettingId::KeysPreset.configured_value(&config), runyte);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: runyte\n"
+            "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n  preset: runyte\n"
         );
 
         // A file without a keys section gains one.
@@ -2793,12 +2797,16 @@ mod tests {
             ("preset: ", "preset: vim"),
             ("preset: # only mine", "preset: vim # only mine"),
         ] {
-            fs::write(&path, format!("keys:\n  {null}\n  leader: Ctrl-x\n")).unwrap();
+            fs::write(
+                &path,
+                format!("keys:\n  {null}\n  variables:\n    Leader: Ctrl-x\n"),
+            )
+            .unwrap();
             let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
             assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
             assert_eq!(
                 fs::read_to_string(&path).unwrap(),
-                format!("keys:\n  {patched}\n  leader: Ctrl-x\n")
+                format!("keys:\n  {patched}\n  variables:\n    Leader: Ctrl-x\n")
             );
         }
     }

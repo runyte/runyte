@@ -1722,7 +1722,8 @@ mod tests {
 
     #[test]
     fn configured_window_prefix_opens_insert_hints_from_canonical_input() {
-        let section: serde_yaml::Value = serde_yaml::from_str("window: Ctrl-Q\n").unwrap();
+        let section: serde_yaml::Value =
+            serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap();
         let compiled = crate::keymap::configured::compile(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let mut hints = KeyHintState::default();
@@ -1771,6 +1772,8 @@ mod tests {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
         };
         let keymap = Keymap::new(vec![unavailable]).unwrap();
         let mut hints = KeyHintState::default();

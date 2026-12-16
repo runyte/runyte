@@ -209,7 +209,7 @@ fn a_title_that_cannot_be_one_is_reported_and_the_rest_loads() {
         ),
         (
             "Nope: {menu: Goto}".to_owned(),
-            "tables.text-normal.bind.Nope: unknown key code",
+            "tables.text-normal.bind.Nope: unknown key or variable \"Nope\"",
         ),
     ];
     for (entry, expected) in cases {
@@ -631,7 +631,7 @@ fn an_entered_mode_shows_its_own_titles() {
 /// Titles follow the keys when the leader or the window prefix moves.
 #[test]
 fn titles_follow_a_moved_leader_and_window_prefix() {
-    let keymap = clean("keys: {leader: Ctrl-x, window: Ctrl-q}");
+    let keymap = clean("keys: {variables: {Leader: Ctrl-x, Window: Ctrl-q}}");
     assert_eq!(
         title(&keymap, BindingScope::Global, "Ctrl-x g").as_deref(),
         Some("Git")
@@ -641,7 +641,7 @@ fn titles_follow_a_moved_leader_and_window_prefix() {
         Some("Pane commands")
     );
     let keymap = clean(
-        "keys: {leader: Ctrl-x}\ntables: {modal: {bind: {Leader y: {menu: Yours}, Leader y a: undo}}}",
+        "keys: {variables: {Leader: Ctrl-x}}\ntables: {modal: {bind: {Leader y: {menu: Yours}, Leader y a: undo}}}",
     );
     assert_eq!(
         title(&keymap, BindingScope::Global, "Ctrl-x y").as_deref(),

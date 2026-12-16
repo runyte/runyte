@@ -848,14 +848,13 @@ fn recorded(name: &str) -> String {
 }
 
 /// Non-default key settings, each dumped for both presets and both fast-pane
-/// settings: the name of its dumps and the `keys` members it writes. Key
-/// variables replace the members that move the leader and the window key;
-/// the commit that does so changes the members written here, and must leave
-/// these dumps as they are.
+/// settings: the name of its dumps and the `keys` members it writes. The
+/// dumps were recorded with `keys.leader` and `keys.window`, before key
+/// variables replaced them, and the variables leave them as they were.
 const SETTINGS: [(&str, &str); 3] = [
-    ("leader-ctrl-space", "leader: Ctrl-Space"),
-    ("leader-f12", "leader: F12"),
-    ("window-ctrl-q", "window: Ctrl-q"),
+    ("leader-ctrl-space", "variables: {Leader: Ctrl-Space}"),
+    ("leader-f12", "variables: {Leader: F12}"),
+    ("window-ctrl-q", "variables: {Window: Ctrl-q}"),
 ];
 
 /// The dump of `preset` and `fast` under the setting `setting` of

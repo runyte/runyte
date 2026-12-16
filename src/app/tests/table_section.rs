@@ -4,7 +4,9 @@
 //! `:keymap-export` and `:write-config`, and the members removed in 0.6.
 use super::own_presets::{Directory, runs};
 use super::*;
-use crate::keymap::table_section::{REMOVED_BIND, REMOVED_MODES};
+use crate::keymap::table_section::{
+    REMOVED_BIND, REMOVED_LEADER, REMOVED_MODES, REMOVED_REBIND, REMOVED_WINDOW,
+};
 
 /// The page `:describe-key` shows for `keys`.
 fn described(app: &mut App, keys: &str) -> String {
@@ -197,7 +199,7 @@ fn a_preset_file_with_removed_members_keeps_its_tables() {
 #[test]
 fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let directory = Directory::new(
-        "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n      g d: null\n  scrolling:\n    inherits: common\n    bind:\n      j: view-scroll-down\n",
+        "editor: {scratch_markdown: false}\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n      g d: null\n  scrolling:\n    inherits: common\n    bind:\n      j: view-scroll-down\n",
         &[],
     );
     let config = directory.config();
@@ -210,7 +212,7 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
     let text = fs::read_to_string(&target).unwrap();
     assert!(
         text.contains(
-            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n"
+            "\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    display-name: Edit\n    bind:\n      F5: save\n"
         ),
         "{text}"
     );
@@ -251,7 +253,7 @@ fn write_config_keeps_tables_and_reloads_to_the_same_keymap() {
 /// `:keymap-export` leaves them out, as the keymap has none of them.
 #[test]
 fn removed_members_are_written_back_and_not_exported() {
-    let source = "editor: {scratch_markdown: false}\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\ntables:\n  text-normal:\n    bind:\n      F5: save\n";
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  variables:\n    Leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\nmodes:\n  normal: {display-name: OLD}\ntables:\n  text-normal:\n    bind:\n      F5: save\n";
     let directory = Directory::new(source, &[]);
     let mut app = directory.app();
     assert_eq!(
@@ -270,7 +272,9 @@ fn removed_members_are_written_back_and_not_exported() {
     assert!(!app.status_error, "{}", app.status);
     let text = fs::read_to_string(&target).unwrap();
     assert!(
-        text.contains("\nkeys:\n  leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\n"),
+        text.contains(
+            "\nkeys:\n  variables:\n    Leader: Ctrl-x\n  bind:\n    normal:\n      F8: save\n"
+        ),
         "{text}"
     );
     assert!(
@@ -375,6 +379,64 @@ fn a_removed_member_leaves_nothing_to_record_as_verified() {
     assert!(!checked(&format!(
         "{tables}keys: {{bind: {{normal: {{F8: save}}}}}}\n"
     )));
+    for member in [
+        "leader: F12",
+        "window: Ctrl-a",
+        "rebind: {Space g: Leader G}",
+    ] {
+        assert!(
+            !checked(&format!("{tables}keys: {{{member}}}\n")),
+            "{member}"
+        );
+    }
+}
+
+/// `keys.leader`, `keys.window` and `keys.rebind` are reported once each with
+/// what to write instead, never read, written back as found, and not counted
+/// as rejected entries, in the person's file and in a preset file.
+#[test]
+fn the_removed_leader_window_and_rebind_are_reported_and_not_read() {
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  preset: mine\n  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\ntables:\n  text-normal:\n    bind:\n      F5: save\n";
+    let directory = Directory::new(source, &[("mine", "keys: {leader: F12}\n")]);
+    let mut app = directory.app();
+    assert_eq!(
+        app.key_configuration_errors(),
+        [
+            REMOVED_LEADER.to_owned(),
+            REMOVED_WINDOW.to_owned(),
+            REMOVED_REBIND.to_owned(),
+            format!("presets.d/mine.yaml: {REMOVED_LEADER}"),
+        ]
+    );
+    assert_eq!(app.keymap.leader(), crate::keymap::Key::char(' '));
+    assert_eq!(app.keymap.window_prefix(), crate::keymap::Key::ctrl('w'));
+    assert!(runs(&app.keymap, "modal", "Space g g").is_some());
+    assert_eq!(runs(&app.keymap, "modal", "Ctrl-x G g"), None);
+    assert_eq!(
+        runs(&app.keymap, "text-normal", "F5").as_deref(),
+        Some("save")
+    );
+    let keymaps = crate::app::compile_configured_keymaps(&directory.config());
+    assert_eq!(keymaps.rejected, 0);
+
+    let target = directory.path("written.yaml");
+    app.execute_command(&format!("write-config {}", target.display()))
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    let text = fs::read_to_string(&target).unwrap();
+    assert!(
+        text.contains("  leader: Ctrl-x\n  window: Ctrl-a\n  rebind:\n    Space g: Leader G\n"),
+        "{text}"
+    );
+    let export = directory.path("keymap.yaml");
+    app.execute_command(&format!("keymap-export {}", export.display()))
+        .unwrap();
+    let document: serde_yaml::Value =
+        serde_yaml::from_str(&fs::read_to_string(&export).unwrap()).unwrap();
+    for member in ["leader", "window", "rebind"] {
+        assert!(document["keys"].get(member).is_none(), "{member}");
+    }
+    assert_eq!(document["keys"]["variables"]["Leader"], "Space");
 }
 
 #[test]

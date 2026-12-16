@@ -317,7 +317,10 @@ fn close_test_terminals(app: &mut App) {
 #[test]
 fn configured_leader_is_owned_by_the_app_and_space_becomes_insertable() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").expect("valid raw key configuration")),
+        keys: Some(
+            serde_yaml::from_str("variables: {Leader: Ctrl-x}\n")
+                .expect("valid raw key configuration"),
+        ),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -385,7 +388,7 @@ fn explicit_null_key_configuration_is_reported_instead_of_treated_as_absent() {
 fn variant_specific_key_rejection_is_named_once_before_settings_change() {
     let config = Config {
         keys: Some(
-            serde_yaml::from_str("rebind:\n  Space e: Ctrl-h\n")
+            serde_yaml::from_str("variables: {Leader: Ctrl-h}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()
@@ -406,7 +409,7 @@ fn variant_specific_key_rejection_is_named_once_before_settings_change() {
 fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
     let configured = || Config {
         keys: Some(
-            serde_yaml::from_str("leader: Ctrl-x\nwindow: Ctrl-a\n")
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()

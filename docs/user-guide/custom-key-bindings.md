@@ -6,22 +6,23 @@ file](configuration.md#where-the-configuration-lives), and what applies to all o
 them, such as the preset, in the `keys` section. You write both by hand. The
 settings page can only choose the preset.
 
-#### bind, rebind or a macro?
+<a id="bind-rebind-or-a-macro"></a>
+#### bind, a variable or a macro?
 
 There are three ways to change what a key does:
 
 | | What it does | Use it to |
 | --- | --- | --- |
 | `bind` | Gives a key something to do | Add, change or remove a key. This is the one you need most of the time. |
-| `rebind` | Moves Runyte's keys to other keys | Move a whole menu, such as Git under `Space g`, without listing its keys |
+| A variable | Gives other keys to a name the preset's keys are written with | Move a whole menu, such as every key that starts with the leader, without listing its keys |
 | A macro | Makes a key press other keys | Repeat something you already type by hand |
 
 Here is one of each:
 
 ```yaml
 keys:
-  rebind:
-    Space g: Leader G              # rebind: the Git menu moves to Space G
+  variables:
+    Leader: Ctrl-x                 # a variable: Space g g is now Ctrl-x g g
 tables:
   text-normal:
     bind:

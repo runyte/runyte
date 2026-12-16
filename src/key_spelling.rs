@@ -581,11 +581,10 @@ mod tests {
 
     #[test]
     fn configured_spellings_follow_the_resolved_registry() {
-        let value: Value =
-            serde_yaml::from_str("leader: Ctrl-x\nrebind:\n  Space g: Leader G\n").unwrap();
+        let value: Value = serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap();
         let compiled = crate::keymap::configured::compile(&value, default_keymap());
         let rendered = resolve("{binding:Space g l}", &compiled.keymap).unwrap();
-        assert_eq!(rendered.text, "Ctrl-x G l");
+        assert_eq!(rendered.text, "Ctrl-x g l");
     }
 
     #[test]
@@ -651,11 +650,9 @@ mod tests {
     }
 
     #[test]
-    fn sentinel_map_moves_both_prefixes_a_namespace_and_an_alias_in_both_variants() {
-        let value: Value = serde_yaml::from_str(
-            "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\n  \",\": F12\n",
-        )
-        .unwrap();
+    fn sentinel_map_moves_both_prefixes_and_their_namespaces_in_both_variants() {
+        let value: Value =
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n").unwrap();
         for fast in [false, true] {
             let built_in = crate::keymap::keymap_for(fast);
             let compiled = crate::keymap::configured::compile(&value, &built_in);
@@ -665,7 +662,7 @@ mod tests {
                 &compiled.keymap,
             )
             .unwrap();
-            assert_eq!(rendered.text, "Ctrl-x Ctrl-a Ctrl-x G Ctrl-x G l F12");
+            assert_eq!(rendered.text, "Ctrl-x Ctrl-a Ctrl-x g Ctrl-x g l ,");
             for template in actionable::ALL {
                 let rendered = resolve(template, &compiled.keymap).unwrap();
                 assert!(!rendered.text.contains("{binding:"));

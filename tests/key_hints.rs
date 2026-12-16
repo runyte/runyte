@@ -188,7 +188,11 @@ fn type_colon(app: &mut App, command: &str) {
 fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
     for (section, leader, label) in [
         ("{}", KeyStroke::char(' '), "Space 1-9"),
-        ("leader: Ctrl-x", KeyStroke::ctrl('x'), "Ctrl-x 1-9"),
+        (
+            "variables: {Leader: Ctrl-x}",
+            KeyStroke::ctrl('x'),
+            "Ctrl-x 1-9",
+        ),
     ] {
         let compiled = runyte::keymap::configured::compile(
             &serde_yaml::from_str(section).unwrap(),
@@ -240,8 +244,9 @@ fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
 
 #[test]
 fn remapped_session_destination_keeps_individual_hints() {
-    let compiled = runyte::keymap::configured::compile(
-        &serde_yaml::from_str("rebind:\n  Space 5: Space 0\n").unwrap(),
+    let compiled = runyte::keymap::configured::compile_configuration(
+        &serde_yaml::from_str("tables: {modal: {bind: {Leader 5: null, Leader 0: session-5}}}\n")
+            .unwrap(),
         default_keymap(),
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -249,11 +254,13 @@ fn remapped_session_destination_keeps_individual_hints() {
     hints.observe(KeyStroke::char(' '), Mode::Normal, &compiled.keymap);
     let rows = hints.rows(&compiled.keymap, Mode::Normal);
     assert!(rows.iter().all(|row| row.grouped_keys.is_none()));
-    let remapped = rows
-        .iter()
-        .find(|row| row.target == Some(BindingTarget::Editor(EditorCommand::Session5)))
-        .unwrap();
-    assert_eq!(key_hint_keys(remapped), "Space 0");
+    // The key bound again is the person's own row now.
+    assert!(rows.iter().any(|row| key_hint_keys(row) == "Space 0"));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.target == Some(BindingTarget::Editor(EditorCommand::Session5)))
+    );
     assert!(rows.iter().any(|row| key_hint_keys(row) == "Space 1"));
     assert!(!rows.iter().any(|row| key_hint_keys(row) == "Space 5"));
 }

@@ -320,7 +320,7 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
     for (tables, keys, expected) in [
         (
             format!("tables:\n{pending}, bind: oops}}\n"),
-            "  leader: F12\n",
+            "  variables:\n    Leader: F12\n",
             "tables.pending.bind: expected key mappings",
         ),
         (
@@ -330,8 +330,8 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
         ),
         (
             format!("tables:\n  vim-normal: {{bind: {{F6: undo}}}}\n{pending}}}\n"),
-            "  rebind: {'Space g': 'F5 F5 F5 F5 F5 F5 F5 F5'}\n",
-            "keys section rejected; Vim preset restored: resolved sequence F5",
+            "  1: F5\n",
+            "keys section rejected; Vim preset restored: member names must be strings",
         ),
     ] {
         let config = config(&tables, keys);
@@ -341,7 +341,7 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
         let graph = app.keymap.mode_graph().unwrap();
         let pending = graph.get(graph.id("pending").unwrap()).unwrap();
         assert_eq!(pending.display_name(), "PENDING");
-        if keys.contains("leader") {
+        if keys.contains("Leader") {
             assert_eq!(
                 app.keymap.leader(),
                 KeySequence::parse("F12").unwrap().as_slice()[0]
@@ -352,7 +352,7 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
 
 #[test]
 fn tables_that_are_no_mapping_are_the_only_section_left_out() {
-    let config = config("tables: oops\n", "  leader: F12\n");
+    let config = config("tables: oops\n", "  variables:\n    Leader: F12\n");
     let errors = assert_vim(config.clone(), "tables rejected: ");
     assert_eq!(
         errors,
@@ -679,13 +679,13 @@ fn null_still_removes_the_presets_key() {
 }
 
 #[test]
-fn a_rejected_rebind_or_prefix_leaves_the_vim_presets_keys() {
+fn a_rejected_variable_leaves_the_vim_presets_keys() {
     let (_, clean) = bind("vim", "{}");
     for keys in [
-        "rebind: {Space f: Ctrl-w}",
-        "rebind: {Space f: 'Space b'}",
-        "rebind: {F12: F11}",
-        "leader: h",
+        "variables: {Leader: Ctrl-w}",
+        "variables: {Window: Space}",
+        "variables: {Tools: Nowhere}",
+        "variables: {Leader: h}",
     ] {
         let config: Config = serde_yaml::from_str(&format!(
             "keys: {{preset: vim, {keys}}}\ntables: {{vim-normal: {{bind: {{d: does-not-exist}}}}}}"

@@ -42,8 +42,8 @@ Runyte preset alone:
 ```yaml
 keys:
   preset: runyte
-  rebind:
-    Space g: Leader G                  # the Git menu moves to Space G
+  variables:
+    Leader: Ctrl-x                     # every Space menu moves to Ctrl-x
 tables:
   text-normal:                              # also in Select, which inherits Normal
     bind:
@@ -800,8 +800,8 @@ A few more things stay:
 - Counts, and `Tab` for the actions under the caret.
 - With `editor.fast_pane_keys`, `Ctrl-h`, `Ctrl-j`, `Ctrl-k` and `Ctrl-l` go between
   panes.
-- `leader` and `window` say what `Leader` and `Window` mean in your tables. `rebind` has
-  nothing to move, so Runyte reports every line in it.
+- The variables `Leader` and `Window` stay, so that you can write `Leader x` and
+  `Window x` in your tables and move them with `keys.variables`.
 
 #### A way out is required
 
@@ -839,7 +839,7 @@ keys:
 
 `preset` inside the file says what it builds on: `runyte`, `vim`, or `null` for
 nothing. It can't build on another preset of your own. Everything else you can write
-under `keys` works in a preset too, such as `leader`, `rebind`, `macros` and `ui`.
+under `keys` works in a preset too, such as `variables`, `macros` and `ui`.
 
 Runyte puts the three together one table at a time. If the same key is in the same
 table more than once, the first of these wins:
@@ -899,7 +899,8 @@ replaces a file.
 You can load the file as a configuration, or copy parts of it into yours. Use it with the
 same preset, the same operating system and the same `editor.fast_pane_keys`.
 
-- Keys you moved with `rebind` are written as ordinary keys, with `null` where they were.
+- Every variable is written with its keys under `keys.variables`, and every key with
+  the variables it was written with, such as `Leader g g`.
 - The keys of plugins are left out. They stay under `plugins[].bindings`.
 - So are the fixed keys of prompts and menus.
 - Runyte 0.5 doesn't read `tables`. It leaves out the keys and modes of an export from

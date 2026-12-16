@@ -33,7 +33,7 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     let directory = scratch("given");
     let mut app = editor(
         &directory,
-        "# a comment the copy does not keep\neditor:\n  tab_width: 2\ntheme: mine\nthemes:\n  mine:\n    accent: '#123456'\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
+        "# a comment the copy does not keep\neditor:\n  tab_width: 2\ntheme: mine\nthemes:\n  mine:\n    accent: '#123456'\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n",
     );
     let target = directory.join("nested").join("written.yaml");
 
@@ -55,7 +55,7 @@ fn write_config_writes_the_whole_effective_configuration_to_a_given_path() {
     assert!(!text.contains("\nthemes:"), "{text}");
     assert!(
         text.contains(
-            "\nkeys:\n  leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
+            "\nkeys:\n  variables:\n    Leader: Ctrl-x\ntables:\n  text-normal:\n    bind:\n      F5: save\n"
         ),
         "{text}"
     );

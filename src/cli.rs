@@ -9960,7 +9960,7 @@ mod tests {
     #[test]
     fn frontend_observes_the_configured_window_prefix_in_insert_mode() {
         let config = Config {
-            keys: Some(serde_yaml::from_str("window: Ctrl-Q\n").unwrap()),
+            keys: Some(serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap()),
             ..Config::default()
         };
         let mut app = App::new(config, None).unwrap();

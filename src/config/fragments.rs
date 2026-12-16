@@ -383,7 +383,7 @@ impl Config {
 }
 
 /// Merges a later `keys` section into an earlier one, as a person's keys go
-/// over a preset's. `bind` merges per mode and per key, `rebind` per key, and
+/// over a preset's. `bind` merges per mode and per key, `variables` per name, and
 /// anything else is replaced whole, so the later section can override one
 /// binding without restating the others.
 pub(crate) fn merge_keys(into: &mut Value, fragment: Value) {
@@ -395,7 +395,7 @@ pub(crate) fn merge_keys(into: &mut Value, fragment: Value) {
         let levels = match key.as_str() {
             Some("scopes") => 3,
             Some("bind" | "ui") => 2,
-            Some("rebind" | "pointer" | "macros") => 1,
+            Some("variables" | "pointer" | "macros") => 1,
             _ => 0,
         };
         match into.get_mut(&key) {

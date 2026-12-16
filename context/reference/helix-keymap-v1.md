@@ -710,8 +710,8 @@ paging, first/last, preview and close-target keys from the list keymap scope;
 Tab retains the selected resource's actions. The terminal list includes
 exited terminals after running ones; the Navigator includes only running ones.
 Runyte adds `Space n` as a complete Navigator binding, with `Ctrl-w n` in all
-editor modes and Terminal Insert. Both read the shared registry; `keys.leader`
-and `keys.window` change dispatch, help and hints together. `Ctrl-w p` shows or hides all floating panes. The rebindable `previous-destination` action returns
+editor modes and Terminal Insert. Both read the shared registry; the `Leader`
+and `Window` variables under `keys.variables` change dispatch, help and hints together. `Ctrl-w p` shows or hides all floating panes. The rebindable `previous-destination` action returns
 to the previous open buffer/terminal in the active pane. `Ctrl-w a` returns to
 the previously visited persistent session. These are deliberate Runyte additions.
 
@@ -746,8 +746,8 @@ Enabled process plugins register namespaced `plugin.<id>.<command>` commands.
 Their optional physical bindings enter the same keymap in Normal and Select
 modes and appear in view help and key hints. Effective-scope validation rejects
 collisions in both fast-pane variants; built-in keys are unchanged. Plugin
-bindings are configured under `plugins[].bindings`; `keys.rebind` continues to
-address authored built-in defaults. `plugin.<id>.stop` removes the runtime
+bindings are configured under `plugins[].bindings`; key variables move only the
+built-in keys the presets write with them. `plugin.<id>.stop` removes the runtime
 commands and bindings. These are Runyte extension commands, not Helix bindings.
 The wire and lifecycle contract is [the plugin guide](../../docs/plugins.md).
 

@@ -664,7 +664,7 @@ fn filesystem_permanent_choice_preserves_raw_modifiers_and_leader_precedence() {
     // as a leader so the UI precedence can be exercised independently.
     app.keymap = Arc::new(crate::keymap::Keymap::new(vec![]).unwrap());
     let compiled = crate::keymap::configured::compile(
-        &serde_yaml::from_str("leader: P").unwrap(),
+        &serde_yaml::from_str("variables: {Leader: P}").unwrap(),
         &app.keymap,
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -678,7 +678,10 @@ fn filesystem_permanent_choice_preserves_raw_modifiers_and_leader_precedence() {
     press(&mut app, 'P');
     assert!(path.exists() && app.fs_confirmation.is_none());
     let compiled = crate::keymap::configured::compile(
-        &serde_yaml::from_str("leader: P\nui: {filesystem-confirmation: {cancel: []}}").unwrap(),
+        &serde_yaml::from_str(
+            "variables: {Leader: P}\nui: {filesystem-confirmation: {cancel: []}}",
+        )
+        .unwrap(),
         &app.keymap,
     );
     assert!(compiled.errors.is_empty());

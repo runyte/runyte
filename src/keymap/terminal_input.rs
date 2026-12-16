@@ -126,8 +126,8 @@ impl Keymap {
         }) {
             return Route::EditorGrammar;
         }
-        // Legacy policies capture these physical keys even if keys.rebind
-        // removed their exact command. Scoped null explicitly opts out. A
+        // Legacy policies capture these physical keys even if the
+        // configuration removed their exact command. Scoped null explicitly opts out. A
         // surviving longer binding above still owns its prefix.
         if !self.terminal_input.suppressed.contains(&key)
             && (super::is_terminal_normal_key(key)

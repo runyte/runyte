@@ -2140,7 +2140,8 @@ lsp:
     args: [server]
     initialization_options: {a: 1}
 keys:
-  leader: Ctrl-x
+  variables:
+    Leader: Ctrl-x
 theme: mine
 themes:
   mine:
@@ -2211,7 +2212,7 @@ themes:
     #[test]
     fn keys_is_captured_raw_and_does_not_enter_settings_validation() {
         let config: Config =
-            serde_yaml::from_str("keys:\n  leader: Ctrl-x\n  rebind:\n    Space g: Leader G\n")
+            serde_yaml::from_str("keys:\n  variables:\n    Leader: Ctrl-x\n    Git: Leader G\n")
                 .unwrap();
         assert!(matches!(config.keys, Some(serde_yaml::Value::Mapping(_))));
         assert!(config.validate_settings().is_ok());

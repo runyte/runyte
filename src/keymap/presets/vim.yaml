@@ -6,9 +6,11 @@
 # Vim's behaviour. This file is ordinary configuration. Its two sections
 # (buffer-types and tables) are layered under the person's own, so a property
 # or key they define replaces the preset's. Built-in keys stay on:
-# vim-nav inherits Runyte's shared modal table, so the Space and Ctrl-w
-# menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep working. Runyte
-# keys that Vim leaves free still work.
+# vim-nav inherits Runyte's shared modal table, so the Leader (Space) and
+# Window (Ctrl-w) menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep
+# working. Runyte keys that Vim leaves free still work. This preset declares
+# no variables: Leader and Window are the Runyte preset's, and its own g, z,
+# i and a stay literal, as Vim spells them.
 #
 # Every buffer type uses the Vim keys. Text documents use text-normal and
 # text-select, which inherit vim-normal and visual. Each specialized buffer

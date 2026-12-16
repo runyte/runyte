@@ -273,7 +273,7 @@ fn navigator_focuses_visible_buffer_and_bring_here_preserves_layout() {
 #[test]
 fn navigator_terminal_prefix_remapping_cancel_and_focus_preserve_input_context() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\nwindow: Ctrl-a\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();

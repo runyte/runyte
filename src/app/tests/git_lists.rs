@@ -154,7 +154,7 @@ fn the_presets_keys_are_those_without_the_shared_table() {
             false,
             inline(
                 "editor: {selecting_motions: false}\n\
-                 keys: {leader: F9}\n\
+                 keys: {variables: {Leader: F9}}\n\
                  tables: {modal: {bind: {j: null, x: undo}}}",
             ),
         ),

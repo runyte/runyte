@@ -478,6 +478,8 @@ type ModeTable = Ordered<Ordered<BindingDef>>;
 #[derive(Deserialize, Default)]
 #[serde(try_from = "RawPreset")]
 struct Preset {
+    /// The preset's variables, which its keys are written with.
+    variables: variables::Variables,
     keys: Tables,
     modes: mode_graph::Definitions,
     buffer_types: mode_graph::BufferTypes,
@@ -491,6 +493,8 @@ struct Preset {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct RawPreset {
     #[serde(default)]
+    keys: PresetKeys,
+    #[serde(default)]
     tables: Ordered<EmbeddedTable>,
     #[serde(default)]
     buffer_types: mode_graph::BufferTypes,
@@ -498,6 +502,13 @@ struct RawPreset {
     context_actions: Vec<Context>,
     #[serde(default)]
     fast_pane: FastPane,
+}
+/// `keys` in the embedded preset: the variables it declares.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct PresetKeys {
+    #[serde(default)]
+    variables: Ordered<String>,
 }
 /// `fast-pane`: tables that have keys and nothing else.
 #[derive(Deserialize, Default)]
@@ -563,6 +574,7 @@ impl TryFrom<RawPreset> for Preset {
     type Error = String;
     fn try_from(raw: RawPreset) -> Result<Self, String> {
         let RawPreset {
+            keys: declared,
             tables,
             buffer_types,
             context_actions,
@@ -593,6 +605,7 @@ impl TryFrom<RawPreset> for Preset {
             }
         }
         Ok(Self {
+            variables: variables::Variables::declared(&declared.variables.0)?,
             keys,
             modes,
             buffer_types,
@@ -959,6 +972,7 @@ fn binding(
     scope: BindingScope,
     mode: Mode,
     key: &str,
+    variables: &variables::Variables,
 ) -> Result<Binding, String> {
     let (steps, metadata) = match value {
         BindingDef::Detailed(d) => (d.steps.as_slice(), Some(d)),
@@ -977,12 +991,9 @@ fn binding(
             .ok_or("empty binding program")?
             .target()
     };
-    let mut result = Binding::implemented_in(
-        actions::mode_slice(mode),
-        scope,
-        KeySequence::parse(key)?,
-        target,
-    );
+    let (sequence, authored) = variables.parse(key)?;
+    let mut result = Binding::implemented_in(actions::mode_slice(mode), scope, sequence, target);
+    result.authored = authored;
     result.program = program;
     if let Some(d) = metadata {
         if let Some(description) = &d.description {
@@ -998,11 +1009,11 @@ fn binding(
             Some(Availability::Planned(s)) => BindingAvailability::Planned(s),
             Some(Availability::Unsupported(s)) => BindingAvailability::Unsupported(s),
         };
-        result.alias = d
-            .alias
-            .as_ref()
-            .map(|s| KeySequence::parse(s))
-            .transpose()?;
+        if let Some(alias) = &d.alias {
+            let (sequence, authored) = variables.parse(alias)?;
+            result.alias = Some(sequence);
+            result.alias_authored = authored;
+        }
         result.alias_modes = d.alias_modes.as_ref().map(|ms| modes(ms)).transpose()?;
         if result.alias_modes.is_some() && result.alias.is_none() {
             return Err("alias-modes requires alias".into());
@@ -1100,6 +1111,7 @@ fn editing_modes(active: &[Mode]) -> &'static [Mode] {
 fn menus(
     bind: &'static ModeTable,
     tables: &named::Tables,
+    variables: &variables::Variables,
 ) -> Result<Vec<BindingNamespace>, String> {
     let mut result = Vec::new();
     for (name, entries) in &bind.0 {
@@ -1112,10 +1124,12 @@ fn menus(
                 Some(reached) => reached,
                 None => *reached.insert(reach(name, tables)?),
             };
+            let (sequence, authored) = variables.parse(key)?;
             result.push(BindingNamespace {
                 scope,
                 modes,
-                sequence: KeySequence::parse(key)?,
+                sequence,
+                authored,
                 description: menu.title.as_str().into(),
                 table: Some(name.as_str().into()),
                 capability: menu.capability.map(|c| match c {
@@ -1132,6 +1146,7 @@ fn bindings(
     bind: &'static ModeTable,
     tables: &named::Tables,
     platform: Platform,
+    variables: &variables::Variables,
 ) -> Result<Vec<Binding>, String> {
     let mut result = Vec::new();
     for (name, entries) in &bind.0 {
@@ -1151,7 +1166,7 @@ fn bindings(
             if matches!(value, BindingDef::Menu(_)) {
                 continue;
             }
-            let mut binding = binding(value, scope, first, key)?;
+            let mut binding = binding(value, scope, first, key, variables)?;
             validate_entry_targets(&binding.program, &tables.graph)?;
             binding.modes = active;
             binding.binding_mode = Some(name.as_str().into());
@@ -1198,9 +1213,10 @@ fn compile_for_platform(
         plugin_modes: Default::default(),
         person: None,
     };
-    let mut bindings = bindings(&document.keys.bind, &tables, platform)?;
+    let variables = &document.variables;
+    let mut bindings = bindings(&document.keys.bind, &tables, platform, variables)?;
     if fast {
-        let replacements = self::bindings(&document.fast_pane.bind, &tables, platform)?;
+        let replacements = self::bindings(&document.fast_pane.bind, &tables, platform, variables)?;
         bindings.retain(|b| {
             !replacements
                 .iter()
@@ -1208,9 +1224,9 @@ fn compile_for_platform(
         });
         bindings.extend(replacements);
     }
-    let mut namespaces = menus(&document.keys.bind, &tables)?;
+    let mut namespaces = menus(&document.keys.bind, &tables, variables)?;
     if fast {
-        let replacements = menus(&document.fast_pane.bind, &tables)?;
+        let replacements = menus(&document.fast_pane.bind, &tables, variables)?;
         namespaces.retain(|n| {
             !replacements
                 .iter()
@@ -1252,6 +1268,7 @@ fn compile_for_platform(
     .with_context_actions(contexts)
     .with_fast_pane_keys_enabled(fast);
     map.namespaces = namespaces;
+    map.set_variables(Arc::new(variables.clone()));
     map.record_identity_spellings();
     let role_errors = named::role_target_errors(&map);
     if !role_errors.is_empty() {
@@ -1324,7 +1341,8 @@ mod tests {
 
     #[test]
     fn the_vim_preset_layers_under_the_persons_own_sections() {
-        let plain: crate::config::Config = serde_yaml::from_str("keys: {leader: Space}\n").unwrap();
+        let plain: crate::config::Config =
+            serde_yaml::from_str("keys: {variables: {Leader: Space}}\n").unwrap();
         assert!(matches!(
             layer(&plain, base(&plain).overlay().as_ref()),
             std::borrow::Cow::Borrowed(_)
@@ -1458,6 +1476,69 @@ mod tests {
             "{:?}",
             compiled.errors
         );
+    }
+
+    /// A variable moves only the keys written with it, so a preset must not
+    /// spell a variable's keys out where they begin a menu: such a key would
+    /// stay behind when the variable moves. A single key that equals a
+    /// variable's keys and runs an action is no menu, and stays.
+    #[test]
+    fn the_presets_write_every_prefix_with_its_variable() {
+        let declared = DOCUMENT
+            .variables
+            .iter()
+            .map(|(name, variable)| (name.to_owned(), variable.keys.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            declared
+                .iter()
+                .map(|(name, keys)| format!("{name}: {keys}"))
+                .collect::<Vec<_>>(),
+            ["Leader: Space", "Window: Ctrl-w"]
+        );
+        let mut spelled_out = Vec::new();
+        let mut check = |place: &str, source: &str, menu: bool| {
+            let tokens = variables::tokens(source).unwrap();
+            for (name, keys) in &declared {
+                let length = keys.len();
+                let begins = tokens.len() >= length
+                    && tokens[..length]
+                        .iter()
+                        .zip(keys.as_slice())
+                        .all(|(token, key)| *token == variables::KeyToken::Key(*key));
+                if begins && (tokens.len() > length || menu) {
+                    spelled_out.push(format!("{place}: {source} (write {name})"));
+                }
+            }
+        };
+        for (section, tables) in [
+            ("tables", &DOCUMENT.keys.bind),
+            ("fast-pane", &DOCUMENT.fast_pane.bind),
+        ] {
+            for (table, entries) in &tables.0 {
+                for (key, value) in &entries.0 {
+                    let place = format!("runyte {section}.{table}");
+                    check(&place, key, matches!(value, BindingDef::Menu(_)));
+                    if let BindingDef::Detailed(Detail {
+                        alias: Some(alias), ..
+                    }) = value
+                    {
+                        check(&format!("{place} alias of {key}"), alias, false);
+                    }
+                }
+            }
+        }
+        let vim: Value = serde_yaml::from_str(VIM).unwrap();
+        for (table, members) in vim["tables"].as_mapping().unwrap() {
+            let Some(keys) = members.get("bind").and_then(Value::as_mapping) else {
+                continue;
+            };
+            for (key, value) in keys {
+                let place = format!("vim tables.{}", table.as_str().unwrap());
+                check(&place, key.as_str().unwrap(), value.get("menu").is_some());
+            }
+        }
+        assert!(spelled_out.is_empty(), "{spelled_out:#?}");
     }
 
     #[test]
