@@ -428,15 +428,10 @@ impl App {
         if self.confirmation_ui_owner() != Some(crate::keymap::ui::Owner::TreeDelete) {
             return None;
         }
+        // The option keys `y Y n N` are entries of the table.
         match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => Some(false),
-            // The option keys are exact: no modifier beyond the Shift that
-            // `Y` and `N` arrive with on some frontends.
-            None if key.canonical_for_binding().modifiers.is_empty() => match key.code {
-                KeyCode::Char('y' | 'Y') => Some(true),
-                KeyCode::Char('n' | 'N') => Some(false),
-                _ => None,
-            },
+            Some(crate::keymap::ui::Action::Yes) => Some(true),
+            Some(crate::keymap::ui::Action::No | crate::keymap::ui::Action::Cancel) => Some(false),
             _ => None,
         }
     }
@@ -464,12 +459,25 @@ impl App {
                 FsOperation::Delete { path, .. } => path,
                 _ => return None,
             };
-            let yes = ['y', 'Y']
-                .into_iter()
-                .find(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(true));
-            let no = ['N', 'n']
-                .into_iter()
-                .find(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(false));
+            // The letters the table answers with: a lower-case yes and an
+            // upper-case no where there is one, as `[y/N]` reads.
+            let letters = |answer: bool| {
+                let mut letters = self
+                    .keymap
+                    .ui()
+                    .keys(crate::keymap::ui::Owner::TreeDelete)
+                    .filter_map(|(key, _)| match key.code {
+                        KeyCode::Char(c) if key.modifiers.is_empty() && c.is_alphanumeric() => {
+                            Some(c)
+                        }
+                        _ => None,
+                    })
+                    .filter(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(answer))
+                    .collect::<Vec<_>>();
+                letters.sort_by_key(|c| (c.is_uppercase() != !answer, *c));
+                letters.into_iter().next()
+            };
+            let (yes, no) = (letters(true), letters(false));
             let choices = yes
                 .into_iter()
                 .chain(no)

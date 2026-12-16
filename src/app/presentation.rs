@@ -1997,8 +1997,12 @@ impl App {
             label(Action::Accept),
             "apply with trash",
         )];
-        if self.filesystem_permanent_choice(crate::input::KeyStroke::char('P')) {
-            actions.push(OverlayAction::new("P", "apply with permanent deletion"));
+        let permanent = label(Action::AcceptPermanent);
+        if permanent != "unbound" {
+            actions.push(OverlayAction::new(
+                permanent,
+                "apply with permanent deletion",
+            ));
         }
         actions.push(OverlayAction::new(navigation, "review operations"));
         actions.push(OverlayAction::new(label(Action::Cancel), "cancel"));

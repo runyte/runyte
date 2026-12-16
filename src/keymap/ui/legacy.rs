@@ -15,7 +15,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 /// Every key code the 0.5 defaults enumerated.
-pub(crate) const GRID: [KeyCode; 42] = [
+pub(crate) const GRID: [KeyCode; 46] = [
+    // The confirmations' option keys (5d).
+    KeyCode::Char('y'),
+    KeyCode::Char('Y'),
+    KeyCode::Char('N'),
+    KeyCode::Char('P'),
     KeyCode::Escape,
     KeyCode::Down,
     KeyCode::Up,

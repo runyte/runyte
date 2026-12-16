@@ -17,6 +17,7 @@ impl App {
                 self.status("filesystem plan cancelled");
             }
             Some(Action::Accept) => self.apply_fs_confirmation(DeletionMode::Trash),
+            Some(Action::AcceptPermanent) => self.apply_fs_confirmation(DeletionMode::Permanent),
             Some(
                 action @ (Action::Next
                 | Action::Previous
@@ -36,9 +37,6 @@ impl App {
                     Action::Last => last,
                     _ => unreachable!(),
                 };
-            }
-            None if self.filesystem_permanent_choice(key) => {
-                self.apply_fs_confirmation(DeletionMode::Permanent)
             }
             _ => {}
         }

@@ -411,7 +411,7 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::FilesystemConfirmation,
         parents: &[TableId::Confirmation, TableId::Navigation],
-        entries: &[],
+        entries: &[bind("P", AcceptPermanent)],
         hints: &[],
     },
     TableDecl {
@@ -438,6 +438,10 @@ pub(crate) const TABLES: &[TableDecl] = &[
         id: TableId::TreeDelete,
         parents: NONE,
         entries: &[
+            bind("y", Yes),
+            bind("Y", Yes),
+            bind("n", No),
+            bind("N", No),
             bind("Any-Enter", Cancel),
             bind("Any-Esc", Cancel),
             LEADER_WHEN_INPUT_EMPTY,

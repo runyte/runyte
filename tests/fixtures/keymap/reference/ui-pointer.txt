@@ -360,6 +360,7 @@ filesystem-confirmation | End | any modifiers | last
 filesystem-confirmation | Enter | any modifiers | accept
 filesystem-confirmation | Esc | any modifiers | cancel
 filesystem-confirmation | Home | any modifiers | first
+filesystem-confirmation | P | none | accept-permanent
 filesystem-confirmation | PageDown | any modifiers | page-down
 filesystem-confirmation | PageUp | any modifiers | page-up
 filesystem-confirmation | Space | none | cancel (leader active only)
@@ -376,7 +377,11 @@ tree-destination | Space | none | cancel (leader active only)
 tree-destination | c | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | cancel
 tree-delete | Enter | any modifiers | cancel
 tree-delete | Esc | any modifiers | cancel
+tree-delete | N | none | no
 tree-delete | Space | none | cancel (leader active only)
+tree-delete | Y | none | yes
+tree-delete | n | none | no
+tree-delete | y | none | yes
 context-review | BackTab | Shift, Ctrl-Shift, Alt-Shift, Ctrl-Alt-Shift, Super-Shift, Ctrl-Super-Shift, Alt-Super-Shift, Ctrl-Alt-Super-Shift, Shift-Hyper, Ctrl-Shift-Hyper, Alt-Shift-Hyper, Ctrl-Alt-Shift-Hyper, Super-Shift-Hyper, Ctrl-Super-Shift-Hyper, Alt-Super-Shift-Hyper, Ctrl-Alt-Super-Shift-Hyper, Shift-Meta, Ctrl-Shift-Meta, Alt-Shift-Meta, Ctrl-Alt-Shift-Meta, Super-Shift-Meta, Ctrl-Super-Shift-Meta, Alt-Super-Shift-Meta, Ctrl-Alt-Super-Shift-Meta, Shift-Hyper-Meta, Ctrl-Shift-Hyper-Meta, Alt-Shift-Hyper-Meta, Ctrl-Alt-Shift-Hyper-Meta, Super-Shift-Hyper-Meta, Ctrl-Super-Shift-Hyper-Meta, Alt-Super-Shift-Hyper-Meta, Ctrl-Alt-Super-Shift-Hyper-Meta | toggle-selection
 context-review | Down | none | next
 context-review | End | none | last

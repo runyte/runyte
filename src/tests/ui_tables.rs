@@ -58,11 +58,28 @@ const NAMED: [KeyCode; 12] = [
 /// of section A of `inventory-0a1-control-defaults.md`. `None` means the
 /// 0.5 default stands. `old` is the 0.5 default map without a leader.
 ///
-/// Row 6 (`tree-delete` `y Y n N` exact) is not here: those option keys are
-/// matched by the executor in `src/app/directory_tree.rs`, not by a table,
-/// and become entries with the rest of the option keys.
+/// Row 6 (`tree-delete` `y Y n N` exact) and the filesystem confirmation's
+/// `P` were matched by their executors in 0.5; they are entries now
+/// (`option_key`).
 fn approved(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Option<Action>> {
-    shared_parent(owner, key).or_else(|| normalised(owner, key, old))
+    option_key(owner, key)
+        .or_else(|| shared_parent(owner, key))
+        .or_else(|| normalised(owner, key, old))
+}
+
+/// The confirmations' option keys, entries since 5d: exact, Shift dropped
+/// from a character as on every key.
+fn option_key(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
+    let key = control_key(key);
+    if !key.modifiers.is_empty() {
+        return None;
+    }
+    match (owner, key.code) {
+        (Owner::TreeDelete, KeyCode::Char('y' | 'Y')) => Some(Some(Yes)),
+        (Owner::TreeDelete, KeyCode::Char('n' | 'N')) => Some(Some(No)),
+        (Owner::FilesystemConfirmation, KeyCode::Char('P')) => Some(Some(AcceptPermanent)),
+        _ => None,
+    }
 }
 
 /// Decision D25: a control that inherits a shared parent takes the parent's
@@ -611,6 +628,24 @@ const SHARED_PARENT_LABELS: &[(Owner, Action, &[&str])] = &[
 ];
 
 /// Whether D25 changed any default of this owner.
+/// The actions whose built-in labels gained the confirmations' option keys
+/// when they became entries (5d).
+fn option_key_action(owner: Owner, action: Action) -> bool {
+    matches!(
+        (owner, action),
+        (Owner::TreeDelete, Yes | No) | (Owner::FilesystemConfirmation, AcceptPermanent)
+    )
+}
+
+fn option_key_label(owner: Owner, action: Action) -> Option<&'static [&'static str]> {
+    match (owner, action) {
+        (Owner::TreeDelete, Yes) => Some(&["y", "Y"]),
+        (Owner::TreeDelete, No) => Some(&["n", "N"]),
+        (Owner::FilesystemConfirmation, AcceptPermanent) => Some(&["P"]),
+        _ => None,
+    }
+}
+
 fn inherits_shared_keys(owner: Owner) -> bool {
     grid().any(|key| shared_parent(owner, key).is_some())
 }
@@ -630,6 +665,21 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
         let new = Bindings::with_leader(leader);
         for owner in Owner::ALL {
             for &action in owner.actions() {
+                if option_key_action(owner, action) {
+                    // The option keys are in the label now; every key it
+                    // names does what it says.
+                    for active in [true, false] {
+                        let label = new.label_with_leader(owner, action, active);
+                        for label in label.split('/').filter(|label| *label != "unbound") {
+                            assert_eq!(
+                                new.lookup_with_leader(owner, key(label), active),
+                                Some(action),
+                                "{owner:?} {action:?} leader {spelling} {label}"
+                            );
+                        }
+                    }
+                    continue;
+                }
                 if shared_parent_label(owner, action).is_some() {
                     // Every key the hint names does what it says.
                     for label in new.label_with_leader(owner, action, true).split('/') {
@@ -673,7 +723,9 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
         for &action in owner.actions() {
             assert_eq!(
                 built_in.owners[&owner].labels[&action],
-                shared_parent_label(owner, action).unwrap_or(legacy::labels(owner, action)),
+                option_key_label(owner, action)
+                    .or_else(|| shared_parent_label(owner, action))
+                    .unwrap_or(legacy::labels(owner, action)),
                 "{owner:?} {action:?}"
             );
         }
@@ -733,7 +785,9 @@ fn assert_compiled_alike(source: &str, leader: KeyStroke, extra: Option<KeyStrok
             );
             // D25 changed the built-in hints of these owners; the labels test
             // covers them, and a person's list still shows as written.
-            if inherits_shared_keys(owner) && !old.explicitly_configured(owner, action) {
+            if (inherits_shared_keys(owner) || option_key_action(owner, action))
+                && !old.explicitly_configured(owner, action)
+            {
                 continue;
             }
             for active in [true, false] {

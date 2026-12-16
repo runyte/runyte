@@ -467,28 +467,30 @@ impl Owner {
     /// first step, and ends the binding. An armed menu's accept approves
     /// only while the menu is armed (`approves_when_armed`).
     pub(crate) fn approves(self, action: Action) -> bool {
-        matches!(action, Action::Accept | Action::AcceptOrContinue)
-            && matches!(
-                self,
-                Self::ProviderReload
-                    | Self::ProviderOverwrite
-                    | Self::PluginConfirmation
-                    | Self::PluginPicker
-                    | Self::PluginForm
-                    | Self::PluginChoice
-                    | Self::PluginPathCompletion
-                    | Self::ContextReview
-                    | Self::Confirmation
-                    | Self::StashConfirmation
-                    | Self::TextConfirmation
-                    | Self::FilesystemConfirmation
-                    | Self::TreeDelete
-                    | Self::ListClose
-                    | Self::CommandPrompt
-                    | Self::TextPrompt
-                    | Self::PathPrompt
-                    | Self::ProgramPrompt
-            )
+        matches!(
+            action,
+            Action::Accept | Action::AcceptOrContinue | Action::AcceptPermanent | Action::Yes
+        ) && matches!(
+            self,
+            Self::ProviderReload
+                | Self::ProviderOverwrite
+                | Self::PluginConfirmation
+                | Self::PluginPicker
+                | Self::PluginForm
+                | Self::PluginChoice
+                | Self::PluginPathCompletion
+                | Self::ContextReview
+                | Self::Confirmation
+                | Self::StashConfirmation
+                | Self::TextConfirmation
+                | Self::FilesystemConfirmation
+                | Self::TreeDelete
+                | Self::ListClose
+                | Self::CommandPrompt
+                | Self::TextPrompt
+                | Self::PathPrompt
+                | Self::ProgramPrompt
+        )
     }
     /// Whether this action approves a decision once the menu has armed
     /// it: the terminal and session menus' accept, at a force kill or force
@@ -706,6 +708,12 @@ pub enum Action {
     Previous,
     Accept,
     AcceptOrContinue,
+    /// The filesystem confirmation's apply with permanent deletion.
+    AcceptPermanent,
+    /// The tree's delete question's yes and no, apart from `cancel`, so
+    /// that a person's `cancel` keys leave the letters as they are.
+    Yes,
+    No,
     Cancel,
     CancelOrContinue,
     DismissAndContinue,
@@ -760,6 +768,9 @@ impl Action {
             Self::Previous => "previous",
             Self::Accept => "accept",
             Self::AcceptOrContinue => "accept-or-continue",
+            Self::AcceptPermanent => "accept-permanent",
+            Self::Yes => "yes",
+            Self::No => "no",
             Self::Cancel => "cancel",
             Self::CancelOrContinue => "cancel-or-continue",
             Self::DismissAndContinue => "dismiss-and-continue",

@@ -271,7 +271,7 @@ fn context_menu(app: &mut App, _: &std::path::Path) {
     stroke(app, "Tab");
 }
 
-struct Trash;
+pub(super) struct Trash;
 
 impl crate::fs_plan::TrashBackend for Trash {
     fn delete(&self, _: &std::path::Path) -> Result<()> {
