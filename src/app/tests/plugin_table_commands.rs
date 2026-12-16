@@ -224,6 +224,41 @@ fn while_the_plugin_is_away_the_key_says_so_and_does_nothing_else() {
 }
 
 #[test]
+fn only_the_first_step_of_a_binding_carries_physical_input_authority() {
+    for (binding, delivery, expected) in [
+        ("plugin.case.upper", "fresh", true),
+        ("plugin.case.upper", "repeat", false),
+        ("plugin.case.upper", "replay", false),
+        ("[move-right, plugin.case.upper]", "fresh", false),
+        (
+            "[{if: recording-macro, then: [], else: []}, plugin.case.upper]",
+            "fresh",
+            true,
+        ),
+    ] {
+        let mut app = configured(&format!(
+            "key-tables:\n  text-normal:\n    bind:\n      Enter: {binding}\n"
+        ));
+        seed(&mut app, "abc def");
+        let mut receiver = run_case(&mut app, false);
+        let enter = InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::NONE));
+        match delivery {
+            "fresh" => app.handle_input(enter).unwrap(),
+            "repeat" => app.handle_repeated_input(enter).unwrap(),
+            "replay" => app.handle_replayed_input(enter).unwrap(),
+            _ => unreachable!(),
+        }
+        assert_eq!(invocations(&mut receiver).len(), 1, "{binding} {delivery}");
+        assert_eq!(
+            app.plugin_submission_physical,
+            [expected],
+            "{binding} {delivery}"
+        );
+        assert!(!app.plugin_physical_input);
+    }
+}
+
+#[test]
 fn hints_help_and_copies_name_the_entry_and_mark_it_while_the_plugin_is_away() {
     let source = "key-tables:\n  text-normal:\n    bind:\n      F5 a: plugin.case.upper\n      F12: plugin.case.upper\n";
     let mut app = configured(source);

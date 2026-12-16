@@ -3369,6 +3369,10 @@ pub struct App {
     /// may open.
     #[cfg(test)]
     after_control_step: Option<fn(&mut App)>,
+    /// The physical-input authority each plugin invocation was submitted
+    /// with, for tests of which step of a binding may carry it.
+    #[cfg(test)]
+    plugin_submission_physical: Vec<bool>,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -4257,6 +4261,8 @@ impl App {
             repeated_key: false,
             #[cfg(test)]
             after_control_step: None,
+            #[cfg(test)]
+            plugin_submission_physical: Vec::new(),
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,

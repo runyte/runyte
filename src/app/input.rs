@@ -2867,9 +2867,20 @@ impl App {
                     self.end_program(true);
                     break;
                 }
+                // A key press approves only what its first action asks, as in
+                // lists and merge reviews: no later step of the binding, nor
+                // the rest of a program the key resumed, runs with the
+                // physical-input authority the key carried.
+                let acts = !matches!(
+                    intent,
+                    EditorIntent::EvaluateCondition(_) | EditorIntent::Notice(_)
+                );
                 command_outcome = self
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
+                if acts {
+                    self.plugin_physical_input = false;
+                }
                 self.reconcile_search_selection_presentation();
                 if self.prompt_continuation.is_some()
                     && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))

@@ -484,6 +484,9 @@ impl App {
         self.plugin_command_preflight(&command)?;
         let arguments = plugin::arguments::parse(&command.arguments, arguments)
             .map_err(|error| anyhow::anyhow!(error.message))?;
+        #[cfg(test)]
+        self.plugin_submission_physical
+            .push(self.plugin_physical_input);
         let capture = plugin::application::CapturedContext {
             foreground_allowed: true,
             native_handoff_allowed: !cfg!(windows) || self.plugin_physical_input,
