@@ -399,15 +399,18 @@ impl Owner {
     /// or steps is refused once its rows changed; and `context-review` (5f),
     /// whose sequences are its scrolling keys: its approving actions take one
     /// key and its entries one action (`approves_alone`); and
-    /// `plugin-confirmation` and `plugin-picker` (5f), whose every key of a
-    /// sequence must be physical, fresh and presented, as at the provider
-    /// decisions (`App::handle_plugin_frontend_input`), and whose steps type
-    /// nothing; the picker's rows are the plugin's fixed choices, which
-    /// only its typed filter changes, and typing drops a prefix. To come:
+    /// `plugin-confirmation`, `plugin-picker`, `plugin-form` and
+    /// `plugin-choice` (5f), whose every key of a sequence must be physical,
+    /// fresh and presented, as at the provider decisions
+    /// (`App::handle_plugin_frontend_input`), and whose steps type nothing;
+    /// the picker's rows are the plugin's fixed choices, which only its
+    /// typed filter changes, and typing drops a prefix. The form's owner
+    /// follows the selected field, so a step that moves onto a field of the
+    /// other kind ends the binding; path completion claims its single keys
+    /// before the form's sequences. To come:
     ///
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
-    /// - 5f: `plugin-form` and `plugin-choice`;
     /// - never: `plugin-path-completion`, layered over the form, which
     ///   reads single keys before the form's sequences, and the single-key
     ///   controls (`single_key`).
@@ -417,9 +420,9 @@ impl Owner {
     /// it. Every owner of `menu`, `question` and `confirmation` runs them
     /// since 5d; `plugin-confirmation` no longer inherits `confirmation` but
     /// writes out its three keys, so none of its entries can reach it. A
-    /// compound entry in `prompt` reaches `plugin-form`, and one in `picker`
-    /// reaches `plugin-picker`, which do not run them: validation refuses it
-    /// there until 5f, or 5i skips such an inherited entry.
+    /// compound entry in `prompt` reaches `plugin-form` and `plugin-choice`,
+    /// and one in `picker` reaches `plugin-picker`, which run them since
+    /// 5f. `plugin-path-completion` inherits nothing.
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
@@ -453,6 +456,8 @@ impl Owner {
                 | Self::ContextReview
                 | Self::PluginConfirmation
                 | Self::PluginPicker
+                | Self::PluginForm
+                | Self::PluginChoice
         )
     }
     /// The controls whose approving actions take a single key and whose

@@ -300,24 +300,25 @@ fn navigation_steps_at_the_reload_run_on_one_surface() {
 }
 
 #[test]
-fn plugin_owners_refuse_sequences_and_the_review_approves_with_one_key_and_step() {
+fn plugin_path_completion_refuses_sequences_and_the_review_approves_with_one_key_and_step() {
     const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
-    // The plugin confirmation and picker take them, through the router.
-    for table in [TableId::PluginConfirmation, TableId::PluginPicker] {
-        Bindings::with_test_entries(&[], &[(table, SEQUENCE)], KeyStroke::char(' ')).unwrap();
-    }
+    // The other plugin owners take them, through the router; path
+    // completion, layered over the form, reads single keys.
     for table in [
-        TableId::PluginPathCompletion,
+        TableId::PluginConfirmation,
+        TableId::PluginPicker,
         TableId::PluginForm,
         TableId::PluginChoice,
     ] {
-        let error = Bindings::with_test_entries(&[], &[(table, SEQUENCE)], KeyStroke::char(' '))
-            .unwrap_err();
-        assert!(
-            error.contains("does not take sequences"),
-            "{table:?}: {error}"
-        );
+        Bindings::with_test_entries(&[], &[(table, SEQUENCE)], KeyStroke::char(' ')).unwrap();
     }
+    let error = Bindings::with_test_entries(
+        &[],
+        &[(TableId::PluginPathCompletion, SEQUENCE)],
+        KeyStroke::char(' '),
+    )
+    .unwrap_err();
+    assert!(error.contains("does not take sequences"), "{error}");
     // The context review takes sequences for its scrolling keys only: an
     // approving action, or several steps, takes one key there.
     const STEPS: &[Decl] = &[Decl::new("F9", Some(Next)).then(&[Previous])];

@@ -13,7 +13,7 @@
 use super::*;
 use crate::{
     keymap::ui::{Action::*, Bindings, Decl, TableId},
-    plugin::interaction::Value,
+    plugin::interaction::{Field, Value},
     test_support::TestRuntimeRoot,
 };
 use std::cell::Cell;
@@ -354,4 +354,146 @@ fn plugin_picker_steps_stop_when_the_surface_is_replaced() {
     // moved it to the third.
     assert_eq!(picker_state(&mut app).selected, 1);
     assert_eq!(app.pending_control, None);
+}
+
+const FORM: &[Decl] = &[
+    Decl::new("Any-Tab", Some(Next)),
+    Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+    Decl::new("Ctrl-g Ctrl-h", Some(MoveStart)).then(&[Delete]),
+    Decl::new("F9", Some(Next)).then(&[Next]),
+];
+
+/// Makes every field of the open form optional, so that it submits with
+/// empty fields.
+fn optional(app: &mut App) {
+    for field in &mut app.plugins.input.as_mut().unwrap().fields {
+        field.required = false;
+    }
+}
+
+fn form_value(app: &App, field: usize) -> Value {
+    app.plugins.input.as_ref().unwrap().values[field].clone()
+}
+
+#[test]
+fn a_plugin_form_runs_sequences_and_steps_that_type_nothing() {
+    let (mut app, root) = project("control-plugin-form");
+    with_entries(&mut app, &[(TableId::PluginForm, FORM)]);
+    super::control_router::plugin_form(&mut app, &root);
+    optional(&mut app);
+    app.after_control_step = Some(note_physical);
+    app.handle_input(InputEvent::Text("abc".into())).unwrap();
+    stroke(&mut app, "Ctrl-g");
+    assert_eq!(
+        app.live_pending_display().as_deref(),
+        Some("Ctrl-g … (plugin-form; Esc drops the keys)")
+    );
+    stroke(&mut app, "Ctrl-h");
+    assert_eq!(
+        form_value(&app, 0),
+        Value::Text("bc".into()),
+        "start, delete"
+    );
+    assert_eq!(physical_steps(), [false, false]);
+    // Typed text under a prefix drops it and is typed.
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "q");
+    assert_eq!(app.pending_control, None);
+    assert_eq!(form_value(&app, 0), Value::Text("qbc".into()));
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Ctrl-y");
+    assert_eq!(sent(&app), None, "a held completing key");
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(
+        sent(&app),
+        Some((
+            true,
+            r#"{"name": Text("qbc"), "note": Text("")}"#.into(),
+            true,
+            true
+        ))
+    );
+    assert_eq!(physical_steps(), [true]);
+}
+
+/// The form's owner follows the selected field: a step that moves onto a
+/// choice field ends the binding there, since another table reads keys.
+#[test]
+fn plugin_form_steps_stop_when_the_field_changes_the_owner() {
+    let (mut app, _root) = project("control-plugin-form-owner");
+    with_entries(&mut app, &[(TableId::PluginForm, FORM)]);
+    let choice = Field {
+        kind: crate::plugin::interaction::Kind::Boolean,
+        ..Field::text("flag", "Flag".into())
+    };
+    super::control_router::plugin_surface(
+        &mut app,
+        vec![Field::text("name", "Name".into()), choice],
+        false,
+        None,
+    );
+    stroke(&mut app, "F9");
+    assert_eq!(
+        app.plugins.input.as_ref().unwrap().selected,
+        1,
+        "the second `next` would have wrapped to the first field"
+    );
+}
+
+/// Path completion is layered over the form and reads single keys: a key
+/// it claims drops the form's prefix; a key it does not claim continues
+/// the form's sequence.
+#[test]
+fn path_completion_claims_its_keys_before_the_forms_sequences() {
+    let (mut app, root) = project("control-plugin-form-layered");
+    with_entries(&mut app, &[(TableId::PluginForm, FORM)]);
+    super::control_router::plugin_path_completion(&mut app, &root);
+    assert!(app.input_requires_presented_approval(&key("Ctrl-g")));
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.live_pending_display().is_some());
+    stroke(&mut app, "Tab");
+    assert_eq!(app.pending_control, None);
+    assert_eq!(form_value(&app, 0), Value::Text("zeta-one".into()));
+    assert_eq!(sent(&app), None, "completing never submits");
+    // Hints show no more; a sequence typed with them showing still
+    // submits through the form.
+    let (mut app, root) = project("control-plugin-form-layered-submit");
+    with_entries(&mut app, &[(TableId::PluginForm, FORM)]);
+    super::control_router::plugin_path_completion(&mut app, &root);
+    optional(&mut app);
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(
+        sent(&app),
+        Some((
+            true,
+            r#"{"note": Text(""), "path": Text("zeta")}"#.into(),
+            true,
+            true
+        ))
+    );
+}
+
+/// With every plugin owner but path completion running compound bindings,
+/// a sequence in `prompt` or `picker` reaches the plugin form and picker,
+/// which run it, and no longer refuses the table.
+#[test]
+fn inherited_sequences_reach_the_plugin_form_and_picker() {
+    const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
+    for table in [TableId::Prompt, TableId::Picker] {
+        let (mut app, root) = project("control-plugin-inherited");
+        // The parent table's own entries replaced by the sequence, checked
+        // for every owner that inherits it.
+        with_entries(&mut app, &[(table, SEQUENCE)]);
+        if table == TableId::Prompt {
+            super::control_router::plugin_form(&mut app, &root);
+        } else {
+            super::control_router::plugin_picker(&mut app, &root);
+        }
+        optional(&mut app);
+        stroke(&mut app, "Ctrl-g");
+        stroke(&mut app, "Ctrl-y");
+        assert_eq!(sent(&app).map(|sent| sent.0), Some(true), "{table:?}");
+    }
 }
