@@ -196,18 +196,15 @@ pub(super) fn validate_keys(
     base: &super::Keymap,
 ) -> Result<(), String> {
     use crate::input::{KeyCode, Modifiers};
+    // Stage 5h, when lists take sequences: lift this for `list` and
+    // `session-manager`, drop `long_list_entry` in `configured.rs` so that
+    // `Leader` may be several keys, and refuse any text key, not only Space,
+    // as the first key of an entry without `when: input-empty` in a list that
+    // takes filter text.
     if mode == Mode::List && sequence.len() != 1 {
         return Err("list bindings require one key".into());
     }
     let first = sequence.as_slice()[0];
-    if scope == BindingScope::Global
-        && !value.is_null()
-        && sequence.len() == 1
-        && matches!(mode, Mode::Normal | Mode::Select)
-        && first == base.leader()
-    {
-        return Err("key is reserved for the leader prefix".into());
-    }
 
     if matches!(mode, Mode::Normal | Mode::Select)
         && !scope.is_merge_review()
@@ -218,33 +215,37 @@ pub(super) fn validate_keys(
         return Err("leading counts remain structural input".into());
     }
 
-    if ((mode == Mode::List || (scope.is_merge_review() && scope != BindingScope::GitMergeInput))
-        && sequence.as_slice().contains(&base.leader()))
-        || sequence.as_slice().iter().skip(1).any(|key| {
-            if scope.is_merge_review() {
-                base.ui()
-                    .lookup_unconditional(super::ui::Owner::MergePrefix, *key)
-                    .is_some()
-            } else {
-                !value.is_null()
-                    && if matches!(mode, Mode::Normal | Mode::Select) {
-                        base.ui()
-                            .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
-                            .is_some()
-                    } else {
-                        matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
-                    }
-            }
-        })
-    {
+    if sequence.as_slice().iter().skip(1).any(|key| {
+        if scope.is_merge_review() {
+            base.ui()
+                .lookup_unconditional(super::ui::Owner::MergePrefix, *key)
+                .is_some()
+        } else {
+            !value.is_null()
+                && if matches!(mode, Mode::Normal | Mode::Select) {
+                    base.ui()
+                        .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
+                        .is_some()
+                } else {
+                    matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
+                }
+        }
+    }) {
         return Err("key is owned by overlay dismissal or prefix cancellation".into());
     }
 
+    // A list takes Space as filter text, so an entry on it holds only while
+    // the filter is empty, and `null` removes one; digits are the structural
+    // session numbers.
+    let space_allowed = value.is_null()
+        || value.get("when").and_then(serde_yaml::Value::as_str)
+            == Some(super::program::EntryCondition::InputEmpty.name());
     if (mode == Mode::List
-                    && (matches!(first.code, KeyCode::Char('1'..='9' | ' '))
-                        && !first
+                    && (matches!(first.code, KeyCode::Char('1'..='9'))
+                        || (first.code == KeyCode::Char(' ') && !space_allowed))
+                    && !first
                             .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)))
+                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER))
                     || (matches!(mode, Mode::Normal | Mode::Select)
                         && !scope.is_merge_review()
                         && scope != BindingScope::DirectoryTree

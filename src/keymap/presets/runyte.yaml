@@ -1305,6 +1305,11 @@ tables:
     inherits: common
     bind:
       Esc: git-review-cancel
+      # The review's hints name its letters rather than the leader.
+      Leader:
+        steps:
+          - git-review-cancel
+        role: compatibility
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
@@ -1325,6 +1330,10 @@ tables:
     inherits: common
     bind:
       Esc: git-review-back
+      Leader:
+        steps:
+          - git-review-back
+        role: compatibility
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
@@ -1568,6 +1577,13 @@ tables:
       Ctrl-t: list-toggle-preview
       Delete: list-close-target
       Esc: list-close
+      # Closes the list while its filter is empty; after that it is text.
+      # The legend names it only when no Esc closes the list.
+      Leader:
+        steps:
+          - list-close
+        when: input-empty
+        role: compatibility
       Ctrl-c:
         steps:
           - list-close

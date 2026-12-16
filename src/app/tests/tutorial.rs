@@ -56,7 +56,7 @@ fn tutorial_opens_two_native_panes_and_advances_from_editor_state() {
     assert!(
         app.buffers[state.instruction_buffer]
             .to_string()
-            .contains("Press gh to move to the start of the line")
+            .contains("Press g h to move to the start of the line")
     );
 }
 
@@ -437,7 +437,7 @@ fn both_motion_preference_shows_both_aliases_without_changing_the_keymap() {
     continue_tutorial(&mut app);
     let instruction = app.tutorial_state().unwrap().instruction_buffer;
     let rendered = app.buffers[instruction].to_string();
-    assert!(rendered.contains("gh (Helix-like) or 0 (Vim-like)"));
+    assert!(rendered.contains("g h (Helix-like) or 0 (Vim-like)"));
     assert!(matches!(
         app.keymap.lookup_in(
             Mode::Normal,
@@ -459,7 +459,7 @@ fn file_end_lesson_honors_vim_like_and_both_motion_preferences() {
         ),
         (
             2,
-            "ge (Helix-like) or G (Vim-like)",
+            "g e (Helix-like) or G (Vim-like)",
             vec![
                 (KeyCode::Char('g'), Modifiers::NONE),
                 (KeyCode::Char('e'), Modifiers::NONE),
@@ -646,4 +646,29 @@ fn resuming_a_completed_jump_lesson_keeps_its_result_until_continuation() {
     key(&mut app, KeyCode::Char('i'), Modifiers::CONTROL);
     assert!(app.tutorial_state().unwrap().exercise_complete);
     assert_eq!(app.tutorial_state().unwrap().lesson, 17);
+}
+
+/// The motion lesson names the line-start key the keymap has, so a moved
+/// Goto menu moves it too.
+#[test]
+fn the_motion_lesson_follows_a_moved_goto_menu() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str("keys: {variables: {Goto: F5}}").unwrap(),
+        &app.keymap,
+    );
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    app.keymap = compiled.keymap;
+    app.execute_command("tutorial").unwrap();
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    press(&mut app, 'i');
+    type_text(&mut app, "Hi ");
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    continue_tutorial(&mut app);
+    let state = app.tutorial_state().unwrap();
+    assert!(
+        app.buffers[state.instruction_buffer]
+            .to_string()
+            .contains("Press F5 h to move to the start of the line")
+    );
 }

@@ -121,8 +121,8 @@ impl HelpTopic {
             // it reads the text overview too; the key table below that prose is
             // generated from the scope and carries the extra row.
             //
-            // The session manager is an overlay, and the leader that would
-            // open help closes it first.
+            // The session manager is an overlay, and the list's `Leader`
+            // entry, which would open help, closes it first.
             BindingScope::Help
             | BindingScope::SessionManager
             | BindingScope::Global
@@ -584,23 +584,14 @@ pub(crate) fn render_document_with_descriptions(
     let _ = writeln!(out, "Normal and Select\n");
     let scoped = keymap
         .scoped_bindings(mode, scope)
-        .filter(|binding| {
-            keymap.merge_binding_reachable(
-                scope,
-                binding,
-                (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
-            )
-        })
+        .filter(|binding| keymap.merge_binding_reachable(scope, binding))
         .filter(|binding| binding.admitted_in(scope))
         .collect::<Vec<_>>();
     if scope.is_merge_review() {
         use crate::keymap::ui::{Action, Owner};
         key_cells.push(row(
             &mut out,
-            &keymap.ui().merge_reset_label(
-                scope,
-                (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
-            ),
+            &keymap.ui().merge_reset_label(scope),
             "Reset the pending review sequence and continue",
         ));
         out.push('\n');
@@ -628,9 +619,12 @@ pub(crate) fn render_document_with_descriptions(
             let label = (!binding.configured_actions && binding.is_plain_action())
                 .then(|| description(binding.target))
                 .flatten();
-            let detail = platform_description(
-                binding.target,
-                label.as_deref().unwrap_or(&binding.description),
+            let detail = conditional(
+                binding,
+                platform_description(
+                    binding.target,
+                    label.as_deref().unwrap_or(&binding.description),
+                ),
             );
             // A plugin wrote this description, and Runyte validates it for
             // length and control characters, not for braces.
@@ -1018,6 +1012,17 @@ pub(crate) fn render_document_with_descriptions(
     document.finish()
 }
 
+/// A row's description with the condition its entry holds under, if any.
+fn conditional<'a>(
+    binding: &crate::keymap::Binding,
+    detail: std::borrow::Cow<'a, str>,
+) -> std::borrow::Cow<'a, str> {
+    match binding.when {
+        Some(when) => std::borrow::Cow::Owned(format!("{detail} (when {})", when.name())),
+        None => detail,
+    }
+}
+
 fn platform_description(target: BindingTarget, description: &str) -> std::borrow::Cow<'_, str> {
     match target.id().platform_unavailable() {
         Some(reason) => std::borrow::Cow::Owned(format!("{description} (unavailable: {reason})")),
@@ -1120,11 +1125,14 @@ fn write_mode_bindings(
         let configured = (!binding.configured_actions && binding.is_plain_action())
             .then(|| description(binding.target))
             .flatten();
-        let detail = platform_description(
-            binding.target,
-            configured
-                .as_deref()
-                .unwrap_or(binding.description.as_ref()),
+        let detail = conditional(
+            binding,
+            platform_description(
+                binding.target,
+                configured
+                    .as_deref()
+                    .unwrap_or(binding.description.as_ref()),
+            ),
         );
         let plugin = matches!(binding.target, BindingTarget::Plugin(_))
             || binding.configured_actions

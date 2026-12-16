@@ -421,6 +421,9 @@ pub struct Binding {
     pub authored: Option<variables::Authored>,
     /// `alias` as written, when it uses a variable.
     pub alias_authored: Option<variables::Authored>,
+    /// The condition the entry holds under; while it does not, the table has
+    /// no entry for the key.
+    pub when: Option<program::EntryCondition>,
 }
 
 impl Binding {
@@ -568,6 +571,7 @@ impl Binding {
             alias_modes: None,
             authored: None,
             alias_authored: None,
+            when: None,
         }
     }
 
@@ -599,6 +603,7 @@ impl Binding {
             alias_modes: None,
             authored: None,
             alias_authored: None,
+            when: None,
         }
     }
 
@@ -665,6 +670,7 @@ impl Binding {
             alias_modes: None,
             authored: None,
             alias_authored: None,
+            when: None,
         }
     }
 
@@ -696,6 +702,7 @@ impl Binding {
             alias_modes: None,
             authored: None,
             alias_authored: None,
+            when: None,
         }
     }
 }
@@ -2248,9 +2255,11 @@ mod tests {
                 assert_eq!(binding.modes, [Mode::List], "{keymap_name} {binding:?}");
                 assert_eq!(binding.sequence.len(), 1, "{keymap_name} {binding:?}");
                 let key = binding.sequence.as_slice()[0];
+                // Only an entry that is gone once the filter has text.
                 assert!(
                     !matches!(key.code, KeyCode::Char(_))
-                        || key.modifiers.contains(Modifiers::CONTROL),
+                        || key.modifiers.contains(Modifiers::CONTROL)
+                        || binding.when == Some(program::EntryCondition::InputEmpty),
                     "{keymap_name} list binding {} would take filter text",
                     key.label()
                 );

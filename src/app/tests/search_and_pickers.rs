@@ -5745,8 +5745,19 @@ fn configured_list_actions_keep_filter_target_and_report_ownership() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The list's `Leader` entry holds while the filter is empty and is filter
+/// text after that. It no longer follows `Esc`, and `null` removes it.
 #[test]
-fn configured_list_leader_follows_escape_and_consumes_tombstones() {
+fn the_list_leader_entry_holds_while_the_filter_is_empty() {
+    let list = || {
+        Some(ListPicker::fuzzy(
+            "Results",
+            vec![
+                PickerItem::new("alpha", "", 0),
+                PickerItem::new("beta", "", 1),
+            ],
+        ))
+    };
     for escape in ["list-next", "null"] {
         let mut app = App::new(Config::default(), None).unwrap();
         configure_picker_actions(
@@ -5755,27 +5766,30 @@ fn configured_list_leader_follows_escape_and_consumes_tombstones() {
                 "keys:\n  variables:\n    Leader: F12\ntables: {{list: {{bind: {{Esc: {escape}}}}}}}"
             ),
         );
-        app.list = Some(ListPicker::fuzzy(
-            "Results",
-            vec![
-                PickerItem::new("alpha", "", 0),
-                PickerItem::new("beta", "", 1),
-            ],
-        ));
-        key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert!(app.list.as_ref().unwrap().filter.is_empty());
-        assert_eq!(
-            app.list.as_ref().unwrap().selected,
-            usize::from(escape == "list-next")
-        );
+        app.list = list();
         press(&mut app, 'a');
         key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert_eq!(app.list.as_ref().unwrap().filter, "a");
-        key(&mut app, KeyCode::Backspace, Modifiers::NONE);
+        assert_eq!(app.list.as_ref().unwrap().filter, "a", "{escape}");
         key(&mut app, KeyCode::Backspace, Modifiers::NONE);
         key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert!(app.list.as_ref().unwrap().filter.is_empty());
+        assert!(app.list.is_none(), "{escape}");
     }
+    // With the leader on Space, Space closes an empty list and is text once
+    // the filter has some.
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.list = list();
+    press(&mut app, 'a');
+    press(&mut app, ' ');
+    assert_eq!(app.list.as_ref().unwrap().filter, "a ");
+    app.list = list();
+    press(&mut app, ' ');
+    assert!(app.list.is_none());
+    // Without the entry, Space is always text.
+    let mut app = App::new(Config::default(), None).unwrap();
+    configure_picker_actions(&mut app, "tables: {list: {bind: {Leader: null}}}");
+    app.list = list();
+    press(&mut app, ' ');
+    assert_eq!(app.list.as_ref().unwrap().filter, " ");
 }
 
 #[test]
@@ -5796,7 +5810,8 @@ fn configured_list_acceptance_requires_presented_lsp_permission() {
     for (spelling, expected) in [
         ("F8", true),
         ("Esc", true),
-        ("Space", true),
+        // The leader no longer follows Esc: it closes the list.
+        ("Space", false),
         ("Enter", false),
         ("Shift-Enter", true),
         ("Down", false),
@@ -5853,56 +5868,28 @@ fn configured_list_acceptance_cannot_override_covering_decision_or_nested_guards
     assert!(app.buffer_action_menu.is_some());
 }
 
+/// A leader on a key the list binds to something else meets the list's own
+/// `Leader` entry there: the override is left out, and the list keeps both.
 #[test]
-fn list_hints_resolve_named_leader_before_advertising_acceptance() {
+fn a_leader_on_a_list_key_is_left_out_and_the_list_keeps_its_keys() {
     let mut app = App::new(Config::default(), None).unwrap();
-    // A minimal map makes Enter available as an editor prefix; factory
-    // DirectoryTree owns Enter and correctly rejects it as a global leader.
-    app.keymap = Arc::new(
-        crate::keymap::Keymap::new(vec![
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::plain(KeyCode::Enter),
-                EditorCommand::ListAccept,
-            ),
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::parse("Shift-Enter").unwrap(),
-                EditorCommand::ListAccept,
-            )
-            .with_role(crate::keymap::BindingRole::Compatibility),
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::plain(KeyCode::Escape),
-                EditorCommand::ListClose,
-            ),
-        ])
-        .unwrap(),
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str("keys: {variables: {Leader: Enter}}").unwrap(),
+        &app.keymap,
     );
-    configure_picker_actions(&mut app, "keys: {variables: {Leader: Enter}}");
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(
+        compiled.errors[0].starts_with("keys.variables.Leader rejected"),
+        "{:?}",
+        compiled.errors
+    );
+    app.keymap = compiled.keymap;
     app.list = Some(ListPicker::fuzzy(
         "Results",
         vec![PickerItem::new("alpha", "", 0)],
     ));
-    assert_ne!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
-    assert_eq!(app.list_action_keys(EditorCommand::ListClose), "Esc");
-    assert_eq!(
-        app.list_binding_for(KeyStroke::plain(KeyCode::Enter))
-            .map(|binding| binding.target),
-        Some(crate::keymap::BindingTarget::Editor(
-            EditorCommand::ListClose
-        ))
-    );
-    let spelling = app.list_action_keys(EditorCommand::ListAccept);
-    assert_eq!(
-        app.list_binding_for(KeyStroke::parse(&spelling).unwrap())
-            .map(|binding| binding.target),
-        Some(crate::keymap::BindingTarget::Editor(
-            EditorCommand::ListAccept
-        ))
-    );
-    press(&mut app, 'a');
     assert_eq!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
+    assert_eq!(app.list_action_keys(EditorCommand::ListClose), "Esc");
 }
 
 #[test]

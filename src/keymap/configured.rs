@@ -1043,6 +1043,10 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             errors.push(overrides.restore(name, &reason));
             continue;
         }
+        if let Some((name, reason)) = long_list_entry(&overrides.current, &candidate) {
+            errors.push(overrides.restore(name, &reason));
+            continue;
+        }
         let mut violations = validate::with_input_policy(
             &candidate.bindings,
             &candidate.namespaces,
@@ -1057,9 +1061,11 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // if it does not.
         violations
             .retain(|violation| violation.kind != validate::ViolationKind::NamespaceUnreachable);
-        // Nothing need be under the leader or window yet, so a key a special
-        // view uses on its own would conflict only once `bind` continued the
+        // Nothing need be under the window key yet, so a key a buffer type
+        // uses on its own would conflict only once `bind` continued the
         // prefix, and `apply` would then reject each entry, not the prefix.
+        // The other variables, `Leader` among them, follow the ordinary rules
+        // of keys and menus below.
         if violations.is_empty() {
             let executable = |prefix: KeyStroke, modes: &[Mode]| {
                 candidate.bindings.iter().find(|binding| {
@@ -1067,7 +1073,6 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                         && modes.iter().any(|&mode| binding.is_active_in(mode))
                 })
             };
-            let modal = [Mode::Normal, Mode::Select];
             let all = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
             if let Some(window) = overrides.moved_key(variables::WINDOW)
                 && let Some(binding) = executable(window, &all)
@@ -1080,13 +1085,6 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             {
                 let reason = format!("{} is executable in {:?}", binding.sequence, binding.scope);
                 errors.push(overrides.restore(variables::WINDOW.into(), &reason));
-                continue;
-            }
-            if let Some(leader) = overrides.moved_key(variables::LEADER)
-                && let Some(binding) = executable(leader, &modal)
-            {
-                let reason = format!("{} is executable in {:?}", binding.sequence, binding.scope);
-                errors.push(overrides.restore(variables::LEADER.into(), &reason));
                 continue;
             }
             if let Some((name, reason)) =
@@ -1414,7 +1412,7 @@ fn unused_variables(
 /// hides a menu its table inherits when its keys are the menu's prefix or
 /// begin it, as the table's own key wins there. A key that already hid the
 /// menu under the preset's values is the preset's choice, as the directory
-/// tree's `m` is. `Leader` and `Window` keep their own check until stage 4c.
+/// tree's `m` is. `Window` keeps its own check until stage 4d.
 ///
 /// The work is one pass over the bindings for each menu a moved variable
 /// writes, and nothing when no other variable moved.
@@ -1432,7 +1430,7 @@ fn hidden_menu(
             .moved_by(authored)
             .into_iter()
             .filter(|name| {
-                !matches!(&**name, variables::LEADER | variables::WINDOW)
+                &**name != variables::WINDOW
                     && variables.get(name).is_some_and(|variable| variable.preset)
             })
             .collect::<Provenance>();
@@ -1471,6 +1469,29 @@ fn hidden_menu(
     None
 }
 
+/// The first list entry a moved variable makes longer than one key, with the
+/// variable to blame: an overlay list reads one key at a time until lists
+/// take sequences (stage 5h), so `Leader: g l` breaks the list's `Leader`
+/// entry and is left out by the ordinary rule of a failing override.
+fn long_list_entry(variables: &Variables, candidate: &Resolution) -> Option<(Arc<str>, String)> {
+    candidate.bindings.iter().find_map(|binding| {
+        if binding.sequence.len() < 2 || !binding.modes.contains(&Mode::List) {
+            return None;
+        }
+        let authored = binding.authored.as_ref()?;
+        let moved = variables
+            .moved_by(authored)
+            .into_iter()
+            .collect::<Provenance>();
+        let table = binding.binding_mode.as_deref().unwrap_or("list");
+        let reason = format!(
+            "{authored} in table {table} would be {}; an overlay list reads one key",
+            binding.sequence
+        );
+        Some((blamed_for(authored, &moved)?, reason))
+    })
+}
+
 /// The variable to blame for keys written as `authored`: the one they start
 /// with, if it moved, and otherwise the one [`blamed`] picks of those they
 /// come through.
@@ -1486,8 +1507,8 @@ fn blamed_for(authored: &Authored, moved: &Provenance) -> Option<Arc<str>> {
 /// shares a mode with a moved preset key, whose keys begin or equal that
 /// key's, so that one of them is refused or hides the other. Under the
 /// preset's own values the same keys already met, as the Vim preset's `g g`
-/// meets `Goto g`, is the preset's choice and no reason. `Leader` and
-/// `Window` keep their own checks until stage 4c.
+/// meets `Goto g`, is the preset's choice and no reason. `Window` keeps its
+/// own check until stage 4d.
 ///
 /// The moved keys are indexed by their first key, so each key of the layered
 /// preset meets only the moved keys that begin like it.
@@ -1501,8 +1522,7 @@ fn overlay_conflict(
     let graph = base.mode_graph()?;
     let tables = overlay.bind()?.as_mapping()?;
     let interesting = |name: &Arc<str>| {
-        !matches!(&**name, variables::LEADER | variables::WINDOW)
-            && variables.get(name).is_some_and(|variable| variable.preset)
+        &**name != variables::WINDOW && variables.get(name).is_some_and(|variable| variable.preset)
     };
     // The moved keys of the preset underneath, by their first key.
     let mut moved = HashMap::<crate::input::KeyStroke, Vec<(usize, Provenance)>>::new();
@@ -1603,8 +1623,8 @@ const HIDDEN_MENU: &str = " is hidden in this table";
 /// The reports of the menus the person's own keys hide: a key in a table
 /// whose keys are the prefix of a menu the table inherits, or begin it, while
 /// keys of that menu still reach the table. Only the menus the preset writes
-/// with its own variables are looked at, other than `Leader` and `Window`,
-/// which keep 0.5's rules until stage 4c. A key the preset binds alone in
+/// with its own variables are looked at, other than `Window`, which keeps
+/// 0.5's rules until stage 4d. A key the preset binds alone in
 /// the same table, as the directory tree binds `m`, and a preset's keys, the
 /// Vim preset's `g`, `z`, `m`, `i` and `a` among them, are the preset's
 /// choice. One pass over the person's keys for each menu, and one over the
@@ -1621,7 +1641,7 @@ fn menus_the_person_hides(
         matches!(
             authored.tokens().first(),
             Some(variables::KeyToken::Variable(name))
-                if !matches!(&**name, variables::LEADER | variables::WINDOW)
+                if &**name != variables::WINDOW
                     && variables.get(name).is_some_and(|variable| variable.preset)
         )
     };
@@ -1983,26 +2003,24 @@ mod tests {
             ))
         );
 
-        // When the rejected entry was the way out, the rejection says why.
+        // A leader on a key a table of yours binds alone is a prefix like
+        // any other: your key wins in its table, and nothing is rejected.
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
         value["keys"]["variables"]["Leader"] = Value::String("x".into());
         value["tables"]["text-normal"]["bind"] =
             serde_yaml::from_str("{ x: open-command-palette }").unwrap();
         let compiled = compile_document(&value, default_keymap());
         assert!(
-            compiled.errors[0]
-                .starts_with("preset: null rejected: no table has open-command-palette in normal"),
+            compiled.errors.iter().all(|error| is_advice(error)),
             "{:?}",
             compiled.errors
         );
-        assert!(
-            compiled.errors[1..]
-                .iter()
-                .any(|error| error.starts_with("tables.text-normal.bind.x:")),
-            "{:?}",
-            compiled.errors
+        assert_eq!(
+            exact(&compiled, Mode::Normal, "x"),
+            Some(BindingTarget::Editor(
+                crate::command::EditorCommand::OpenCommandPalette
+            ))
         );
-        assert!(exact(&compiled, Mode::Normal, "w").is_some());
     }
 
     #[test]
@@ -2142,30 +2160,28 @@ mod tests {
         assert!(!named(Mode::Normal, "x g"));
         assert!(!named(Mode::Normal, "g"));
 
-        // A built-in namespace key is free too: its name goes with its keys.
-        for leader in ["g", "z"] {
+        // A built-in menu's key is not free when a buffer type keeps keys of
+        // its own under it: the leader's menus would be hidden there, as for
+        // any variable, so the leader stays.
+        for (leader, reason) in [
+            (
+                "g",
+                "g b runs goto-window-bottom in table directory-tree-normal, which hides the menu g b (Buffers) there",
+            ),
+            (
+                "z",
+                "z l runs media-pan-right in table media-normal, which hides the menu z l (Language (LSP)) there",
+            ),
+        ] {
             let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
             value["keys"]["variables"]["Leader"] = Value::String(leader.into());
-            value["tables"]["text-normal"]["bind"]["Leader h"] = Value::String("move-down".into());
             let compiled = compile_document(&value, default_keymap());
-            assert!(standalone(&compiled), "{leader}: {:?}", compiled.errors);
             assert_eq!(
-                exact(&compiled, Mode::Normal, &format!("{leader} h")),
-                Some(BindingTarget::Editor(
-                    crate::command::EditorCommand::MoveDown
-                ))
+                compiled.errors,
+                [format!(
+                    "keys.variables.Leader rejected; the preset's Space was restored: {reason}"
+                )]
             );
-            let sequence = KeySequence::parse(leader).unwrap();
-            let names = compiled
-                .keymap
-                .namespaces()
-                .iter()
-                .filter(|namespace| {
-                    namespace.modes.contains(&Mode::Normal) && namespace.sequence == sequence
-                })
-                .map(|namespace| &*namespace.description)
-                .collect::<Vec<_>>();
-            assert_eq!(names, ["Application commands"], "{leader}");
         }
     }
 
@@ -3090,17 +3106,31 @@ mod tests {
             Lookup::Exact(binding) if binding.target == BindingTarget::Editor(crate::command::EditorCommand::OpenExplorer)
         ));
 
-        let rejected = configured("tables: {text-normal: {bind: {Space: directory-open}}}\n");
-        assert!(
-            rejected
-                .errors
-                .iter()
-                .any(|error| error.contains("reserved for the leader prefix")),
-            "{:?}",
-            rejected.errors
+        // With the leader on Space, the key hides the leader's menu in its
+        // table, as any key hides a menu it begins, and that is said.
+        let hiding = configured("tables: {text-normal: {bind: {Space: directory-open}}}\n");
+        assert_eq!(
+            hiding.errors,
+            [
+                "tables.text-normal.bind.Space: the menu Space (Application commands) of table modal is hidden in this table"
+            ]
         );
         assert!(matches!(
-            rejected
+            hiding
+                .keymap
+                .lookup(Mode::Normal, &KeySequence::parse("Space").unwrap()),
+            Lookup::Exact(_)
+        ));
+        // In the menu's own table it is a conflict with the menu's keys.
+        let conflict = configured("tables: {modal: {bind: {Space: directory-open}}}\n");
+        assert_eq!(conflict.errors.len(), 1, "{:?}", conflict.errors);
+        assert!(
+            conflict.errors[0].starts_with("tables.modal.bind.Space"),
+            "{:?}",
+            conflict.errors
+        );
+        assert!(matches!(
+            conflict
                 .keymap
                 .lookup(Mode::Normal, &KeySequence::parse("Space e").unwrap()),
             Lookup::Exact(_)
@@ -3462,6 +3492,62 @@ mod tests {
         let compiled = configured("keys: {preset: vim, variables: {Goto: F5}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert!(exact(&compiled, Mode::Normal, "F5 e").is_some());
+    }
+
+    #[test]
+    fn a_leader_of_several_keys_is_left_out_while_lists_read_one_key() {
+        let compiled = configured("keys: {variables: {Leader: g l}}\n");
+        assert_eq!(
+            compiled.errors,
+            [
+                "keys.variables.Leader rejected; the preset's Space was restored: Leader in table list would be g l; an overlay list reads one key"
+            ]
+        );
+        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+    }
+
+    #[test]
+    fn when_names_one_condition_beside_steps() {
+        for (value, error) in [
+            ("{steps: [save], when: input-empty}", None),
+            ("{action: save, when: input-empty}", Some("")),
+            (
+                "{steps: [save], when: busy}",
+                Some("unknown condition \"busy\" for when; use input-empty"),
+            ),
+            (
+                "{steps: [save], when: [input-empty]}",
+                Some("when must be a condition name"),
+            ),
+        ] {
+            let compiled = configured(&format!(
+                "tables: {{text-normal: {{bind: {{F6: {value}}}}}}}\n"
+            ));
+            match error {
+                None => {
+                    assert!(compiled.errors.is_empty(), "{value}: {:?}", compiled.errors);
+                    // A text buffer has no text field, so it holds there.
+                    let binding = compiled
+                        .keymap
+                        .bindings()
+                        .iter()
+                        .find(|binding| binding.sequence == KeySequence::parse("F6").unwrap())
+                        .unwrap();
+                    assert_eq!(
+                        binding.when,
+                        Some(super::super::program::EntryCondition::InputEmpty)
+                    );
+                }
+                Some(error) => {
+                    assert_eq!(compiled.errors.len(), 1, "{value}: {:?}", compiled.errors);
+                    assert!(
+                        compiled.errors[0].contains(error),
+                        "{value}: {:?}",
+                        compiled.errors
+                    );
+                }
+            }
+        }
     }
 
     #[test]

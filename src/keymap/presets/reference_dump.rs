@@ -191,6 +191,9 @@ fn runs(binding: &Binding) -> String {
         None => flow(&super::super::program_yaml(&binding.program).expect("program renders")),
     };
     text.push_str(&format!(" # {}", binding.description));
+    if let Some(when) = binding.when {
+        text.push_str(&format!(" (when {})", when.name()));
+    }
     match &binding.availability {
         BindingAvailability::Implemented => {}
         other => text.push_str(&format!(" ({other:?})")),

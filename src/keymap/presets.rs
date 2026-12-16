@@ -637,6 +637,9 @@ struct MenuDef {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Detail {
     steps: Vec<StepDef>,
+    // One byte rather than a string: every binding of the preset is held in
+    // this shape, and its size shows in startup.
+    when: Option<program::EntryCondition>,
     description: Option<String>,
     target: Option<String>,
     role: Option<Role>,
@@ -724,6 +727,7 @@ enum ContextKind {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct BindingMap {
     steps: Option<Vec<StepDef>>,
+    when: Option<program::EntryCondition>,
     description: Option<String>,
     target: Option<String>,
     role: Option<Role>,
@@ -823,6 +827,7 @@ impl<'de> Deserialize<'de> for BindingDef {
                 if let Some(title) = record.menu.take() {
                     let capability = record.capability.take();
                     if record.steps.is_some()
+                        || record.when.is_some()
                         || record.description.is_some()
                         || record.target.is_some()
                         || record.role.is_some()
@@ -850,6 +855,9 @@ impl<'de> Deserialize<'de> for BindingDef {
                 if record.capability.is_some() {
                     return Err(serde::de::Error::custom("capability requires menu"));
                 }
+                if record.when.is_some() && record.steps.is_none() {
+                    return Err(serde::de::Error::custom("when requires steps"));
+                }
                 if let Some(steps) = record.steps.take() {
                     if record.keep_count.is_some()
                         || record.keep_register.is_some()
@@ -868,6 +876,7 @@ impl<'de> Deserialize<'de> for BindingDef {
                     }
                     Ok(BindingDef::Detailed(Detail {
                         steps,
+                        when: record.when,
                         description: record.description,
                         target: record.target,
                         role: record.role,
@@ -999,6 +1008,7 @@ fn binding(
         if let Some(description) = &d.description {
             result.description = description.as_str().into();
         }
+        result.when = d.when;
         result.role = match d.role {
             None | Some(Role::Primary) => BindingRole::Primary,
             Some(Role::Fast) => BindingRole::Fast,

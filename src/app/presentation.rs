@@ -895,12 +895,8 @@ impl App {
     pub(crate) fn list_action_keys(&self, command: crate::command::EditorCommand) -> String {
         use crate::keymap::{BindingRole, BindingTarget};
         let target = BindingTarget::Editor(command);
-        let reaches = |key| {
-            self.list_binding_for(key)
-                .is_some_and(|binding| self.list_binding_action(binding) == Some(target))
-        };
-        // Both a key's own row and the one it resolves to, such as its
-        // leader's, have to do it.
+        // Both a key's own row and the one it resolves to now have to do it:
+        // an entry whose condition does not hold resolves to nothing.
         let rows = |does: &dyn Fn(&crate::keymap::Binding) -> bool| {
             self.keymap
                 .bindings_for_scope(Mode::List, self.list_binding_scope())
@@ -929,19 +925,11 @@ impl App {
                 bindings = rows(&|binding| binding.can_start_with(command));
             }
         }
-        let mut primary = bindings
+        let primary = bindings
             .iter()
             .filter(|binding| binding.role == BindingRole::Primary)
             .map(|binding| binding.sequence.to_string())
             .collect::<Vec<_>>();
-        let leader = self.keymap.leader();
-        if primary.is_empty()
-            && self.list_leader_active(leader)
-            && reaches(leader)
-            && !primary.contains(&leader.label())
-        {
-            primary.push(leader.label());
-        }
         if !primary.is_empty() {
             primary.join("/")
         } else {

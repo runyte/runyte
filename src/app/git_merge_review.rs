@@ -305,13 +305,7 @@ impl App {
             self.keymap
                 .bindings_for_scope(super::Mode::Normal, scope)
                 .filter(|binding| {
-                    binding.scope == scope
-                        && self.keymap.merge_binding_reachable(
-                            scope,
-                            binding,
-                            self.space_dismisses_input_overlay()
-                                .then_some(self.keymap.leader()),
-                        )
+                    binding.scope == scope && self.keymap.merge_binding_reachable(scope, binding)
                 })
         };
         let target = crate::keymap::BindingTarget::Editor(command);
@@ -328,6 +322,7 @@ impl App {
             .into_iter()
             .min_by_key(|binding| {
                 (
+                    usize::from(binding.role != crate::keymap::BindingRole::Primary),
                     usize::from(binding.sequence.as_slice().iter().any(|key| {
                         !matches!(key.code, KeyCode::Char(_))
                             || (!key.modifiers.is_empty() && key.modifiers != Modifiers::SHIFT)
@@ -340,12 +335,9 @@ impl App {
     }
 
     pub(super) fn merge_input_route(&self, key: KeyStroke) -> crate::keymap::ui::MergeInput {
-        self.keymap.ui().merge_input(
-            self.merge_scope().unwrap(),
-            key,
-            self.space_dismisses_input_overlay()
-                .then_some(self.keymap.leader()),
-        )
+        self.keymap
+            .ui()
+            .merge_input(self.merge_scope().unwrap(), key)
     }
 
     /// The binding `key` would run, after the keys already pressed.

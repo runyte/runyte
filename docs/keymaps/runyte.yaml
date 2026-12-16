@@ -674,6 +674,7 @@ tables:
     motions: select
     bind:
       Esc: git-review-cancel
+      Leader: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
@@ -691,6 +692,7 @@ tables:
     motions: select
     bind:
       Esc: git-review-back
+      Leader: git-review-back
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
@@ -848,6 +850,8 @@ tables:
       Ctrl-t: list-toggle-preview
       Delete: list-close-target
       Esc: list-close
+      # Closes the list while its filter is empty; after that it is text.
+      Leader: { steps: [list-close], when: input-empty }
       Ctrl-c: list-close
       Enter: list-accept
       Tab: list-open-actions

@@ -807,7 +807,7 @@ fn configured_list_acceptance_preserves_plugin_handoff_authority_for_fresh_input
         (None, "Shift-Enter", false),
         (Some("Ctrl-F9"), "Ctrl-F9", true),
         (Some("Shift-Enter"), "Shift-Enter", true),
-        (Some("Esc"), "Space", true),
+        (Some("Esc"), "Esc", true),
     ] {
         for delivery in ["fresh", "repeat", "replay"] {
             let value = model(&["row"]);

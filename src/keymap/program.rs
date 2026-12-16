@@ -90,6 +90,36 @@ impl Condition {
     }
 }
 
+/// The condition an entry holds under, its `when:` member: while it does
+/// not hold, the table has no entry for the key, which is then unbound there
+/// and typed if it is text, with no inherited entry taking its place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EntryCondition {
+    /// The surface reading the key has no text field, or an empty one.
+    InputEmpty,
+}
+
+impl EntryCondition {
+    pub const NAMES: &[&str] = &["input-empty"];
+
+    pub fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "input-empty" => Ok(Self::InputEmpty),
+            _ => Err(format!(
+                "unknown condition {name:?} for when; use {}",
+                Self::NAMES.join(", ")
+            )),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::InputEmpty => "input-empty",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Step {
     Action(Action),

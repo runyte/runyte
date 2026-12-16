@@ -183,6 +183,30 @@ keys.rebind was removed in 0.6 and is not read; move a menu with its variable un
 `keys.variables`, and every key with the variables it was written with, such as
 `Git g`.
 
+### The leader alone is a key like any other
+
+In 0.5 you couldn't bind the leader key alone in Normal or Select mode, and an
+overlay list or a merge review took the leader as `Esc`. In 0.6 the leader is a
+prefix like any other, and lists and merge reviews have entries for it:
+
+| What you do | 0.5 | 0.6 |
+| --- | --- | --- |
+| `text-normal: {bind: {Space: save}}` | Refused | Saves. The leader's menu is gone in text, and the `Key bindings` notification tells you so. |
+| `modal: {bind: {Space: save}}` | Refused | Reported as a conflict with the leader's keys, as for any prefix |
+| Remove or change `Esc` in `list` | The leader follows `Esc` | The leader keeps closing the list while its filter is empty. `Leader: null` in `list` removes that. |
+| Press the leader after the first key of your own sequence in a merge review | The review is cancelled | The keys pressed so far are dropped |
+
+The entries are in the [table of the leader's jobs](key-binding-basics.md#the-leader).
+A list entry can be there only while the filter is empty, with
+[`when: input-empty`](key-binding-syntax.md#an-entry-that-is-there-only-sometimes).
+
+A `keys` section with a YAML tag, such as `keys: !mine {...}`, is now refused whole,
+its `preset` included, and the `Key bindings` notification says so. Remove the tag.
+
+Two reports in the `Key bindings` notification are advice and keep what you wrote: a
+variable no key uses, and a key of yours that hides a menu. They show at the info
+level, apart from errors.
+
 ### Menu titles are entries in a table
 
 In 0.5 the titles of the menus in the key hints, such as "Goto" for `g`, came from a

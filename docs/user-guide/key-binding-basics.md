@@ -463,21 +463,35 @@ something that is built into the editor:
 
 | Prefix | What it does besides opening its menu |
 | --- | --- |
-| The leader, `Space` | Closes overlay lists, menus and simple confirmations |
+| The leader, `Space` | Closes menus and simple confirmations |
 | The window key, `Ctrl-w` | Is taken from the programs in your terminals |
 | `Z` | Stays active after a key, so `Z j j j` scrolls three times |
 
 #### The leader
 
-The leader closes the Finder and the overlay lists while their filter is empty,
-action menus, and confirmations where you don't have to type a name. It does so even if no
-key of yours starts with it.
+The leader closes the Finder while its filter is empty, action menus, and
+confirmations where you don't have to type a name. It does so even if no key of yours
+starts with it.
 
-- Binding your keys to another prefix doesn't change what closes an overlay list. Only
-  `Leader` does.
-- You can't bind the leader key itself in Normal or Select mode. If you want
-  `Space` to run an action, give `Leader` another key first.
-- It is one key. `Leader: g l` is reported, and the leader stays on `Space`.
+In an overlay list and a Git merge review, the leader closes through entries of the
+preset. They are written with `Leader`, so they move with it, and you can change them
+like any other key:
+
+| Table | Entry | What it does |
+| --- | --- | --- |
+| `list` | `Leader: { steps: [list-close], when: input-empty }` | Closes the list while its filter is empty. After that, `Space` is filter text. |
+| `git-merge-review-normal` | `Leader: git-review-cancel` | Cancels the review |
+| `git-merge-detail-normal` | `Leader: git-review-back` | Goes back to the review |
+
+- `Leader: null` in `list` removes it, and `Space` is then always filter text.
+  Changing or removing `Esc` doesn't change it.
+- Binding the leader key itself works like binding any prefix. In `text-normal`,
+  `Space: save` saves, and the leader's menu is gone in text. The `Key bindings`
+  notification tells you so. In `modal`, where the menu's keys are, it is a conflict
+  and is reported. If you want `Space` to run an action, give `Leader` another key
+  first.
+- For now it is one key, because an overlay list reads one key at a time.
+  `Leader: g l` is reported, and the leader stays on `Space`.
 
 #### The window key
 

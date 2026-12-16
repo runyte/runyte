@@ -29,6 +29,9 @@ fn value(binding: &Binding) -> Result<Value, String> {
         },
     );
     record.insert("description".into(), binding.description.to_string().into());
+    if let Some(when) = binding.when {
+        record.insert("when".into(), when.name().into());
+    }
     Ok(record.into())
 }
 
@@ -120,6 +123,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         // Loading a row in full gives it the standing of the preset's. One
         // that was bound again on purpose keeps its own.
         let serialized = if binding.configured_actions
+            && binding.when.is_none()
             && preset
                 .iter()
                 .any(|row| super::named::same_row(row, binding))
@@ -544,6 +548,10 @@ tables:
                 let row = &document["tables"]["list"]["bind"]["Esc"];
                 assert_eq!(row["steps"][0], "list-close");
                 assert!(row["description"].is_string());
+                // An entry with a condition keeps it.
+                let row = &document["tables"]["list"]["bind"]["Leader"];
+                assert_eq!(row["steps"][0], "list-close");
+                assert_eq!(row["when"], "input-empty");
             }
         }
         // Writing the key alone is a choice of it; that is not the preset's row.

@@ -854,6 +854,7 @@ fn apply_candidate(
                         && binding.binding_mode.as_deref() == Some(name)
                         && binding.sequence == rule.sequence
                         && binding.description == rule.description
+                        && binding.when == rule.when
                         && binding.macro_binding.is_none()
                         && super::program_yaml(&binding.program)
                             == super::program_yaml(&rule.program)
@@ -908,6 +909,7 @@ fn apply_candidate(
                 binding.program = rule.program.clone();
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.description = rule.description.clone().into();
+                binding.when = rule.when;
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];
                 binding.from_preset = from_preset;

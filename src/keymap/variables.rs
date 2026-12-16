@@ -530,7 +530,10 @@ impl Pass<'_> {
 /// their roles: one key, and for the window key not a character that types.
 fn role_rule(name: &str, keys: &KeySequence) -> Result<(), String> {
     match (name, keys.as_slice()) {
-        (LEADER | WINDOW, [_, _, ..]) => Err(format!("{name} must be exactly one key")),
+        // `Window` keeps the terminal's routing on one key until stage 4d.
+        // `Leader` follows the rules of any variable; the overlay lists, which
+        // read one key, refuse more until stage 5h.
+        (WINDOW, [_, _, ..]) => Err(format!("{name} must be exactly one key")),
         (
             WINDOW,
             [

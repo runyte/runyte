@@ -690,10 +690,12 @@ Enter => git-open-conflict # Open this conflict at its first unresolved region
 Ctrl-n => git-log-next-page # Show the next page of the Git log
 Ctrl-p => git-log-previous-page # Show the previous page of the Git log
 [bindings in: git-merge-detail-normal, git-merge-detail-select]
+Ctrl-Space => git-review-back # Return to the Git review
 Esc => git-review-back # Return to the Git review
 [bindings in: git-merge-review-normal, git-merge-review-select]
 A => git-review-approve # Approve the reviewed Git operation
 C => git-review-cancel # Cancel this Git review
+Ctrl-Space => git-review-cancel # Cancel this Git review
 a => git-review-approve # Approve the reviewed Git operation
 c => git-review-cancel # Cancel this Git review
 [bindings in: git-network-normal, git-network-select]
@@ -706,6 +708,7 @@ q => close # Close the active buffer without changing the pane layout
 [bindings in: list, session-manager]
 BackTab => list-previous # Select the previous row
 Backspace (any modifiers) => list-backspace # Delete the last filter character
+Ctrl-Space => list-close # Close the list (when input-empty)
 Ctrl-c => list-close # Close the list
 Ctrl-d => list-page-down # Move the selection one page down
 Ctrl-n => list-next # Select the next row

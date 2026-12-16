@@ -386,7 +386,7 @@ fn the_syntax_page_names_what_a_binding_can_be() {
         .take_while(|line| line.starts_with('|'))
         .map(|line| line.split('`').nth(1).unwrap())
         .collect();
-    assert_eq!(forms.len(), 9);
+    assert_eq!(forms.len(), 10);
     for form in forms {
         let binding = form
             .replace(
@@ -469,13 +469,15 @@ fn the_configured_macros_press_their_keys() {
 fn the_special_prefixes_have_the_limits_the_text_names() {
     use crate::keymap::terminal_input::Route;
 
+    // The leader alone hides its menu like any key, and that is said.
     let errors = compile("tables: {text-normal: {bind: {Space: save}}}");
     assert!(
         errors
             .iter()
-            .any(|error| error.contains("reserved for the leader")),
+            .all(|error| crate::keymap::configured::is_advice(error)),
         "{errors:?}"
     );
+    assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
         compile("keys: {variables: {Leader: F2}}\ntables: {text-normal: {bind: {Space: save}}}")
             .is_empty()

@@ -13,18 +13,7 @@ pub(crate) enum Input {
 }
 
 impl Bindings {
-    pub(crate) fn merge_input(
-        &self,
-        scope: BindingScope,
-        key: KeyStroke,
-        leader: Option<KeyStroke>,
-    ) -> Input {
-        let physical_key = key;
-        let key = if leader.is_some_and(|leader| key.canonical_for_binding() == leader) {
-            KeyStroke::plain(KeyCode::Escape)
-        } else {
-            key
-        };
+    pub(crate) fn merge_input(&self, scope: BindingScope, key: KeyStroke) -> Input {
         if scope == BindingScope::GitMergeInput {
             if let KeyCode::Char(c) = key.code
                 && (key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT)
@@ -37,20 +26,14 @@ impl Bindings {
         }
         Input::Scoped {
             key,
-            reset: self.lookup_unconditional(Owner::MergePrefix, physical_key)
-                == Some(Action::ResetAndContinue)
-                || self.lookup_unconditional(Owner::MergePrefix, key)
-                    == Some(Action::ResetAndContinue),
+            reset: self.lookup_unconditional(Owner::MergePrefix, key)
+                == Some(Action::ResetAndContinue),
         }
     }
-    pub(crate) fn merge_reset_label(
-        &self,
-        scope: BindingScope,
-        leader: Option<KeyStroke>,
-    ) -> String {
+    pub(crate) fn merge_reset_label(&self, scope: BindingScope) -> String {
         self.reachable_label(Owner::MergePrefix, Action::ResetAndContinue, None, |key| {
             matches!(
-                self.merge_input(scope, key, leader),
+                self.merge_input(scope, key),
                 Input::Scoped { reset: true, .. }
             )
         })
@@ -74,14 +57,13 @@ impl crate::keymap::Keymap {
         &self,
         scope: BindingScope,
         binding: &crate::keymap::Binding,
-        leader: Option<KeyStroke>,
     ) -> bool {
         if !scope.is_merge_review() {
             return true;
         }
         let mut pending = KeySequence::default();
         for (index, key) in binding.sequence.as_slice().iter().enumerate() {
-            let Input::Scoped { key, reset } = self.ui().merge_input(scope, *key, leader) else {
+            let Input::Scoped { key, reset } = self.ui().merge_input(scope, *key) else {
                 return false;
             };
             if reset && index > 0 {
@@ -124,6 +106,40 @@ mod tests {
         }
     }
 
+    /// The leader is an entry of the review's tables, not `Esc`: alone it
+    /// cancels the review or goes back, and after a key of a sequence it is
+    /// one more key, which drops the keys pressed so far.
+    #[test]
+    fn the_leader_is_an_entry_of_the_review_and_no_reset() {
+        let map = crate::keymap::default_keymap();
+        let space = KeyStroke::plain(KeyCode::Char(' '));
+        assert_eq!(
+            map.ui().merge_input(BindingScope::GitMergeReview, space),
+            Input::Scoped {
+                key: space,
+                reset: false
+            }
+        );
+        for (scope, action) in [
+            (BindingScope::GitMergeReview, "git-review-cancel"),
+            (BindingScope::GitMergeDetail, "git-review-back"),
+        ] {
+            let Lookup::Exact(binding) = map.merge_lookup(scope, &KeySequence::from(space)) else {
+                panic!("{scope:?}");
+            };
+            assert_eq!(binding.target.name(), action);
+            assert!(matches!(
+                map.merge_lookup(scope, &KeySequence::parse("c Space").unwrap()),
+                Lookup::NoMatch
+            ));
+        }
+        // While the acknowledgment is focused, Space is text.
+        assert_eq!(
+            map.ui().merge_input(BindingScope::GitMergeInput, space),
+            Input::Literal(' ')
+        );
+    }
+
     #[test]
     fn scope_validation_uses_effective_ui_ownership_and_owner_rollback() {
         let base = crate::keymap::default_keymap();
@@ -149,7 +165,7 @@ mod tests {
         assert_eq!(invalid_suffix.errors.len(), 1);
     }
     #[test]
-    fn merge_reset_discovery_follows_editing_literal_and_leader_layers() {
+    fn merge_reset_discovery_follows_editing_and_literal_layers() {
         let base = crate::keymap::default_keymap();
         let compile = |source: &str| {
             let result =
@@ -159,47 +175,41 @@ mod tests {
         };
         let map = compile("ui: {merge-acknowledgment: {move-left: [Esc]}}");
         assert_ne!(
-            map.ui()
-                .merge_reset_label(BindingScope::GitMergeInput, None),
+            map.ui().merge_reset_label(BindingScope::GitMergeInput),
             "Esc"
         );
         let map = compile("ui: {merge-prefix: {reset-and-continue: [a]}}");
         assert_eq!(
-            map.ui()
-                .merge_reset_label(BindingScope::GitMergeInput, None),
+            map.ui().merge_reset_label(BindingScope::GitMergeInput),
             "unbound"
         );
         assert_eq!(
-            map.ui()
-                .merge_reset_label(BindingScope::GitMergeReview, Some(map.leader())),
+            map.ui().merge_reset_label(BindingScope::GitMergeReview),
             "a"
         );
         let map =
             compile("variables: {Leader: F8}\nui: {merge-prefix: {reset-and-continue: [F8]}}");
         assert_eq!(
-            map.ui()
-                .merge_reset_label(BindingScope::GitMergeReview, Some(map.leader())),
+            map.ui().merge_reset_label(BindingScope::GitMergeReview),
             "F8"
         );
         assert_eq!(
             map.ui().merge_input(
                 BindingScope::GitMergeReview,
                 KeyStroke::plain(KeyCode::Function(8)),
-                Some(map.leader())
             ),
             Input::Scoped {
-                key: KeyStroke::plain(KeyCode::Escape),
+                key: KeyStroke::plain(KeyCode::Function(8)),
                 reset: true
             }
         );
         let result = crate::keymap::configured::compile_section(&serde_yaml::from_str("variables: {Leader: Left}\nui:\n  merge-acknowledgment:\n    move-left: []\nbind:\n  git-merge-input-normal:\n    Left: git-review-next\n").unwrap(), &crate::keymap::Keymap::named_fixture(vec![]));
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert!(matches!(
-            result.keymap.ui().merge_input(
-                BindingScope::GitMergeInput,
-                KeyStroke::plain(KeyCode::Left),
-                None
-            ),
+            result
+                .keymap
+                .ui()
+                .merge_input(BindingScope::GitMergeInput, KeyStroke::plain(KeyCode::Left),),
             Input::Scoped { .. }
         ));
     }

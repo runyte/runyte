@@ -87,7 +87,7 @@ src/keymap/actions.rs	reaches_command_palette	1	role adapter: registry construct
 src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
-src/keymap/configured.rs	compile_checked	6	role adapter: registry construction, admission or mode-flow validation
+src/keymap/configured.rs	compile_checked	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	step_path	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
@@ -100,7 +100,7 @@ src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or 
 src/keymap/presets.rs	reach	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	admit	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission or mode-flow validation
-src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	validate_keys	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/step.rs	compile	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/ui/merge.rs	merge_lookup	1	role adapter: public editing-role identity, lookup or destination selection

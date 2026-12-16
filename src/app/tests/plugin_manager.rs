@@ -361,20 +361,20 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
 }
 
 #[test]
-fn configured_plugin_manager_return_removal_restores_literal_leader_without_escape_alias() {
+fn configured_plugin_manager_return_removal_reveals_the_lists_own_keys() {
+    let open = |app: &mut App| {
+        app.update_plugin_manager(vec![entry(0, "alpha", Phase::Running, Some(1))]);
+        app.execute_command("plugins").unwrap();
+        app.open_plugin_manager_actions(0);
+        let compiled = crate::keymap::configured::compile(
+            &serde_yaml::from_str("ui: {plugin-manager-actions: {cancel: []}}").unwrap(),
+            &app.keymap,
+        );
+        assert!(compiled.errors.is_empty());
+        app.keymap = compiled.keymap;
+    };
     let mut app = App::new(Config::default(), None).unwrap();
-    app.update_plugin_manager(vec![entry(0, "alpha", Phase::Running, Some(1))]);
-    app.execute_command("plugins").unwrap();
-    app.open_plugin_manager_actions(0);
-    let compiled = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {plugin-manager-actions: {cancel: []}}").unwrap(),
-        &app.keymap,
-    );
-    assert!(compiled.errors.is_empty());
-    app.keymap = compiled.keymap;
-    press(&mut app, ' ');
-    assert!(app.plugin_manager_actions_open());
-    assert_eq!(app.list.as_ref().unwrap().filter, " ");
+    open(&mut app);
     assert_eq!(app.plugin_manager_return_keys(), None);
     assert_eq!(app.list_close_keys(), Some("Esc".into()));
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
@@ -382,5 +382,11 @@ fn configured_plugin_manager_return_removal_restores_literal_leader_without_esca
         app.list.is_none(),
         "removing transparent return reveals ordinary list-close"
     );
+    assert!(app.take_plugin_manager_intents().is_empty());
+    // The list's own `Leader` entry is one of those keys.
+    let mut app = App::new(Config::default(), None).unwrap();
+    open(&mut app);
+    press(&mut app, ' ');
+    assert!(app.list.is_none());
     assert!(app.take_plugin_manager_intents().is_empty());
 }

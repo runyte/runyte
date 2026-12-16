@@ -39,17 +39,18 @@ impl MotionHints {
 
     pub const fn line_start(self) -> &'static str {
         match self {
-            Self::HelixLike => "gh",
+            // A marker, since the Goto menu's key can move.
+            Self::HelixLike => "{binding:g h}",
             Self::VimLike => "0",
-            Self::Both => "gh (Helix-like) or 0 (Vim-like)",
+            Self::Both => "{binding:g h} (Helix-like) or 0 (Vim-like)",
         }
     }
 
     pub const fn file_end(self) -> &'static str {
         match self {
-            Self::HelixLike => "ge",
+            Self::HelixLike => "{binding:g e}",
             Self::VimLike => "G",
-            Self::Both => "ge (Helix-like) or G (Vim-like)",
+            Self::Both => "{binding:g e} (Helix-like) or G (Vim-like)",
         }
     }
 }

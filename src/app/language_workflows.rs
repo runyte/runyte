@@ -24,23 +24,18 @@ use crate::command::ColonCommand;
 use crate::command::EditorCommand;
 use crate::keymap::{Binding, BindingScope, BindingTarget};
 
-/// Resolved list ownership, including transparent return handlers. Carry the
-/// actual registry key so authority and execution share leader provenance.
+/// Resolved list ownership, including transparent return handlers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ListInputAction<'a> {
     ReturnToManager,
-    Binding {
-        binding: &'a Binding,
-        registry_key: KeyStroke,
-    },
-    ConsumedLeader,
+    Binding(&'a Binding),
 }
 
 impl<'a> ListInputAction<'a> {
     fn binding(self) -> Option<&'a Binding> {
         match self {
-            Self::Binding { binding, .. } => Some(binding),
-            _ => None,
+            Self::Binding(binding) => Some(binding),
+            Self::ReturnToManager => None,
         }
     }
 }
@@ -2720,8 +2715,6 @@ impl App {
         if let Some(owner) = self.list_menu_ui_owner() {
             return self.list_menu_step(self.control_lookup(owner, key));
         }
-        // A removed Escape still consumes the generic empty-filter leader.
-        let consumed = resolved == Some(ListInputAction::ConsumedLeader);
         let bound = resolved.and_then(ListInputAction::binding).cloned();
         let activating = bound.as_ref().is_some_and(|binding| {
             binding
@@ -2742,9 +2735,6 @@ impl App {
             if !closing && let Some(close) = self.list_close.as_mut() {
                 close.opened_by = Some(key);
             }
-            return Ok(());
-        }
-        if consumed {
             return Ok(());
         }
         let report = self
@@ -2926,8 +2916,20 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn list_leader_active(&self, key: KeyStroke) -> bool {
-        key.canonical_for_binding() == self.keymap.leader() && self.space_dismisses_input_overlay()
+    /// Whether the open list's filter is empty, or it takes no filter text:
+    /// the `input-empty` condition of a list entry.
+    pub(super) fn list_input_empty(&self) -> bool {
+        self.list
+            .as_ref()
+            .is_none_or(|list| !list.accepts_filter_input() || list.filter.is_empty())
+    }
+
+    /// Whether `binding`'s `when:` condition holds in the open list.
+    pub(super) fn list_entry_holds(&self, binding: &Binding) -> bool {
+        match binding.when {
+            None => true,
+            Some(crate::keymap::program::EntryCondition::InputEmpty) => self.list_input_empty(),
+        }
     }
 
     /// The registry scope the open list reads its keys from.
@@ -2953,21 +2955,12 @@ impl App {
         {
             return Some(ListInputAction::ReturnToManager);
         }
-        // A transparent return owner controls its own conditional leader. If
-        // removed, fall through using the original key, never resurrect Escape.
-        let alias = !manager && self.list_leader_active(key);
-        let registry_key = if alias {
-            KeyStroke::plain(KeyCode::Escape)
-        } else {
-            key
-        };
+        // An entry whose condition does not hold is no entry: the key is
+        // then text, and no inherited entry takes its place.
         self.keymap
-            .list_binding(self.list_binding_scope(), registry_key)
-            .map(|binding| ListInputAction::Binding {
-                binding,
-                registry_key,
-            })
-            .or_else(|| alias.then_some(ListInputAction::ConsumedLeader))
+            .list_binding(self.list_binding_scope(), key)
+            .filter(|binding| self.list_entry_holds(binding))
+            .map(ListInputAction::Binding)
     }
 
     pub(crate) fn plugin_manager_return_keys(&self) -> Option<String> {

@@ -1774,6 +1774,7 @@ mod tests {
             alias_modes: None,
             authored: None,
             alias_authored: None,
+            when: None,
         };
         let keymap = Keymap::new(vec![unavailable]).unwrap();
         let mut hints = KeyHintState::default();

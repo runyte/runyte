@@ -179,7 +179,6 @@ fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
     for (scope, mode, key) in [
         ("global", "list", "1"),
         ("session-manager", "list", "Meta-2"),
-        ("global", "list", "Space"),
         ("markdown-normal", "normal", "Tab"),
         ("git-merge-input-normal", "normal", "Left"),
         ("git-merge-input-normal", "normal", "a"),
@@ -190,6 +189,19 @@ fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
                 .unwrap();
         let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scope} {mode} {key}");
+    }
+    // Space is a list's filter text: an entry on it holds only while the
+    // filter is empty, and `null` removes the preset's.
+    for (value, errors) in [
+        ("list-next", 1),
+        ("{steps: [list-next], when: input-empty}", 0),
+        ("null", 0),
+    ] {
+        let section =
+            serde_yaml::from_str(&format!("tables: {{list: {{bind: {{Space: {value}}}}}}}"))
+                .unwrap();
+        let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
+        assert_eq!(result.errors.len(), errors, "{value}: {:?}", result.errors);
     }
 }
 

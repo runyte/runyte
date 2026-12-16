@@ -257,6 +257,8 @@ pub(super) struct Rule {
     pub program: super::program::Program,
     pub macro_binding: Option<super::macros::Binding>,
     pub description: String,
+    /// The `when:` member: the condition the entry holds under.
+    pub when: Option<super::program::EntryCondition>,
 }
 
 /// Keeps each namespace only in the modes where some binding still continues
@@ -913,6 +915,7 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
             .bindings_for_scope(mode, BindingScope::Global)
             .any(|binding| {
                 binding.availability == BindingAvailability::Implemented
+                    && binding.when.is_none()
                     && enters_normal(binding, |name| {
                         keymap.mode_graph().map_or(name == "normal", |graph| {
                             graph
@@ -937,6 +940,7 @@ pub(super) fn reaches_command_palette(keymap: &Keymap) -> bool {
         .bindings_for_scope(Mode::Normal, BindingScope::Global)
         .any(|binding| {
             binding.availability == BindingAvailability::Implemented
+                && binding.when.is_none()
                 && (binding.target == target
                     || binding
                         .program
@@ -1068,8 +1072,10 @@ pub(super) fn parse_rule_in(
             )),
             macro_binding: Some(macro_binding),
             description,
+            when: None,
         });
     }
+    let when = entry_condition(value)?;
     let authored_description = if value.get("steps").is_some() {
         let map = value.as_mapping().unwrap();
         if !value.get("steps").is_some_and(Value::is_sequence) {
@@ -1077,7 +1083,7 @@ pub(super) fn parse_rule_in(
         }
         if map
             .keys()
-            .any(|key| !matches!(key.as_str(), Some("steps" | "description")))
+            .any(|key| !matches!(key.as_str(), Some("steps" | "description" | "when")))
         {
             return Err("binding metadata is reserved for embedded presets".into());
         }
@@ -1161,7 +1167,22 @@ pub(super) fn parse_rule_in(
         program,
         macro_binding: None,
         description,
+        when,
     })
+}
+
+/// The `when:` member of the mapping form of a binding, beside `steps`.
+pub(super) fn entry_condition(
+    value: &Value,
+) -> Result<Option<super::program::EntryCondition>, String> {
+    let Some(when) = value.get("when") else {
+        return Ok(None);
+    };
+    if value.get("steps").is_none() {
+        return Err("when requires steps".into());
+    }
+    let name = when.as_str().ok_or("when must be a condition name")?;
+    super::program::EntryCondition::parse(name).map(Some)
 }
 
 pub(super) fn apply(
@@ -1304,6 +1325,7 @@ pub(super) fn apply(
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.configured_actions = true;
                 binding.description = rule.description.clone().into();
+                binding.when = rule.when;
                 candidate.bindings.push(binding);
             }
         }

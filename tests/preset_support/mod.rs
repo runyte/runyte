@@ -45,6 +45,14 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
         let mut bindings = Vec::new();
         let mut namespaces = Vec::new();
         for line in lines {
+            // Stage 4c writes the leader's roles in lists and merge reviews
+            // as entries on `Leader` alone, which the frozen preset did as
+            // built-in rewrites to Esc.
+            if line.starts_with("Binding {")
+                && line.contains("authored: Some(Authored([Variable(\"Leader\")]))")
+            {
+                continue;
+            }
             // Floating panes intentionally replace the old window p/t defaults.
             // Their current behavior is exercised by keymap and floating tests;
             // this fixture continues to protect the unchanged pre-YAML preset.

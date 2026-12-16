@@ -121,6 +121,7 @@ This is what you can write in the place of `BINDING`:
 | `[ACTION, ACTION]` | Runs several actions in order |
 | `{ action: ACTION, arg: TEXT }` | Runs an action with an argument |
 | `{ steps: [ACTION, ACTION], description: TEXT }` | Runs several actions, with a description for help and key hints |
+| `{ steps: [ACTION], when: input-empty }` | Is there only while a [condition](#an-entry-that-is-there-only-sometimes) holds |
 | `{ if: CONDITION, then: [ACTION], else: [ACTION] }` | Does one thing or [another](key-binding-advanced.md#one-key-with-two-jobs) |
 | `{ macro: MACRO }` | Presses the keys of a named macro |
 | `{ macro-keys: "xd" }` | Presses these keys |
@@ -146,6 +147,28 @@ tables:
         action: pipe
         arg: sort
 ```
+
+#### An entry that is there only sometimes
+
+With `when:` beside `steps`, a key is in its table only while a condition holds.
+While it doesn't, the table has no entry for that key. The key is then unbound there,
+and typed if it is text. No table it inherits from takes its place.
+
+| Condition | Holds when |
+| --- | --- |
+| `input-empty` | What reads the key has no text field, or an empty one. In an overlay list, that is while its filter is empty, or always in a list without a filter. |
+
+The preset closes an overlay list with the leader this way:
+
+```yaml
+tables:
+  list:
+    bind:
+      Leader: { steps: [list-close], when: input-empty }
+```
+
+Once you type in the filter, `Space` is text again. In an overlay list, `Space`
+can only be bound with `when: input-empty`, or removed with `null`.
 
 <a id="fixed-words-beside-an-action"></a>
 #### Keywords beside an action

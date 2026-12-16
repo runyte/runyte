@@ -746,14 +746,13 @@ impl App {
         let plain_enter = key.code == KeyCode::Enter && key.modifiers.is_empty();
         if self.list_input_active() {
             return match self.list_input_action(*key) {
-                Some(super::language_workflows::ListInputAction::Binding {
-                    binding,
-                    registry_key,
-                }) if binding.can_start_with(EditorCommand::ListAccept) => {
+                Some(super::language_workflows::ListInputAction::Binding(binding))
+                    if binding.can_start_with(EditorCommand::ListAccept) =>
+                {
                     plain_enter
                         || self
                             .keymap
-                            .list_key_is_configured(self.list_binding_scope(), registry_key)
+                            .list_key_is_configured(self.list_binding_scope(), *key)
                 }
                 _ => false,
             };
@@ -2278,7 +2277,7 @@ impl App {
         }
     }
 
-    fn handle_key_stroke(&mut self, mut key: KeyStroke) -> Result<()> {
+    fn handle_key_stroke(&mut self, key: KeyStroke) -> Result<()> {
         // A key no control reads ends a control's prefix.
         if self.reading_surface().is_none() {
             self.drop_pending_control();
@@ -2319,26 +2318,12 @@ impl App {
             return self.dispatch_surface_key(surface, key);
         }
         self.refresh_navigator();
-        // The effective leader opens most application surfaces, so the same
-        // key closes a modal overlay that already owns input. Route it through Escape
-        // instead of clearing state here: settings previews, confirmations,
-        // and nested action menus each retain their existing cancellation
-        // semantics. Exact-text confirmations are the exception because a
-        // branch or path can legitimately contain a space.
-        let legacy_key = if key.canonical_for_binding() == self.keymap.leader()
-            && self.space_dismisses_input_overlay()
-        {
-            KeyStroke::new(KeyCode::Escape, Modifiers::NONE)
-        } else {
-            key
-        };
         if let Some(surface) = self.key_surface() {
             if self.route_control_key(surface, key)? {
                 return Ok(());
             }
             return self.dispatch_surface_key(surface, key);
         }
-        key = legacy_key;
         // Live jump labels own the keyboard: every key either names a label or
         // dismisses them.
         if self.jump.is_some() {
@@ -2485,10 +2470,7 @@ impl App {
         self.keymap
             .ui()
             .reachable_label(Owner::Hover, Action::Accept, None, |key| {
-                self.macro_replay.is_none()
-                    && self.hover_accepts_key(key)
-                    && !(key.canonical_for_binding() == self.keymap.leader()
-                        && self.space_dismisses_input_overlay())
+                self.macro_replay.is_none() && self.hover_accepts_key(key)
             })
     }
 

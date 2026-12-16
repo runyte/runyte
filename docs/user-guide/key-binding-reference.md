@@ -195,7 +195,9 @@ declare more, and your configuration goes over it.
 | Variables in `keys.variables` | 256 |
 | Length of a name | 32 bytes |
 | Keys in a sequence, with every variable in it replaced by its keys | 8 |
-| `Leader` and `Window` | One key each. `Window` can't be a character you type, such as `a`. The other variables can be several keys. |
+| `Leader` | One key for now, because an overlay list reads one key at a time and the list's `Leader` entry would break. `Leader: g l` is reported and the preset's key put back. |
+| `Window` | One key. It can't be a character you type, such as `a`. |
+| The other variables | Several keys |
 
 | You write | What happens |
 | --- | --- |
@@ -206,8 +208,8 @@ declare more, and your configuration goes over it.
 | A key with a variable nobody declared | That key is reported and left out |
 | A modifier on a variable, such as `Ctrl-Leader` | Reported and left out |
 | A variable of the preset whose new keys conflict with a key of the preset | Reported, and the preset's keys put back. The rest of the file loads. |
-| A variable of the preset moved onto a key that a table of the preset binds alone, where the menu would be hidden | Reported, and the preset's keys put back, as when `Goto: '-'` meets `-` in a directory listing |
-| A key of yours that hides a menu its table inherits, such as `g: save` in `text-normal` | Your key is kept, as a table's own key wins over what it inherits, and the notification says which menu it hides. The leader's and window key's menus keep their older rules. |
+| A variable of the preset moved onto a key that a table of the preset binds alone, where the menu would be hidden | Reported, and the preset's keys put back, as when `Goto: '-'` meets `-` in a directory listing. This holds for the keys of the Vim preset and of a preset file too. |
+| A key of yours that hides a menu its table inherits, such as `g: save` in `text-normal` | Your key is kept, as a table's own key wins over what it inherits, and the notification says which menu it hides, at the info level. The window key's menu keeps its older rules. |
 
 ### Menu titles
 
@@ -726,7 +728,8 @@ accept key both arms and confirms it, and moving disarms it.
 The plugin action list has one action, `cancel`, which returns to the plugin
 manager with its filter and selection. It defaults to `Esc`, `Ctrl-c` and the
 leader while the filter is empty. Other keys go to the table `list`. If you
-remove this `cancel`, `Esc` runs `list-close` from `list` instead.
+remove this `cancel`, `Esc` runs `list-close` from `list` instead, and so does
+the leader while the filter is empty.
 
 A menu's letter choices can't be remapped. A leader that matches a menu choice
 or navigation key still cancels.

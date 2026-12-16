@@ -856,9 +856,11 @@ Enter => git-diff # Show the active file's unstaged diff
 ? => toggle-markdown-render # Show a Markdown document as formatted text, or return to its source
 [bindings in: git-merge-detail-normal, git-merge-detail-select]
 Esc => git-review-back # Return to the Git review
+Space => git-review-back # Return to the Git review
 [bindings in: git-merge-review-normal, git-merge-review-select]
 A => git-review-approve # Approve the reviewed Git operation
 C => git-review-cancel # Cancel this Git review
+Space => git-review-cancel # Cancel this Git review
 a => git-review-approve # Approve the reviewed Git operation
 c => git-review-cancel # Cancel this Git review
 [bindings in: list, session-manager]
@@ -878,6 +880,7 @@ Esc => list-close # Close the list
 Home => list-first # Select the first row
 PageDown => list-page-down # Move the selection one page down
 PageUp => list-page-up # Move the selection one page up
+Space => list-close # Close the list (when input-empty)
 Tab (any modifiers) => list-open-actions # Open actions or cycle the list
 Up => list-previous # Select the previous row
 [bindings in: media-normal, media-select]

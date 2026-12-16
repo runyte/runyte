@@ -128,7 +128,6 @@ fn a_wrong_override_is_left_out_and_the_preset_value_kept() {
     let preset = Variables::fallback();
     let (variables, errors) = preset.layer(
         &entries(&[
-            ("Leader", "F1 F2"),
             ("Window", "w"),
             ("Tools", "Leader t"),
             ("bad", "F3"),
@@ -142,7 +141,6 @@ fn a_wrong_override_is_left_out_and_the_preset_value_kept() {
     assert_eq!(
         errors,
         [
-            ("Leader".into(), "Leader must be exactly one key".into()),
             (
                 "Window".into(),
                 "Window cannot be an unmodified character, which would consume ordinary text input"
@@ -269,4 +267,19 @@ fn an_override_that_breaks_a_nested_preset_variable_is_left_out() {
     assert_eq!(errors[0].0, "Lsp");
     assert_eq!(keys(&variables, "Leader").as_deref(), Some("F12"));
     assert_eq!(keys(&variables, "LspGoto").as_deref(), Some("F12 l g"));
+}
+
+#[test]
+fn the_leader_may_be_several_keys_and_the_window_key_one() {
+    let preset = Variables::fallback();
+    let (variables, errors) =
+        preset.layer(&entries(&[("Leader", "F1 F2"), ("Window", "F3 F4")]), true);
+    assert_eq!(
+        errors,
+        [("Window".into(), "Window must be exactly one key".into())]
+    );
+    assert_eq!(
+        variables.get("Leader").unwrap().keys,
+        KeySequence::parse("F1 F2").unwrap()
+    );
 }
