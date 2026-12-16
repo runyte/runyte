@@ -1224,6 +1224,16 @@ fn bindings(
 fn compile(document: &'static Preset, fast: bool) -> Result<Keymap, String> {
     compile_for_platform(document, fast, Platform::current())
 }
+/// The Runyte preset compiled as on macOS or as on Linux, on any host.
+#[cfg(test)]
+pub(crate) fn keymap_for_platform(fast: bool, macos: bool) -> Keymap {
+    let platform = if macos {
+        Platform::Macos
+    } else {
+        Platform::Linux
+    };
+    compile_for_platform(&DOCUMENT, fast, platform).expect("embedded Runyte preset must validate")
+}
 fn compile_for_platform(
     document: &'static Preset,
     fast: bool,

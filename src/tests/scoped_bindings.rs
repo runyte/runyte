@@ -543,3 +543,138 @@ fn list_raw_action_defaults_cover_all_modifiers_and_exact_overrides() {
         EditorCommand::ListOpenActions.into()
     );
 }
+
+/// Who gets each first key typed into a terminal: the editor or the program,
+/// for every key class and modifier combination, with and without the fast
+/// pane keys and a persistent session, in both presets. Recorded from the
+/// routing before the window key became an ordinary variable (stage 4d); the
+/// routing that replaced it must give the same answers. The presets are
+/// compiled as on Linux on every host; macOS adds only its `Super-c` copy.
+///
+/// Regenerate with `RUNYTE_WRITE_TERMINAL_ROUTING=1` and review the diff.
+#[test]
+fn terminal_typing_routes_every_first_key_as_recorded() {
+    use crate::input::{KeyCode, KeyStroke, MediaKey, Modifiers};
+    use crate::keymap::terminal_input::Route;
+    let route = |map: &keymap::Keymap, key, persistent, fast| {
+        let insert = map.mode_graph().unwrap().id("terminal-insert");
+        map.terminal_input_route_named(insert, key, persistent, fast)
+    };
+    let codes = (0x20..=0x7e)
+        .map(|c| KeyCode::Char(char::from_u32(c).unwrap()))
+        .chain([
+            KeyCode::Char('é'),
+            KeyCode::Escape,
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Insert,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::Null,
+            KeyCode::CapsLock,
+            KeyCode::ScrollLock,
+            KeyCode::NumLock,
+            KeyCode::PrintScreen,
+            KeyCode::Pause,
+            KeyCode::Menu,
+            KeyCode::KeypadBegin,
+        ])
+        .chain((1..=24).map(KeyCode::Function))
+        .chain(
+            [
+                MediaKey::Play,
+                MediaKey::Pause,
+                MediaKey::PlayPause,
+                MediaKey::Reverse,
+                MediaKey::Stop,
+                MediaKey::FastForward,
+                MediaKey::Rewind,
+                MediaKey::TrackNext,
+                MediaKey::TrackPrevious,
+                MediaKey::Record,
+                MediaKey::LowerVolume,
+                MediaKey::RaiseVolume,
+                MediaKey::MuteVolume,
+            ]
+            .map(KeyCode::Media),
+        )
+        .collect::<Vec<_>>();
+    let grid = |macos: bool| {
+        let mut recorded = String::new();
+        for fast in [false, true] {
+            let runyte = crate::keymap::presets::keymap_for_platform(fast, macos);
+            let vim = crate::keymap::configured::compile_configuration(
+                &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+                &runyte,
+            );
+            assert!(vim.errors.is_empty(), "{:?}", vim.errors);
+            for (preset, map) in [("runyte", &runyte), ("vim", &*vim.keymap)] {
+                for persistent in [false, true] {
+                    for &code in &codes {
+                        for bits in 0..64 {
+                            let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
+                            if route(map, key, persistent, fast) == Route::EditorGrammar {
+                                recorded.push_str(&format!(
+                                    "{preset} fast={fast} persistent={persistent} {:?} {:?}\n",
+                                    key.code, key.modifiers
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        recorded
+    };
+    let recorded = grid(false);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/keymap/terminal-routing.txt"
+    );
+    if std::env::var_os("RUNYTE_WRITE_TERMINAL_ROUTING").is_some() {
+        std::fs::write(path, &recorded).unwrap();
+    }
+    let expected = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let differing = recorded
+        .lines()
+        .filter(|line| !expected.lines().any(|other| other == *line))
+        .map(|line| format!("+ {line}"))
+        .chain(
+            expected
+                .lines()
+                .filter(|line| !recorded.lines().any(|other| other == *line))
+                .map(|line| format!("- {line}")),
+        )
+        .collect::<Vec<_>>();
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+    // As on macOS: the same, and `Super-c` copies.
+    let macos = grid(true);
+    assert!(
+        recorded
+            .lines()
+            .all(|line| macos.lines().any(|other| other == line)),
+        "macOS lost a key"
+    );
+    for line in macos
+        .lines()
+        .filter(|line| !recorded.lines().any(|other| other == *line))
+    {
+        let bits = line
+            .rsplit_once("Modifiers(")
+            .and_then(|(_, bits)| bits.trim_end_matches(')').parse::<u8>().ok())
+            .unwrap_or_default();
+        assert!(
+            (line.contains(" Char('c') ") || line.contains(" Char('C') ")) && bits & 8 != 0,
+            "{line}"
+        );
+    }
+}
