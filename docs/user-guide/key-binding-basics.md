@@ -494,8 +494,10 @@ like any other key:
   and is reported. If you want `Space` to run an action, give `Leader` another key
   first.
 - It can be several keys. If one of them types, such as `x` in `F12 x`, the entry in
-  `list` is reported and left out, because that key is filter text in a list. The leader
-  works everywhere else.
+  `list` is left out, because that key is filter text in a list. The leader works
+  everywhere else. The `Key bindings` notification tells you so at the info level. To
+  stop it, write `Leader: null` in `list`, or bind the leader's keys to something else
+  there.
 
 #### The window key
 

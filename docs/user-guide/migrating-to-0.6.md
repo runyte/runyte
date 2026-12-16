@@ -209,9 +209,10 @@ reported and the leader stays on `Space`.
 A `keys` section with a YAML tag, such as `keys: !mine {...}`, is now refused whole,
 its `preset` included, and the `Key bindings` notification says so. Remove the tag.
 
-Two reports in the `Key bindings` notification are advice and keep what you wrote: a
-variable no key uses, and a key of yours that hides a menu. They show at the info
-level, apart from errors.
+Three reports in the `Key bindings` notification are advice and keep what you wrote: a
+variable no key uses, a key of yours that hides a menu, and a list entry of the preset
+that your variables would give filter text. They show at the info level, apart from
+errors.
 
 ### The window key is a key like any other
 

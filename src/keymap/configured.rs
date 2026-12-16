@@ -1181,7 +1181,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     };
     let variables = Arc::new(overrides.current);
     let mut resolution = resolution;
-    errors.extend(leave_out_broken_list_entries(&mut resolution.bindings));
+    let left_out =
+        leave_out_broken_list_entries(&mut resolution.bindings, section.get("bind"), &variables);
     // The keys the preset itself binds alone in each table, under the
     // variables in effect: a menu one of them hides is the preset's choice.
     let preset_exact = resolution
@@ -1241,7 +1242,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         compiled.errors = reported;
         return compiled;
     }
-    let mut advice = unused_variables(keymap.variables(), &parsed.variables, section.get("bind"));
+    let mut advice = left_out;
+    advice.extend(unused_variables(
+        keymap.variables(),
+        &parsed.variables,
+        section.get("bind"),
+    ));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
     advice.extend(keys_the_preset_hides(&keymap));
     let keymap = match complete {
@@ -1534,9 +1540,18 @@ fn with_own<'a>(
 /// Leaves out each entry of a list table that the variables in effect make
 /// break the list rule (`scopes::list_entry_rule`), such as the preset's
 /// `Leader` entry under a leader of several keys one of which types, and
-/// says so. The variable stays: elsewhere its keys are fine.
-fn leave_out_broken_list_entries(bindings: &mut Vec<Binding>) -> Vec<String> {
-    let mut errors = Vec::new();
+/// advises how to say so. The variable stays: elsewhere its keys are fine.
+///
+/// Advice rather than an error: nothing the person wrote was refused, and
+/// the rest of the table works. No advice when the person's own entry in
+/// that table names the same keys, whether it removes the entry with `null`
+/// or binds them to something else, which is then checked as their own.
+fn leave_out_broken_list_entries(
+    bindings: &mut Vec<Binding>,
+    bind: Option<&Value>,
+    variables: &Variables,
+) -> Vec<String> {
+    let mut advice = Vec::new();
     bindings.retain(|binding| {
         let Some(authored) = binding.authored.as_ref() else {
             return true;
@@ -1563,13 +1578,28 @@ fn leave_out_broken_list_entries(bindings: &mut Vec<Binding>) -> Vec<String> {
             return true;
         };
         let table = binding.binding_mode.as_deref().unwrap_or("list");
-        errors.push(format!(
-            "{authored} in table {table} would be {}: {reason}; the entry was left out",
-            binding.sequence
-        ));
+        let written = bind
+            .and_then(|bind| bind.get(table))
+            .and_then(Value::as_mapping)
+            .into_iter()
+            .flat_map(Mapping::keys)
+            .filter_map(Value::as_str)
+            .any(|keys| {
+                variables
+                    .parse(keys)
+                    .is_ok_and(|(sequence, _)| sequence == binding.sequence)
+            });
+        if !written {
+            advice.push(format!(
+                "{authored} in table {table} would be {}: {reason}; the entry was left out. \
+                 Write {authored}: null in key-tables.{table}.bind to leave it out yourself, \
+                 or bind another key there",
+                binding.sequence
+            ));
+        }
         false
     });
-    errors
+    advice
 }
 
 /// The variable to blame for keys written as `authored`: the one they start
@@ -3600,7 +3630,6 @@ mod tests {
             "keys:\n  unknown: true\n",
             "keys:\n  rebind: nope\n",
             "keys:\n  variables: nope\n",
-            "keys:\n  variables: {Leader: Space e}\n",
             "keys:\n  variables: {Leader: NotAKey}\n",
             "keys:\n  variables: {Leader: Shift-g}\n",
             "keys:\n  variables: {Leader: Ctrl-Window}\n",
@@ -3611,6 +3640,16 @@ mod tests {
             assert!(!compiled.errors.is_empty(), "{source}");
             assert_eq!(compiled.keymap.leader(), Key::char(' '));
         }
+
+        // A leader of several keys is fine; the list's entry for it, which
+        // would have filter text, is left out with advice.
+        let typed = configured("keys:\n  variables: {Leader: Space e}\n");
+        assert_eq!(typed.errors, [""; 0]);
+        assert_eq!(typed.advice.len(), 1, "{:?}", typed.advice);
+        assert!(
+            typed.advice[0]
+                .starts_with("Leader in table list would be Space e: Space is filter text")
+        );
 
         let bound = configured("keys:\n  variables: {Leader: Ctrl-x, Long: a b c d e f g h i}\n");
         assert_eq!(
@@ -3897,12 +3936,15 @@ mod tests {
             _ => panic!("no list entry for the leader"),
         }
         // A key of it that types is filter text: the list's entry is left
-        // out, and the leader stays everywhere else.
+        // out, and the leader stays everywhere else. Nothing written was
+        // refused, so that is advice, which says how to silence it.
         let compiled = configured("keys: {variables: {Leader: F12 x}}\n");
+        assert_eq!(compiled.errors, [""; 0]);
         assert_eq!(
-            compiled.errors,
+            compiled.advice,
             [
-                "Leader in table list would be F12 x: x is filter text in a list, so an entry of several keys can't have it; the entry was left out"
+                "Leader in table list would be F12 x: x is filter text in a list, so an entry of several keys can't have it; the entry was left out. \
+                 Write Leader: null in key-tables.list.bind to leave it out yourself, or bind another key there"
             ]
         );
         let sequence = KeySequence::parse("F12 x").unwrap();
@@ -3914,6 +3956,35 @@ mod tests {
             binding.sequence.as_slice().starts_with(sequence.as_slice())
                 && binding.modes.contains(&Mode::Normal)
         }));
+        // The person's own entry for those keys in that table, written with
+        // the variable or without it, says nothing more is needed; one that
+        // binds them is checked as their own.
+        for entry in ["Leader: null", "F12 x: null"] {
+            let compiled = configured(&format!(
+                "keys: {{variables: {{Leader: F12 x}}}}\nkey-tables: {{list: {{bind: {{{entry}}}}}}}\n"
+            ));
+            assert_eq!(compiled.errors, [""; 0], "{entry}");
+            assert_eq!(compiled.advice, [""; 0], "{entry}");
+            assert!(matches!(
+                compiled.keymap.list_lookup(BindingScope::Global, &sequence),
+                Lookup::NoMatch
+            ));
+        }
+        let compiled = configured(
+            "keys: {variables: {Leader: F12 x}}\nkey-tables: {list: {bind: {Leader: list-next}}}\n",
+        );
+        assert_eq!(
+            compiled.errors,
+            [
+                "key-tables.list.bind.Leader: x is filter text in a list, so an entry of several keys can't have it"
+            ]
+        );
+        assert_eq!(compiled.advice, [""; 0]);
+        // In another table it does not answer for this one.
+        let compiled = configured(
+            "keys: {variables: {Leader: F12 x}}\nkey-tables: {session-manager: {bind: {Leader: null}}}\n",
+        );
+        assert_eq!(compiled.advice.len(), 1, "{:?}", compiled.advice);
     }
 
     #[test]

@@ -231,7 +231,7 @@ declare more, and your configuration goes over it.
 | Variables in `keys.variables` | 256 |
 | Length of a name | 32 bytes |
 | Keys in a sequence, with every variable in it replaced by its keys | 8 |
-| `Leader` | Several keys. If one of them types, such as `x` in `F12 x`, the list's `Leader` entry is reported and left out, because that key is filter text in a list. The leader works everywhere else. |
+| `Leader` | Several keys. If one of them types, such as `x` in `F12 x`, the list's `Leader` entry is left out, because that key is filter text in a list. The leader works everywhere else. The `Key bindings` notification says so as advice until you write `Leader: null` in `list`. |
 | `Window` | One key. It can't be a character you type, such as `a`. |
 | The other variables | Several keys |
 

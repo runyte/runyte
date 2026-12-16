@@ -451,6 +451,32 @@ mod tests {
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
     }
     #[test]
+    fn a_list_entry_the_leader_leaves_out_exports_as_removed_and_reloads_quietly() {
+        let source = "keys: {variables: {Leader: F12 x}}\n";
+        round_trip(source, false);
+        let preset = super::super::keymap_for(false);
+        let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+        let original = super::super::configured::compile_configuration(&config, &preset);
+        assert!(
+            original
+                .advice
+                .iter()
+                .any(|line| line.starts_with("Leader in table list would be F12 x")),
+            "{:?}",
+            original.advice
+        );
+        let exported = yaml(&original.keymap).unwrap();
+        assert!(exported.contains("      Leader: null\n"), "{exported}");
+        let config: crate::config::Config = serde_yaml::from_str(&exported).unwrap();
+        let loaded = super::super::configured::compile_configuration(&config, &preset);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert!(
+            !loaded.advice.iter().any(|line| line.contains("F12 x")),
+            "{:?}",
+            loaded.advice
+        );
+    }
+    #[test]
     fn a_removed_entry_written_with_a_variable_exports_once() {
         round_trip("key-tables: {list: {bind: {Leader: null}}}\n", false);
     }
