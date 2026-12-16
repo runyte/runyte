@@ -419,7 +419,10 @@ fn configured_text_confirmation_preserves_graphemes_revision_and_exact_authoriza
         key(&mut app, KeyCode::Function(6), Modifiers::NONE);
         assert_eq!(state(&app), ("a".into(), 1));
         key(&mut app, KeyCode::Function(1), Modifiers::NONE);
+        // A key with Super types nothing (the text rule).
         key(&mut app, KeyCode::Char('λ'), Modifiers::SUPER);
+        assert_eq!(state(&app), ("a".into(), 0));
+        key(&mut app, KeyCode::Char('λ'), Modifiers::NONE);
         press(&mut app, ' ');
         assert_eq!(
             state(&app),

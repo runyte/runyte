@@ -4191,9 +4191,13 @@ fn authored_window_chords_yield_to_menu_mnemonics_and_prompt_text() {
             .is_some()
     );
     press(&mut app, ':');
+    // A key with Super types nothing in a prompt (the text rule), so the
+    // window keeps its chord there.
     let super_x = KeyStroke::parse("Super-x").unwrap();
-    assert!(app.native_window_bindings().lookup(super_x).is_none());
+    assert!(app.native_window_bindings().lookup(super_x).is_some());
     app.handle_key(super_x).unwrap();
+    assert_eq!(app.command, "");
+    press(&mut app, 'x');
     assert_eq!(app.command, "x");
 }
 

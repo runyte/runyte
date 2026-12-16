@@ -676,14 +676,11 @@ impl Owner {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
             }
             Self::SessionActions => matches!(key.code, KeyCode::Char(c) if c.is_control()),
-            Self::FilePicker | Self::Finder | Self::PluginManagerActions => {
-                matches!(key.code, KeyCode::Char(c) if c.is_control())
-                    || matches!(key.code, KeyCode::Char(_))
-                        && !key
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
-            }
-            Self::CommandPrompt
+            // The text rule (`typed_character`).
+            Self::FilePicker
+            | Self::Finder
+            | Self::PluginManagerActions
+            | Self::CommandPrompt
             | Self::TextPrompt
             | Self::PathPrompt
             | Self::ProgramPrompt
@@ -691,12 +688,32 @@ impl Owner {
             | Self::SessionInventory
             | Self::TextConfirmation => {
                 matches!(key.code, KeyCode::Char(c) if c.is_control())
-                    || matches!(key.code, KeyCode::Char(_))
-                        && !key
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT)
+                    || typed_character(key).is_some()
             }
         }
+    }
+}
+
+/// The character `key` types in a prompt, a picker, a session picker or a
+/// typed confirmation: that of a character key without Ctrl, Alt or Super.
+/// Shift belongs to the character. This is the text rule of those controls:
+/// such a key is text there, so validation keeps it out of every literal
+/// entry at any position (the leader's conditional entry excepted), and one
+/// typed while a prefix is pending drops the prefix and is typed. A key
+/// with Super is a command in every desktop convention (the native window
+/// binds `Super-v` and `Super-c` on macOS), so it types nothing; 0.5 typed
+/// it in prompts, the session pickers and typed confirmations but not in
+/// pickers.
+pub(crate) fn typed_character(key: KeyStroke) -> Option<char> {
+    match key.code {
+        KeyCode::Char(character)
+            if !key
+                .modifiers
+                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
+        {
+            Some(character)
+        }
+        _ => None,
     }
 }
 

@@ -5,7 +5,7 @@
 // Application-module dependencies:
 use super::{
     App, DeletionAuthorization, DeletionMode, FileObservation, GitMutation, GitOperation,
-    GitStashConfirmation, KeyCode, KeyStroke, Modifiers, Result, StashMutation,
+    GitStashConfirmation, KeyCode, KeyStroke, Result, StashMutation,
 };
 
 impl App {
@@ -438,11 +438,7 @@ fn edit_confirmation_text(
     let mut characters = input.chars().collect::<Vec<_>>();
     *cursor = (*cursor).min(characters.len());
     match (action, key.code) {
-        (None, KeyCode::Char(character))
-            if !key
-                .modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-        {
+        (None, KeyCode::Char(character)) if crate::keymap::ui::typed_character(key).is_some() => {
             characters.insert(*cursor, character);
             *cursor += 1;
         }

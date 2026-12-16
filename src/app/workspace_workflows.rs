@@ -2226,7 +2226,7 @@ impl App {
             (None, KeyCode::Char(character))
                 if !key
                     .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
+                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
             {
                 self.session_navigation
                     .directory
@@ -2791,7 +2791,7 @@ impl App {
             (None, KeyCode::Char(character))
                 if !key
                     .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
+                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
             {
                 if let Some(picker) = self.list.as_mut()
                     && picker.purpose != super::ListPurpose::Report

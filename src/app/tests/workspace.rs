@@ -4707,7 +4707,9 @@ fn configured_session_directory_actions_preserve_text_browsing_and_switch_target
     press(&mut app, ' ');
     assert_eq!(app.list.as_ref().unwrap().filter, " ");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);
-    key(&mut app, KeyCode::Char('e'), Modifiers::SUPER);
+    // A key with Super types nothing (the text rule).
+    key(&mut app, KeyCode::Char('x'), Modifiers::SUPER);
+    key(&mut app, KeyCode::Char('e'), Modifiers::NONE);
     key(&mut app, KeyCode::Backspace, Modifiers::NONE);
     assert_eq!(app.list.as_ref().unwrap().filter, "e");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);

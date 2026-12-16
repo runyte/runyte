@@ -177,7 +177,7 @@ impl App {
             None if matches!(key.code, KeyCode::Char(_))
                 && !key
                     .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
+                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
             {
                 let KeyCode::Char(ch) = key.code else {
                     unreachable!()
@@ -829,7 +829,7 @@ impl App {
             None if matches!(key.code, KeyCode::Char(_))
                 && !key
                     .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
+                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
             {
                 let KeyCode::Char(ch) = key.code else {
                     unreachable!()

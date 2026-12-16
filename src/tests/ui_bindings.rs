@@ -435,7 +435,13 @@ fn prompt_defaults_preserve_modifier_precedence_and_owner_specific_keys() {
 
 #[test]
 fn prompt_literal_input_is_reserved_and_failed_owner_does_not_grant_accept_authority() {
-    for key in ["a", "Space", "Super-a", "Ctrl-\u{1}"] {
+    // A key with Super types nothing (the text rule), so it may be bound.
+    assert!(
+        configured("command-prompt: {accept: [Super-a]}")
+            .1
+            .is_empty()
+    );
+    for key in ["a", "Space", "Shift-a", "Ctrl-\u{1}"] {
         let mut keys = serde_yaml::Mapping::new();
         keys.insert(
             serde_yaml::Value::String("accept".into()),
@@ -773,11 +779,14 @@ fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
                 );
             }
         }
-        for spelling in ["a", "Super-a", "Meta-a", "\\u0001"] {
+        for spelling in ["a", "Meta-a", "\\u0001"] {
             let (_, errors) =
                 configured(&format!("{}: {{accept: [\"{spelling}\"]}}", owner.name()));
             assert_eq!(errors.len(), 1, "{owner:?} {spelling}");
         }
+        // A key with Super types nothing (the text rule), so it may be bound.
+        let (_, errors) = configured(&format!("{}: {{accept: [Super-a]}}", owner.name()));
+        assert!(errors.is_empty(), "{owner:?} {errors:?}");
         let (map, errors) = configured(&format!(
             "{}: {{accept: [F8], cancel: [], next: [Ctrl-F6]}}",
             owner.name()
@@ -933,7 +942,8 @@ fn text_confirmation_defaults_keep_wildcard_named_keys_and_take_prompt_cursor_ke
             Some(action)
         );
     }
-    assert!(owner.structural(KeyStroke::new(KeyCode::Char('a'), Modifiers::SUPER)));
+    // A key with Super types nothing (the text rule).
+    assert!(!owner.structural(KeyStroke::new(KeyCode::Char('a'), Modifiers::SUPER)));
     assert!(owner.structural(KeyStroke::char('\n')));
     let (bindings, errors) =
         configured("text-confirmation: {accept: [Esc], cancel: [], backspace: []}");
