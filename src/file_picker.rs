@@ -1108,15 +1108,6 @@ impl FilePicker {
         self.selected_entry().map(|entry| entry.path)
     }
 
-    /// What row `entry` is: its file, line and column. A guard that must
-    /// notice any change of the rows reads them through this; the query,
-    /// the selection and the ranking scores are not part of it.
-    pub fn entry_identity(&self, entry: usize) -> Option<(&Path, Option<usize>, usize)> {
-        let found = self.entries.get(entry)?;
-        let file = self.files.get(found.file as usize)?;
-        Some((file.path.as_path(), found.row, found.column))
-    }
-
     pub fn selected_target(&self) -> Option<PickerTarget> {
         if self.ranking {
             return None;

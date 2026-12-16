@@ -77,7 +77,8 @@
 //!
 //! In a control that takes text (the prompts, the pickers, the session
 //! pickers, a typed confirmation), a key types its character when it is a
-//! character key without Ctrl, Alt or Super (`keymap::ui::typed_character`;
+//! character key without Ctrl, Alt, Super, Hyper or Meta
+//! (`keymap::ui::typed_character`;
 //! Shift belongs to the character). Such a key is text: validation keeps it
 //! out of every literal entry, at any position, so no sequence starts with
 //! or continues with one; one typed while a prefix is pending drops the
@@ -764,10 +765,16 @@ impl App {
         hasher.finish()
     }
 
-    /// What rows the picker shows, in order: each row's file, line and
-    /// column, or finder resource. Not the query, the selection or the
-    /// scores, and not an answer pacing holds back.
-    fn picker_rows(&self) -> u64 {
+    /// What rows the picker shows, in order, by the identity it shows and
+    /// opens them through: a file row by its scan and entry (a scan only
+    /// appends to its entries, and the finder resolves its file rows in the
+    /// scan they were ranked against, `Finder::file_entry`, which a content
+    /// re-scan can leave behind the picker's current one), a finder
+    /// resource by its target and kind. Not the query, the selection or the
+    /// scores, and not an answer pacing holds back. One pass over the rows,
+    /// hashing integers; computed only for a binding of several keys or
+    /// steps at a picker (`route_control_key`).
+    pub(super) fn picker_rows(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         let Some(picker) = self.picker.as_ref() else {
@@ -778,13 +785,13 @@ impl App {
                 for found in &finder.matches {
                     match found.source {
                         crate::finder::FinderMatchSource::File(entry) => {
-                            picker.entry_identity(entry).hash(&mut hasher);
+                            (0u8, finder.file_match_scan(), entry).hash(&mut hasher);
                         }
                         crate::finder::FinderMatchSource::Resource(index) => {
-                            finder
-                                .items
-                                .get(index)
-                                .map(|item| format!("{:?}", item.target))
+                            (
+                                1u8,
+                                finder.items.get(index).map(|item| (item.target, item.kind)),
+                            )
                                 .hash(&mut hasher);
                         }
                     }
@@ -792,7 +799,7 @@ impl App {
             }
             None => {
                 for found in &picker.matches {
-                    picker.entry_identity(found.entry).hash(&mut hasher);
+                    (picker.scan_id, found.entry).hash(&mut hasher);
                 }
             }
         }
@@ -964,16 +971,26 @@ impl App {
                 && self.list_input_action(key)
                     == Some(super::language_workflows::ListInputAction::ReturnToManager)
         {
-            return Ok(false);
+            // Held after a prefix, it is read by nobody, as an option key
+            // is: read raw it would choose what the person was not typing.
+            return Ok(pending.is_some() && self.repeated_key);
         }
         if pending.is_none() && !self.keymap.ui().has_compound(owner) {
             return Ok(false);
         }
         let instance = self.control_instance(surface, owner);
-        let picker_items = match &pending {
-            Some(pending) => pending.picker_items,
-            None if surface == Surface::Picker => self.picker_rows(),
-            None => 0,
+        // The picker's rows at the first key, read only for a binding of
+        // several keys or steps: when this key leaves a prefix, or completes
+        // a compound binding alone.
+        let pending_items = pending.as_ref().map(|pending| pending.picker_items);
+        let first_items = |app: &Self| {
+            pending_items.unwrap_or_else(|| {
+                if surface == Surface::Picker {
+                    app.picker_rows()
+                } else {
+                    0
+                }
+            })
         };
         let mut keys = pending.map(|pending| pending.keys).unwrap_or_default();
         keys.push(key);
@@ -998,6 +1015,7 @@ impl App {
             // between starting a prefix and dropping it.
             Resolution::Pending if keys.len() == 1 && self.repeated_key => Ok(true),
             Resolution::Pending => {
+                let picker_items = first_items(self);
                 self.pending_control = Some(PendingControl {
                     instance,
                     keys,
@@ -1025,7 +1043,8 @@ impl App {
             Resolution::Bound(binding) => {
                 let steps = binding.steps().collect::<Vec<_>>();
                 let compound = keys.len() > 1 || steps.len() > 1;
-                self.run_control_steps(instance, &steps, compound.then_some(picker_items))?;
+                let picker_items = compound.then(|| first_items(self));
+                self.run_control_steps(instance, &steps, picker_items)?;
                 Ok(true)
             }
             // A held key after a prefix is read by nobody: read alone, an
@@ -1066,19 +1085,6 @@ impl App {
     ) -> Result<()> {
         let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
-            if surface == Surface::Picker
-                && opens_picker_row(action)
-                && let Some(items) = picker_items
-            {
-                // The step would publish what pacing holds back before it
-                // reads the selection; that is a change the person has not
-                // seen either.
-                self.publish_paced_picker_rows();
-                if items != self.picker_rows() {
-                    self.action_failed("the list changed while the keys were typed; choose again");
-                    break;
-                }
-            }
             let approving = self.step_approves(owner, action);
             if index > 0 {
                 // Validation refuses this, or for an armed menu cannot.
@@ -1098,6 +1104,21 @@ impl App {
                 }
                 // Only the first step carries the authority of its key.
                 self.plugin_physical_input = false;
+            }
+            // After the same-instance check: a picker an earlier step closed
+            // or replaced publishes nothing and is not compared.
+            if surface == Surface::Picker
+                && opens_picker_row(action)
+                && let Some(items) = picker_items
+            {
+                // The step would publish what pacing holds back before it
+                // reads the selection; that is a change the person has not
+                // seen either.
+                self.publish_paced_picker_rows();
+                if items != self.picker_rows() {
+                    self.action_failed("the list changed while the keys were typed; choose again");
+                    break;
+                }
             }
             match self.run_control_step(surface, action)? {
                 Step::Ran => {}
