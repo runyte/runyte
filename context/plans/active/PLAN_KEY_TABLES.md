@@ -821,3 +821,55 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   type, the leader drops only a pending prefix, the rows' identity joins the
   control signature, and steps that act on the selection are refused when the
   rows changed. No overlay-list action approves by itself.
+- Key variables (stage 4a). A variable stands for 1 through 8 keys once
+  expanded. A name starts with an upper-case letter, holds ASCII letters and
+  digits, is at most 32 bytes and is not a key name; there are at most 256.
+  A capitalised word that is not a key reads as a variable. A variable may
+  use other variables; a cycle is reported. A variable may stand at any key
+  position, and takes no modifier. Variables work in the keys of `tables`,
+  in `alias`, menu prefixes, fast-pane keys and `presets.d` files; not yet
+  in `keys.ui`, a macro's keys or pointer gestures. Layers apply in the
+  order preset, `presets.d`, the person's file. An unknown variable is a
+  per-entry error. A variable nothing uses, directly or through another
+  used variable, is reported and kept, without counting as rejected. A
+  number or boolean as a value is rejected with advice to quote it.
+- The Runyte preset declares 24 variables under `keys.variables`: `Leader`,
+  `Window` and the 22 titled prefixes of D4's inventory, nested as the
+  inventory gives them; `Z` gets none. All of D4 landed with stage 4a so
+  that the migration from `keys.rebind` has a variable to name. The Vim
+  preset declares none; the 24 apply under it and move Runyte's keys, while
+  Vim's own `g`, `z`, `m`, `i` and `a` stay where they are. `Space Space`
+  is written `Leader Space`.
+- `keys.leader`, `keys.window` and `keys.rebind` are removed members,
+  handled as the other removed members are. The rebind machinery is gone.
+- An override of a preset variable that causes a conflict, makes the
+  preset's own keys longer than 8, or lets a preset key in an inheriting
+  table hide the moved menu is dropped and reported, and the preset's keys
+  come back. A key that already hides the menu under the preset's own value
+  is exempt. When several overrides are involved the order of dropping is
+  other names, then `Window`, then `Leader`; for a nested preset variable
+  the nearest override it comes through is dropped. When a `presets.d` file
+  and the person both override a variable, a dropped override restores the
+  embedded preset's value.
+- A person's own table key that hides a menu written with one of the 22
+  variables is kept, as a more specific table's entry ordinarily wins, and
+  is reported once without counting as rejected, whether or not a variable
+  moved. 0.5 was silent there. `Leader` and `Window` keep 0.5's checks
+  until stage 4c.
+- `:keymap-export` writes every variable and every key as written.
+  `:describe-key` adds a "Written as" line and names `keys.variables.NAME`
+  as a source; `:copy-key-binding` copies the written keys. Hints and help
+  show the keys pressed.
+- The context review (stage 5) declares its scrolling keys in its own table:
+  the Runyte preset's page, half-page and file start and end keys, the page
+  keys of the `z` and `Z` menus, `Home` and `End`. It keeps its own executor
+  and resolves through the control table. At the review an approving action
+  takes exactly one key and every entry runs one action, so no sequence
+  approves; a key after a prefix that does not continue it only spends the
+  prefix, the approving and choice keys included.
+- For stage 7, the guide must say: characters with Super, Meta or Hyper no
+  longer type in prompts, pickers, session pickers and typed confirmations
+  and can be bound there; the review's keys are rebound in its own table,
+  and a `keys.ui.context-review` entry that gives one of its scrolling keys
+  to another action is refused for that control; after a prefix at the
+  review `Esc`, `Up`, `Down` and `Tab` only cancel the prefix.
