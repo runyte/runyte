@@ -173,6 +173,30 @@ mod tests {
         }
     }
 
+    /// Every lesson resolves its markers against the Vim preset's keymaps.
+    #[test]
+    fn every_lesson_resolves_strictly_under_the_vim_preset() {
+        for keymap in crate::key_spelling::vim_keymaps() {
+            crate::key_spelling::strictly(|| {
+                let mut chooser = state(0);
+                chooser.motion_hints = None;
+                render_for(&chooser, false, &keymap);
+                for lesson in 1..=LAST_LESSON + 1 {
+                    let state = state(lesson);
+                    for persistent in [false, true] {
+                        render_for(&state, persistent, &keymap);
+                    }
+                    let mut editor = state.clone();
+                    editor.editor_mode = true;
+                    render_for(&editor, false, &keymap);
+                    let mut awaiting = state.clone();
+                    awaiting.awaiting_reattach = true;
+                    render_for(&awaiting, true, &keymap);
+                }
+            });
+        }
+    }
+
     #[test]
     fn authored_key_markers_are_complete_and_resolve_in_both_variants() {
         let mut chooser = state(0);

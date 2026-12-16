@@ -30,10 +30,13 @@ section and a `tables` section. Your own configuration goes on top of it.
 A table you write under `tables` merges its properties over the preset's table
 of the same name, and an empty value (`~`) keeps the preset's value.
 
-A key you bind in a table replaces the preset's binding for that key, however
-you spell it. It also removes the preset's keys that it is a prefix of, or
-that are a prefix of it. For example, binding `Z` alone in `vim-normal` removes
-the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
+A key you bind to an action in a table replaces the preset's binding for that
+key, however you spell it. It also removes the preset's keys that it is a prefix
+of, or that are a prefix of it. For example, binding `Z` alone in `vim-normal`
+removes the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
+
+A `null` removes only that exact key. `Z: null` in `vim-normal` keeps `Z Z` and
+`Z Q`. To remove a menu, give each key in it `null`.
 
 A mistake in your `tables` or `buffer-types` doesn't turn off the
 Vim preset. Runyte leaves out the part with the mistake, which can be one key,

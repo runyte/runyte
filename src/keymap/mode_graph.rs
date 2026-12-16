@@ -13,8 +13,10 @@ pub const MAX_NAME_BYTES: usize = 64;
 
 /// The format characters (Unicode category Cf) and the line and paragraph
 /// separators (Zl, Zp), as ranges of code points: they are invisible, or
-/// reorder the text around them. Left out are the zero-width joiner and the
-/// tag characters, which only join the parts of an emoji.
+/// reorder the text around them. Then the blanks that take a cell and show
+/// nothing: the Hangul fillers and the blank Braille pattern. Left out are
+/// the zero-width joiner and the tag characters, which join the parts of an
+/// emoji; [`readable_label`] admits tags only in an emoji tag sequence.
 const INVISIBLE: &[(u32, u32)] = &[
     (0x00AD, 0x00AD),
     (0x0600, 0x0605),
@@ -37,13 +39,56 @@ const INVISIBLE: &[(u32, u32)] = &[
     (0x1BCA0, 0x1BCA3),
     (0x1D173, 0x1D17A),
     (0xE0001, 0xE0001),
+    (0x115F, 0x1160),
+    (0x2800, 0x2800),
+    (0x3164, 0x3164),
+    (0xFFA0, 0xFFA0),
 ];
+
+/// Whether `character` can begin an emoji tag sequence: a pictograph, from
+/// the blocks emoji are drawn from. An approximation without a Unicode data
+/// dependency; the sequences in use begin with U+1F3F4, a black flag.
+fn emoji_base(character: char) -> bool {
+    matches!(u32::from(character), 0x2600..=0x27BF | 0x1F000..=0x1FAFF)
+}
+
+/// Whether every tag character in `text` belongs to an emoji tag sequence:
+/// an emoji, one or more tags from U+E0020 to U+E007E, and U+E007F to end.
+fn tags_in_sequences(text: &str) -> bool {
+    let mut after_base = false;
+    let mut in_tags = false;
+    for character in text.chars() {
+        match u32::from(character) {
+            0xE0020..=0xE007E => {
+                if !(after_base || in_tags) {
+                    return false;
+                }
+                in_tags = true;
+            }
+            0xE007F => {
+                if !in_tags {
+                    return false;
+                }
+                in_tags = false;
+                after_base = false;
+            }
+            _ => {
+                if in_tags {
+                    return false;
+                }
+                after_base = emoji_base(character);
+            }
+        }
+    }
+    !in_tags
+}
 
 /// Whether `text` can be a label people read, such as a mode's display name
 /// or a menu title: 1 to 64 bytes, with a character that shows, and no control
 /// character or character that is invisible or reorders the text.
 pub(crate) fn readable_label(text: &str) -> bool {
     text.len() <= MAX_NAME_BYTES
+        && tags_in_sequences(text)
         && !text.chars().any(|character| {
             character.is_control()
                 || INVISIBLE
@@ -799,12 +844,31 @@ mod tests {
             "NOR\u{202e}MAL".into(),
             "A\u{2028}B".into(),
             "\u{301}".into(),
+            "\u{3164}".into(),
+            "A\u{2800}B".into(),
+            "\u{115F}x".into(),
+            "x\u{1160}".into(),
+            "\u{FFA0}".into(),
+            // Tags outside an emoji tag sequence.
+            "A\u{E0067}\u{E007F}".into(),
+            "\u{1F3F4}\u{E0067}\u{E0062}".into(),
+            "\u{1F3F4}\u{E007F}".into(),
+            "x\u{E0067}".into(),
         ] {
             let source = format!(
                 "mode: {{display-name: {}}}",
                 serde_json::to_string(&name).unwrap()
             );
             assert!(compile(&source).unwrap_err().contains("display-name"));
+        }
+        // An emoji tag sequence, the flag of Scotland, and an emoji joined by
+        // a zero-width joiner, are names people read.
+        for name in [
+            "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} SCO",
+            "\u{1F468}\u{200D}\u{1F469}",
+            "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+        ] {
+            assert!(super::readable_label(name), "{name:?}");
         }
     }
 

@@ -160,9 +160,9 @@ A `{ menu: TEXT }` entry gives a prefix its title. These are its rules:
 | Rule | Limit |
 | --- | --- |
 | Length | 1 to 64 bytes |
-| Characters | At least one character that shows. No control characters, such as a tab or a line break, and no invisible format characters, such as a zero-width space or a right-to-left override. |
+| Characters | At least one character that shows. No control characters, such as a tab or a line break, no invisible format characters, such as a zero-width space or a right-to-left override, and no blanks, such as the Hangul filler. |
 | Members | Only `menu`. It can't have a description or steps. `capability` belongs to the built-in presets. |
-| Width | The key hints shorten a title that doesn't fit with `…` |
+| Width | The key hints shorten a title that doesn't fit and end it with `…`. |
 | Where | Any table except `list` and `session-manager`. The overlay lists have no menus. |
 | Key | A key that starts a key of its table, or of a table that inherits it, and runs nothing there |
 

@@ -86,6 +86,12 @@ pub(crate) fn resolve_with_map(
 /// text people and plugins write, so only Runyte's own markers are read; with
 /// a built-in keymap every one of them must resolve, which debug builds check.
 pub(crate) fn resolve_leniently(template: &str, keymap: &Keymap) -> (ResolvedText, Vec<usize>) {
+    #[cfg(test)]
+    let built_in = STRICT.get()
+        || [false, true]
+            .into_iter()
+            .any(|fast| std::ptr::eq(keymap, &*crate::keymap::keymap_for(fast)));
+    #[cfg(not(test))]
     let built_in = [false, true]
         .into_iter()
         .any(|fast| std::ptr::eq(keymap, &*crate::keymap::keymap_for(fast)));
@@ -419,6 +425,36 @@ pub(crate) fn stale_namespace_literals(template: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+thread_local! {
+    static STRICT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with every page resolved strictly on this thread, as Runyte's own
+/// pages are against the built-in Runyte keymaps: for a keymap compiled from
+/// a configuration that names no text of a person's own, such as the Vim
+/// preset's.
+#[cfg(test)]
+pub(crate) fn strictly<T>(f: impl FnOnce() -> T) -> T {
+    STRICT.set(true);
+    let result = f();
+    STRICT.set(false);
+    result
+}
+
+/// The Vim preset's keymaps, without and with the fast-pane keys.
+#[cfg(test)]
+pub(crate) fn vim_keymaps() -> [std::sync::Arc<Keymap>; 2] {
+    [false, true].map(|fast| {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+            &crate::keymap::keymap_for(fast),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        compiled.keymap
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn assert_authored_template(template: &str) {
     assert_eq!(
         stale_namespace_literals(template),
@@ -438,6 +474,37 @@ mod tests {
     use serde_yaml::Value;
 
     use super::*;
+
+    /// Runyte's own pages resolve every marker against the Vim preset's
+    /// keymaps too, whose pointers the debug check does not know.
+    #[test]
+    fn runyte_pages_resolve_strictly_under_the_vim_preset() {
+        for keymap in vim_keymaps() {
+            strictly(|| {
+                for &scope in BindingScope::ALL {
+                    for topic in [crate::help::HelpTopic::for_context(scope)]
+                        .into_iter()
+                        .chain(crate::help::HelpTopic::ALL.iter().copied())
+                    {
+                        for read_only in [false, true] {
+                            crate::help::render(
+                                topic,
+                                crate::command::GrammarKind::Runyte,
+                                scope,
+                                &keymap,
+                                read_only,
+                            );
+                        }
+                    }
+                }
+                crate::manual::render_document_for(&keymap);
+                crate::about::render_document_for(&keymap);
+                for template in actionable::ALL {
+                    resolve_text(template, &keymap);
+                }
+            });
+        }
+    }
 
     #[test]
     fn unicode_marker_offsets_and_escaped_boundaries_stay_exact() {

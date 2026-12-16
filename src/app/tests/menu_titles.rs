@@ -512,12 +512,20 @@ fn many_titles_cost_work_by_the_prefixes_asked_for() {
         bind.push_str(&format!("      {keys}: {{menu: T{n}}}\n"));
     }
     assert!(titled.len() > 20_000);
+    // The built-in keymaps, and what compiling a configuration first builds
+    // once, load on first use: compile once before counting, so that neither
+    // measurement pays for them, whichever test ran first.
+    for fast in [false, true] {
+        let _ = keymap_for(fast);
+    }
+    let one_title = format!("{without}      F1: {{menu: One}}\n");
+    let _ = clean(&one_title);
     let count = |source: &str| {
         WORK.with(|work| work.indices.set(0));
         let keymap = clean(source);
         (keymap, WORK.with(|work| work.indices.get()))
     };
-    let (_, one) = count(&format!("{without}      F1: {{menu: One}}\n"));
+    let (_, one) = count(&one_title);
     let (keymap, many) = count(&bind);
     assert_eq!(one, many);
     WORK.with(|work| work.menu_lookups.set(0));

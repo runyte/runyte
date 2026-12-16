@@ -104,6 +104,14 @@ ignored, or rejected your `keys`. In 0.6 Runyte reports a `namespaces` section i
 your configuration or a preset file once and doesn't read it. Write each title as a [`menu`
 entry](key-binding-basics.md#prefixes-and-menus) instead, then delete the section.
 
+### A `null` on a prefix keeps the keys after it
+
+In 0.5, with the Vim preset, `g: null` removed all the preset's keys that start with
+`g`. In 0.6 a `null` removes only that exact key, as it always did over Runyte's own
+keys. The keys after it stay. On a prefix, the `null` removes the menu's title.
+
+To remove a whole menu, give each key in it `null`.
+
 ### A display name needs a character that shows
 
 In 0.6 a mode's `display-name` follows the rules of a menu title. It needs at least one
