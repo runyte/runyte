@@ -9,8 +9,8 @@
 //! is an implementation detail. No file writes it, and the paths below name
 //! every place as `tables` writes it.
 //!
-//! A file's own `modes` and `namespaces`, and `bind`, `leader`, `window` and
-//! `rebind` under its `keys`, were removed in 0.6.
+//! A file's own `modes` and `namespaces`, and `bind`, `leader`, `window`,
+//! `rebind` and `pointer` under its `keys`, were removed in 0.6.
 //! The split leaves them out, and [`removed_members`] reports each once. Their
 //! content is never read.
 use crate::config::Config;
@@ -53,13 +53,19 @@ pub(crate) const REMOVED_REBIND: &str = "keys.rebind was removed in 0.6 and is n
      and a binding of its action in its table under tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
+/// The report of `pointer` under `keys`.
+pub(crate) const REMOVED_POINTER: &str = "keys.pointer was removed in 0.6 and is not read; \
+     write each gesture in its region's table under the top-level pointer \
+     (see \"Migrating to 0.6\" in the user guide)";
+
 /// The members of `keys` removed in 0.6, with their reports, in the order
 /// they are reported.
-pub(crate) const REMOVED_KEYS: [(&str, &str); 4] = [
+pub(crate) const REMOVED_KEYS: [(&str, &str); 5] = [
     ("bind", REMOVED_BIND),
     ("leader", REMOVED_LEADER),
     ("window", REMOVED_WINDOW),
     ("rebind", REMOVED_REBIND),
+    ("pointer", REMOVED_POINTER),
 ];
 
 /// The report of a top-level `namespaces`.

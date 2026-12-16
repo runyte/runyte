@@ -80,12 +80,12 @@ fn default_pointer_owners_preserve_all_modifier_combinations() {
 }
 
 #[test]
-fn invalid_owner_rolls_back_without_losing_unrelated_remaps() {
+fn a_bad_entry_is_left_out_without_losing_the_others() {
     let (bindings, errors) = configured(
-        "{extend: [Ctrl-LeftDrag], copy: [Alt-MiddleClick], pane-extend: [Ctrl-RightDrag]}",
+        "{text: {Ctrl-LeftDrag: fly, Any-RightClick: null, Alt-MiddleClick: copy}, pane: {Alt-Shift-LeftDrag: null, Ctrl-RightDrag: pane-extend}}",
     );
     assert_eq!(errors.len(), 1);
-    assert!(errors[0].contains("extend and select overlap"));
+    assert!(errors[0].contains("unknown action \"fly\""), "{errors:?}");
     assert!(bindings.is_default(Action::Select));
     assert!(bindings.is_default(Action::Extend));
     assert_eq!(bindings.label(Action::Copy), "Alt-MiddleClick");
@@ -96,7 +96,7 @@ fn invalid_owner_rolls_back_without_losing_unrelated_remaps() {
         "Ctrl-RightDrag"
     );
     let (bindings, errors) = configured(
-        "{select: [LeftDrag], extend: [Ctrl-LeftDrag], scroll-up: [WheelDown], scroll-down: [WheelUp], open-link: []}",
+        "{text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, LeftDrag: select, Ctrl-LeftDrag: extend, Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down, Ctrl-LeftClick: null, Super-LeftClick: null}}",
     );
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(bindings.label(Action::Extend), "Ctrl-LeftDrag");
@@ -108,11 +108,11 @@ fn invalid_owner_rolls_back_without_losing_unrelated_remaps() {
 #[test]
 fn malformed_bindings_and_wire_masks_are_rejected_atomically() {
     for source in [
-        "{select: [LeftClick]}",
-        "{tree-open: [LeftDrag]}",
-        "{copy: [WheelUp]}",
-        "{scroll-up: [RightClick]}",
-        "{select: [RightDrag, RightDrag]}",
+        "{text: {LeftClick: select}}",
+        "{tree: {LeftDrag: tree-open}}",
+        "{text: {WheelUp: copy}}",
+        "{text: {RightClick: scroll-up}}",
+        "{text: {Cmd-RightDrag: select, Super-RightDrag: select}}",
     ] {
         let (bindings, errors) = configured(source);
         assert_eq!(bindings, Bindings::default(), "{source}");
@@ -178,24 +178,22 @@ fn native_pointer_defaults_preserve_modifier_precedence() {
 }
 
 #[test]
-fn native_pointer_owner_rollback_and_continuous_wheel_remaps() {
+fn native_pointer_entries_and_continuous_wheel_remaps() {
     let (bindings, errors) = configured(
-        "media-pan: [Ctrl-MiddleDrag]\nmedia-region: [RightDrag]\nmedia-auto-select: [LeftDrag]\nmedia-toggle-zoom: [RightDoubleClick]\nmedia-zoom: [Alt-Wheel]\nmedia-horizontal: []\nmedia-scroll: [Wheel]\npreview-select: [MiddleDrag]\npreview-horizontal: []\npreview-scroll: [Shift-Wheel]",
+        "media: {Any-MiddleDrag: null, Ctrl-MiddleDrag: media-pan, Any-RightDrag: null, RightDrag: media-region, Any-LeftDrag: null, Any-Shift-LeftDrag: null, Any-Alt-LeftDrag: null, Any-Alt-Shift-LeftDrag: null, LeftDrag: media-auto-select, Any-LeftDoubleClick: null, RightDoubleClick: media-toggle-zoom, Any-Wheel: null, Any-Shift-Wheel: null, Any-Ctrl-Wheel: null, Any-Super-Wheel: null, Any-Ctrl-Shift-Wheel: null, Any-Super-Shift-Wheel: null, Alt-Wheel: media-zoom, Wheel: media-scroll}\npreview: {Any-LeftDrag: null, MiddleDrag: preview-select, Any-Wheel: null, Any-Shift-Wheel: null, Shift-Wheel: preview-scroll}",
     );
     assert!(errors.is_empty(), "{errors:?}");
     assert!(bindings.matches(Action::MediaZoom, Trigger::Wheel, Modifiers::ALT));
     assert!(!bindings.matches(Action::MediaZoom, Trigger::Wheel, Modifiers::CONTROL));
     assert!(bindings.matches(Action::PreviewSelect, Trigger::MiddleDrag, Modifiers::NONE));
-    let (invalid, errors) =
-        configured("media-pan: [LeftDrag]\nmedia-region: [WheelUp]\npreview-select: [RightDrag]");
+    // A bad entry is left out alone; the others of its region apply.
+    let (invalid, errors) = configured(
+        "media: {LeftDrag: media-pan, WheelUp: media-region}\npreview: {RightDrag: preview-select}",
+    );
     assert_eq!(errors.len(), 1);
-    for action in [
-        Action::MediaPan,
-        Action::MediaRegion,
-        Action::MediaAutoSelect,
-    ] {
-        assert!(invalid.is_default(action));
-    }
+    assert!(errors[0].contains("media-region takes"), "{errors:?}");
+    assert!(invalid.matches(Action::MediaPan, Trigger::LeftDrag, Modifiers::NONE));
+    assert!(invalid.is_default(Action::MediaRegion));
     assert!(invalid.matches(Action::PreviewSelect, Trigger::RightDrag, Modifiers::NONE));
     assert_eq!(Bindings::from_masks(*bindings.masks()), Some(bindings));
 }
@@ -231,11 +229,9 @@ fn media_help_explains_view_gestures_from_the_effective_registry() {
     assert!(help.find("Mouse in this view") < help.find("\nMouse\n"));
     assert!(crate::help::HelpTopic::Text.pointer_actions().is_empty());
 
-    let section = serde_yaml::from_str(
-        "pointer: {media-zoom: [Alt-Wheel], media-scroll: [Wheel], media-toggle-zoom: []}",
-    )
-    .unwrap();
-    let result = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let result = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {media: {Any-Wheel: null, Any-Ctrl-Wheel: null, Any-Super-Wheel: null, Any-Ctrl-Shift-Wheel: null, Any-Super-Shift-Wheel: null, Alt-Wheel: media-zoom, Wheel: media-scroll, Any-LeftDoubleClick: null}}",
+    );
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let help = render(&result.keymap);
     assert!(help.contains(&format!(

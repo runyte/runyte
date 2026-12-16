@@ -4845,8 +4845,9 @@ fn configured_session_inventory_actions_preserve_incarnation_and_dynamic_report_
 fn remapped_session_strip_activation_keeps_the_presented_target() {
     let (mut app, geometry, click) = clickable_session_strip();
     let target = app.workspace_rows[2].selection();
-    let section = serde_yaml::from_str("pointer: {session-activate: [Ctrl-MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {sessions: {Any-LeftClick: null, Ctrl-MiddleClick: session-activate}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry);

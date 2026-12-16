@@ -226,8 +226,7 @@ fn a_preset_can_set_everything_under_keys() {
     let preset = "keys:\n  \
 variables: {Leader: Ctrl-x, Window: F2}\n  \
 macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}\n  \
-ui: {completion: {next: [F3], previous: [F4]}}\n  \
-pointer: {copy: [MiddleClick]}\n\
+ui: {completion: {next: [F3], previous: [F4]}}\n\
 tables:\n  \
 text-normal: {bind: {F6: {macro: hello}, F7: {macro: bye}}}\n  \
 mine: {inherits: text-normal, display-name: MINE}\n\

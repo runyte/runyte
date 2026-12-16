@@ -65,7 +65,7 @@ fn is_configuration(text: &str) -> bool {
     let macro_file = serde_yaml::from_str::<serde_yaml::Value>(text)
         .is_ok_and(|value| value.get("keys").is_some_and(serde_yaml::Value::is_string));
     !macro_file
-        && ["keys:", "tables:", "buffer-types:"]
+        && ["keys:", "tables:", "buffer-types:", "pointer:"]
             .iter()
             .any(|top| first.starts_with(top))
 }
@@ -337,7 +337,8 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
         let left = left
             .replace("CONTROL-ACTION", "next")
             .replace("CONTROL", "completion")
-            .replace("MOUSE-ACTION", "copy")
+            .replace("GESTURE", "MiddleClick")
+            .replace("REGION", "text")
             .replace("BUFFER-TYPE", "text")
             .replace("MACRO", "greeting")
             .replace("TABLE", "my-mode")
@@ -354,7 +355,7 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
                 },
             )
             .replace("the keys to press", "xd")
-            .replace("GESTURE", "MiddleClick")
+            .replace("MOUSE-ACTION", "copy")
             .replace("BINDING", "select-line")
             .replace("ACTION", "select-line")
             .replace("TEXT", "MINE")

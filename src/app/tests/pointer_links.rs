@@ -500,8 +500,9 @@ fn native_link_click_echo_follows_a_pending_browser_launch_to_completion() {
 fn remapped_pointer_link_captures_button_and_uses_effective_feedback() {
     let (_root, mut app, opened) = fixture();
     seed(&mut app, "https://example.com/remapped\n");
-    let section = serde_yaml::from_str("pointer: {open-link: [Ctrl-MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Ctrl-LeftClick: null, Super-LeftClick: null, Ctrl-MiddleClick: open-link}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry(80));

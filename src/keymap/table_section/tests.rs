@@ -197,7 +197,7 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
     // to 0.6" that move a 0.5 configuration, show the old format: `modes`,
     // `keys.bind`, `keys.leader`, `keys.window` and `keys.rebind`.
     static OLD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"`modes\.|\bmodes\.[a-z-]+\.|keys\.bind|bind table|under `modes`|`modes`|^modes:|^# modes:|^#   bind:|keys\.(leader|window|rebind)\b|`(leader|window|rebind)`|^#?\s*(leader|window|rebind):").unwrap()
+        regex::Regex::new(r"`modes\.|\bmodes\.[a-z-]+\.|keys\.bind|bind table|under `modes`|`modes`|^modes:|^# modes:|^#   bind:|keys\.(leader|window|rebind|pointer)\b|`(leader|window|rebind)`|^#?\s*(leader|window|rebind):").unwrap()
     });
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut pages = std::fs::read_dir(root.join("docs/user-guide"))
@@ -218,11 +218,15 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         for line in text.lines() {
             if line.starts_with("### ") {
                 moving = line == "### `modes` and `keys.bind` are now `tables`"
-                    || line == "### `leader`, `window` and `rebind` are now variables";
+                    || line == "### `leader`, `window` and `rebind` are now variables"
+                    || line == "### `keys.pointer` is now `pointer`";
             }
-            // A pointer to that part.
-            let pointer = name == "custom-key-bindings.md"
-                && line.starts_with("Does yours still have `modes` or `keys.bind`?");
+            // A pointer to that part, and the pointer table of the desktop
+            // window's notice, which is no window key.
+            let pointer = (name == "custom-key-bindings.md"
+                && line.starts_with("Does yours still have `modes` or `keys.bind`?"))
+                || (name == "key-binding-reference.md"
+                    && line.contains("`input-overflow-dismiss`"));
             assert!(moving || pointer || !OLD.is_match(line), "{name}: {line}");
         }
         for source in yaml_blocks(&text) {

@@ -2800,11 +2800,9 @@ mod tests {
             row: source.y + 3,
             modifiers: Modifiers::NONE,
         };
-        let section =
-            serde_yaml::from_str("pointer: {scroll-up: [WheelDown], scroll-down: [WheelUp]}")
-                .unwrap();
-        let configured =
-            crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+        let configured = crate::keymap::Keymap::with_pointer_tables(
+            "pointer: {text: {Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down}}",
+        );
         assert!(configured.errors.is_empty());
         host.app_mut().set_keymap(configured.keymap);
         for prepared in [false, true] {
@@ -2845,9 +2843,9 @@ mod tests {
                     .unwrap(),
                 )
                 .unwrap();
-            let section = serde_yaml::from_str("pointer: {pane-move: [RightDrag]}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, RightDrag: pane-move}}",
+            );
             assert!(configured.errors.is_empty());
             host.app_mut().set_keymap(configured.keymap);
             let pane = host.app().active_pane;
@@ -2940,10 +2938,9 @@ mod tests {
                 .unwrap();
                 assert!(host.app().pointer_pane_drag_active());
             }
-            let section =
-                serde_yaml::from_str("pointer: {pane-move: [], pane-extend: []}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null}}",
+            );
             host.app_mut().set_keymap(configured.keymap);
             let second = host.prepare_frame(geometry());
             if !press_before_reload {

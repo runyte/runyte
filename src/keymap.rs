@@ -941,6 +941,22 @@ impl Keymap {
     pub fn ui(&self) -> &ui::Bindings {
         &self.ui
     }
+    /// The default keymap with the pointer tables of `source`, a document
+    /// with a top-level `pointer`, compiled as a configuration's are, and
+    /// what was wrong with them. For tests.
+    #[cfg(test)]
+    pub(crate) fn with_pointer_tables(source: &str) -> configured::CompiledKeymap {
+        let document: serde_yaml::Value = serde_yaml::from_str(source).expect("YAML");
+        let mut errors = Vec::new();
+        let mut keymap = default_keymap().clone();
+        keymap.pointer = pointer_actions::compile(document.get("pointer"), &mut errors);
+        configured::CompiledKeymap {
+            keymap: Arc::new(keymap),
+            errors,
+            advice: Vec::new(),
+        }
+    }
+
     /// The same keymap with other control tables: the seam through which
     /// tests give controls sequences, steps and conditions.
     #[cfg(test)]

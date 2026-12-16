@@ -213,7 +213,9 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         serde_yaml::to_value(written).map_err(|e| e.to_string())?,
     );
     keys.insert("ui".into(), map.ui.export());
-    keys.insert("pointer".into(), map.pointer.export());
+    // The effective pointer tables, built-in entries included, with null for
+    // a built-in entry that was removed.
+    document.insert("pointer".into(), map.pointer.export());
     document.insert(
         "buffer-types".into(),
         serde_yaml::to_value(&tables.buffer_types).map_err(|e| e.to_string())?,
@@ -743,8 +745,9 @@ keys:
   ui:
     context-launcher: {open-actions: []}
     command-prompt: {cancel: [F12]}
-  pointer:
-    pane-move: [Alt-RightDrag]
+pointer:
+  pane: { Alt-LeftDrag: null, Alt-RightDrag: pane-move }
+  media: { Ctrl-LeftDrag: ignore }
 "#,
             false,
         );

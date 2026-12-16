@@ -222,9 +222,9 @@ fn selection_history_groups_autoscroll_and_keyboard_cancelled_drag() {
 #[test]
 fn remapped_selection_retains_button_anchor_autoscroll_and_cancelled_tails() {
     let mut app = document(&"abcdef\n".repeat(40), false);
-    let section =
-        serde_yaml::from_str("pointer: {select: [MiddleDrag], extend: [Ctrl-MiddleDrag]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, MiddleDrag: select, Ctrl-MiddleDrag: extend}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     pointer(&mut app, PointerEventKind::Down(PointerButton::Left), 3);
@@ -250,8 +250,9 @@ fn remapped_extend_and_wheel_actions_match_default_semantics() {
     let text = "abcdef\n".repeat(40);
     let mut baseline = document(&text, false);
     let mut remapped = document(&text, false);
-    let section = serde_yaml::from_str("pointer: {select: [MiddleDrag], extend: [Ctrl-MiddleDrag], scroll-up: [WheelDown], scroll-down: [WheelUp]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, MiddleDrag: select, Ctrl-MiddleDrag: extend, Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down}}",
+    );
     assert!(compiled.errors.is_empty());
     remapped.set_keymap(compiled.keymap);
     for (app, button, modifiers, wheel) in [

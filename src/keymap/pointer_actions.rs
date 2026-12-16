@@ -366,20 +366,9 @@ impl Bindings {
         self.masks[action as usize] == DEFAULTS.get_or_init(Self::default).masks[action as usize]
     }
 
+    /// The top-level `pointer` section that loads back to these bindings.
     pub(super) fn export(&self) -> Value {
-        let mut actions = std::collections::BTreeMap::new();
-        for action in Action::ALL {
-            if !self.is_default(action) {
-                let label = self.label(action);
-                let labels = if label == "unbound" {
-                    Vec::new()
-                } else {
-                    label.split(" / ").map(str::to_owned).collect()
-                };
-                actions.insert(action.name(), labels);
-            }
-        }
-        serde_yaml::to_value(actions).expect("string mappings")
+        self.tables().export()
     }
 
     pub fn label(&self, action: Action) -> String {
@@ -420,29 +409,25 @@ impl Bindings {
             }
             .into();
         }
-        let mut labels = Vec::new();
-        for trigger in Trigger::ALL {
-            let mask = self.masks[action as usize][trigger as usize];
-            for bits in 0..64 {
-                if mask & (1u64 << bits) == 0 {
-                    continue;
-                }
-                let spelling = KeyStroke::new(
-                    crate::input::KeyCode::Left,
-                    Modifiers::from_bits(bits).unwrap(),
-                )
-                .label();
-                labels.push(format!(
-                    "{}{}",
-                    spelling.strip_suffix("Left").unwrap(),
-                    trigger.name()
-                ));
-            }
+        // On the host, the entries that bind it, as they are written.
+        if let Some(tables) = &self.tables {
+            let spellings = tables.spellings(action);
+            return if spellings.is_empty() {
+                "unbound".into()
+            } else {
+                capped(spellings)
+            };
         }
+        // A frontend has only the masks.
+        let labels = mask_labels(
+            Trigger::ALL
+                .into_iter()
+                .map(|trigger| (trigger, self.masks[action as usize][trigger as usize])),
+        );
         if labels.is_empty() {
             "unbound".into()
         } else {
-            labels.join(" / ")
+            capped(labels)
         }
     }
 
@@ -547,105 +532,63 @@ impl Bindings {
     }
 }
 
-pub(super) fn compile(section: Option<&Value>, errors: &mut Vec<String>) -> Bindings {
-    let defaults = Bindings::default();
-    let Some(section) = section else {
-        return defaults;
-    };
-    let Some(mapping) = section.as_mapping() else {
-        errors.push("pointer rejected: expected action-to-gesture-list mapping".into());
-        return defaults;
-    };
-    if mapping.len() > Action::ALL.len()
-        || mapping.keys().any(|key| {
-            !Action::ALL
-                .iter()
-                .any(|action| Some(action.name()) == key.as_str())
-        })
-    {
-        errors.push("pointer rejected: unknown action; default gestures retained".into());
-        return defaults;
-    }
-    let mut masks = *defaults.masks;
-    for owner in 0..16 {
-        let result = (|| -> Result<(), String> {
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                let Some(value) = mapping.get(Value::String(action.name().into())) else {
-                    continue;
-                };
-                let gestures = value
-                    .as_sequence()
-                    .ok_or("expected a gesture list; use [] to unbind")?;
-                if gestures.len() > 192 {
-                    return Err("at most 192 aliases per action".into());
-                }
-                masks[action as usize] = [0; 14];
-                for value in gestures {
-                    let spelling = value.as_str().ok_or("gestures must be strings")?;
-                    if spelling.len() > 64 {
-                        return Err("gesture spelling exceeds 64 bytes".into());
-                    }
-                    let (trigger, prefix) = Trigger::ALL
-                        .into_iter()
-                        .filter(|trigger| action.accepts(*trigger))
-                        .find_map(|trigger| {
-                            spelling
-                                .strip_suffix(trigger.name())
-                                .map(|prefix| (trigger, prefix))
-                        })
-                        .ok_or_else(|| format!("unsupported gesture for {}", action.name()))?;
-                    let key = KeyStroke::parse(&format!("{prefix}Left"))?;
-                    let bit = 1u64 << key.modifiers.bits();
-                    let mask = &mut masks[action as usize][trigger as usize];
-                    if *mask & bit != 0 {
-                        return Err(format!("duplicate gesture {spelling:?}"));
-                    }
-                    *mask |= bit;
-                }
+/// The labels of masks, one per trigger, as a frontend writes them without
+/// the tables: a set of modifiers with all its supersets is one `Any-`
+/// spelling, and other sets are listed one by one.
+pub(super) fn mask_labels(masks: impl IntoIterator<Item = (Trigger, u64)>) -> Vec<String> {
+    let mut labels = Vec::new();
+    for (trigger, mask) in masks {
+        if mask == 0 {
+            continue;
+        }
+        let least = (0..64u8)
+            .filter(|bits| mask & (1u64 << bits) != 0)
+            .fold(63u8, |least, bits| least & bits);
+        let supersets = (0..64u8)
+            .filter(|bits| bits & least == least)
+            .fold(0u64, |mask, bits| mask | 1u64 << bits);
+        let spell = |bits: u8| {
+            let spelling = KeyStroke::new(
+                crate::input::KeyCode::Left,
+                Modifiers::from_bits(bits).unwrap(),
+            )
+            .label();
+            format!(
+                "{}{}",
+                spelling.strip_suffix("Left").unwrap(),
+                trigger.name()
+            )
+        };
+        if mask == supersets {
+            labels.push(format!("Any-{}", spell(least)));
+            continue;
+        }
+        for bits in 0..64u8 {
+            if mask & (1u64 << bits) != 0 {
+                labels.push(spell(bits));
             }
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                for prior in Action::ALL
-                    .into_iter()
-                    .take(action as usize)
-                    .filter(|prior| prior.owner() == owner)
-                {
-                    if masks[action as usize]
-                        .iter()
-                        .zip(masks[prior as usize])
-                        .any(|(left, right)| left & right != 0)
-                    {
-                        return Err(format!(
-                            "{} and {} overlap; explicitly replace both lists",
-                            action.name(),
-                            prior.name()
-                        ));
-                    }
-                }
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                masks[action as usize] = defaults.masks[action as usize];
-            }
-            errors.push(format!(
-                "pointer owner rejected: {error}; its default gestures retained"
-            ));
         }
     }
-    Bindings {
-        masks: Arc::new(masks),
-        tables: None,
+    labels
+}
+
+/// Labels joined for help and messages, at most six of them and a count.
+pub(super) fn capped(labels: Vec<String>) -> String {
+    const SHOWN: usize = 6;
+    if labels.len() <= SHOWN {
+        return labels.join(" / ");
     }
+    format!(
+        "{} (and {} more)",
+        labels[..SHOWN].join(" / "),
+        labels.len() - SHOWN
+    )
+}
+
+/// Compiles a configuration's top-level `pointer`, the region tables, over
+/// the built-in entries.
+pub(super) fn compile(section: Option<&Value>, errors: &mut Vec<String>) -> Bindings {
+    Bindings::from_tables(super::pointer_tables::Tables::configured(section, errors))
 }
 
 #[cfg(test)]

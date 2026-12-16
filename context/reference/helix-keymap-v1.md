@@ -353,7 +353,10 @@ its one command that needs a pane showing a terminal reports that itself, and
 `Space t s` is meant to be reached from a pane that is showing a document.
 
 Mouse input is grammar-independent application input. Its editor-owned actions
-resolve through the shared `keys.pointer` registry; the following describes defaults. Left click on a session-strip entry switches to that running
+resolve through the pointer tables, the top-level `pointer` (one table per
+region: `pane`, `border`, `text`, `tree`, `sessions`, `media`, `preview`,
+`window`), which compile to one mask per action; the following describes the
+built-in entries. Left click on a session-strip entry switches to that running
 persistent session, including unnumbered sessions, through the same guarded
 attachment path as keyboard navigation. Left click in a pane focuses/places, Shift-click extends, left drag
 selects, wheel events scroll the pane under the pointer, and a drag on a shared
@@ -373,8 +376,9 @@ neighbours close like `:wc`; remaining neighbours resize to fill the editor.
 The drop outline previews the final rectangle, and Escape cancels either gesture.
 Shared borders retain ordinary resizing. Both gestures belong to the editor
 even over a terminal requesting mouse reports or a native document preview.
-`keys.pointer.pane-move` and `pane-extend` replace their exact modifier aliases;
-left, middle and right drags are supported. The initiating button and action
+`pointer.pane` entries bind `pane-move` and `pane-extend` over the built-in
+`Alt-LeftDrag` and `Alt-Shift-LeftDrag`, which `null` removes; left, middle and
+right drags are supported. The initiating button and action
 remain captured across configuration reloads and modifier changes. Selection,
 extension, pane/tree resizing, copying, native link opening, wheel directions,
 tree row selection/opening and session-strip activation have effective pointer
@@ -382,12 +386,14 @@ actions in the same registry. Their hit-region precedence is preserved; live
 terminal SGR reports stay raw. Config-only reload rejects old-frame presses and
 wheel events while captured drags retain their semantic action and button.
 
-Native media and document-preview pointer actions also resolve through
-`keys.pointer`: `media-pan`, `media-region`, `media-auto-select`,
+Native media and document-preview pointer actions also resolve through the
+`pointer.media` and `pointer.preview` tables: `media-pan`, `media-region`, `media-auto-select`,
 `media-toggle-zoom`, `media-zoom`, `media-horizontal`, `media-scroll`,
 `preview-select`, `preview-zoom`, `preview-horizontal`, and `preview-scroll`. The native input-loss
-banner exposes `input-overflow-dismiss`. Their factory
-modifier precedence and content-dependent selection remain unchanged. Native
+banner exposes `input-overflow-dismiss` (`pointer.window`). Their built-in
+modifier precedence, now written as entries (exact first, then the `Any-` entry
+with the most required modifiers, `ignore` for the double-click zoom's Alt and
+Shift), and content-dependent selection remain unchanged. Native
 wheel aliases use continuous `Wheel` deltas; host wheel directions remain
 separate actions. Native captures include pane/page/source identity, and inactive
 preview focus does not depend on the source editor's selection or link bindings.

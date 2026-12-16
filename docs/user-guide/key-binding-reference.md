@@ -13,11 +13,11 @@ reference](actions-reference.md#action-reference).
 | `keys.variables` | Name: keys | `Leader: Space`, `Window: Ctrl-w` | [Variables](#key-variables): names for keys, which move every key written with them. |
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
 | `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
-| `keys.pointer` | Action: gestures | see [the list](#mouse-gestures) | [Mouse gestures](#mouse-gestures). |
 | `tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
 | `buffer-types` | Buffer type: a mode, or one mode per role | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
+| `pointer` | Region: gesture: action | [the built-in tables](#pointer-regions) | [Mouse gestures](#mouse-gestures). |
 
-`tables` and `buffer-types` are beside `keys`, at the top of the file.
+`tables`, `buffer-types` and `pointer` are beside `keys`, at the top of the file.
 
 Plugin commands are bound separately, with `plugins[].bindings` in the [plugin
 guide](../plugins.md).
@@ -934,108 +934,192 @@ preview.
 
 ### Mouse gestures
 
-`keys.pointer` changes what mouse gestures do. To move and resize panes by
-dragging:
+The top-level `pointer` changes what mouse gestures do. It has one
+**pointer table** for each region of the screen, and each entry binds a
+gesture to an action of that region. To move and resize panes by dragging:
 
 ```yaml
-keys:
-  pointer:
-    pane-extend: [Ctrl-Alt-LeftDrag]
-    # pane-move: [Alt-LeftDrag]     # default
-    # pane-extend: [Shift-Alt-LeftDrag] # default
+pointer:
+  pane:
+    Alt-Shift-LeftDrag: null
+    Ctrl-Alt-LeftDrag: pane-extend
 ```
 
 `Ctrl-Alt-LeftDrag` helps in terminals that keep `Shift` for their own text
 selection. The terminal or window manager still has to pass the gesture on.
 
-As with `keys.ui`, a list replaces the action's defaults, `[]` turns the
-action off, and actions you leave out keep their defaults, even with
-`keys.preset: null`. Modifiers (`Ctrl-`, `Alt-`, `Shift-`, `Super-`,
-`Hyper-`, `Meta-`) must match exactly. Pane gestures take `LeftDrag`,
-`MiddleDrag` and `RightDrag`. Dragging a border between panes always resizes.
+Your entries go over the built-in ones. An entry with the same spelling as a
+built-in entry replaces it, `null` removes it, and every other entry adds a
+gesture. The built-in entries belong to the editor, not to a preset, so they
+stay with `keys.preset: null`. `pointer` sits beside `keys` at the top of the
+file.
 
-The other mouse actions:
+#### Pointer regions
 
-| Actions | Accepted gestures | Default behavior |
-| --- | --- | --- |
-| `select`, `extend` | `LeftDrag`, `MiddleDrag`, `RightDrag` | Left selects. Shift-left extends from the existing anchor. |
-| `pane-resize`, `tree-resize` | Button drags | Left drag on the matching border |
-| `open-link` | `LeftClick`, `MiddleClick`, `RightClick` | Ctrl-left in the native window, Super-left on macOS |
-| `copy` | Button clicks | Right click inside the current selection copies it |
-| `scroll-up`, `scroll-down`, `scroll-left`, `scroll-right` | `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight` | Matching direction, three cells per wheel step |
-| `tree-select` | Button clicks | Left click selects the tree row under it |
-| `tree-open` | `LeftDoubleClick`, `MiddleDoubleClick`, `RightDoubleClick` | Two left clicks on the same row open it |
-| `session-activate` | Button clicks | Left click switches to the session under it in the session strip |
-| `media-pan`, `media-region`, `media-auto-select` | Button drags | Middle, right or Alt-left pans. Shift-left selects a region. Plain left selects PDF text, a region where a PDF has no words, or pans an image. |
-| `media-toggle-zoom` | Button double clicks | Plain left double-click toggles image fit and zoom where a plain drag would pan |
-| `media-zoom`, `media-horizontal`, `media-scroll` | `Wheel` | Ctrl or Super zooms, otherwise Shift scrolls sideways, otherwise pans or turns PDF pages at fit size |
-| `preview-select` | Button drags | Left selects text in a native document preview. An inactive preview gets focus first. |
-| `preview-zoom`, `preview-horizontal`, `preview-scroll` | `Wheel` | Ctrl or Super zooms, otherwise Shift scrolls sideways, otherwise ordinary scrolling |
-| `input-overflow-dismiss` | Button clicks | Left click closes the native input-loss banner |
+Where you press decides which table reads the gesture.
+
+| Region | Where | Actions | Built-in entries |
+| --- | --- | --- | --- |
+| `pane` | Anywhere in a pane, over text, a terminal, an image or a preview | `pane-move`, `pane-extend` | `Alt-LeftDrag: pane-move`, `Alt-Shift-LeftDrag: pane-extend` |
+| `border` | A border between panes, and the border of a floating pane | `pane-resize` | `Any-LeftDrag: pane-resize` |
+| `text` | The text of a pane, a terminal you review, and the selection | `select`, `extend`, `open-link`, `copy`, `scroll-up`, `scroll-down`, `scroll-left`, `scroll-right` | `Any-LeftDrag: select`, `Any-Shift-LeftDrag: extend`, `Ctrl-LeftClick: open-link` (`Super-LeftClick` on macOS), `Any-RightClick: copy`, `Any-WheelUp: scroll-up` and the other three wheel directions |
+| `tree` | The directory tree, its rows and its right edge | `tree-select`, `tree-open`, `tree-resize` | `Any-LeftClick: tree-select`, `Any-LeftDoubleClick: tree-open`, `Any-LeftDrag: tree-resize` |
+| `sessions` | The session strip | `session-activate` | `Any-LeftClick: session-activate` |
+| `media` | An image or a PDF in the desktop window | `media-pan`, `media-region`, `media-auto-select`, `media-toggle-zoom`, `media-zoom`, `media-horizontal`, `media-scroll` | See below |
+| `preview` | A document preview in the desktop window | `preview-select`, `preview-zoom`, `preview-horizontal`, `preview-scroll` | See below |
+| `window` | The input-loss banner of the desktop window | `input-overflow-dismiss` | `Any-LeftClick: input-overflow-dismiss` |
+
+The wheel in the tree moves its selection. It follows `scroll-up` and
+`scroll-down` from the `text` table, so the `tree` table has no wheel entries.
+
+The `media` and `preview` tables, as they are built in:
 
 ```yaml
-keys:
-  pointer:
-    select: [LeftDrag]
-    extend: [Ctrl-LeftDrag]
-    open-link: [Alt-MiddleClick]
-    tree-open: [MiddleDoubleClick]
+pointer:
+  media:
+    Any-LeftDrag: media-auto-select
+    Any-Shift-LeftDrag: media-region
+    Any-Alt-LeftDrag: media-pan
+    Any-Alt-Shift-LeftDrag: media-pan
+    Any-MiddleDrag: media-pan
+    Any-RightDrag: media-pan
+    Any-LeftDoubleClick: media-toggle-zoom
+    Any-Alt-LeftDoubleClick: ignore
+    Any-Shift-LeftDoubleClick: ignore
+    Any-Wheel: media-scroll
+    Any-Shift-Wheel: media-horizontal
+    Any-Ctrl-Wheel: media-zoom
+    Any-Super-Wheel: media-zoom
+    Any-Ctrl-Shift-Wheel: media-zoom
+    Any-Super-Shift-Wheel: media-zoom
+  preview:
+    Any-LeftDrag: preview-select
+    Any-Wheel: preview-scroll
+    Any-Shift-Wheel: preview-horizontal
+    Any-Ctrl-Wheel: preview-zoom
+    Any-Super-Wheel: preview-zoom
+    Any-Ctrl-Shift-Wheel: preview-zoom
+    Any-Super-Shift-Wheel: preview-zoom
 ```
+
+`media-auto-select` selects PDF text, a region where a PDF has no words, or
+pans an image. `media-toggle-zoom` switches an image between fit and twice fit.
+`media-scroll` pans, or turns PDF pages at fit size. `preview-select` selects
+text, and gives an inactive preview focus first.
+
+#### Writing a gesture
+
+A gesture is a trigger with modifiers, such as `Alt-LeftDrag`.
+
+| Part | What you write |
+| --- | --- |
+| Click | `LeftClick`, `MiddleClick`, `RightClick` |
+| Drag | `LeftDrag`, `MiddleDrag`, `RightDrag` |
+| Double click | `LeftDoubleClick`, `MiddleDoubleClick`, `RightDoubleClick` |
+| Wheel steps | `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight` |
+| Smooth wheel, desktop window only | `Wheel` |
+| Modifiers | `Ctrl-`, `Alt-`, `Shift-`, `Super-` (or `Cmd-`), `Hyper-`, `Meta-`, in any order |
+| `Any-` | First, once: the modifiers you write are required and others may be held too |
+| Value | An action of the region, `ignore`, or `null` |
+
+Without `Any-` a gesture matches only exactly its modifiers. `Any-LeftDrag`
+matches every left drag, and `LeftDrag` only one with no modifiers. Each action
+takes only its kind of trigger:
+
+| Actions | Triggers |
+| --- | --- |
+| `select`, `extend`, `pane-move`, `pane-extend`, `pane-resize`, `tree-resize`, `media-pan`, `media-region`, `media-auto-select`, `preview-select` | Drags |
+| `open-link`, `copy`, `tree-select`, `session-activate`, `input-overflow-dismiss` | Clicks |
+| `tree-open`, `media-toggle-zoom` | Double clicks |
+| `scroll-up`, `scroll-down`, `scroll-left`, `scroll-right` | Wheel steps |
+| `media-zoom`, `media-horizontal`, `media-scroll`, `preview-zoom`, `preview-horizontal`, `preview-scroll` | `Wheel` |
+
+`ignore` matches a gesture and does nothing. The built-in media table uses it
+to keep the double-click zoom out of `Alt` and `Shift` double clicks, which
+start a pan or a region.
+
+<a id="gesture-groups"></a>
+
+#### Which entry decides
+
+For each gesture you make, one entry of the region's table decides:
+
+| Order | Rule |
+| --- | --- |
+| 1 | An entry without `Any-` for exactly the modifiers you hold |
+| 2 | Otherwise the `Any-` entry with the most required modifiers, all of them held |
+| 3 | Two `Any-` entries for different actions that still tie are an error |
+
+The order of the entries decides nothing. A tie is reported with the entry
+that settles it, and your entries for that trigger in that region are left
+out. For example, `Any-Ctrl-LeftDrag: select` ties with the built-in
+`Any-Shift-LeftDrag: extend` when you hold both `Ctrl` and `Shift`. Write
+`Any-Ctrl-Shift-LeftDrag` with the action you want as well. The built-in
+tables do the same, which is why `media` has `Any-Alt-Shift-LeftDrag`.
+
+```yaml
+pointer:
+  text:
+    Any-LeftDrag: null
+    Any-Shift-LeftDrag: null
+    LeftDrag: select
+    Ctrl-LeftDrag: extend
+    Ctrl-LeftClick: null
+    Super-LeftClick: null
+    Alt-MiddleClick: open-link
+  tree:
+    Any-LeftDoubleClick: null
+    MiddleDoubleClick: tree-open
+```
+
+`open-link` and `copy` are in one table, so they can't share a gesture. A
+`null` that removes nothing is ignored. If you write `RightClick: null` where
+the built-in entry is `Any-RightClick`, Runyte tells you the spelling to use.
+An `ignore` must be for a trigger some action of its region takes.
+
+`:keymap-export` writes the tables as they are now. It leaves out the
+built-in link click while it is unchanged, because its spelling depends on the
+platform, so the file loads the same on every platform. If you removed it, the
+export writes `null` for both spellings.
 
 A drag starts on button-down and keeps its button and target until you let
 go, even if the modifiers or the configuration change meanwhile. A click acts
-on button-down. Default clicks, resizing and wheel movement accept any
-modifiers, and the default selection tells `Shift` apart. A gesture you write
-matches only its own modifiers.
-
-#### Gesture groups
-
-Some actions compete for the same gestures:
-
-- selection and extension,
-- pane move and pane extend,
-- the four wheel directions,
-- the media drags,
-- the media wheel actions,
-- the preview wheel actions.
-
-Actions in one group can't share a gesture. If they do, Runyte reports it and
-keeps the whole group's defaults, while other groups keep your changes. If you
-give an action a gesture another action in its group has by default, reassign
-that action too. For example, `Ctrl`- and `Super`-wheel belong to
-`preview-zoom` by default, so a `preview-scroll` list that names them needs a
-`preview-zoom` list as well. An unknown action name rejects the whole
-`pointer` section, and each action takes at most 192 gestures.
-
-```yaml
-keys:
-  pointer:
-    media-pan: [MiddleDrag]
-    media-region: [RightDrag]
-    media-auto-select: [LeftDrag]
-    media-zoom: [Alt-Wheel]
-    media-horizontal: [Shift-Wheel]
-    media-scroll: [Wheel]
-    preview-select: [MiddleDrag]
-```
+on button-down.
 
 #### Which gesture wins
 
-Border resizing comes first, then pane gestures, then what is inside the pane.
-Opening a link comes before a terminal program's own mouse handling. Inside
-the selection, copying comes before selecting, and elsewhere the selection
-gesture can still place a caret. To always select with the right button, set
-`select: [RightDrag]` together with `copy: []`. Programs in terminals that
-read the mouse still get the real buttons, modifiers and wheel directions.
+The tables decide within a region. Which region a press is in, and what
+happens when a click entry and a drag entry use the same button, is decided
+by the editor:
+
+- Border resizing comes first, then pane gestures, then what is inside the
+  pane. In the desktop window, `open-link` comes before the border and the
+  session strip: its gesture, `Ctrl`-click by default (`Cmd`-click on macOS),
+  does nothing there.
+- Opening a link comes before a terminal program's own mouse handling.
+- Inside the selection, copying comes before selecting. Elsewhere the
+  selection gesture can still place a caret. To always select with the right
+  button, write `Any-RightDrag: select` together with `Any-RightClick: null`.
+- Programs in terminals that read the mouse still get the real buttons,
+  modifiers and wheel directions.
 
 In the desktop window, wheel actions use smooth `Wheel` input, keeping
 trackpad movement and the zoom point. A gesture you removed is swallowed, not
 passed to the text underneath. In a preview, right-click copies the source
-selection by default. Replacing or removing `preview-select` turns that off.
+selection by default. Changing `preview-select` turns that off.
 
 After a reload, clicks and wheel events from before the reload are ignored,
 but a drag in progress finishes as it started. Contextual help shows the
-gestures in effect, and removed ones as `unbound`.
+gestures in effect by region, and removed ones as `unbound`.
+
+| Limit | Value |
+| --- | --- |
+| Regions | The 8 above |
+| Entries in one region's table, built-in ones included | 256 |
+| Length of a gesture | 64 bytes |
+
+A mistake leaves out only what it names: one entry, one region's table, or
+all your entries when `pointer` is no mapping. The built-in entries stay.
 
 ### Limits and errors
 

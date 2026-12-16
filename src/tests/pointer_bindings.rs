@@ -8,16 +8,16 @@ fn compiled(source: &str) -> (PaneGestures, Vec<String>) {
 }
 
 #[test]
-fn invalid_owner_rolls_back_atomically_and_does_not_affect_keyboard() {
+fn a_bad_entry_is_left_out_and_does_not_affect_keyboard() {
     for source in [
-        "{pane-move: [Alt-LeftDrag], pane-extend: [Alt-LeftDrag]}",
-        "{pane-move: [Shift-Alt-LeftDrag]}",
-        "{pane-move: [Ctrl-LeftDrag], pane-extend: [RightClick]}",
-        "{pane-move: [Ctrl-LeftDrag, Ctrl-LeftDrag]}",
-        "{pane-move: null}",
-        "{pane-move: LeftDrag}",
-        "{pane-move: [Ctrl-Foo-LeftDrag]}",
-        "{unknown: []}",
+        "{pane: {Shift-Alt-LeftDrag: pane-move, Alt-Shift-LeftDrag: pane-move}}",
+        "{pane: {RightClick: pane-extend}}",
+        "{pane: {Any-Shift-LeftDrag: pane-move, Any-Ctrl-LeftDrag: pane-extend}}",
+        "{pane: {LeftDrag: [pane-move]}}",
+        "{pane: {LeftDrag: select}}",
+        "{pane: [LeftDrag]}",
+        "{pane: {Ctrl-Foo-LeftDrag: pane-move}}",
+        "{unknown: {}}",
         "[]",
     ] {
         let (gestures, errors) = compiled(source);
@@ -42,8 +42,9 @@ fn invalid_owner_rolls_back_atomically_and_does_not_affect_keyboard() {
 
 #[test]
 fn modifier_combinations_are_exact_and_non_down_events_are_not_new_gestures() {
-    let (gestures, errors) =
-        compiled("{pane-move: [LeftDrag, Super-LeftDrag], pane-extend: [Ctrl-Alt-LeftDrag]}");
+    let (gestures, errors) = compiled(
+        "{pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null, LeftDrag: pane-move, Super-LeftDrag: pane-move, Ctrl-Alt-LeftDrag: pane-extend}}",
+    );
     assert!(errors.is_empty());
     for bits in 0..64 {
         let event = PointerEvent {
@@ -71,7 +72,9 @@ fn modifier_combinations_are_exact_and_non_down_events_are_not_new_gestures() {
     }
     assert_eq!(gestures.labels(PaneAction::Extend), "Ctrl-Alt-LeftDrag");
     assert_eq!(
-        compiled("{pane-extend: []}").0.labels(PaneAction::Extend),
+        compiled("{pane: {Alt-Shift-LeftDrag: null}}")
+            .0
+            .labels(PaneAction::Extend),
         "unbound"
     );
 }
@@ -79,16 +82,19 @@ fn modifier_combinations_are_exact_and_non_down_events_are_not_new_gestures() {
 #[test]
 fn pointer_diagnostics_and_help_are_bounded_and_use_effective_bindings() {
     for source in [
-        format!("? {}\n: []", "x".repeat(10_000)),
-        format!("{{pane-move: [{}LeftDrag]}}", "Ctrl-".repeat(10_000)),
+        format!("? {}\n: {{}}", "x".repeat(10_000)),
+        format!(
+            "pane:\n  ? {}LeftDrag\n  : pane-move",
+            "Ctrl-".repeat(10_000)
+        ),
     ] {
         let (gestures, errors) = compiled(&source);
         assert_eq!(gestures, PaneGestures::default());
-        assert!(errors[0].len() < 160);
+        assert!(errors[0].len() < 200, "{}", errors[0]);
     }
-    let section =
-        serde_yaml::from_str("pointer: {pane-move: [], pane-extend: [Ctrl-Alt-LeftDrag]}").unwrap();
-    let result = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let result = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}}",
+    );
     let help = crate::help::render(
         crate::help::HelpTopic::Text,
         crate::command::GrammarKind::Runyte,
@@ -102,8 +108,9 @@ fn pointer_diagnostics_and_help_are_bounded_and_use_effective_bindings() {
 
 #[test]
 fn every_button_has_independent_exact_modifiers_and_wire_validation() {
-    let (gestures, errors) =
-        compiled("{pane-move: [Alt-RightDrag, Ctrl-MiddleDrag], pane-extend: [Shift-RightDrag]}");
+    let (gestures, errors) = compiled(
+        "{pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null, Alt-RightDrag: pane-move, Ctrl-MiddleDrag: pane-move, Shift-RightDrag: pane-extend}}",
+    );
     assert!(errors.is_empty());
     for (button, mask, action) in [
         (PointerButton::Right, Modifiers::ALT, PaneAction::Move),
@@ -131,7 +138,35 @@ fn every_button_has_independent_exact_modifiers_and_wire_validation() {
         masks[2 * button + 1] = 1 << 63;
         assert!(PaneGestures::from_masks(masks).is_none());
     }
-    let (rolled_back, errors) = compiled("{pane-move: [RightDrag], pane-extend: [RightDrag]}");
+    // A tie leaves out the person's entries for its trigger.
+    let (rolled_back, errors) =
+        compiled("{pane: {Any-Shift-RightDrag: pane-move, Any-Ctrl-RightDrag: pane-extend}}");
     assert_eq!(rolled_back, PaneGestures::default());
     assert_eq!(errors.len(), 1);
+}
+
+#[test]
+fn pane_gesture_labels_stay_short() {
+    let mut errors = Vec::new();
+    let section: serde_yaml::Value =
+        serde_yaml::from_str("pane: {Alt-LeftDrag: null, Any-Alt-LeftDrag: pane-move}").unwrap();
+    let gestures = compile(Some(&section), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    // Every superset of Alt but the pane-extend gesture: 31 sets, listed six
+    // at a time.
+    let label = gestures.labels(PaneAction::Move);
+    assert!(label.starts_with("Alt-LeftDrag / "), "{label}");
+    assert!(label.ends_with(" (and 25 more)"), "{label}");
+    let section: serde_yaml::Value = serde_yaml::from_str(
+        "pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null, Any-Alt-LeftDrag: pane-move}",
+    )
+    .unwrap();
+    let gestures = compile(Some(&section), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(gestures.labels(PaneAction::Move), "Any-Alt-LeftDrag");
+    assert_eq!(gestures.labels(PaneAction::Extend), "unbound");
+    assert_eq!(
+        PaneGestures::default().labels(PaneAction::Extend),
+        "Alt-Shift-LeftDrag"
+    );
 }

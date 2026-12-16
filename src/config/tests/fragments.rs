@@ -12,26 +12,25 @@ fn pointer_and_ui_actions_are_written_inline_and_load_back() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "keys:\n  pointer: {pane-move: [], pane-extend: [Ctrl-Alt-LeftDrag]}\n  ui: {completion: {accept: [F8], next: [], previous: [F7]}}\n",
+        "keys:\n  ui: {completion: {accept: [F8], next: [], previous: [F7]}}\npointer:\n  pane: {Alt-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}\n",
     );
     let config = root.load().unwrap();
-    let expected = config.keys.clone().unwrap();
+    let expected = (
+        config.keys.clone().unwrap(),
+        config.pointer.clone().unwrap(),
+    );
     let files = config.to_files(Path::new("config.yaml")).unwrap();
     assert_eq!(files.len(), 1, "{files:?}");
     let exported = Root::new();
     for (path, contents) in files {
         exported.write(path.to_str().unwrap(), &contents);
     }
-    let loaded = exported.load().unwrap().keys.unwrap();
+    let loaded = exported.load().unwrap();
+    let loaded = (loaded.keys.unwrap(), loaded.pointer.unwrap());
     assert_eq!(loaded, expected);
+    assert!(loaded.1["pane"]["Alt-LeftDrag"].is_null());
     assert!(
-        loaded["pointer"]["pane-move"]
-            .as_sequence()
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        loaded["ui"]["completion"]["next"]
+        loaded.0["ui"]["completion"]["next"]
             .as_sequence()
             .unwrap()
             .is_empty()

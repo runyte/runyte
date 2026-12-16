@@ -1761,11 +1761,9 @@ fn remapped_tree_open_tracks_button_map_and_double_click_target() {
     chord(&mut app, 'd');
     app.directory_tree.refresh(root.clone());
     wait_for_tree_rows(&mut app, 2);
-    let section = serde_yaml::from_str(
-        "pointer: {tree-select: [], tree-open: [MiddleDoubleClick], tree-resize: [RightDrag]}",
-    )
-    .unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {tree: {Any-LeftClick: null, Any-LeftDoubleClick: null, MiddleDoubleClick: tree-open, Any-LeftDrag: null, RightDrag: tree-resize}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry(80, 20));

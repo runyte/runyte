@@ -94,6 +94,14 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub tables: Option<serde_yaml::Value>,
+    /// The pointer tables: `pointer.REGION.GESTURE: ACTION`. Raw for the
+    /// same reason as `keys`; `keymap::pointer_tables` reads it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pointer: Option<serde_yaml::Value>,
     /// The properties of each table in `tables`, which the keymap compiler
     /// reads apart from the keys. Only `keymap::table_section::normalised`
     /// sets it; no file can.
@@ -1306,6 +1314,7 @@ impl Default for Config {
             plugins: Vec::new(),
             keys: None,
             tables: None,
+            pointer: None,
             table_properties: None,
             removed_modes: None,
             removed_namespaces: None,

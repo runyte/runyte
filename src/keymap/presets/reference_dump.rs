@@ -15,7 +15,7 @@
 //!   availability it runs), the titled prefixes each context shows with the
 //!   capability their menu needs, and the context actions.
 //! - `ui-pointer.txt` holds the built-in UI owner keys (`keys.ui`) and the
-//!   pointer gestures (`keys.pointer`). They do not depend on the preset;
+//!   pointer gestures (`pointer`). They do not depend on the preset;
 //!   the test checks that the Vim preset leaves them as the Runyte preset
 //!   has them.
 //!

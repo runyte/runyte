@@ -468,6 +468,46 @@ fn an_export_loads_back_to_the_same_tables() {
     assert_eq!(tables.export()["text"]["Any-RightClick"], Value::Null);
 }
 
+/// The 0.6 example of "Migrating to 0.6" loads without a mistake and does
+/// what its 0.5 example did.
+#[test]
+fn the_migration_example_does_what_its_0_5_lists_did() {
+    let page = include_str!("../../docs/user-guide/migrating-to-0.6.md");
+    let section = page
+        .split_once("### `keys.pointer` is now `pointer`")
+        .unwrap()
+        .1;
+    let block = section
+        .split_once("```yaml\n# 0.6\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    let document: Value = serde_yaml::from_str(block).unwrap();
+    let mut errors = Vec::new();
+    let tables = Tables::configured(document.get("pointer"), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    let masks = tables.masks();
+    let built_in = Tables::built_in().masks();
+    let only = |modifiers: Modifiers| 1u64 << modifiers.bits();
+    let mut expected = built_in;
+    expected[Action::PaneExtend as usize] = [0; 14];
+    expected[Action::PaneExtend as usize][Trigger::LeftDrag as usize] =
+        only(Modifiers::CONTROL | Modifiers::ALT);
+    expected[Action::Select as usize] = [0; 14];
+    expected[Action::Select as usize][Trigger::LeftDrag as usize] = only(Modifiers::NONE);
+    expected[Action::Extend as usize] = [0; 14];
+    expected[Action::Extend as usize][Trigger::LeftDrag as usize] = only(Modifiers::CONTROL);
+    expected[Action::OpenLink as usize] = [0; 14];
+    expected[Action::OpenLink as usize][Trigger::MiddleClick as usize] = only(Modifiers::ALT);
+    expected[Action::TreeOpen as usize] = [0; 14];
+    expected[Action::TreeOpen as usize][Trigger::MiddleDoubleClick as usize] =
+        only(Modifiers::NONE);
+    expected[Action::Copy as usize] = [0; 14];
+    assert_eq!(masks, expected);
+}
+
 #[test]
 fn what_null_reports_does_not_depend_on_the_order_of_entries() {
     for source in [
@@ -664,4 +704,77 @@ fn an_export_leaves_the_platforms_link_click_to_the_built_in_entry() {
         exported_entry(&tables.export(), "text", link),
         Some(&Value::from("copy"))
     );
+}
+
+#[test]
+fn labels_read_the_entries_on_the_host_and_stay_short_on_a_frontend() {
+    use super::super::pointer_actions::Bindings;
+    let link = if cfg!(target_os = "macos") {
+        "Super-LeftClick"
+    } else {
+        "Ctrl-LeftClick"
+    };
+    let mut errors = Vec::new();
+    let value: Value = serde_yaml::from_str("text: {Ctrl-RightClick: open-link}").unwrap();
+    let bindings = super::super::pointer_actions::compile(Some(&value), &mut errors);
+    assert!(errors.is_empty());
+    assert_eq!(bindings.label(Action::Copy), "Any-RightClick");
+    // As the editor spells it: `Cmd-` on macOS.
+    assert_eq!(
+        bindings.label(Action::OpenLink),
+        format!(
+            "{} / Ctrl-RightClick",
+            Gesture::parse(link).unwrap().spelling()
+        )
+    );
+    // A frontend has the masks only.
+    let masks = Bindings::from_masks(*bindings.masks()).unwrap();
+    let label = masks.label(Action::Copy);
+    assert!(label.ends_with("(and 57 more)"), "{label}");
+    assert!(label.len() < 200, "{label}");
+    let value: Value =
+        serde_yaml::from_str("text: {Any-Shift-LeftDrag: null, Any-Ctrl-LeftDrag: extend}")
+            .unwrap();
+    let bindings = super::super::pointer_actions::compile(Some(&value), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    let masks = Bindings::from_masks(*bindings.masks()).unwrap();
+    assert_eq!(masks.label(Action::Extend), "Any-Ctrl-LeftDrag");
+    assert_eq!(bindings.label(Action::Extend), "Any-Ctrl-LeftDrag");
+}
+
+/// The guide's media and preview tables "as they are built in" are the
+/// built-in tables.
+#[test]
+fn the_guides_built_in_media_and_preview_tables_are_the_built_in_ones() {
+    let page = include_str!("../../docs/user-guide/key-binding-reference.md");
+    let block = page
+        .split_once("The `media` and `preview` tables, as they are built in:\n\n```yaml\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    let document: Value = serde_yaml::from_str(block).unwrap();
+    for region in [Region::Media, Region::Preview] {
+        // By gesture, since the editor spells `Super-` as `Cmd-` on macOS.
+        let mut written = document["pointer"][region.name()]
+            .as_mapping()
+            .unwrap()
+            .iter()
+            .map(|(gesture, action)| {
+                (
+                    Gesture::parse(gesture.as_str().unwrap()).unwrap(),
+                    action.as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut built_in = Tables::built_in()
+            .entries(region)
+            .iter()
+            .map(|entry| (entry.gesture, entry.target.name().to_owned()))
+            .collect::<Vec<_>>();
+        written.sort_by_key(|(gesture, _)| (gesture.trigger, gesture.any, gesture.modifiers));
+        built_in.sort_by_key(|(gesture, _)| (gesture.trigger, gesture.any, gesture.modifiers));
+        assert_eq!(written, built_in, "{region:?}");
+    }
 }

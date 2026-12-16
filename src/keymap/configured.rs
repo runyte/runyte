@@ -288,6 +288,9 @@ fn compile_bindings(
 ) -> CompiledKeymap {
     let mut result = compile_selected(config, built_in, flow);
     let keymap = Arc::make_mut(&mut result.keymap);
+    // The pointer tables apart from `keys`, so that no mistake there takes
+    // them away.
+    keymap.pointer = super::pointer_actions::compile(config.pointer.as_ref(), &mut result.errors);
     // Released first: it shares the mode tables, which the shorthand would
     // otherwise copy rather than change in place.
     keymap.analysed = None;
@@ -942,8 +945,9 @@ fn plural(count: usize) -> &'static str {
 /// Compiles a `keys` section for one built-in keymap variant. Invalid entries
 /// are rejected independently and the returned keymap is always usable. Its
 /// members removed in 0.6 are reported and not read: keys go in `tables`,
-/// which [`compile_configuration`] reads, and the leader and window key in
-/// `variables`.
+/// which [`compile_configuration`] reads, the leader and window key in
+/// `variables`, and mouse gestures in the top-level `pointer`, which
+/// [`compile_configuration`] compiles apart from `keys`.
 pub fn compile(section: &Value, built_in: &Keymap) -> CompiledKeymap {
     let removed = super::table_section::removed_keys(Some(section)).collect::<Vec<_>>();
     if removed.is_empty() {
@@ -1211,13 +1215,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     }
     let mut advice = unused_variables(keymap.variables(), &parsed.variables, section.get("bind"));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
-    let mut keymap = match complete {
+    let keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
         }
         None => keymap,
     };
-    keymap.pointer = super::pointer_actions::compile(section.get("pointer"), &mut errors);
     if section.get("scopes").is_some() {
         errors.push(
             "keys.scopes was removed in 0.5; use tables.<table>.bind and buffer-types role maps"

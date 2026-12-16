@@ -2898,8 +2898,9 @@ fn remapped_pointer_copy_preserves_selection_and_removes_old_alias() {
     seed(&mut app, "alpha beta");
     let selection = Selection::single(Range::new(0, 4));
     app.active_mut().replace_selection(selection.clone());
-    let section = serde_yaml::from_str("pointer: {copy: [MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-RightClick: null, MiddleClick: copy}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let geometry = FrameGeometry {

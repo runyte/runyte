@@ -494,13 +494,20 @@ pub(crate) fn render_document_with_descriptions(
             "Selection focuses and places a caret; extension keeps its anchor. Copy operates on the current selections. Borders own resizing before pane-content actions. A reviewed terminal accepts editor selection and copying; live SGR mouse reporting remains owned by the terminal child.\n"
         );
     }
-    for action in crate::keymap::pointer_actions::Action::ALL {
-        let _ = writeln!(
-            out,
-            "  {}: {}",
-            action.name(),
-            keymap.pointer().label(action)
-        );
+    // By region, as the pointer tables in the configuration bind them.
+    for region in crate::keymap::pointer_actions::Region::ALL {
+        let _ = writeln!(out, "  pointer.{}", region.name());
+        for action in crate::keymap::pointer_actions::Action::ALL
+            .into_iter()
+            .filter(|action| action.region() == region)
+        {
+            let _ = writeln!(
+                out,
+                "    {}: {}",
+                action.name(),
+                keymap.pointer().label(action)
+            );
+        }
     }
     out.push('\n');
 

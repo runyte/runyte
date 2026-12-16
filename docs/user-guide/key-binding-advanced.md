@@ -787,7 +787,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
 | Overlay lists, such as the buffer list | All their keys |
 | Typing in a terminal | Your keys go to the program, as before |
-| Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`keys.pointer`](key-binding-reference.md#mouse-gestures). |
+| Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`pointer`](key-binding-reference.md#mouse-gestures). |
 
 To change the keys that stay in directories and the other buffer types, bind them in
 `modal`, or in the buffer type's own mode, such as `directory-normal`. `null` removes them.
@@ -859,7 +859,8 @@ Run `:config-reload` after you change or add one.
 
 Cut the `keys`, `tables` and `buffer-types` sections out of `config.yaml` and put
 them in `presets.d/<name>.yaml`. Then write `keys: {preset: <name>}` in
-`config.yaml`.
+`config.yaml`. Leave `pointer` in `config.yaml`: the mouse gestures belong to
+the editor, and a preset can't have them.
 
 The name can have letters, digits, dots, hyphens and underscores. It can't be
 `runyte`, `vim` or `null`. Put quotes around a name that looks like a number, as in
@@ -888,7 +889,7 @@ so and uses its own keys. It also puts its own keys under a preset that builds o
 
 `:keymap-export` writes all the keys you have now to `keymap.yaml`, beside your
 configuration file: the preset's keys and your own in `tables`, beside the properties of
-each mode, and your macros, `keys.ui` and `keys.pointer`. Use it to look something up,
+each mode, your macros and `keys.ui`, and the mouse gestures under `pointer`. Use it to look something up,
 or as the start of a [preset of your own](#turn-your-keys-into-a-preset). If you export
 from the Vim preset, write `preset: vim` under `keys` at the top, because the file
 doesn't say what it was made from.

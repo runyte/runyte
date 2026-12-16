@@ -512,5 +512,65 @@ Because of these changes, a few lists load differently:
 - A leader spelled `Shift-Tab` or `BackTab` now cancels the menus and
   confirmations when you press Shift-Tab.
 
+### `keys.pointer` is now `pointer`
+
+In 0.5 each mouse action had a list of gestures under `keys.pointer`. In 0.6
+the mouse gestures go in the top-level `pointer`, with one table for each of
+eight regions of the screen, such as `pane`, `text` or `media`. Each entry
+binds one gesture to an action of its region. Runyte reports a `keys.pointer` it finds and doesn't read it.
+[Mouse gestures](key-binding-reference.md#mouse-gestures) has the tables and
+the rules.
+
+In 0.5 a list replaced the action's gestures. In 0.6 your entries go over the
+built-in ones, so write `null` for each built-in entry you don't want, and an
+entry for each gesture you do want.
+
+```yaml
+# 0.5
+keys:
+  pointer:
+    pane-extend: [Ctrl-Alt-LeftDrag]
+    select: [LeftDrag]
+    extend: [Ctrl-LeftDrag]
+    open-link: [Alt-MiddleClick]
+    tree-open: [MiddleDoubleClick]
+    copy: []
+```
+
+```yaml
+# 0.6
+pointer:
+  pane:
+    Alt-Shift-LeftDrag: null
+    Ctrl-Alt-LeftDrag: pane-extend
+  text:
+    Any-LeftDrag: null
+    Any-Shift-LeftDrag: null
+    LeftDrag: select
+    Ctrl-LeftDrag: extend
+    Ctrl-LeftClick: null
+    Super-LeftClick: null
+    Alt-MiddleClick: open-link
+    Any-RightClick: null
+  tree:
+    Any-LeftDoubleClick: null
+    MiddleDoubleClick: tree-open
+```
+
+What else changed:
+
+| 0.5 | 0.6 |
+| --- | --- |
+| Default gestures were described in words, such as "any modifiers" | They are entries, such as `Any-LeftDrag: select` and `Any-Shift-LeftDrag: extend` |
+| Actions in one group couldn't share a gesture, and a clash kept the whole group's defaults | One entry decides each gesture: an exact one first, then the `Any-` entry with the most modifiers. Two `Any-` entries for different actions that tie are an error, and only your entries for that trigger in that region are left out. |
+| `open-link` and `copy` could list the same gesture: the desktop window opened the link and a terminal copied | They are in one table and can't share a gesture |
+| An unknown action rejected the whole section | A mistake leaves out only its entry or its region's table |
+| A preset could have `keys.pointer` | The mouse gestures belong to the editor. A preset can't have them, and Runyte reports a `pointer` in a preset. |
+| Each action took at most 192 gestures | Each region takes at most 256 entries, built-in ones included |
+
+In 0.5 removing a gesture from one action could leave it to nobody. In 0.6 a
+broader `Any-` entry of another action can pick it up. Write
+`ignore` for a gesture that should do nothing, as in `Shift-LeftDrag: ignore`.
+
 <!-- navigation -->
 [Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)

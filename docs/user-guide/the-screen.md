@@ -238,10 +238,9 @@ The mouse works in any terminal that reports it, as long as `editor.mouse` is
 | Right-click a selection | Copy all selections to the system clipboard, like `Space c y` |
 | Double-click a directory tree row | Toggle the directory or open the file, like `Enter` |
 
-The pane move and extend gestures can be changed under
-[`keys.pointer`](key-binding-reference.md#mouse-gestures). If your terminal
-keeps Shift for its own text selection, assign
-`pane-extend: [Ctrl-Alt-LeftDrag]` under `keys.pointer`.
+The pane move and extend gestures can be changed in the `pane` table under
+[`pointer`](key-binding-reference.md#mouse-gestures). If your terminal keeps
+Shift for its own text selection, write `Ctrl-Alt-LeftDrag: pane-extend` there.
 
 #### Selecting with the mouse
 

@@ -1364,7 +1364,7 @@ pub fn write_config(
     if tagged {
         prospective.keys = None;
     }
-    if prospective.keys.is_some() || prospective.tables.is_some() {
+    if prospective.keys.is_some() || prospective.tables.is_some() || prospective.pointer.is_some() {
         for fast in [false, true] {
             let compiled = crate::keymap::configured::compile_configuration_bindings(
                 &prospective,

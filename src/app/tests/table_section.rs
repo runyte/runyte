@@ -5,7 +5,7 @@
 use super::own_presets::{Directory, runs};
 use super::*;
 use crate::keymap::table_section::{
-    REMOVED_BIND, REMOVED_LEADER, REMOVED_MODES, REMOVED_REBIND, REMOVED_WINDOW,
+    REMOVED_BIND, REMOVED_LEADER, REMOVED_MODES, REMOVED_POINTER, REMOVED_REBIND, REMOVED_WINDOW,
 };
 
 /// The page `:describe-key` shows for `keys`.
@@ -504,4 +504,133 @@ fn describe_key_names_the_line_of_a_tables_entry_again_after_a_reload() {
     let page = described(&mut app, "F6");
     assert!(page.contains(&source(5)), "{page}");
     assert!(page.contains("Binding: move-left"), "{page}");
+}
+
+/// `keys.pointer` is reported once with what to write instead, never read,
+/// written back as found, and not counted as a rejected entry, in the
+/// person's file and in a preset file; the top-level `pointer` beside it
+/// applies, and an export writes only that.
+#[test]
+fn the_removed_keys_pointer_is_reported_and_not_read() {
+    use crate::keymap::pointer_actions::{Action, Trigger};
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  preset: mine\n  pointer:\n    pane-move: [RightDrag]\npointer:\n  text: {MiddleClick: copy}\n";
+    let directory = Directory::new(
+        source,
+        &[("mine", "keys: {pointer: {copy: [MiddleClick]}}\n")],
+    );
+    let mut app = directory.app();
+    assert_eq!(
+        app.key_configuration_errors(),
+        [
+            REMOVED_POINTER.to_owned(),
+            format!("presets.d/mine.yaml: {REMOVED_POINTER}"),
+        ]
+    );
+    let pointer = app.keymap.pointer().clone();
+    assert!(pointer.matches(
+        Action::Copy,
+        Trigger::MiddleClick,
+        crate::input::Modifiers::NONE
+    ));
+    assert!(pointer.is_default(Action::PaneMove));
+    let keymaps = crate::app::compile_configured_keymaps(&directory.config());
+    assert_eq!(keymaps.rejected, 0);
+
+    let target = directory.path("written.yaml");
+    app.execute_command(&format!("write-config {}", target.display()))
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    let text = fs::read_to_string(&target).unwrap();
+    assert!(
+        text.contains("  pointer:\n    pane-move:\n    - RightDrag\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\npointer:\n  text:\n    MiddleClick: copy\n"),
+        "{text}"
+    );
+
+    let export = directory.path("keymap.yaml");
+    app.execute_command(&format!("keymap-export {}", export.display()))
+        .unwrap();
+    let document: serde_yaml::Value =
+        serde_yaml::from_str(&fs::read_to_string(&export).unwrap()).unwrap();
+    assert!(document["keys"].get("pointer").is_none());
+    assert_eq!(document["pointer"]["text"]["MiddleClick"], "copy");
+    assert_eq!(document["pointer"]["pane"]["Alt-LeftDrag"], "pane-move");
+
+    // What was verified is not what the file says.
+    use crate::keymap::configured::{FlowCheck, compile_configuration_checked};
+    let config: Config = serde_yaml::from_str(
+        "tables: {text-normal: {bind: {F9: save}}}\nkeys: {pointer: {copy: []}}\n",
+    )
+    .unwrap();
+    let mut flow = FlowCheck::verifying();
+    compile_configuration_checked(&config, &crate::keymap::keymap_for(false), &mut flow);
+    assert!(!flow.recordable());
+}
+
+/// The top-level `pointer` is compiled apart from `keys`: a mistake that
+/// rejects `keys`, a YAML tag on it included, leaves the pointer tables as
+/// they are written.
+#[test]
+fn a_mistake_in_keys_leaves_the_pointer_tables_alone() {
+    use crate::keymap::pointer_actions::{Action, Trigger};
+    for (keys, rejected) in [
+        (
+            "keys: {typo: 1}",
+            "keys section rejected: unknown member \"typo\"",
+        ),
+        (
+            "keys: {preset: 5}",
+            "keys section rejected: preset must be the name of a preset or null",
+        ),
+        ("keys: !t {preset: vim}", "keys section rejected"),
+    ] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "{keys}\npointer: {{text: {{MiddleClick: copy}}}}\n"
+        ))
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            &crate::keymap::keymap_for(false),
+        );
+        assert!(
+            compiled
+                .errors
+                .iter()
+                .any(|error| error.starts_with(rejected)),
+            "{keys}: {:?}",
+            compiled.errors
+        );
+        assert!(
+            compiled.keymap.pointer().matches(
+                Action::Copy,
+                Trigger::MiddleClick,
+                crate::input::Modifiers::NONE
+            ),
+            "{keys}"
+        );
+    }
+}
+
+/// A preset of one's own can't have pointer tables: a top-level `pointer`
+/// there is reported and not read.
+#[test]
+fn a_presets_pointer_is_reported_and_not_read() {
+    use crate::keymap::pointer_actions::{Action, Trigger};
+    let directory = Directory::new(
+        "editor: {scratch_markdown: false}\nkeys: {preset: mine}\n",
+        &[("mine", "pointer: {text: {MiddleClick: copy}}\n")],
+    );
+    let app = directory.app();
+    assert_eq!(
+        app.key_configuration_errors(),
+        ["presets.d/mine.yaml: pointer is ignored; a preset has keys, tables and buffer-types"]
+    );
+    assert!(!app.keymap.pointer().matches(
+        Action::Copy,
+        Trigger::MiddleClick,
+        crate::input::Modifiers::NONE
+    ));
 }

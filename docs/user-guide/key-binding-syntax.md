@@ -31,8 +31,6 @@ keys:
   ui:
     CONTROL:
       CONTROL-ACTION: [KEY]
-  pointer:
-    MOUSE-ACTION: [GESTURE]
 
 tables:
   TABLE:
@@ -49,6 +47,10 @@ buffer-types:
     select: MODE
     insert: MODE
     replace: MODE
+
+pointer:
+  REGION:
+    GESTURE: MOUSE-ACTION
 ```
 
 You write only the parts you need, in any order. A table takes [more
@@ -77,7 +79,7 @@ buffer type and its role, such as `text-normal` or `directory-select`.
 | `MACRO` | A name you make up for a [macro](key-binding-basics.md#configured-macros) |
 | `BUFFER-TYPE` | One of [Runyte's buffer types](key-binding-reference.md#built-in-buffer-types-and-modes). You can't add your own. |
 | `CONTROL`, `CONTROL-ACTION` | A prompt, menu or other control, and [what it can do](key-binding-reference.md#the-owners) |
-| `MOUSE-ACTION`, `GESTURE` | One of the [mouse actions](key-binding-reference.md#mouse-gestures) and a gesture, such as `Alt-LeftDrag` |
+| `REGION`, `GESTURE`, `MOUSE-ACTION` | A [region of the screen](key-binding-reference.md#pointer-regions), a gesture such as `Alt-LeftDrag`, and one of the region's [mouse actions](key-binding-reference.md#mouse-gestures) |
 | `TEXT` | Any text |
 
 Check the spelling of a table. A name that Runyte doesn't know makes a new table, so
@@ -105,7 +107,7 @@ Variables work in some places and not yet in others:
 | The presets' own keys, their `alias` keys and the keys `editor.fast_pane_keys` adds | Written with them |
 | Keys of prompts, menus and other controls under `keys.ui` | Not yet: write the keys |
 | The keys a macro presses | Not yet: write the keys to press |
-| Mouse gestures under `keys.pointer` | No: a gesture is no key |
+| Mouse gestures under `pointer` | No: a gesture is no key |
 
 A key that names a variable nobody declared is an error, like a key that doesn't exist.
 [Variables](key-binding-basics.md#variables) shows what to do with them, and the
