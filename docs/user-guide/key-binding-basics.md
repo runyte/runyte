@@ -181,9 +181,11 @@ table](key-binding-reference.md#where-a-key-works-in-full), with the names for
 terminals, the Git lists and the buffer list.
 
 `text-insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
-inherit `typing`, so a key you bind there works in both. In a terminal, most other keys
-go to the program. `typing` is a **shared table**: no buffer uses it directly, so it is
-not a mode, and modes inherit its keys. `modal` and `git-lists` are shared tables too.
+inherit `typing`, so a key you bind there works in both. Text also inherits
+`text-typing`, and terminals `terminal-typing`, for keys meant for one of them. In a
+terminal, every key its tables don't bind goes to the program. `typing` is a **shared
+table**: no buffer uses it directly, so it is not a mode, and modes inherit its keys.
+`modal`, `git-lists`, `text-typing` and `terminal-typing` are shared tables too.
 
 This opens the Navigator with `F9` from anywhere, terminals included:
 
@@ -464,7 +466,6 @@ something that is built into the editor:
 | Prefix | What it does besides opening its menu |
 | --- | --- |
 | The leader, `Space` | Closes menus and simple confirmations |
-| The window key, `Ctrl-w` | Is taken from the programs in your terminals |
 | `Z` | Stays active after a key, so `Z j j j` scrolls three times |
 
 #### The leader
@@ -496,19 +497,20 @@ like any other key:
 
 #### The window key
 
-In a terminal, almost every key you type goes to the program. The window key never
-does, so that you can always get to another pane. If you set it to `Ctrl-a`, tmux and the
-shell no longer get that key. It is tmux's usual prefix and the shell's
-beginning-of-line.
+The window key is an ordinary prefix. Its menu is in `typing`, which every typing mode
+inherits, terminals included. In a terminal, a key the current table binds goes to the
+editor, and every other key goes to the program. So the window key works in a terminal
+because `typing` binds it, and any key you bind there works the same way.
 
-- Changing `Window` gives `Ctrl-w` back to your shell, where it deletes a word. Removing
-  `Ctrl-w` with `null` doesn't, and neither does starting without a preset.
-- It also works while you type, so it can't be a plain character. You couldn't type that
-  character any more. (In the Vim preset's Insert mode, `Ctrl-w` deletes a word instead,
-  as in Vim.)
-- It is the only prefix with key hints while you type. You can bind a prefix of
-  your own in `typing`, and it works, but the hints don't appear after you press
-  it.
+If you set it to `Ctrl-a`, tmux and the shell no longer get that key. It is tmux's usual
+prefix and the shell's beginning-of-line.
+
+- Changing `Window` gives `Ctrl-w` back to your shell, where it deletes a word. So does
+  removing every key under `Window` in `terminal-insert` with `null`.
+- A key that types a character can't start a binding while you type, so `Window: w` is
+  reported and the window key stays on `Ctrl-w`. (In the Vim preset's Insert mode,
+  `Ctrl-w` deletes a word instead, as in Vim.)
+- Every prefix in a typing table opens the key hints, yours too.
 
 #### The Z prefix
 

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::input::{KeyCode, KeyStroke, Modifiers};
+use crate::input::KeyStroke;
 
 use super::KeySequence;
 
@@ -514,8 +514,11 @@ impl Pass<'_> {
                 )));
             }
         }
+        // `Leader` and `Window` follow the rules of any variable. The overlay
+        // lists, which read one key, refuse a longer `Leader` until stage 5h,
+        // and a typing table refuses an entry that starts with a key that
+        // types, which a `Window` on a character would make of its menu.
         let keys = KeySequence::new(keys);
-        role_rule(name, &keys).map_err(Failure::Own)?;
         Ok(Variable {
             written: Authored(tokens.into()),
             keys,
@@ -523,30 +526,6 @@ impl Pass<'_> {
             preset: self.base.get(name).is_some_and(|variable| variable.preset) || !self.configured,
             moved_by: moved_by.into_iter().collect(),
         })
-    }
-}
-
-/// What `Leader` and `Window` must be while the editor reads one key for
-/// their roles: one key, and for the window key not a character that types.
-fn role_rule(name: &str, keys: &KeySequence) -> Result<(), String> {
-    match (name, keys.as_slice()) {
-        // `Window` keeps the terminal's routing on one key until stage 4d.
-        // `Leader` follows the rules of any variable; the overlay lists, which
-        // read one key, refuse more until stage 5h.
-        (WINDOW, [_, _, ..]) => Err(format!("{name} must be exactly one key")),
-        (
-            WINDOW,
-            [
-                KeyStroke {
-                    code: KeyCode::Char(_),
-                    modifiers: Modifiers::NONE,
-                },
-            ],
-        ) => Err(
-            "Window cannot be an unmodified character, which would consume ordinary text input"
-                .into(),
-        ),
-        _ => Ok(()),
     }
 }
 

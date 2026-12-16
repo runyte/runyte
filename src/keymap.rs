@@ -887,7 +887,6 @@ pub struct Keymap {
     preview: native_preview::Cache,
     ui: ui::Bindings,
     overrides: effective::Overrides,
-    terminal_input: terminal_input::Index,
     bindings: Vec<Binding>,
     lookup_index: Arc<HashMap<LookupContext, Arc<HashMap<KeySequence, IndexedLookup>>>>,
     fast_pane_keys: bool,
@@ -1143,7 +1142,6 @@ impl Keymap {
             preview: native_preview::Cache::default(),
             ui: ui::Bindings::default(),
             overrides,
-            terminal_input: terminal_input::Index::default(),
             bindings,
             lookup_index: Arc::new(HashMap::new()),
             fast_pane_keys: false,
@@ -1190,7 +1188,6 @@ impl Keymap {
                 index.insert(LookupContext::Named(mode), sequences);
             }
             self.lookup_index = Arc::new(index);
-            self.terminal_input = terminal_input::Index::build(self);
             return;
         }
         // Keep positions into the binding registry so cloned maps can update
@@ -1242,7 +1239,6 @@ impl Keymap {
             }
         }
         self.lookup_index = Arc::new(index);
-        self.terminal_input = terminal_input::Index::build(self);
     }
 
     pub fn with_namespaces(
@@ -1287,7 +1283,6 @@ impl Keymap {
     ) -> Self {
         self.set_variables(variables);
         self.default_spellings = default_spellings;
-        self.terminal_input = terminal_input::Index::build(&self);
         self
     }
 
@@ -1603,28 +1598,6 @@ impl Keymap {
         self.lookup_in(mode, BindingScope::Global, sequence)
     }
 
-    /// Clipboard copy bindings visible in Terminal Insert, including
-    /// configured replacements. Ordinary Ctrl-c remains child input.
-    pub fn terminal_clipboard_key(&self, key: Key) -> bool {
-        let copy = |binding: &Binding| {
-            !binding.configured_actions
-                && binding.target == BindingTarget::Editor(EditorCommand::ClipboardYank)
-        };
-        match self.lookup_in(
-            Mode::Insert,
-            BindingScope::Terminal,
-            &KeySequence::from(key),
-        ) {
-            Lookup::Exact(binding) => copy(binding),
-            Lookup::Prefix(bindings) => bindings.iter().any(|binding| copy(binding)),
-            Lookup::ExactAndPrefix {
-                exact,
-                continuations,
-            } => copy(exact) || continuations.iter().any(|binding| copy(binding)),
-            Lookup::NoMatch => false,
-        }
-    }
-
     pub(crate) fn with_motion_shorthand(mut self, enabled: bool) -> Self {
         self.apply_motion_shorthand(enabled);
         self
@@ -1676,6 +1649,16 @@ impl Keymap {
             .unwrap_or_default()
             .into_iter()
             .map(|index| &self.bindings[index])
+    }
+
+    /// Whether `key`, pressed with nothing pending in `mode`, starts a
+    /// sequence there. While typing, such a key opens the key hints, and in
+    /// a terminal it is taken from the program, by the same lookup.
+    pub fn is_typing_prefix(&self, mode: mode_graph::ModeId, key: Key) -> bool {
+        matches!(
+            self.lookup_named(mode, &KeySequence::from(key.canonical_for_binding())),
+            Lookup::Prefix(_) | Lookup::ExactAndPrefix { .. }
+        )
     }
 
     pub fn lookup_named(&self, mode: mode_graph::ModeId, sequence: &KeySequence) -> Lookup<'_> {

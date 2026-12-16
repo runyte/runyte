@@ -8,7 +8,6 @@ use std::sync::Arc;
 use serde_yaml::{Mapping, Value};
 
 use crate::command::Mode;
-use crate::input::KeyStroke;
 
 use super::variables::{self, Authored, Variables};
 use super::{Binding, BindingNamespace, KeySequence, Keymap, validate};
@@ -48,15 +47,6 @@ struct Overrides<'a> {
 }
 
 impl Overrides<'_> {
-    /// The preset's variable `name` moved by the configuration, while that
-    /// override is in effect.
-    fn moved_key(&self, name: &str) -> Option<KeyStroke> {
-        self.current
-            .get(name)
-            .filter(|variable| variable.preset && variable.configured)
-            .and_then(|_| self.current.single_key(name))
-    }
-
     /// The overrides that can be left out.
     fn count(&self) -> usize {
         self.current
@@ -1145,42 +1135,18 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         // if it does not.
         violations
             .retain(|violation| violation.kind != validate::ViolationKind::NamespaceUnreachable);
-        // Nothing need be under the window key yet, so a key a buffer type
-        // uses on its own would conflict only once `bind` continued the
-        // prefix, and `apply` would then reject each entry, not the prefix.
-        // The other variables, `Leader` among them, follow the ordinary rules
-        // of keys and menus below.
-        if violations.is_empty() {
-            let executable = |prefix: KeyStroke, modes: &[Mode]| {
-                candidate.bindings.iter().find(|binding| {
-                    binding.sequence.as_slice() == [prefix]
-                        && modes.iter().any(|&mode| binding.is_active_in(mode))
-                })
-            };
-            let all = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
-            if let Some(window) = overrides.moved_key(variables::WINDOW)
-                && let Some(binding) = executable(window, &all)
-                && !(window == base.window_prefix()
-                    && base.bindings().iter().any(|original| {
-                        original.sequence == binding.sequence
-                            && original.binding_mode == binding.binding_mode
-                            && original.program == binding.program
-                    }))
-            {
-                let reason = format!("{} is executable in {:?}", binding.sequence, binding.scope);
-                errors.push(overrides.restore(variables::WINDOW.into(), &reason));
-                continue;
-            }
-            if let Some((name, reason)) =
+        // Every variable, `Leader` and `Window` among them, follows the
+        // ordinary rules of keys and menus.
+        if violations.is_empty()
+            && let Some((name, reason)) =
                 hidden_menu(&overrides.current, &candidate, base).or_else(|| {
                     overlay
                         .as_ref()
                         .and_then(|overlay| overlay_conflict(&overrides, overlay, &candidate, base))
                 })
-            {
-                errors.push(overrides.restore(name, &reason));
-                continue;
-            }
+        {
+            errors.push(overrides.restore(name, &reason));
+            continue;
         }
         if violations.is_empty() {
             break candidate;
@@ -1494,7 +1460,7 @@ fn unused_variables(
 /// hides a menu its table inherits when its keys are the menu's prefix or
 /// begin it, as the table's own key wins there. A key that already hid the
 /// menu under the preset's values is the preset's choice, as the directory
-/// tree's `m` is. `Window` keeps its own check until stage 4d.
+/// tree's `m` is.
 ///
 /// The work is one pass over the bindings for each menu a moved variable
 /// writes, and nothing when no other variable moved.
@@ -1511,10 +1477,7 @@ fn hidden_menu(
         let moved = variables
             .moved_by(authored)
             .into_iter()
-            .filter(|name| {
-                &**name != variables::WINDOW
-                    && variables.get(name).is_some_and(|variable| variable.preset)
-            })
+            .filter(|name| variables.get(name).is_some_and(|variable| variable.preset))
             .collect::<Provenance>();
         if moved.is_empty() || namespace.sequence == default.sequence {
             continue;
@@ -1606,8 +1569,7 @@ fn blamed_for(authored: &Authored, moved: &Provenance) -> Option<Arc<str>> {
 /// shares a mode with a moved preset key, whose keys begin or equal that
 /// key's, so that one of them is refused or hides the other. Under the
 /// preset's own values the same keys already met, as the Vim preset's `g g`
-/// meets `Goto g`, is the preset's choice and no reason. `Window` keeps its
-/// own check until stage 4d.
+/// meets `Goto g`, is the preset's choice and no reason.
 ///
 /// The moved keys are indexed by their first key, so each key of the layered
 /// preset meets only the moved keys that begin like it.
@@ -1620,9 +1582,7 @@ fn overlay_conflict(
     let variables = &overrides.current;
     let graph = base.mode_graph()?;
     let tables = overlay.bind()?.as_mapping()?;
-    let interesting = |name: &Arc<str>| {
-        &**name != variables::WINDOW && variables.get(name).is_some_and(|variable| variable.preset)
-    };
+    let interesting = |name: &Arc<str>| variables.get(name).is_some_and(|variable| variable.preset);
     // The layered preset's keys may be written with variables of its own,
     // which the person's or the preset's variables may not declare: each set
     // reads them with those it lacks added.
@@ -1736,8 +1696,7 @@ const HIDDEN_MENU: &str = " is hidden in this table";
 /// The reports of the menus the person's own keys hide: a key in a table
 /// whose keys are the prefix of a menu the table inherits, or begin it, while
 /// keys of that menu still reach the table. Only the menus the preset writes
-/// with its own variables are looked at, other than `Window`, which keeps
-/// 0.5's rules until stage 4d. A key the preset binds alone in
+/// with its own variables are looked at. A key the preset binds alone in
 /// the same table, as the directory tree binds `m`, and a preset's keys, the
 /// Vim preset's `g`, `z`, `m`, `i` and `a` among them, are the preset's
 /// choice. One pass over the person's keys for each menu, and one over the
@@ -1754,8 +1713,7 @@ fn menus_the_person_hides(
         matches!(
             authored.tokens().first(),
             Some(variables::KeyToken::Variable(name))
-                if &**name != variables::WINDOW
-                    && variables.get(name).is_some_and(|variable| variable.preset)
+                if variables.get(name).is_some_and(|variable| variable.preset)
         )
     };
     let menus = keymap
@@ -2818,7 +2776,7 @@ mod tests {
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
             compiled.keymap.leader(),
-            KeyStroke::plain(KeyCode::Function(12))
+            crate::input::KeyStroke::plain(KeyCode::Function(12))
         );
         assert_eq!(
             named(&compiled, "composing", "F12 f"),
@@ -3072,8 +3030,11 @@ mod tests {
             }
             let changed = crate::keymap::Keymap::new(bindings).unwrap();
             assert!(!changed.terminal_clipboard_key(Key::ctrl('C')));
-            assert!(
-                changed.terminal_clipboard_key(Key::plain(crate::input::KeyCode::Function(11)))
+            // Bound means taken, exactly or as the first key of a sequence.
+            assert_eq!(
+                changed
+                    .terminal_input_route(Key::plain(crate::input::KeyCode::Function(11)), false),
+                crate::keymap::terminal_input::Route::EditorGrammar
             );
         }
     }
@@ -3194,36 +3155,48 @@ mod tests {
             validate::assert_valid(&compiled.keymap);
         }
 
-        // Insert-mode arbitrary prefixes bypass key discovery, so their
-        // Ctrl-n/p strokes remain available to the grammar.
-        for mode in [Mode::Insert, Mode::Replace] {
-            let mode_name = if mode == Mode::Insert {
-                "text-insert"
-            } else {
-                "text-replace"
-            };
+        // While typing every prefix opens the hints too, so its hint-scroll
+        // keys are reserved there as in Normal and Select.
+        for mode_name in ["text-insert", "text-replace", "typing"] {
             let compiled = configured(&format!(
                 "key-tables: {{{mode_name}: {{bind: {{'F12 Ctrl-n': move-left}}}}}}"
             ));
-            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
-            let mut app = crate::app::App::new(crate::config::Config::default(), None).unwrap();
-            app.set_keymap(compiled.keymap);
-            app.mode = mode;
-            app.handle_input(crate::input::InputEvent::Text("ab".into()))
-                .unwrap();
-            let mut hints = crate::key_hints::KeyHintState::default();
-            for key in KeySequence::parse("F12 Ctrl-n").unwrap().as_slice() {
-                if let Some(mode) = app.key_hint_mode_for_key(*key) {
-                    assert_eq!(
-                        hints.observe_in(*key, mode, app.key_binding_scope(), app.keymap()),
-                        crate::key_hints::HintEventResult::Forward,
-                    );
-                } else {
-                    hints.clear();
-                }
-                app.handle_key(*key).unwrap();
-            }
-            assert_eq!(app.cursor_position().col, 1);
+            assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+            assert!(
+                compiled.errors[0].contains("hint-scroll"),
+                "{:?}",
+                compiled.errors
+            );
+        }
+    }
+
+    /// Typed text stays text: a key that types a character can't start a
+    /// binding in a typing table, where the grammar would lose it.
+    #[test]
+    fn a_character_cannot_start_a_binding_while_typing() {
+        for source in [
+            "key-tables: {text-insert: {bind: {'j k': save}}}",
+            "key-tables: {typing: {bind: {a: save}}}",
+            "key-tables: {terminal-typing: {bind: {'Space x': save}}}",
+        ] {
+            let compiled = configured(source);
+            assert_eq!(compiled.errors.len(), 1, "{source}: {:?}", compiled.errors);
+            assert!(
+                compiled.errors[0].contains("types text"),
+                "{source}: {:?}",
+                compiled.errors
+            );
+        }
+        for source in [
+            "key-tables: {text-insert: {bind: {'F5 j': save}}}",
+            "key-tables: {typing: {bind: {Alt-a: save}}}",
+        ] {
+            let compiled = configured(source);
+            assert!(
+                compiled.errors.is_empty(),
+                "{source}: {:?}",
+                compiled.errors
+            );
         }
     }
 
@@ -3304,7 +3277,11 @@ mod tests {
     fn invalid_window_and_conflicting_variables_are_rolled_back() {
         let invalid = configured("keys: {variables: {Window: a}}\n");
         assert_eq!(invalid.keymap.window_prefix(), Key::ctrl('w'));
-        assert!(invalid.errors[0].contains("ordinary text"));
+        assert!(
+            invalid.errors[0].starts_with("keys.variables.Window rejected"),
+            "{:?}",
+            invalid.errors
+        );
 
         let collision = configured("keys: {variables: {Leader: q}}\n");
         assert_eq!(collision.keymap.leader(), Key::char(' '));

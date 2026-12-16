@@ -508,8 +508,18 @@ want it.
 
 #### Keys while you type in a terminal
 
-Most keys go to the program in the terminal. The ones you bind in `terminal-insert`
-or `typing` don't:
+Most keys go to the program in the terminal. The ones the terminal's table binds don't.
+It reads three tables:
+
+| Table | Where its keys work |
+| --- | --- |
+| `typing` | Wherever you type, terminals included |
+| `terminal-typing` | In terminals only |
+| `text-typing` | In text only, so terminals give these keys to the program |
+
+The preset's `Window` menu, `Ctrl-\` to Normal and copy are in `typing`. The keys for
+editing text, such as `Enter`, `Tab` and the arrows, are in `text-typing`. This takes two
+keys in terminals only:
 
 ```yaml
 key-tables:

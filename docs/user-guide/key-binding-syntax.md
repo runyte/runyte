@@ -127,7 +127,7 @@ This is what you can write in the place of `BINDING`:
 | `[ACTION, ACTION]` | Runs several actions in order |
 | `{ action: ACTION, arg: TEXT }` | Runs an action with an argument |
 | `{ steps: [ACTION, ACTION], description: TEXT }` | Runs several actions, with a description for help and key hints |
-| `{ steps: [ACTION], when: input-empty }` | Is there only while a [condition](#an-entry-that-is-there-only-sometimes) holds. Overlay lists only, for now. |
+| `{ steps: [ACTION], when: input-empty }` | Is there only while a [condition](#an-entry-that-is-there-only-sometimes) holds |
 | `{ if: CONDITION, then: [ACTION], else: [ACTION] }` | Does one thing or [another](key-binding-advanced.md#one-key-with-two-jobs) |
 | `{ macro: MACRO }` | Presses the keys of a named macro |
 | `{ macro-keys: "xd" }` | Presses these keys |
@@ -160,12 +160,13 @@ With `when:` beside `steps`, a key is in its table only while a condition holds.
 While it doesn't, the table has no entry for that key. The key is then unbound there,
 and typed if it is text. No table it inherits from takes its place.
 
-For now you can write `when:` only in the overlay lists: `list`, `session-manager`
-and tables that inherit them. Anywhere else the key is reported and left out.
+For now each condition can be written in one kind of table. Anywhere else the key is
+reported and left out.
 
-| Condition | Holds when |
-| --- | --- |
-| `input-empty` | The list's filter is empty, or the list has no filter. |
+| Condition | Holds when | Where you can write it |
+| --- | --- | --- |
+| `input-empty` | The list's filter is empty, or the list has no filter | The overlay lists: `list`, `session-manager` and tables that inherit them |
+| `persistent-session` | Runyte runs in a persistent session | A key of its own, not a sequence, in a typing table: `typing` and the tables that inherit it |
 
 The preset closes an overlay list with the leader this way:
 
@@ -306,7 +307,8 @@ key-tables:
 4. If no table has the key, Normal and Select tell you it isn't bound. Insert and
    Replace type it.
 
-While you type, the list is shorter: `text-insert`, then `typing`, then `common`.
+While you type, the list is shorter: `text-insert`, then `text-typing`, then `typing`,
+then `common`.
 
 `:describe-mode` (`Space h m`) shows this chain for the place you are in now.
 

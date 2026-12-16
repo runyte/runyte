@@ -57,14 +57,6 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                 let mut actions = defaults
                     .bindings_for_scope(mode, scope)
                     .filter(|binding| binding.availability == BindingAvailability::Implemented)
-                    .filter(|binding| {
-                        scope != BindingScope::Terminal
-                            || mode != Mode::Insert
-                            || binding.sequence.as_slice().first().is_some_and(|&first| {
-                                defaults.terminal_input_route(first, true, false)
-                                    == super::terminal_input::Route::EditorGrammar
-                            })
-                    })
                     .flat_map(|binding| {
                         std::iter::once(binding.target)
                             .chain(binding.program.iter().map(|action| action.target()))

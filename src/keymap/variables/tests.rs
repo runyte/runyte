@@ -142,11 +142,6 @@ fn a_wrong_override_is_left_out_and_the_preset_value_kept() {
         errors,
         [
             (
-                "Window".into(),
-                "Window cannot be an unmodified character, which would consume ordinary text input"
-                    .into()
-            ),
-            (
                 "bad".into(),
                 "a variable's name starts with an upper-case letter and has only letters and digits"
                     .into()
@@ -160,7 +155,7 @@ fn a_wrong_override_is_left_out_and_the_preset_value_kept() {
         ]
     );
     assert_eq!(keys(&variables, "Leader").as_deref(), Some("Space"));
-    assert_eq!(keys(&variables, "Window").as_deref(), Some("Ctrl-w"));
+    assert_eq!(keys(&variables, "Window").as_deref(), Some("w"));
     // What used a restored variable follows the preset's value.
     assert_eq!(keys(&variables, "Tools").as_deref(), Some("Space t"));
     assert_eq!(keys(&variables, "Missing"), None);
@@ -270,16 +265,16 @@ fn an_override_that_breaks_a_nested_preset_variable_is_left_out() {
 }
 
 #[test]
-fn the_leader_may_be_several_keys_and_the_window_key_one() {
+fn the_leader_and_the_window_key_may_be_several_keys_or_a_character() {
+    // What the keys then make of the tables is the tables' to refuse.
     let preset = Variables::fallback();
     let (variables, errors) =
         preset.layer(&entries(&[("Leader", "F1 F2"), ("Window", "F3 F4")]), true);
+    assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
-        errors,
-        [("Window".into(), "Window must be exactly one key".into())]
+        variables.get("Window").unwrap().keys,
+        KeySequence::parse("F3 F4").unwrap()
     );
-    assert_eq!(
-        variables.get("Leader").unwrap().keys,
-        KeySequence::parse("F1 F2").unwrap()
-    );
+    let (_, errors) = preset.layer(&entries(&[("Window", "w")]), true);
+    assert!(errors.is_empty(), "{errors:?}");
 }

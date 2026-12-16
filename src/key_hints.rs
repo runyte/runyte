@@ -777,9 +777,11 @@ impl KeyHintState {
         self.binding_mode = named;
         let key = key.into();
         self.expire_at(now);
+        // While typing, only a key the current table binds as a prefix opens
+        // the hints: the same lookup that decides what a terminal takes.
         if self.literal_input(mode, scope, keymap)
             && !self.is_pending()
-            && key.canonical_for_binding() != keymap.window_prefix()
+            && !named.is_some_and(|named| keymap.is_typing_prefix(named, key))
         {
             self.clear();
             return HintEventResult::Forward;

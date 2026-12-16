@@ -149,7 +149,9 @@ impl App {
     pub fn key_hint_mode_for_key(&self, key: KeyStroke) -> Option<Mode> {
         if self.jump.is_none()
             && self.accepts_text_input()
-            && (key.canonical_for_binding() == self.keymap.window_prefix()
+            && (self
+                .current_binding_mode()
+                .is_some_and(|mode| self.keymap.is_typing_prefix(mode, key))
                 || !self.grammar.pending_sequence().is_empty())
         {
             return Some(self.mode);
@@ -2367,7 +2369,6 @@ impl App {
                 self.current_binding_mode(),
                 key,
                 self.persistent_session,
-                self.config.editor.fast_pane_keys,
             ) == crate::keymap::terminal_input::Route::Child
         {
             return self.handle_terminal_key(id, key);

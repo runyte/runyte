@@ -299,18 +299,34 @@ pub(super) fn with_input_policy(
                                     && key.modifiers.is_empty()
                                     && matches!(key.code, KeyCode::Char('1'..='9')))
                         });
-                // Modal discovery observes every prefix. Insert/Replace
-                // discovery opens only for the declared window namespace;
-                // other configured prefixes go directly to the grammar.
-                let observes_hints = matches!(mode, Mode::Normal | Mode::Select)
-                    || (matches!(mode, Mode::Insert | Mode::Replace)
-                        && namespaces.iter().any(|namespace| {
-                            namespace.modes.contains(&mode)
-                                && namespace.sequence.len() == 1
-                                && binding.sequence.starts_with(&namespace.sequence)
-                        }));
-                let hint_reservation = observes_hints
-                    && !scope.is_merge_review()
+                // Typed text stays text: a key that types a character can't
+                // start a binding while typing, where it would be lost.
+                if matches!(mode, Mode::Insert | Mode::Replace)
+                    && binding.sequence.as_slice().first().is_some_and(|key| {
+                        matches!(key.code, KeyCode::Char(_))
+                            && !key.modifiers.intersects(
+                                crate::input::Modifiers::CONTROL
+                                    | crate::input::Modifiers::ALT
+                                    | crate::input::Modifiers::SUPER,
+                            )
+                    })
+                {
+                    violations.push(Violation {
+                        named_mode: None,
+                        kind: ViolationKind::ReservedGrammarKey,
+                        mode,
+                        scope,
+                        sequences: vec![binding.sequence.clone()],
+                        message: format!(
+                            "{} starts with a key that types text in {}, which a binding there can't",
+                            binding.sequence,
+                            mode.label()
+                        ),
+                    });
+                }
+                // Discovery observes every prefix, while typing too, so its
+                // scroll keys are reserved after the first key of any.
+                let hint_reservation = !scope.is_merge_review()
                     && binding.sequence.as_slice().iter().skip(1).any(|key| {
                         policy.is_some_and(|ui| ui.unconditional_hint_action(*key).is_some())
                     });

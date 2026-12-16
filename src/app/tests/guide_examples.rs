@@ -522,7 +522,7 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     let reaches_the_program = |keys: &str| {
         let app = app_with(&format!("keys: {keys}"), "");
         let key = KeySequence::parse("Ctrl-w").unwrap().as_slice()[0];
-        app.keymap.terminal_input_route(key, false, false) == Route::Child
+        app.keymap.terminal_input_route(key, false) == Route::Child
     };
     assert!(!reaches_the_program("{}"));
     assert!(!reaches_the_program(
@@ -532,7 +532,8 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
 
     let mut app = app_with("key-tables: {typing: {bind: {F5 a: save}}}", "");
     press(&mut app, "i");
-    for (key, hints) in [("F5", false), ("Ctrl-w", true)] {
+    // Any prefix in a typing table opens the hints, not only the window key.
+    for (key, hints) in [("F5", true), ("Ctrl-w", true), ("F6", false)] {
         let key = KeySequence::parse(key).unwrap().as_slice()[0];
         assert_eq!(app.key_hint_mode_for_key(key).is_some(), hints);
     }
@@ -1120,7 +1121,7 @@ fn the_terminal_example_keeps_and_gives_back_the_keys_it_names() {
     let reaches_the_program = |source: &str, key: &str| {
         let app = app_with(source, "");
         let key = KeySequence::parse(key).unwrap().as_slice()[0];
-        app.keymap.terminal_input_route(key, false, false) == Route::Child
+        app.keymap.terminal_input_route(key, false) == Route::Child
     };
     for (key, before, after) in [
         ("F6", true, false),

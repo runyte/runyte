@@ -213,6 +213,32 @@ Two reports in the `Key bindings` notification are advice and keep what you wrot
 variable no key uses, and a key of yours that hides a menu. They show at the info
 level, apart from errors.
 
+### The window key is a key like any other
+
+In 0.5 a terminal kept the window key from its program by a rule of its own. In 0.6 one
+rule covers every key: in a terminal, a key the current table binds goes to the editor,
+and every other key goes to the program. The typing keys are now in three tables:
+
+| Table | Where its keys work |
+| --- | --- |
+| `typing` | Wherever you type, terminals included: the `Window` menu, `Ctrl-\` to Normal, copy, and `Shift-Left`/`Shift-Right` |
+| `text-typing` | In text only: the keys that edit text |
+| `terminal-typing` | In terminals only |
+
+What changes for you:
+
+| What you do | 0.5 | 0.6 |
+| --- | --- | --- |
+| Remove or change a text editing key, such as `Ctrl-u: null` | Write it in `typing` | Write it in `text-typing`. In `typing` it no longer finds the key. |
+| A key of yours meant for text only | Write it in `typing`, and terminals take it from the program too | Write it in `text-typing`, and terminals leave it to the program |
+| `Shift-Left` outside a persistent session | Says there is no persistent session | Does nothing in text, and goes to the program in a terminal |
+| Remove every key under `Window` in `terminal-insert` | `Ctrl-w` still doesn't reach the program | `Ctrl-w` reaches the program |
+| `Window: w`, or a key in a typing table that starts with a character, such as `j k` | `Window` refused for being a character; `j k` loads and loses the `j` | Reported and left out, because typed text stays text |
+| A prefix of your own in a typing table | Works, without key hints | Opens the key hints |
+| A spelling no key binds, such as `Alt-Ctrl-4` | Taken from the terminal's program | Goes to the program |
+
+`Window` can also be several keys now, like any variable.
+
 ### Menu titles are entries in a table
 
 In 0.5 the titles of the menus in the key hints, such as "Goto" for `g`, came from a

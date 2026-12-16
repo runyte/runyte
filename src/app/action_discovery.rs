@@ -445,7 +445,6 @@ impl App {
                 capture.named_mode,
                 key,
                 self.persistent_session,
-                self.config.editor.fast_pane_keys,
             ) == crate::keymap::terminal_input::Route::Child;
         capture.sequence.push(key.canonical_for_binding());
         let mut text = format!(

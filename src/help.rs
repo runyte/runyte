@@ -775,16 +775,13 @@ pub(crate) fn render_document_with_descriptions(
             "Insert and Replace\n  Unavailable in this read-only view.\n"
         );
     } else {
-        let visible = |binding: &&crate::keymap::Binding| {
-            topic != HelpTopic::Terminal || terminal_insert_admits(binding, keymap)
-        };
+        // A terminal's typing table holds only keys it takes from the
+        // program, so every row is one the editor answers.
         let insert = keymap
             .bindings_for_scope(Mode::Insert, scope)
-            .filter(visible)
             .collect::<Vec<_>>();
         let replace = keymap
             .bindings_for_scope(Mode::Replace, scope)
-            .filter(visible)
             .collect::<Vec<_>>();
         if topic == HelpTopic::Terminal {
             write_mode_bindings(
@@ -1086,17 +1083,6 @@ fn hides_a_refusal(
             crate::keymap::BindingTarget::Colon(_) => false,
             crate::keymap::BindingTarget::Plugin(_) => true,
         })
-}
-
-/// First keys allowed past `App::handle_key_stroke`'s Terminal Insert gate.
-/// Its pane-key and persistent-session paths are conditional at runtime; help
-/// includes them because the same registry entry is usable when enabled.
-fn terminal_insert_admits(binding: &crate::keymap::Binding, keymap: &Keymap) -> bool {
-    let Some(&first) = binding.sequence.as_slice().first() else {
-        return false;
-    };
-    keymap.terminal_input_route(first, true, keymap.fast_pane_keys())
-        == crate::keymap::terminal_input::Route::EditorGrammar
 }
 
 fn help_key_label(key: Key) -> String {
@@ -1421,12 +1407,6 @@ mod tests {
                         && scope != BindingScope::Terminal
                     {
                         assert!(insert_and_replace.contains("Unavailable in this read-only view"));
-                        continue;
-                    }
-                    if matches!(mode, Mode::Insert | Mode::Replace)
-                        && scope == BindingScope::Terminal
-                        && !terminal_insert_admits(binding, keymap)
-                    {
                         continue;
                     }
                     if matches!(mode, Mode::Normal | Mode::Select)
