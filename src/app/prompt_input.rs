@@ -389,7 +389,6 @@ impl App {
         };
         self.restart_content_scan_if_needed();
         if query_changed {
-            self.picker_items_revision = self.picker_items_revision.wrapping_add(1);
             self.rank_resource_finder();
         }
         if selection_changed {

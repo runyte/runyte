@@ -3363,10 +3363,6 @@ pub struct App {
     /// pending prefix never carries over to a new instance of the same kind
     /// (`control_input`).
     control_epoch: u64,
-    /// Bumped whenever the picker's rows change: a ranked answer applied, the
-    /// finder rebuilt or ranked, the query edited. A binding of several keys
-    /// or steps that accepts after it began is refused (`control_input`).
-    picker_items_revision: u64,
     /// The key being handled is one the system repeats.
     repeated_key: bool,
     /// Runs after each step of a control binding, for tests of what a step
@@ -4257,7 +4253,6 @@ impl App {
             refused_repeat: false,
             pending_control: None,
             control_epoch: 0,
-            picker_items_revision: 0,
             repeated_key: false,
             #[cfg(test)]
             after_control_step: None,

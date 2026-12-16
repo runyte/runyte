@@ -90,10 +90,14 @@
 //! session pickers and the plugin picker have none (D25).
 //!
 //! A picker's rows arrive while it reads keys. A binding of several keys or
-//! steps notes `picker_items_revision` at its first key, and its `accept` is
-//! refused if the rows changed since, by a ranked answer, a step that
-//! published held rows, or a query edit; a single key reads the rows as the
-//! pacing left them, as before.
+//! steps notes the rows shown at its first key (`picker_rows`: each row's
+//! file, line and column, or finder resource, in order; not the query, the
+//! selection or the scores), and a step that opens the selected row
+//! (`accept`, `split-horizontal`, `split-vertical`) first publishes any
+//! answer pacing holds back and is then refused if the rows differ, so it
+//! never opens a row the person did not see. A preview, a finished or
+//! failed scan, or rows that come back the same refuse nothing. A single
+//! key reads the rows as the pacing left them, as before.
 //!
 //! The single-key controls (`Owner::single_key`) read one key and one
 //! action per entry, from their own tables, through the same lookups
@@ -373,7 +377,7 @@ pub(crate) struct ControlInstance {
 pub(crate) struct PendingControl {
     instance: ControlInstance,
     keys: Vec<KeyStroke>,
-    /// `picker_items_revision` when the first key was typed.
+    /// `App::picker_rows` when the first key was typed.
     picker_items: u64,
 }
 
@@ -566,8 +570,8 @@ impl App {
     /// binding yet: list rows replaced at the same length. Sub-step 5h
     /// (lists) must add them, or open the list anew, before its owners join
     /// `Owner::runs_compound`. A picker's rows are not part of it either:
-    /// they arrive while it reads keys, and `picker_items_revision` guards
-    /// its `accept` instead.
+    /// they arrive while it reads keys, and `picker_rows` guards the steps
+    /// that open a row instead.
     /// Together with `control_epoch`, which the opening of every routed
     /// control bumps, it tells one control instance from another of the same
     /// kind.
@@ -711,7 +715,7 @@ impl App {
             self.list_close.as_ref().map(|close| close.identity()),
             // A picker's kind and target: its scan, root and kind, and the
             // finder's mode; not its query or selection, which its steps
-            // change, nor its rows (`picker_items_revision` guards accept).
+            // change, nor its rows (`picker_rows` guards opening one).
             self.picker.as_ref().map(|picker| {
                 format!(
                     "{} {:?} {:?} {:?}",
@@ -749,6 +753,41 @@ impl App {
                 .map(|menu| format!("{:?} {:?} {:?}", menu.selection, menu.actions, menu.request)),
         ]
         .hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// What rows the picker shows, in order: each row's file, line and
+    /// column, or finder resource. Not the query, the selection or the
+    /// scores, and not an answer pacing holds back.
+    fn picker_rows(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let Some(picker) = self.picker.as_ref() else {
+            return 0;
+        };
+        match self.finder.as_ref() {
+            Some(finder) => {
+                for found in &finder.matches {
+                    match found.source {
+                        crate::finder::FinderMatchSource::File(entry) => {
+                            picker.entry_identity(entry).hash(&mut hasher);
+                        }
+                        crate::finder::FinderMatchSource::Resource(index) => {
+                            finder
+                                .items
+                                .get(index)
+                                .map(|item| format!("{:?}", item.target))
+                                .hash(&mut hasher);
+                        }
+                    }
+                }
+            }
+            None => {
+                for found in &picker.matches {
+                    picker.entry_identity(found.entry).hash(&mut hasher);
+                }
+            }
+        }
         hasher.finish()
     }
 
@@ -923,9 +962,11 @@ impl App {
             return Ok(false);
         }
         let instance = self.control_instance(surface, owner);
-        let picker_items = pending
-            .as_ref()
-            .map_or(self.picker_items_revision, |pending| pending.picker_items);
+        let picker_items = match &pending {
+            Some(pending) => pending.picker_items,
+            None if surface == Surface::Picker => self.picker_rows(),
+            None => 0,
+        };
         let mut keys = pending.map(|pending| pending.keys).unwrap_or_default();
         keys.push(key);
         let conditions = self.control_conditions(owner);
@@ -989,10 +1030,10 @@ impl App {
 
     /// Runs the steps of a binding typed at `instance`, each only while that
     /// same instance reads keys.
-    /// `picker_items` is the picker's row revision when the binding's first
-    /// key was typed, for a binding of several keys or steps: its `accept`
-    /// is refused at the picker if the rows changed since, so that it never
-    /// opens a row the person did not see.
+    /// `picker_items` is `picker_rows` when the binding's first key was
+    /// typed, for a binding of several keys or steps: a step that opens the
+    /// selected row is refused at the picker if the rows changed since, so
+    /// that it never opens a row the person did not see.
     fn run_control_steps(
         &mut self,
         instance: ControlInstance,
@@ -1002,11 +1043,17 @@ impl App {
         let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
             if surface == Surface::Picker
-                && action == Action::Accept
-                && picker_items.is_some_and(|items| items != self.picker_items_revision)
+                && opens_picker_row(action)
+                && let Some(items) = picker_items
             {
-                self.action_failed("the list changed while the keys were typed; choose again");
-                break;
+                // The step would publish what pacing holds back before it
+                // reads the selection; that is a change the person has not
+                // seen either.
+                self.publish_paced_picker_rows();
+                if items != self.picker_rows() {
+                    self.action_failed("the list changed while the keys were typed; choose again");
+                    break;
+                }
             }
             let approving = self.step_approves(owner, action);
             if index > 0 {
@@ -1089,6 +1136,14 @@ impl App {
         }
         Ok(Step::Ran)
     }
+}
+
+/// Whether `action` opens the picker's selected row.
+fn opens_picker_row(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Accept | Action::SplitHorizontal | Action::SplitVertical
+    )
 }
 
 /// Whether the router runs the actions of `surface` itself; see

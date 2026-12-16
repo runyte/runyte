@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::{
-    file_picker::ScanEntry,
+    file_picker::{FilePickerEvent, FuzzyMatch, ScanEntry},
     keymap::ui::{Action::*, Bindings, Condition, Decl, TableId},
     test_support::TestRuntimeRoot,
 };
@@ -27,6 +27,8 @@ const PICKER: &[Decl] = &[
     Decl::new("Ctrl-g Ctrl-n", Some(Next)).then(&[Next]),
     Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
     Decl::new("F7", Some(Next)).then(&[Accept]),
+    Decl::new("Ctrl-g Ctrl-s", Some(SplitHorizontal)),
+    Decl::new("Ctrl-g Ctrl-c", Some(Cancel)),
 ];
 
 const SESSION: &[Decl] = &[
@@ -190,40 +192,122 @@ fn a_picker_runs_steps_on_one_instance() {
     assert_eq!(selected(&app), 3, "Ctrl-n alone");
 }
 
-/// Accept acts on the row the person saw: a binding of several keys or
-/// steps is refused if the rows changed since its first key.
+/// An answer of the ranker that keeps only `entry` of the five rows.
+fn only(app: &App, entry: usize) -> FilePickerEvent {
+    let picker = app.picker.as_ref().unwrap();
+    let mut positions = vec![None; 5];
+    positions[entry] = Some(0);
+    FilePickerEvent::Ranked {
+        scan_id: picker.scan_id,
+        query_revision: picker.query_revision,
+        matches: vec![FuzzyMatch {
+            entry,
+            score: 0,
+            positions: Vec::new(),
+        }],
+        match_positions: positions,
+        finder_matches: None,
+        finder_revision: None,
+        finder_positions: std::collections::HashMap::new(),
+        flushed: true,
+    }
+}
+
+/// The same five rows again.
+fn same(app: &App) -> FilePickerEvent {
+    let picker = app.picker.as_ref().unwrap();
+    FilePickerEvent::Ranked {
+        scan_id: picker.scan_id,
+        query_revision: picker.query_revision,
+        matches: picker.matches.clone(),
+        match_positions: (0..5).map(Some).collect(),
+        finder_matches: None,
+        finder_revision: None,
+        finder_positions: std::collections::HashMap::new(),
+        flushed: true,
+    }
+}
+
+/// An answer that pacing holds back: the rows were published just now.
+fn hold(app: &mut App, event: FilePickerEvent) {
+    app.picker_rows_published = Some(std::time::Instant::now());
+    app.apply_file_picker_event(event);
+    assert!(app.held_rank.is_some(), "held by pacing");
+}
+
+/// An answer applied as it arrives.
+fn apply(app: &mut App, event: FilePickerEvent) {
+    app.picker_rows_published = None;
+    app.apply_file_picker_event(event);
+    assert!(app.held_rank.is_none());
+}
+
+const REFUSED: &str = "the list changed while the keys were typed; choose again";
+
+/// Accept, and the splits, open the row the person saw: a binding of
+/// several keys or steps is refused if the rows changed since its first
+/// key, including rows the opening step itself would publish.
 #[test]
-fn a_picker_refuses_an_accept_after_its_rows_changed() {
-    // Rows that arrive between a prefix and the key completing it.
-    let (mut app, root) = project("control-text-picker-rows-between-keys");
+fn a_picker_refuses_to_open_a_row_after_its_rows_changed() {
+    // An answer held back while the prefix is pending: `Ctrl-y` alone
+    // would publish it and open `3.txt`, a row never shown.
+    let (mut app, root) = project("control-text-picker-held");
     picker(&mut app, &root);
     stroke(&mut app, "Ctrl-g");
-    app.picker_items_revision += 1;
+    let event = only(&app, 3);
+    hold(&mut app, event);
     stroke(&mut app, "Ctrl-y");
     assert!(app.picker.is_some(), "nothing opened");
-    assert_eq!(
-        app.status,
-        "the list changed while the keys were typed; choose again"
-    );
-    // Rows published by a step before the accept.
-    let (mut app, root) = project("control-text-picker-rows-during-steps");
+    assert_eq!(app.status, REFUSED);
+    // An answer applied between the keys.
+    let (mut app, root) = project("control-text-picker-applied");
     picker(&mut app, &root);
-    app.after_control_step = Some(|app| app.picker_items_revision += 1);
+    stroke(&mut app, "Ctrl-g");
+    let event = only(&app, 3);
+    apply(&mut app, event);
+    stroke(&mut app, "Ctrl-y");
+    assert!(app.picker.is_some(), "nothing opened");
+    assert_eq!(app.status, REFUSED);
+    // A split, the same.
+    let (mut app, root) = project("control-text-picker-split");
+    picker(&mut app, &root);
+    let panes = app.panes.len();
+    stroke(&mut app, "Ctrl-g");
+    let event = only(&app, 3);
+    apply(&mut app, event);
+    stroke(&mut app, "Ctrl-s");
+    assert!(app.picker.is_some() && app.panes.len() == panes, "no split");
+    assert_eq!(app.status, REFUSED);
+    // Rows a navigation step publishes before the accept.
+    let (mut app, root) = project("control-text-picker-during-steps");
+    picker(&mut app, &root);
+    let event = only(&app, 3);
+    hold(&mut app, event);
     stroke(&mut app, "F7");
     assert!(app.picker.is_some(), "nothing opened");
-    assert_eq!(selected(&app), 1, "the navigation ran");
-    // Unchanged rows: the sequence opens the row.
-    let (mut app, root) = project("control-text-picker-rows-unchanged");
+    assert_eq!(app.status, REFUSED);
+    // The same rows again refuse nothing.
+    let (mut app, root) = project("control-text-picker-same");
     picker(&mut app, &root);
     stroke(&mut app, "Ctrl-g");
+    let event = same(&app);
+    apply(&mut app, event);
     stroke(&mut app, "Ctrl-y");
-    assert!(app.picker.is_none());
-    // A single key is unchanged: Enter after new rows opens the row.
+    assert!(app.picker.is_none(), "opened");
+    // A single key is unchanged: Enter publishes the held answer and opens
+    // its row, as in 0.5.
     let (mut app, root) = project("control-text-picker-single-key");
     picker(&mut app, &root);
-    app.picker_items_revision += 1;
+    let event = only(&app, 3);
+    hold(&mut app, event);
     stroke(&mut app, "Enter");
     assert!(app.picker.is_none());
+    assert!(
+        app.active_buffer()
+            .path
+            .as_ref()
+            .is_some_and(|path| path.ends_with("3.txt"))
+    );
 }
 
 #[test]
