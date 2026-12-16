@@ -19,8 +19,8 @@ reference](actions-reference.md#action-reference).
 
 `key-tables`, `buffer-types` and `pointer` are beside `keys`, at the top of the file.
 
-Plugin commands are bound separately, with `plugins[].bindings` in the [plugin
-guide](../plugins.md).
+A plugin command is bound by its full name, such as `F12: plugin.case.uppercase`.
+The [plugins chapter](plugins.md#binding-keys-to-plugin-commands) explains how.
 
 ### Built-in buffer types and modes
 

@@ -751,10 +751,14 @@ occupied sessions are skipped. With no available destination, the TUI exits.
 Enabled process plugins register namespaced `plugin.<id>.<command>` commands.
 Their optional physical bindings enter the same keymap in Normal and Select
 modes and appear in view help and key hints. Effective-scope validation rejects
-collisions in both fast-pane variants; built-in keys are unchanged. Plugin
-bindings are configured under `plugins[].bindings`; key variables move only the
-built-in keys the presets write with them. `plugin.<id>.stop` removes the runtime
-commands and bindings. These are Runyte extension commands, not Helix bindings.
+collisions in both fast-pane variants; built-in keys are unchanged. A key table
+binds a plugin command by its full name without the colon, looked up when the
+key is pressed; while the plugin is not running the key reports why, runs no
+step and reaches no other binding, and hints and help mark it. Such an entry
+turns off the command's negotiated default key and primary Enter.
+`plugins[].bindings` remains; key variables move only the built-in keys the
+presets write with them. `plugin.<id>.stop` removes the runtime commands and
+their registered keys. These are Runyte extension commands, not Helix bindings.
 The wire and lifecycle contract is [the plugin guide](../../docs/plugins.md).
 
 The host's `:plugins` manager and `:plugin-stop <id>` / `:plugin-restart <id>`

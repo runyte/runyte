@@ -33,11 +33,15 @@ plugins:
     executable: /absolute/path/to/python3
     args: [/absolute/path/to/plugins/uppercase.py]
     capabilities: [text, selections]
-    bindings:
-      uppercase: F12
+
+key-tables:
+  text-normal:
+    bind:
+      F12: plugin.case.uppercase
 ```
 
-Run `::uppercase` or press F12 in Normal or Select mode. The example reads the
+Run `::uppercase` or press F12 in Normal or Select mode; `text-select` inherits
+the key from `text-normal`. The example reads the
 invoking pane's native operative spans, checks its captured selection identity,
 reads text at the captured buffer revision, and submits one atomic edit.
 Linewise selections report projected whole-row content spans even when their
@@ -68,8 +72,8 @@ metadata are required. Experimental configuration must be regenerated.
 The configured ID scopes full names as `plugin.<id>.<local-name>`, for example
 `:plugin.case.uppercase`. Local names and configured IDs contain 1–48 lowercase
 ASCII letters, digits or hyphens. `stop` is reserved for the host's stop action.
-A plugin registers its commands once, atomically, together with configured
-bindings and typed argument metadata.
+A plugin registers its commands once, atomically, together with
+`plugins[].bindings` and typed argument metadata.
 
 An optional command `alias` supplies a short spelling after `::`, independently
 of the configured ID. `::uppercase` and `:plugin.case.uppercase` address the same
@@ -86,16 +90,54 @@ without disabling it. See [action labels and groups](plugins/applications.md#act
 
 With negotiated `view-default-bindings`, a view command can declare a
 `default_binding` such as `"-"`. An explicit entry in the host configuration
-overrides it. Older hosts still require configured bindings. Defaults pass the
+overrides it: a `plugins[].bindings` entry for the command, or a key table entry
+that names it. Older hosts still require configured bindings. Defaults pass the
 same scope and collision validation as configured bindings.
 
 With negotiated `view-help`, registration supplies bounded workflow topics. A
 view model selects one, and `Space ?` in that view opens it with the view's live
 actions and keys. See [contextual help](plugins/applications.md#contextual-help).
 
-Bindings use physical spellings, at most eight keys, in Normal and Select modes.
-They cannot replace existing commands or grammar controls. Invalid commands,
-arguments, aliases or binding collisions reject the whole registration.
+## Binding plugin commands
+
+A key table binds a plugin command by its full name without the colon, as any
+other action. `arg` passes the text you would type after the name in the
+palette, and the command parses it against its declared arguments when it
+runs. A plugin command may end a program of several steps:
+
+```yaml
+key-tables:
+  text-normal:
+    bind:
+      F12: plugin.case.uppercase
+      F11: { action: plugin.notes.open, arg: inbox }
+      F10: [select-line, plugin.case.uppercase]
+```
+
+| Rule | What happens |
+| --- | --- |
+| When the name is looked up | When the key is pressed. The configuration loads whether or not the plugin runs, and a restart needs no reload. |
+| While the plugin is not running | The key says why in a message, runs none of its steps and reaches no other binding. Key hints and help mark the entry unavailable. This covers a plugin that is not configured, disabled, starting, stopping, restarting, stopped or refused, and a running plugin that has no such command. |
+| Aliases | `::uppercase` is refused at load: an alias belongs to the plugin and can change or collide. Write the full name. |
+| Where it can be bound | Tables read in Normal and Select modes, as for colon commands. A typing table, a list table or a merge review table refuses it. |
+| Steps | It must be the last step on every path. A `count:` or `register:` option is refused, and a count typed before the key is dropped. |
+| Default keys | An entry that names the command, in any table, turns off its negotiated default key and its primary `Enter`. Removing the entry and reloading brings them back. |
+| Approval | Only the first step of a binding carries the authority of the key's physical press, so a native handoff that needs it is approved only when the command is that step. A repeated or replayed key carries none. |
+| Export | `:keymap-export` and `:write-config` write the entries as written, and `:describe-key` shows whether the command is registered. |
+
+`plugins[].bindings` is still read and unchanged. It gives one key per command
+in Normal and Select of every buffer type, or in the plugin's own views for a
+view command, which is how a view command gets a key that applies only in its
+views. A table entry and a `plugins[].bindings` key for the same command both
+work. A registered key that lands on a key a table binds refuses the
+registration, as any collision does, except where the table gives that key to
+the same command: the table entry then takes its place, so a key moves from
+`plugins[].bindings` into a table with one `:config-reload`.
+
+Bindings in `plugins[].bindings` use physical spellings, at most eight keys, in
+Normal and Select modes. They cannot replace existing commands or grammar
+controls. Invalid commands, arguments, aliases or binding collisions reject the
+whole registration.
 Bindings follow the preset's available text Normal and Select roles; a preset
 without Select still admits view bindings in Normal. Plugin view bindings cannot
 shadow global plugin keys, including prefixes. User and preset named-mode

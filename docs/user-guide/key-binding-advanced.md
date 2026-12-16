@@ -924,7 +924,8 @@ same preset, the same operating system and the same `editor.fast_pane_keys`.
 
 - Every variable is written with its keys under `keys.variables`, and every key with
   the variables it was written with, such as `Git g`.
-- The keys of plugins are left out. They stay under `plugins[].bindings`.
+- The keys a plugin offers and those under `plugins[].bindings` are left out. Your
+  table entries for plugin commands are written as you wrote them.
 - So are the fixed keys of prompts and menus.
 - Runyte 0.5 doesn't read `key-tables`. It leaves out the keys and modes of an export from
   0.6, and doesn't say so.

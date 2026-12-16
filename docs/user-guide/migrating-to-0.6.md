@@ -684,5 +684,13 @@ In 0.5 removing a gesture from one action could leave it to nobody. In 0.6 a
 broader `Any-` entry of another action can pick it up. Write
 `ignore` for a gesture that should do nothing, as in `Shift-LeftDrag: ignore`.
 
+### Plugin commands can be bound in key tables
+
+Nothing you wrote for 0.5 changes here: `plugins[].bindings` works as before.
+In 0.6 you can also bind a plugin command in a key table by its full name,
+such as `F12: plugin.case.uppercase`. Such an entry turns off the key the
+plugin offers for that command. The
+[plugins chapter](plugins.md#binding-keys-to-plugin-commands) explains how.
+
 <!-- navigation -->
 [Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)
