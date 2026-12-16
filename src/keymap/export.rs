@@ -83,6 +83,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     // Without the defaults there is nothing to resurrect: a removal `bind`
     // made is written from `removed` below, and a tombstone for a dropped
     // default would remove what a specialized buffer type keeps.
+    let mut tombstones = std::collections::HashSet::new();
     for binding in preset.iter().filter(|_| !map.defaults_disabled) {
         let Some(owner) = binding.binding_mode.as_deref() else {
             continue;
@@ -95,13 +96,20 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             bind.entry(owner.into())
                 .or_default()
                 .insert(keys(binding), Value::Null);
+            tombstones.insert((owner, &binding.sequence));
         }
     }
     for (owner, sequences) in &tables.removed {
         if tables.plugin_modes.contains(owner) {
             continue;
         }
-        for sequence in sequences {
+        // A removal of a preset entry written with a variable is already
+        // written as the preset wrote it; the same keys spelled out a second
+        // time would be a duplicate entry.
+        for sequence in sequences
+            .iter()
+            .filter(|sequence| !tombstones.contains(&(owner.as_str(), *sequence)))
+        {
             bind.entry(owner.clone())
                 .or_default()
                 .insert(sequence.to_string(), Value::Null);
@@ -441,6 +449,10 @@ mod tests {
             loaded.keymap.pointer.masks()
         );
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
+    }
+    #[test]
+    fn a_removed_entry_written_with_a_variable_exports_once() {
+        round_trip("key-tables: {list: {bind: {Leader: null}}}\n", false);
     }
     #[test]
     fn buffer_types_with_default_and_null_roles_round_trip() {
