@@ -35,7 +35,7 @@ pub mod pointer_tables;
 pub mod presets;
 pub mod program;
 pub(crate) mod renamed;
-mod scopes;
+pub(crate) mod scopes;
 mod step;
 pub(crate) mod table_section;
 pub(crate) mod temporary;
@@ -893,7 +893,6 @@ pub struct Keymap {
     namespaces: Vec<BindingNamespace>,
     context_actions: Vec<ContextAction>,
     leader: KeyStroke,
-    window: KeyStroke,
     /// The variables in effect, which a configuration's keys can use.
     variables: Arc<variables::Variables>,
     default_spellings: HashMap<KeySequence, KeySequence>,
@@ -1148,7 +1147,6 @@ impl Keymap {
             namespaces: Vec::new(),
             context_actions: Vec::new(),
             leader: Key::char(' '),
-            window: Key::ctrl('w'),
             variables: fallback_variables(),
             default_spellings: HashMap::new(),
             analysed: None,
@@ -1292,9 +1290,6 @@ impl Keymap {
         self.leader = variables
             .single_key(variables::LEADER)
             .unwrap_or(Key::char(' '));
-        self.window = variables
-            .single_key(variables::WINDOW)
-            .unwrap_or(Key::ctrl('w'));
         self.variables = variables;
     }
 
@@ -1323,10 +1318,6 @@ impl Keymap {
 
     pub const fn leader(&self) -> KeyStroke {
         self.leader
-    }
-
-    pub const fn window_prefix(&self) -> KeyStroke {
-        self.window
     }
 
     pub fn spelling_for_default(&self, sequence: &KeySequence) -> Option<&KeySequence> {

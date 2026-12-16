@@ -338,7 +338,7 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
             "key-tables: {modal-keys: {bind: {F9: save}}, mine: {inherits: insert-keys, use-bindings: [git-browser-keys]}}",
             &[
                 "modal-keys was renamed to modal in 0.6; left out: key-tables.modal-keys (see \"Migrating to 0.6\" in the user guide)",
-                "insert-keys was renamed to typing in 0.6; left out: key-tables.mine.inherits (see \"Migrating to 0.6\" in the user guide)",
+                "insert-keys was renamed to typing, or text-typing for its text editing keys, in 0.6; left out: key-tables.mine.inherits (see \"Migrating to 0.6\" in the user guide)",
                 "git-browser-keys was renamed to git-lists in 0.6; left out: key-tables.mine.use-bindings (see \"Migrating to 0.6\" in the user guide)",
             ],
         ),

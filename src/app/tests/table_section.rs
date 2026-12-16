@@ -454,7 +454,10 @@ fn the_removed_leader_window_and_rebind_are_reported_and_not_read() {
         ]
     );
     assert_eq!(app.keymap.leader(), crate::keymap::Key::char(' '));
-    assert_eq!(app.keymap.window_prefix(), crate::keymap::Key::ctrl('w'));
+    assert_eq!(
+        app.keymap.variables().single_key("Window").unwrap(),
+        crate::keymap::Key::ctrl('w')
+    );
     assert!(runs(&app.keymap, "modal", "Space g g").is_some());
     assert_eq!(runs(&app.keymap, "modal", "Ctrl-x G g"), None);
     assert_eq!(

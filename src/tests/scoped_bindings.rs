@@ -620,3 +620,37 @@ fn terminal_typing_routes_every_first_key_as_recorded() {
         );
     }
 }
+
+/// `scopes::admit` no longer filters a terminal's Insert actions by the
+/// router: every key the terminal's typing tables hold is one the router
+/// gives the editor (in a persistent session, as the filter asked), so that
+/// filter would remove nothing, and the actions admitted there are those
+/// the old filter left. The routing record shows the router unchanged.
+#[test]
+fn a_terminal_admits_exactly_the_typing_actions_the_router_gives_the_editor() {
+    use crate::keymap::terminal_input::Route;
+    for fast in [false, true] {
+        let map = crate::keymap::keymap_for(fast);
+        let mut admitted = 0;
+        for binding in map.bindings_for_scope(Mode::Insert, S::Terminal) {
+            let first = binding.sequence.as_slice()[0];
+            assert_eq!(
+                map.terminal_input_route(first, true),
+                Route::EditorGrammar,
+                "fast={fast} {}",
+                binding.sequence
+            );
+            if binding.availability == crate::keymap::BindingAvailability::Implemented {
+                assert!(
+                    crate::keymap::scopes::admit(S::Terminal, Mode::Insert, binding.target.name())
+                        .is_some()
+                        || fast,
+                    "{}",
+                    binding.target.name()
+                );
+                admitted += 1;
+            }
+        }
+        assert!(admitted > 0);
+    }
+}

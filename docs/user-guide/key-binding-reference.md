@@ -245,7 +245,7 @@ declare more, and your configuration goes over it.
 | A modifier on a variable, such as `Ctrl-Leader` | Reported and left out |
 | A variable of the preset whose new keys conflict with a key of the preset | Reported, and the preset's keys put back. The rest of the file loads. |
 | A variable of the preset moved onto a key that a table of the preset binds alone, where the menu would be hidden | Reported, and the preset's keys put back, as when `Goto: '-'` meets `-` in a directory listing. This holds for the keys of the Vim preset and of a preset file too. |
-| A key of yours that hides a menu its table inherits, such as `g: save` in `text-normal` | Your key is kept, as a table's own key wins over what it inherits, and the notification says which menu it hides, at the info level. The window key's menu keeps its older rules. |
+| A key of yours that hides a menu its table inherits, such as `g: save` in `text-normal` | Your key is kept, as a table's own key wins over what it inherits, and the notification says which menu it hides, at the info level. |
 
 ### Menu titles
 

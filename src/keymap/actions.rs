@@ -1151,7 +1151,12 @@ pub(super) fn parse_rule_in(
                 .map_err(|error| format!("{error}; {}", super::step::SYNTAX_HINT))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let program = super::step::compile(&steps, 0, false)?;
+    let mut program = super::step::compile(&steps, 0, false)?;
+    // A `terminal-send-key` without a key sends the one that completes its
+    // binding, as `Window Window` sends the window key.
+    if let Some(&last) = sequence.as_slice().last() {
+        program = program.with_send_key(last);
+    }
     if !program.is_empty() {
         if program.iter().next().is_none() {
             return Err("binding program must contain an action".into());
@@ -1426,6 +1431,7 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
         Some(command::supplied::SuppliedArgument::Pattern) => "pattern",
         Some(command::supplied::SuppliedArgument::InsertPosition) => "required insert position",
         Some(command::supplied::SuppliedArgument::Literal) => "required text",
+        Some(command::supplied::SuppliedArgument::Key) => "optional key",
         Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
         None => descriptor
             .argument()

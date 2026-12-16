@@ -141,6 +141,13 @@ impl App {
         }
         match self.grammar.kind() {
             crate::command::GrammarKind::Runyte if self.uses_modal_input() => Some(self.mode),
+            // While typing, the hints show once a prefix is pending, as in
+            // Normal: any prefix of a typing table opens them.
+            crate::command::GrammarKind::Runyte
+                if self.accepts_text_input() && !self.grammar.pending_sequence().is_empty() =>
+            {
+                Some(self.mode)
+            }
             crate::command::GrammarKind::Runyte => None,
         }
     }
@@ -4476,6 +4483,7 @@ impl App {
             Command::HardWrap => self.hard_wrap_selections(self.config.editor.hard_wrap_width),
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
+            Command::TerminalSendKey => self.action_failed("terminal-send-key requires a key"),
             Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
             Command::JoinLines => self.join_lines(),
             Command::JoinLinesDown => self.join_lines_down(count),
@@ -5443,6 +5451,18 @@ impl App {
                 self.with_selection_action(|app| {
                     app.start_counted_insert(position, execution.repetitions())
                 });
+            }
+            return Ok(());
+        }
+        // One key, through the native path typing it takes: no more than
+        // typing that key would do, from a replayed macro too.
+        if command == EditorCommand::TerminalSendKey
+            && let InvocationParameters::OptionalText(Some(value)) = &parameters
+        {
+            match (self.active_terminal(), KeyStroke::parse(value)) {
+                (Some(id), Ok(key)) => self.handle_terminal_key(id, key)?,
+                (None, _) => self.action_failed("terminal-send-key needs a terminal"),
+                (_, Err(error)) => self.action_failed(&error),
             }
             return Ok(());
         }

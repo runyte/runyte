@@ -13,6 +13,8 @@ use super::{Binding, BindingNamespace, BindingScope, ContextAction, KeySequence}
 pub enum ViolationKind {
     InvalidProgram,
     ReservedGrammarKey,
+    /// A binding while typing that starts with a key that types text.
+    TextKeyWhileTyping,
     DuplicateEffectiveSequence,
     ExactAndPrefix,
     GlobalScopedShadowing,
@@ -313,14 +315,14 @@ pub(super) fn with_input_policy(
                 {
                     violations.push(Violation {
                         named_mode: None,
-                        kind: ViolationKind::ReservedGrammarKey,
+                        kind: ViolationKind::TextKeyWhileTyping,
                         mode,
                         scope,
                         sequences: vec![binding.sequence.clone()],
+                        // The path the configuration reports names the table.
                         message: format!(
-                            "{} starts with a key that types text in {}, which a binding there can't",
+                            "{} starts with a key that types text, which can't start a binding in a typing table",
                             binding.sequence,
-                            mode.label()
                         ),
                     });
                 }

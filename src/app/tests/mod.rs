@@ -517,3 +517,28 @@ fn startup_constructor_refusals_name_the_configured_mode_and_search_directory() 
 
 mod action_discovery;
 mod word_classes;
+
+/// Advice both variants give is shown as it is; advice only the fast pane
+/// variant gives is labelled with it, as errors are. `Ctrl-j` in `common` is
+/// hidden in `text-typing` in both, and in `modal` and `typing` only where
+/// the fast pane keys put their own `Ctrl-j`.
+#[test]
+fn advice_names_the_variant_that_gives_it() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {common: {bind: {Ctrl-j: save}}}").unwrap();
+    let keymaps = crate::app::compile_configured_keymaps(&config);
+    assert!(keymaps.errors.is_empty(), "{:?}", keymaps.errors);
+    let hidden = |table: &str| {
+        format!(
+            "key-tables.common.bind.Ctrl-j: table {table} has the preset's Ctrl-j, which comes first there; to change the key there, write it in {table}"
+        )
+    };
+    assert_eq!(
+        keymaps.advice,
+        [
+            hidden("text-typing"),
+            format!("fast_pane_keys=true: {}", hidden("modal")),
+            format!("fast_pane_keys=true: {}", hidden("typing")),
+        ]
+    );
+}

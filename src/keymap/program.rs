@@ -144,6 +144,17 @@ impl EntryCondition {
     }
 }
 
+/// The step `terminal-send-key` sending `key`.
+fn send_key(key: crate::input::KeyStroke) -> Option<Action> {
+    crate::command::CommandInvocation::from_parts(
+        crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey),
+        crate::command::InvocationParameters::OptionalText(Some(key.label())),
+        crate::command::CommandExecutionContext::default(),
+    )
+    .ok()
+    .map(Action::Invocation)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Step {
     Action(Action),
@@ -352,6 +363,84 @@ impl Program {
             return Err("program exceeds 16 total steps or 4 nesting levels");
         }
         Ok(program)
+    }
+
+    /// This program with every `terminal-send-key` that sends `old` sending
+    /// `new` instead.
+    pub(super) fn respell_send_key(
+        &self,
+        old: crate::input::KeyStroke,
+        new: crate::input::KeyStroke,
+    ) -> Self {
+        let sends_old = |action: &Action| {
+            matches!(action, Action::Invocation(invocation)
+                if invocation.id() == crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey)
+                    && matches!(invocation.parameters(), crate::command::InvocationParameters::OptionalText(Some(key)) if *key == old.label()))
+        };
+        if !self.iter().any(sends_old) {
+            return self.clone();
+        }
+        self.map_actions(&|action| {
+            if sends_old(action) {
+                send_key(new).unwrap_or_else(|| action.clone())
+            } else {
+                action.clone()
+            }
+        })
+    }
+
+    /// This program with `change` applied to each action.
+    fn map_actions(&self, change: &dyn Fn(&Action) -> Action) -> Self {
+        let steps = self
+            .steps()
+            .iter()
+            .map(|step| match step {
+                Step::Action(action) => Step::Action(change(action)),
+                Step::ActionWithOptions { action, options } => Step::ActionWithOptions {
+                    action: change(action),
+                    options: *options,
+                },
+                Step::If {
+                    condition,
+                    then,
+                    otherwise,
+                } => Step::If {
+                    condition: condition.clone(),
+                    then: Box::new(then.map_actions(change)),
+                    otherwise: Box::new(otherwise.map_actions(change)),
+                },
+            })
+            .collect();
+        Self::from_steps(steps).unwrap_or_else(|_| self.clone())
+    }
+
+    /// This program with every `terminal-send-key` written without a key
+    /// sending `key`, the key that completes its binding.
+    pub(super) fn with_send_key(&self, key: crate::input::KeyStroke) -> Self {
+        let unsent = |action: &Action| match action {
+            Action::Editor(command) => *command == crate::command::EditorCommand::TerminalSendKey,
+            Action::Invocation(invocation) => {
+                invocation.id()
+                    == crate::command::CommandId::Editor(
+                        crate::command::EditorCommand::TerminalSendKey,
+                    )
+                    && !matches!(
+                        invocation.parameters(),
+                        crate::command::InvocationParameters::OptionalText(Some(_))
+                    )
+            }
+            _ => false,
+        };
+        if !self.iter().any(unsent) {
+            return self.clone();
+        }
+        self.map_actions(&|action| {
+            if unsent(action) {
+                send_key(key).unwrap_or_else(|| action.clone())
+            } else {
+                action.clone()
+            }
+        })
     }
 
     pub fn steps(&self) -> &[Step] {

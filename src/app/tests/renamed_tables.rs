@@ -56,7 +56,7 @@ fn each_old_name_is_reported_once_with_every_place_that_names_it() {
             message("modal-keys", "modal", "key-tables.scrolling.inherits"),
             message(
                 "insert-keys",
-                "typing",
+                "typing, or text-typing for its text editing keys,",
                 "key-tables.insert-keys, key-tables.scrolling.use-bindings"
             ),
             message(
@@ -130,7 +130,7 @@ fn an_old_name_in_another_place_is_an_unknown_mode_with_the_new_name() {
         ),
         (
             "key-tables: {text-normal: {bind: {F6: {action: mode-enter, arg: insert-keys}}}}",
-            "key-tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing in 0.6".into(),
+            "key-tables.text-normal.bind.F6: unknown editor mode \"insert-keys\"; insert-keys was renamed to typing, or text-typing for its text editing keys, in 0.6".into(),
         ),
         (
             "key-tables: {text-normal: {bind: {F6: [{if: {mode: git-browser-keys}, then: [undo], else: [redo]}]}}}",

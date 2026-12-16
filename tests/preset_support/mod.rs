@@ -50,6 +50,10 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
             if line.contains("binding_mode: Some(\"text-typing\")") && line.contains("role: Fast") {
                 continue;
             }
+            // Stage 4d adds `Window Window`, which sends the window key on.
+            if line.contains("TerminalSendKey") {
+                continue;
+            }
             // Stage 4c writes the leader's roles in lists and merge reviews
             // as entries on `Leader` alone, which the frozen preset did as
             // built-in rewrites to Esc.

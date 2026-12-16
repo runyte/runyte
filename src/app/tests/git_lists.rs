@@ -269,11 +269,17 @@ key-tables:
         let config: Config = serde_yaml::from_str(&source).unwrap();
         let compiled = compile_configuration(&config, &crate::keymap::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        // And the keys of the shared table a Git list's own keys hide there.
         assert_eq!(
-            compiled.advice,
-            [
-                "key-tables.git-lists.bind.g: the menu g (Goto) of table modal is hidden in this table"
-            ]
+            compiled.advice[0],
+            "key-tables.git-lists.bind.g: the menu g (Goto) of table modal is hidden in this table"
+        );
+        assert!(
+            compiled.advice[1..]
+                .iter()
+                .all(|line| line.contains("has the preset's") && line.contains("comes first there")),
+            "{:?}",
+            compiled.advice
         );
         compiled.keymap
     };

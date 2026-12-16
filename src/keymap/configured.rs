@@ -1244,6 +1244,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     }
     let mut advice = unused_variables(keymap.variables(), &parsed.variables, section.get("bind"));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
+    advice.extend(keys_the_preset_hides(&keymap, &preset_exact));
     let keymap = match complete {
         Some(complete) => {
             super::actions::name_scoped_prefixes(keymap, &complete.namespaces, defer_policy)
@@ -1776,6 +1777,64 @@ fn menus_the_person_hides(
     reports
 }
 
+/// How the report of a key of the person's that a preset key hides ends.
+const HIDDEN_KEY: &str = " comes first there";
+
+/// The keys the person binds in a shared table that a preset key hides in a
+/// table inheriting it, as `typing: {Ctrl-u: save}` is hidden in text by
+/// `text-typing`'s own `Ctrl-u`: the key works in some tables and not in
+/// others, which nothing else would say. Advice, saying where to write it.
+fn keys_the_preset_hides(
+    keymap: &Keymap,
+    preset_exact: &HashSet<(String, KeySequence)>,
+) -> Vec<String> {
+    let Some(graph) = keymap.mode_graph() else {
+        return Vec::new();
+    };
+    let mut reports = Vec::new();
+    for binding in keymap
+        .bindings()
+        .iter()
+        .filter(|binding| binding.configured_actions && !binding.from_preset)
+    {
+        let Some([_, table, source]) = binding
+            .source_paths
+            .iter()
+            .find(|path| path.first().is_some_and(|section| section == "bind"))
+            .map(Vec::as_slice)
+        else {
+            continue;
+        };
+        let Some(owner) = graph.id(table) else {
+            continue;
+        };
+        if preset_exact.contains(&(table.clone(), binding.sequence.clone())) {
+            continue;
+        }
+        for (mode, _) in graph.modes() {
+            if mode == owner || !super::actions::inherits(graph, mode, owner) {
+                continue;
+            }
+            let super::Lookup::Exact(found) = keymap.lookup_named(mode, &binding.sequence) else {
+                continue;
+            };
+            let preset = !found.configured_actions || found.from_preset;
+            if let Some(other) = found.owners().find(|other| *other != table.as_str())
+                && preset
+            {
+                reports.push(format!(
+                    "{}: table {other} has the preset's {}, which{HIDDEN_KEY}; to change the key there, write it in {other}",
+                    super::table_section::key_path(table, source),
+                    binding.sequence,
+                ));
+            }
+        }
+    }
+    reports.sort();
+    reports.dedup();
+    reports
+}
+
 /// The keys of `built_in` with the variables written in them expanded as
 /// `variables` has them.
 fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
@@ -1818,6 +1877,15 @@ fn expand(variables: &Variables, built_in: &Keymap) -> Resolution {
                 .iter()
                 .map(|name| vec!["variables".into(), name.to_string()])
                 .collect();
+        }
+        // A key sent for the binding's last key follows it, as `Window
+        // Window` sends the window key wherever it is.
+        if let (Some(&old), Some(&new)) = (
+            binding.sequence.as_slice().last(),
+            rewritten.as_slice().last(),
+        ) && old != new
+        {
+            binding.program = binding.program.respell_send_key(old, new);
         }
         binding.sequence = rewritten;
         if let Some(alias) = &mut binding.alias {
@@ -1892,8 +1960,14 @@ pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> us
 
 fn summarize_violations(violations: &[validate::Violation]) -> String {
     const DETAIL_LIMIT: usize = 3;
-    let mut rendered = violations
+    // A key that types text, moved onto a binding while typing, is the
+    // rule that explains it; the conflicts it also meets in Normal follow.
+    let (leading, rest): (Vec<_>, Vec<_>) = violations
         .iter()
+        .partition(|violation| violation.kind == validate::ViolationKind::TextKeyWhileTyping);
+    let mut rendered = leading
+        .into_iter()
+        .chain(rest)
         .take(DETAIL_LIMIT)
         .map(|violation| violation.message.as_str())
         .collect::<Vec<_>>()
@@ -2164,15 +2238,15 @@ mod tests {
         assert_eq!(exact(&compiled, Mode::Insert, "Backspace"), None);
         // Keys a terminal sends to its program get no copy, so a window
         // prefix may still take one only a dropped Insert default used.
-        assert_eq!(terminal("Ctrl-s"), None);
+        assert_eq!(terminal("Alt-v"), None);
         let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
-        value["keys"]["variables"]["Window"] = Value::String("Ctrl-s".into());
+        value["keys"]["variables"]["Window"] = Value::String("Alt-v".into());
         value["key-tables"]["text-insert"]["bind"]["Window l"] =
             Value::String("pane-focus-right".into());
         let compiled = compile_document(&value, default_keymap());
         assert!(standalone(&compiled), "{:?}", compiled.errors);
         assert_eq!(
-            exact(&compiled, Mode::Insert, "Ctrl-s l"),
+            exact(&compiled, Mode::Insert, "Alt-v l"),
             Some(BindingTarget::Editor(
                 crate::command::EditorCommand::FocusWindowRight
             ))
@@ -3174,17 +3248,26 @@ mod tests {
     /// binding in a typing table, where the grammar would lose it.
     #[test]
     fn a_character_cannot_start_a_binding_while_typing() {
-        for source in [
-            "key-tables: {text-insert: {bind: {'j k': save}}}",
-            "key-tables: {typing: {bind: {a: save}}}",
-            "key-tables: {terminal-typing: {bind: {'Space x': save}}}",
+        // The message names the table, not a mode's display name.
+        for (table, source) in [
+            (
+                "text-insert",
+                "key-tables: {text-insert: {bind: {'j k': save}}}",
+            ),
+            ("typing", "key-tables: {typing: {bind: {a: save}}}"),
+            (
+                "terminal-typing",
+                "key-tables: {terminal-typing: {bind: {'Space x': save}}}",
+            ),
         ] {
             let compiled = configured(source);
             assert_eq!(compiled.errors.len(), 1, "{source}: {:?}", compiled.errors);
+            let error = &compiled.errors[0];
             assert!(
-                compiled.errors[0].contains("types text"),
-                "{source}: {:?}",
-                compiled.errors
+                error.starts_with(&format!("key-tables.{table}.bind."))
+                    && error.contains("types text")
+                    && !error.contains("INS"),
+                "{source}: {error}"
             );
         }
         for source in [
@@ -3276,7 +3359,10 @@ mod tests {
     #[test]
     fn invalid_window_and_conflicting_variables_are_rolled_back() {
         let invalid = configured("keys: {variables: {Window: a}}\n");
-        assert_eq!(invalid.keymap.window_prefix(), Key::ctrl('w'));
+        assert_eq!(
+            invalid.keymap.variables().single_key("Window").unwrap(),
+            Key::ctrl('w')
+        );
         assert!(
             invalid.errors[0].starts_with("keys.variables.Window rejected"),
             "{:?}",
@@ -3299,12 +3385,32 @@ mod tests {
         ));
 
         let window_collision = configured("keys: {variables: {Window: Ctrl-x}}\n");
-        assert_eq!(window_collision.keymap.window_prefix(), Key::ctrl('w'));
+        assert_eq!(
+            window_collision
+                .keymap
+                .variables()
+                .single_key("Window")
+                .unwrap(),
+            Key::ctrl('w')
+        );
         assert!(
             window_collision.errors.iter().any(|error| error
                 .starts_with("keys.variables.Window rejected; the preset's Ctrl-w was restored: ")),
             "{:?}",
             window_collision.errors
+        );
+        // A character as the window key meets the typing rule first, which
+        // is what the report leads with.
+        let character = configured("keys: {variables: {Window: w}}\n");
+        assert!(
+            character.errors.iter().any(|error| error
+                .strip_prefix(
+                    "keys.variables.Window rejected; the preset's Ctrl-w was restored: w "
+                )
+                .and_then(|reason| reason.split_once("; "))
+                .is_some_and(|(first, _)| first.contains("starts with a key that types text"))),
+            "{:?}",
+            character.errors
         );
 
         // The rest of the file loads: a variable of one's own, and the keys
@@ -3378,7 +3484,10 @@ mod tests {
     fn modified_character_window_prefixes_are_accepted() {
         let compiled = configured("keys: {variables: {Window: Ctrl-a}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
-        assert_eq!(compiled.keymap.window_prefix(), Key::ctrl('a'));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Window").unwrap(),
+            Key::ctrl('a')
+        );
     }
 
     #[test]

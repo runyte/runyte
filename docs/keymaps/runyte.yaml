@@ -753,6 +753,8 @@ key-tables:
   terminal-typing:
     inherits: typing
     bind:
+      # The window key twice sends it to the program.
+      Window Window: terminal-send-key
       Window t: terminal-floating-toggle
       Window v: pane-split-vertical
       Window Ctrl-v: pane-split-vertical

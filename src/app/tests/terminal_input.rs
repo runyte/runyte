@@ -1392,3 +1392,62 @@ fn vim_preset_counts_work_in_terminal_review() {
     assert!(run("2 V").1.len() < 11);
     run("Ctrl-v");
 }
+
+/// While typing, a pending prefix shows the key hints, as in Normal: in text
+/// Insert and in a terminal alike, and for a prefix of the person's own.
+#[test]
+fn a_pending_prefix_shows_the_hints_while_typing() {
+    let (mut app, _) = terminal_app("key-tables: {typing: {bind: {F5 a: save}}}");
+    for (prefix, terminal) in [("Ctrl-w", true), ("F5", true), ("Ctrl-w", false)] {
+        if !terminal {
+            app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+        }
+        assert_eq!(app.key_hint_mode(), None, "{prefix}");
+        let key = KeyStroke::parse(prefix).unwrap();
+        assert_eq!(
+            app.key_hint_mode_for_key(key),
+            Some(Mode::Insert),
+            "{prefix}"
+        );
+        app.handle_key(key).unwrap();
+        assert_eq!(app.key_hint_mode(), Some(Mode::Insert), "{prefix}");
+        send(&mut app, "F12");
+        assert_eq!(app.key_hint_mode(), None, "{prefix}");
+    }
+}
+
+/// The window key twice sends it to the program, wherever the window key
+/// is; a key of your own can send any key; and outside a terminal the action
+/// says it needs one.
+#[test]
+fn terminal_send_key_sends_one_key_to_the_program() {
+    for (source, keys) in [
+        ("{}", ["Ctrl-w", "Ctrl-w"]),
+        ("keys: {variables: {Window: Ctrl-a}}", ["Ctrl-a", "Ctrl-a"]),
+    ] {
+        let (mut app, terminal) = terminal_app(source);
+        let before = app.terminals.get(terminal).unwrap().input_generation();
+        for key in keys {
+            send(&mut app, key);
+        }
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            before + 1,
+            "{source}: {}",
+            app.status
+        );
+        assert_eq!(app.mode, Mode::Insert);
+    }
+    let (mut app, terminal) = terminal_app(
+        "key-tables: {typing: {bind: {F8: {action: terminal-send-key, arg: Ctrl-x}}}}",
+    );
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "F8");
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 1
+    );
+    app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+    send(&mut app, "F8");
+    assert_eq!(app.status, "terminal-send-key needs a terminal");
+}

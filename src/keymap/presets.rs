@@ -1034,6 +1034,10 @@ fn binding(
             .target()
     };
     let (sequence, authored) = variables.parse(key)?;
+    let program = match sequence.as_slice().last() {
+        Some(&last) => program.with_send_key(last),
+        None => program,
+    };
     let mut result = Binding::implemented_in(actions::mode_slice(mode), scope, sequence, target);
     result.authored = authored;
     result.program = program;
@@ -1706,18 +1710,35 @@ mod tests {
                             rows.sort();
                             rows
                         };
-                        // Scopes have no shared typing tables: a terminal
-                        // would inherit every text editing key, and text the
-                        // fast pane keys of `typing` beside those
-                        // `text-typing` puts over its own (stage 4d).
+                        let (mut named, mut legacy) = (rows(named), rows(legacy));
+                        // Scopes have no shared typing tables (stage 4d): in
+                        // a terminal they would add every text editing key,
+                        // so there the tables keep only keys the scopes have;
+                        // and in text they would add the fast pane keys
+                        // beside those `text-typing` puts over its own.
                         if matches!(mode, Mode::Insert | Mode::Replace) {
-                            continue;
+                            if scope == BindingScope::Terminal {
+                                let extra = named
+                                    .iter()
+                                    .filter(|row| !legacy.contains(row))
+                                    .collect::<Vec<_>>();
+                                assert!(
+                                    extra.is_empty(),
+                                    "{name} fast={fast} {scope:?} {mode:?}: {extra:?}"
+                                );
+                                continue;
+                            }
+                            if fast {
+                                let fast_pane = |row: &String| {
+                                    ["Ctrl-h ", "Ctrl-j ", "Ctrl-k ", "Ctrl-l "]
+                                        .iter()
+                                        .any(|key| row.starts_with(key))
+                                };
+                                named.retain(|row| !fast_pane(row));
+                                legacy.retain(|row| !fast_pane(row));
+                            }
                         }
-                        assert_eq!(
-                            rows(named),
-                            rows(legacy),
-                            "{name} fast={fast} {scope:?} {mode:?}"
-                        );
+                        assert_eq!(named, legacy, "{name} fast={fast} {scope:?} {mode:?}");
                     }
                 }
                 preferred.extend(parity::preferred_rows(&map, fast));

@@ -1174,6 +1174,7 @@ editor_commands! {
     TerminalUndoPaste => ("terminal-undo-paste", "Ask the child to erase the last paste"),
     TerminalEnterInput => ("terminal-enter-input", "Return to live terminal input"),
     TerminalPaste => ("terminal-paste", "Send register text to the terminal child"),
+    TerminalSendKey => ("terminal-send-key", "Send a key to the program"),
     TerminalClipboardPasteText => ("terminal-clipboard-paste-text", "Send clipboard text to the terminal child"),
     TerminalSearch => ("terminal-search", "Search captured terminal output"),
     TerminalSearchRegex => ("terminal-search-regex", "Search terminal output with a regex"),
@@ -1853,6 +1854,7 @@ impl EditorCommand {
             Self::TerminalUndoPaste
             | Self::TerminalEnterInput
             | Self::TerminalPaste
+            | Self::TerminalSendKey
             | Self::TerminalClipboardPasteText
             | Self::TerminalSearch
             | Self::TerminalSearchRegex
@@ -3528,6 +3530,11 @@ impl CommandInvocation {
                 } else {
                     false
                 }
+            }
+            CommandId::Editor(EditorCommand::TerminalSendKey) => {
+                validate_editor_execution(EditorCommand::TerminalSendKey, execution)?;
+                matches!(&parameters, InvocationParameters::OptionalText(Some(key))
+                    if crate::input::KeyStroke::parse(key).is_ok())
             }
             CommandId::Editor(
                 command @ (EditorCommand::InsertText | EditorCommand::InsertCounted),

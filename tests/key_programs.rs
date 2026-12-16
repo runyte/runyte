@@ -192,6 +192,18 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
             };
             assert_eq!(mode.parameters(), &expected_parameters);
             assert!(!binding.is_plain_action());
+        } else if binding.target == BindingTarget::Editor(C::TerminalSendKey) {
+            // Its one step carries the key it sends, the binding's last.
+            assert_eq!(binding.program.len(), 1);
+            let Some(Action::Invocation(send)) = binding.program.iter().next() else {
+                panic!("expected the key as the argument")
+            };
+            assert_eq!(
+                send.parameters(),
+                &runyte::command::InvocationParameters::OptionalText(Some(
+                    binding.sequence.as_slice().last().unwrap().label()
+                ))
+            );
         } else {
             assert_eq!(binding.program.len(), 1);
             assert_eq!(binding.program.last().target(), binding.target);

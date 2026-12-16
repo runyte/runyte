@@ -25,7 +25,11 @@ use std::collections::BTreeMap;
 /// Each old name, with the name it has now.
 pub(crate) const RENAMED: [(&str, &str); 34] = [
     ("modal-keys", "modal"),
-    ("insert-keys", "typing"),
+    // Its text editing keys are in text-typing since stage 4d.
+    (
+        "insert-keys",
+        "typing, or text-typing for its text editing keys,",
+    ),
     ("git-browser-keys", "git-lists"),
     ("git-browser-visual", "git-lists-visual"),
     ("normal", "text-normal"),

@@ -313,7 +313,9 @@ copy, and `Shift-Left`/`Shift-Right` under `when: persistent-session`; the
 text editing keys are in `text-typing`, which terminals do not inherit, and
 the terminal-only window keys in `terminal-typing`. The window prefix is
 `Ctrl-w` by default and moves with the `Window` variable under
-`keys.variables`; moving it hands the old `Ctrl-w` back to the child. The
+`keys.variables`; moving it hands the old `Ctrl-w` back to the child, and
+`Window Window` (`terminal-send-key`) sends the window key itself to the
+child through the same path a typed key takes, one key per step. The
 trade is exact: a configured `Ctrl-a`, for example, is no longer available to
 tmux or readline inside the child. A key that types a character cannot start
 a binding in a typing table, so no prefix consumes ordinary terminal or buffer

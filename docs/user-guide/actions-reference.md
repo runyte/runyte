@@ -463,6 +463,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `terminal-send-key` | insert, replace | — | — | — | optional key | any | Send a key to the program |
 | `terminal-open` | normal, select, insert, replace | — | — | — | optional text | last | Start a terminal in this pane |
 | `terminal-open-list` | normal, select | — | — | — | — | any | Show the running terminals |
 | `terminal-rename` | normal, select | — | — | — | optional text | last unless `arg` | Name the active terminal session |
@@ -1222,6 +1223,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `terminal-undo-paste` | terminal input | repeats | false | false | none | none | palette argument, if any | terminal: Ask the child to erase the last text Runyte sent, if it has not been submitted | atomic operation |
 | `terminal-enter-input` | mode, presentation | not accepted | false | false | none | none | palette argument, if any | terminal: Return to live output and send subsequent input to the child | mode action |
 | `terminal-paste` | terminal input | interpreted as an address or extent | true | false | none | none | palette argument, if any | terminal: Send register text to the child without changing mode | atomic operation |
+| `terminal-send-key` | terminal input | not accepted | false | false | none | none | one key spelled as in a binding; without it, the binding's last key |  | atomic operation |
 | `terminal-clipboard-paste-text` | terminal input | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Send system clipboard text to the child without changing mode | atomic operation |
 | `terminal-search` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a case-insensitive search of captured output | atomic operation |
 | `terminal-search-regex` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a regular-expression search of captured output | atomic operation |

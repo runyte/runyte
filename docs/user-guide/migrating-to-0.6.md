@@ -232,12 +232,13 @@ What changes for you:
 | Remove or change a text editing key, such as `Ctrl-u: null` | Write it in `typing` | Write it in `text-typing`. In `typing` it no longer finds the key. |
 | A key of yours meant for text only | Write it in `typing`, and terminals take it from the program too | Write it in `text-typing`, and terminals leave it to the program |
 | `Shift-Left` outside a persistent session | Says there is no persistent session | Does nothing in text, and goes to the program in a terminal |
-| Remove every key under `Window` in `terminal-insert` | `Ctrl-w` still doesn't reach the program | `Ctrl-w` reaches the program |
 | `Window: w`, or a key in a typing table that starts with a character, such as `j k` | `Window` refused for being a character; `j k` loads and loses the `j` | Reported and left out, because typed text stays text |
 | A prefix of your own in a typing table | Works, without key hints | Opens the key hints |
-| A spelling no key binds, such as `Alt-Ctrl-4` | Taken from the terminal's program | Goes to the program |
+| `Ctrl-w Ctrl-w` in a terminal | Says there is no such key | Sends `Ctrl-w` to the program, through the new action `terminal-send-key` |
 
-`Window` can also be several keys now, like any variable.
+`Window` can also be several keys now, like any variable. Help in a terminal now lists
+exactly the keys the terminal takes from the program, so a key you removed no longer shows
+there.
 
 ### Menu titles are entries in a table
 
@@ -313,7 +314,7 @@ The presets' shared tables have names without `-keys`:
 | 0.5 | 0.6 |
 | --- | --- |
 | `modal-keys` | `modal` |
-| `insert-keys` | `typing` |
+| `insert-keys` | `typing`, or `text-typing` for the keys that edit text |
 | `git-browser-keys` | `git-lists` |
 | `git-browser-visual` (Vim preset) | `git-lists-visual` |
 

@@ -5,6 +5,8 @@ use super::{EditorCommand as C, descriptor::OperandArity};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SuppliedArgument {
     Literal,
+    /// One key, spelled as in a binding.
+    Key,
     InsertPosition,
     Character,
     CharacterPair,
@@ -17,6 +19,7 @@ impl SuppliedArgument {
         match self {
             Self::InsertPosition => "before, after, line-start, line-end, above or below",
             Self::Literal => "nonempty literal text (up to 4096 bytes); inserts at each caret",
+            Self::Key => "one key spelled as in a binding; without it, the binding's last key",
             Self::Character => "one Unicode scalar; replaces the character operand",
             Self::CharacterPair => "two Unicode scalars (old, new); replaces both operands",
             Self::Pattern => "nonempty pattern; replaces the prompt",
@@ -47,6 +50,9 @@ impl SuppliedArgument {
                 Err("insert position must be before, after, line-start, line-end, above or below")
             }
             Self::Literal if text.is_empty() => Err("literal text must not be empty"),
+            Self::Key if crate::input::KeyStroke::parse(text).is_err() => {
+                Err("argument must be one key spelled as in a binding")
+            }
             Self::Pattern if text.is_empty() => Err("pattern must not be empty"),
             _ => Ok(()),
         }
@@ -78,6 +84,7 @@ impl C {
             | C::RemoveMatchingSelections => Some(SuppliedArgument::Pattern),
             C::InsertCounted => Some(SuppliedArgument::InsertPosition),
             C::InsertText => Some(SuppliedArgument::Literal),
+            C::TerminalSendKey => Some(SuppliedArgument::Key),
             C::JoinSelections => Some(SuppliedArgument::Delimiter),
             _ => None,
         }

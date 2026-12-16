@@ -509,7 +509,7 @@ want it.
 #### Keys while you type in a terminal
 
 Most keys go to the program in the terminal. The ones the terminal's table binds don't.
-It reads three tables:
+These tables decide which:
 
 | Table | Where its keys work |
 | --- | --- |

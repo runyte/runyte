@@ -183,7 +183,8 @@ terminals, the Git lists and the buffer list.
 `text-insert` is for typing text, and `terminal-insert` is for typing in a terminal. Both
 inherit `typing`, so a key you bind there works in both. Text also inherits
 `text-typing`, and terminals `terminal-typing`, for keys meant for one of them. In a
-terminal, every key its tables don't bind goes to the program. `typing` is a **shared
+terminal, every key its tables don't bind goes to the program, and a key you bind in
+`typing` is taken from the program in every terminal. `typing` is a **shared
 table**: no buffer uses it directly, so it is not a mode, and modes inherit its keys.
 `modal`, `git-lists`, `text-typing` and `terminal-typing` are shared tables too.
 
@@ -460,7 +461,7 @@ they follow when you change the leader or the window key.
 With the Vim preset, pick keys that Vim doesn't use. `Ctrl-a` and `Ctrl-x`, for
 example, change the number under the caret there.
 
-A prefix should do nothing more than open its menu. For now, these two and `Z` also do
+A prefix should do nothing more than open its menu. For now, the leader and `Z` also do
 something that is built into the editor:
 
 | Prefix | What it does besides opening its menu |
@@ -511,6 +512,9 @@ prefix and the shell's beginning-of-line.
   reported and the window key stays on `Ctrl-w`. (In the Vim preset's Insert mode,
   `Ctrl-w` deletes a word instead, as in Vim.)
 - Every prefix in a typing table opens the key hints, yours too.
+- Press the window key twice, `Ctrl-w Ctrl-w`, to send it to the program in a terminal.
+  The action is `terminal-send-key`. Bind it under any key in `typing` or
+  `terminal-typing` to send that key on, or give it one key as `arg:`.
 
 #### The Z prefix
 
