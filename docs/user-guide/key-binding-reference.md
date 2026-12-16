@@ -603,8 +603,9 @@ the table, and the key hints show what can follow:
 | Any other key | The keys so far are dropped, and the message line says the sequence isn't bound |
 
 A held key doesn't start a sequence. If the rows of the list change while you type, the
-keys so far are dropped, so a key never acts on a row you didn't see. The plugin
-manager's return key works at once, also in the middle of a sequence.
+keys so far are dropped, so a key never acts on a row you didn't see. In the plugin
+manager's menu of actions, `Esc` and the other keys that go back to the manager drop the
+keys so far too. With no keys so far, they go back at once.
 
 #### Programs in lists and merge reviews
 

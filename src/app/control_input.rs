@@ -1131,13 +1131,14 @@ impl App {
         let pending = self.pending_control.take().filter(|_| live);
         // The plugin manager's return key is read raw, ahead of the list
         // and of a menu over it: it neither starts nor continues a sequence.
-        // Held after a prefix, it is read by nobody, as an option key is:
-        // read raw it would choose what the person was not typing.
+        // After a prefix it drops only the prefix, as `Esc` does in every
+        // other list, and the message line says so; with none it goes back
+        // at once.
         if surface == Surface::List
             && self.list_input_action(key)
                 == Some(super::language_workflows::ListInputAction::ReturnToManager)
         {
-            return Ok(pending.is_some() && self.repeated_key);
+            return Ok(pending.is_some());
         }
         let Some(owner) = self.surface_owner(surface) else {
             // An overlay list with no menu over it reads its list table.

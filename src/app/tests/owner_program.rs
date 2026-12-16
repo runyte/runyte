@@ -1255,3 +1255,27 @@ fn a_plugin_manager_refreshed_with_the_same_plugins_keeps_a_prefix() {
     assert!(app.update_plugin_manager(entries));
     assert_eq!(pending(&app), None);
 }
+
+#[test]
+fn under_a_prefix_the_plugin_managers_return_key_drops_only_the_prefix() {
+    use crate::plugin::manager::Phase;
+    let mut app = editor("      F5 F6: [list-last]\n");
+    app.update_plugin_manager(vec![super::plugin_manager::entry(
+        0,
+        "alpha",
+        Phase::Running,
+        Some(1),
+    )]);
+    app.execute_command("plugins").unwrap();
+    for back in ["Esc", "Ctrl-c"] {
+        app.open_plugin_manager_actions(0);
+        assert!(app.plugin_manager_actions_open());
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{back}");
+        keys(&mut app, back);
+        assert_eq!(pending(&app), None, "{back}");
+        assert!(app.plugin_manager_actions_open(), "{back}");
+        keys(&mut app, back);
+        assert_eq!(app.list.as_ref().unwrap().title, "Plugins", "{back}");
+    }
+}
