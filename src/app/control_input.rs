@@ -40,7 +40,7 @@
 //! | 20 | a character operand | `character-input` | — |
 //! | 21 | a terminal's typing mode | the program, for keys the table does not take | passes |
 //! | 22 | modal editing | `context-launcher` | passes |
-//! | 23 | `Mode::Command` | the four prompts | blocks; text is typed |
+//! | 23 | `Mode::Command` (`Surface::Prompt`) | the four prompts | blocks; text is typed |
 //! | 24 | Insert with `completion` | `completion` | passes into Insert |
 //! | 25 | the editor | editing tables, `grammar-prefix`, `key-hints` | — |
 //!
@@ -49,17 +49,20 @@
 //!
 //! The router resolves keys for row 1 (`Surface::PaneGeometry`), rows 4 and
 //! 5 (`Surface::Provider`, physical fresh keys only:
-//! `handle_provider_input`) and rows 11 to 17 (`Surface::ALL`); the other
-//! rows of the first layer drop a pending prefix before they read a key, and
-//! the rows below 17 are not controls of the router. Of the routed rows,
-//! these run their actions through `run_control_step` (`runs_steps`), so
-//! that sequences, steps and conditions apply to them: pane geometry (row
-//! 1), the provider decisions (rows 4 and 5), every confirmation of row 14
-//! but the three that read a typed name (`text-confirmation`: branch
-//! switch, branch deletion, worktree removal) and the close question, whose
-//! single keys of one step its executor runs (both paths apply its
-//! opening-key checks, `list_close_refuses`), the action menus (row 15),
-//! and the buffer, terminal and session menus over the list (row 17). The
+//! `handle_provider_input`), rows 11 to 17 (`Surface::ALL`) and row 23
+//! (`Surface::Prompt`, asked by `handle_key_stroke` after the rows between);
+//! the other rows of the first layer drop a pending prefix before they read
+//! a key, and rows 18 to 22, 24 and 25 are not controls of the router. Of
+//! the routed rows, these run their actions through `run_control_step`
+//! (`runs_steps`), so that sequences, steps and conditions apply to them:
+//! pane geometry (row 1), the provider decisions (rows 4 and 5), the
+//! session pickers (row 12), every confirmation of row 14 (the typed ones,
+//! `text-confirmation`: branch switch, branch deletion, worktree removal,
+//! included) except that the close question's single keys of one step go
+//! to its executor (both paths apply its opening-key checks,
+//! `list_close_refuses`), the action menus (row 15), the pickers (row 16),
+//! the buffer, terminal and session menus over the list (row 17) and the
+//! prompts (row 23). The
 //! confirmations' option keys (by default `y Y n N` at the tree's delete
 //! question, `P` at the filesystem confirmation) are entries: whichever
 //! keys the table binds alone to an option action (`Bindings::option_key`)
@@ -67,8 +70,30 @@
 //! does not continue is read and classified alone (`control_structural`),
 //! and held, by nobody. A menu's choice keys (the context actions'
 //! letters, the path menu's `r` and `s`) are read raw and never start or
-//! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the
-//! context review (row 2) do not take sequences (`Owner::runs_compound`).
+//! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the context review (row 2) do not take sequences
+//! (`Owner::runs_compound`).
+//!
+//! # Text
+//!
+//! In a control that takes text (the prompts, the pickers, the session
+//! pickers, a typed confirmation), a key types its character when it is a
+//! character key without Ctrl, Alt or Super (`keymap::ui::typed_character`;
+//! Shift belongs to the character). Such a key is text: validation keeps it
+//! out of every literal entry, at any position, so no sequence starts with
+//! or continues with one; one typed while a prefix is pending drops the
+//! prefix and is typed, and so is pasted text. A step brings no key, so it
+//! types nothing. A typed confirmation's name is typed, never a step, and
+//! its `accept` (which approves, so it is only ever a first step) still
+//! refuses a name that does not match. The leader's entry in these controls
+//! carries `input-empty` (in a typed confirmation: no name to type), so it
+//! cancels only when nothing could be typed into, and types otherwise; the
+//! session pickers and the plugin picker have none (D25).
+//!
+//! A picker's rows arrive while it reads keys. A binding of several keys or
+//! steps notes `picker_items_revision` at its first key, and its `accept` is
+//! refused if the rows changed since, by a ranked answer, a step that
+//! published held rows, or a query edit; a single key reads the rows as the
+//! pacing left them, as before.
 //!
 //! The single-key controls (`Owner::single_key`) read one key and one
 //! action per entry, from their own tables, through the same lookups
@@ -188,6 +213,7 @@
 
 use super::App;
 use crate::input::{InputEvent, KeyStroke};
+use crate::input_grammar::InputGrammar as _;
 use crate::keymap::ui::{Action, Condition, Conditions, Owner, Resolution};
 use anyhow::Result;
 
@@ -252,6 +278,9 @@ pub(super) enum Surface {
     /// `pane_resize` or `placement_preview`. It reads keys ahead of every
     /// other control and is not in `ALL`, which lists the second layer.
     PaneGeometry,
+    /// The four prompts of `Mode::Command`, row 23 of the stack: below the
+    /// second layer, and not in `ALL`.
+    Prompt,
     Provider,
     SessionInventory,
     SessionDirectory,
@@ -344,6 +373,8 @@ pub(crate) struct ControlInstance {
 pub(crate) struct PendingControl {
     instance: ControlInstance,
     keys: Vec<KeyStroke>,
+    /// `picker_items_revision` when the first key was typed.
+    picker_items: u64,
 }
 
 /// What one step did.
@@ -358,11 +389,18 @@ impl App {
     /// for it: pane geometry, or the control of the second layer. The
     /// first-layer controls between them drop any prefix before reading a
     /// key.
-    fn reading_surface(&self) -> Option<Surface> {
+    pub(super) fn reading_surface(&self) -> Option<Surface> {
         if self.surface_open(Surface::PaneGeometry) {
             Some(Surface::PaneGeometry)
         } else {
-            self.key_surface()
+            self.key_surface().or_else(|| {
+                // Jump labels and a character operand read keys before a
+                // prompt (rows 18 and 20).
+                (self.surface_open(Surface::Prompt)
+                    && self.jump.is_none()
+                    && self.grammar.awaiting_character().is_none())
+                .then_some(Surface::Prompt)
+            })
         }
     }
 
@@ -378,6 +416,7 @@ impl App {
         use Surface::*;
         match surface {
             PaneGeometry => self.pane_resize.is_some() || self.placement_preview.is_some(),
+            Prompt => self.mode == crate::app::Mode::Command,
             Provider => {
                 self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some()
             }
@@ -431,6 +470,7 @@ impl App {
         use Surface::*;
         Some(match surface {
             PaneGeometry => return self.pane_geometry_owner(),
+            Prompt => self.prompt_ui_owner(),
             Provider => return self.provider_ui_owner(),
             MergeReview => return None,
             SessionInventory => Owner::SessionInventory,
@@ -460,6 +500,7 @@ impl App {
             // Pane geometry reads its keys in `handle_pane_geometry_input`,
             // ahead of this layer; `key_surface` never returns it.
             PaneGeometry => Ok(()),
+            Prompt => self.handle_command(key),
             Provider => Ok(()),
             SessionInventory => self.handle_session_inventory_key(key),
             SessionDirectory => self.handle_session_directory_key(key),
@@ -522,9 +563,11 @@ impl App {
     /// joins `Owner::runs_compound` must hash its own identity here.
     ///
     /// What it does not see, for the controls that cannot take a compound
-    /// binding yet: list rows replaced at the same length and a picker's
-    /// items. Sub-step 5h (lists) and 5e (pickers) must add them, or open
-    /// those controls anew, before their owners join `Owner::runs_compound`.
+    /// binding yet: list rows replaced at the same length. Sub-step 5h
+    /// (lists) must add them, or open the list anew, before its owners join
+    /// `Owner::runs_compound`. A picker's rows are not part of it either:
+    /// they arrive while it reads keys, and `picker_items_revision` guards
+    /// its `accept` instead.
     /// Together with `control_epoch`, which the opening of every routed
     /// control bumps, it tells one control instance from another of the same
     /// kind.
@@ -571,6 +614,17 @@ impl App {
         ]
         .hash(&mut hasher);
         std::mem::discriminant(&self.mode).hash(&mut hasher);
+        // The prompt that reads keys, by kind and continuation; not its text
+        // or cursor, which its steps change.
+        (self.mode == crate::app::Mode::Command)
+            .then(|| {
+                format!(
+                    "{:?} {}",
+                    self.prompt_kind,
+                    self.prompt_continuation.is_some()
+                )
+            })
+            .hash(&mut hasher);
         self.active_pane.hash(&mut hasher);
         // Not `confirmation_revision`: a provider reload's selection step
         // redraws through it, and every routed control's request is hashed
@@ -655,6 +709,28 @@ impl App {
                 .as_ref()
                 .map(|confirmation| format!("{:?} {:?}", confirmation.origin, confirmation.plan)),
             self.list_close.as_ref().map(|close| close.identity()),
+            // A picker's kind and target: its scan, root and kind, and the
+            // finder's mode; not its query or selection, which its steps
+            // change, nor its rows (`picker_items_revision` guards accept).
+            self.picker.as_ref().map(|picker| {
+                format!(
+                    "{} {:?} {:?} {:?}",
+                    picker.scan_id,
+                    picker.root,
+                    picker.kind,
+                    self.finder.as_ref().map(|finder| finder.mode)
+                )
+            }),
+            // A typed confirmation's request, not what has been typed.
+            self.git_branch_switch.as_ref().map(|confirmation| {
+                format!("{:?} {:?}", confirmation.repository, confirmation.action)
+            }),
+            self.git_branch_deletion
+                .as_ref()
+                .map(|confirmation| format!("{:?} {:?}", confirmation.plan, confirmation.cascade)),
+            self.git_worktree_removal
+                .as_ref()
+                .map(|confirmation| format!("{:?} {:?}", confirmation.plan, confirmation.session)),
             self.context_action_menu
                 .as_ref()
                 .map(|menu| format!("{:?}", menu.actions)),
@@ -847,6 +923,9 @@ impl App {
             return Ok(false);
         }
         let instance = self.control_instance(surface, owner);
+        let picker_items = pending
+            .as_ref()
+            .map_or(self.picker_items_revision, |pending| pending.picker_items);
         let mut keys = pending.map(|pending| pending.keys).unwrap_or_default();
         keys.push(key);
         let conditions = self.control_conditions(owner);
@@ -870,7 +949,11 @@ impl App {
             // between starting a prefix and dropping it.
             Resolution::Pending if keys.len() == 1 && self.repeated_key => Ok(true),
             Resolution::Pending => {
-                self.pending_control = Some(PendingControl { instance, keys });
+                self.pending_control = Some(PendingControl {
+                    instance,
+                    keys,
+                    picker_items,
+                });
                 Ok(true)
             }
             Resolution::Bound(binding)
@@ -880,7 +963,8 @@ impl App {
             }
             Resolution::Bound(binding) => {
                 let steps = binding.steps().collect::<Vec<_>>();
-                self.run_control_steps(instance, &steps)?;
+                let compound = keys.len() > 1 || steps.len() > 1;
+                self.run_control_steps(instance, &steps, compound.then_some(picker_items))?;
                 Ok(true)
             }
             // A held key after a prefix is read by nobody: read alone, an
@@ -905,9 +989,25 @@ impl App {
 
     /// Runs the steps of a binding typed at `instance`, each only while that
     /// same instance reads keys.
-    fn run_control_steps(&mut self, instance: ControlInstance, steps: &[Action]) -> Result<()> {
+    /// `picker_items` is the picker's row revision when the binding's first
+    /// key was typed, for a binding of several keys or steps: its `accept`
+    /// is refused at the picker if the rows changed since, so that it never
+    /// opens a row the person did not see.
+    fn run_control_steps(
+        &mut self,
+        instance: ControlInstance,
+        steps: &[Action],
+        picker_items: Option<u64>,
+    ) -> Result<()> {
         let ControlInstance { surface, owner, .. } = instance;
         for (index, &action) in steps.iter().enumerate() {
+            if surface == Surface::Picker
+                && action == Action::Accept
+                && picker_items.is_some_and(|items| items != self.picker_items_revision)
+            {
+                self.action_failed("the list changed while the keys were typed; choose again");
+                break;
+            }
             let approving = self.step_approves(owner, action);
             if index > 0 {
                 // Validation refuses this, or for an armed menu cannot.
@@ -978,6 +1078,13 @@ impl App {
             Surface::GitStash => self.git_stash_step(action)?,
             Surface::PullRebase => self.pull_rebase_step(action)?,
             Surface::BufferDiscard => self.buffer_discard_step(action)?,
+            Surface::BranchSwitch => self.branch_switch_step(action)?,
+            Surface::BranchDeletion => self.branch_deletion_step(action)?,
+            Surface::WorktreeRemoval => self.worktree_removal_step(action)?,
+            Surface::SessionInventory => self.session_inventory_step(action)?,
+            Surface::SessionDirectory => self.session_directory_step(action)?,
+            Surface::Picker => self.picker_step(action)?,
+            Surface::Prompt => self.prompt_step(action)?,
             _ => return Ok(Step::Unsupported),
         }
         Ok(Step::Ran)
@@ -1005,6 +1112,13 @@ fn runs_steps(surface: Surface) -> bool {
             | Surface::GitStash
             | Surface::PullRebase
             | Surface::BufferDiscard
+            | Surface::BranchSwitch
+            | Surface::BranchDeletion
+            | Surface::WorktreeRemoval
+            | Surface::SessionInventory
+            | Surface::SessionDirectory
+            | Surface::Picker
+            | Surface::Prompt
     )
 }
 

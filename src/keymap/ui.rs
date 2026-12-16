@@ -392,12 +392,13 @@ impl Owner {
     /// sequence must be physical, fresh and presented
     /// (`App::handle_provider_input`); `filesystem-confirmation`,
     /// `tree-destination`, `tree-delete` and `list-close` (5d), whose option
-    /// keys are entries and never part of a sequence (`structural`). To
-    /// come:
+    /// keys are entries and never part of a sequence (`structural`); the
+    /// four prompts, `file-picker`, `finder`, `session-directory`,
+    /// `session-inventory` and `text-confirmation` (5e), whose typed text
+    /// is never part of a sequence (`typed_character`), whose steps type
+    /// nothing, and where a picker's `accept` in a binding of several keys
+    /// or steps is refused once its rows changed. To come:
     ///
-    /// - 5e: the prompts, `file-picker`, `finder`, `session-directory`,
-    ///   `session-inventory`, and `text-confirmation`, whose typed name goes
-    ///   with the prompts' text rule;
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
     /// - not yet, by decision in 5f: the five plugin owners, whose one
@@ -411,7 +412,10 @@ impl Owner {
     /// refuses a compound entry in a table one of whose owners cannot run
     /// it. Every owner of `menu`, `question` and `confirmation` runs them
     /// since 5d; `plugin-confirmation` no longer inherits `confirmation` but
-    /// writes out its three keys, so none of its entries can reach it.
+    /// writes out its three keys, so none of its entries can reach it. A
+    /// compound entry in `prompt` reaches `plugin-form`, and one in `picker`
+    /// reaches `plugin-picker`, which do not run them: validation refuses it
+    /// there until 5f, or 5i skips such an inherited entry.
     pub(crate) fn runs_compound(self) -> bool {
         matches!(
             self,
@@ -433,6 +437,15 @@ impl Owner {
                 | Self::TreeDestination
                 | Self::TreeDelete
                 | Self::ListClose
+                | Self::CommandPrompt
+                | Self::TextPrompt
+                | Self::PathPrompt
+                | Self::ProgramPrompt
+                | Self::FilePicker
+                | Self::Finder
+                | Self::SessionDirectory
+                | Self::SessionInventory
+                | Self::TextConfirmation
         )
     }
     /// Whether keys typed into this control can be text: a key that types a

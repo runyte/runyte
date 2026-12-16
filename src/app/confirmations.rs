@@ -5,7 +5,7 @@
 // Application-module dependencies:
 use super::{
     App, DeletionAuthorization, DeletionMode, FileObservation, GitMutation, GitOperation,
-    GitStashConfirmation, KeyCode, KeyStroke, Result, StashMutation,
+    GitStashConfirmation, KeyStroke, Result, StashMutation,
 };
 
 impl App {
@@ -114,7 +114,24 @@ impl App {
     }
 
     pub(super) fn handle_branch_deletion_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
+        self.branch_deletion_input(self.confirmation_action(key), Some(key))
+    }
+
+    /// Runs one action of this typed confirmation. A step brings no key, so
+    /// it types nothing: the name is typed, never a step, and accepting
+    /// still requires it.
+    pub(super) fn branch_deletion_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        self.branch_deletion_input(action, None)
+    }
+
+    fn branch_deletion_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 self.git_branch_deletion = None;
@@ -164,7 +181,24 @@ impl App {
     }
 
     pub(super) fn handle_branch_switch_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
+        self.branch_switch_input(self.confirmation_action(key), Some(key))
+    }
+
+    /// Runs one action of this typed confirmation. A step brings no key, so
+    /// it types nothing: the name is typed, never a step, and accepting
+    /// still requires it.
+    pub(super) fn branch_switch_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        self.branch_switch_input(action, None)
+    }
+
+    fn branch_switch_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 if let Some(confirmation) = self.git_branch_switch.take() {
@@ -231,7 +265,24 @@ impl App {
     }
 
     pub(super) fn handle_worktree_removal_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
+        self.worktree_removal_input(self.confirmation_action(key), Some(key))
+    }
+
+    /// Runs one action of this typed confirmation. A step brings no key, so
+    /// it types nothing: the name is typed, never a step, and accepting
+    /// still requires it.
+    pub(super) fn worktree_removal_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        self.worktree_removal_input(action, None)
+    }
+
+    fn worktree_removal_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         match action {
             Some(crate::keymap::ui::Action::Cancel) => {
                 let Some(confirmation) = self.git_worktree_removal.take() else {
@@ -432,13 +483,13 @@ fn edit_confirmation_text(
     input: &mut String,
     cursor: &mut usize,
     action: Option<crate::keymap::ui::Action>,
-    key: KeyStroke,
+    key: Option<KeyStroke>,
 ) {
     use crate::keymap::ui::Action;
     let mut characters = input.chars().collect::<Vec<_>>();
     *cursor = (*cursor).min(characters.len());
-    match (action, key.code) {
-        (None, KeyCode::Char(character)) if crate::keymap::ui::typed_character(key).is_some() => {
+    match (action, key.and_then(crate::keymap::ui::typed_character)) {
+        (None, Some(character)) => {
             characters.insert(*cursor, character);
             *cursor += 1;
         }

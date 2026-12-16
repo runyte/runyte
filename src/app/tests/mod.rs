@@ -472,6 +472,7 @@ mod control_decisions;
 mod control_families;
 mod control_router;
 mod control_sequences;
+mod control_text;
 mod paste_under_controls;
 mod ui_confirmations;
 

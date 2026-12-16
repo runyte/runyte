@@ -2279,7 +2279,7 @@ impl App {
 
     fn handle_key_stroke(&mut self, mut key: KeyStroke) -> Result<()> {
         // A key no control reads ends a control's prefix.
-        if self.key_surface().is_none() {
+        if self.reading_surface().is_none() {
             self.drop_pending_control();
         }
         if self.grammar.awaiting_character().is_some()
@@ -2391,6 +2391,11 @@ impl App {
             }
         }
 
+        if self.reading_surface() == Some(Surface::Prompt)
+            && self.route_control_key(Surface::Prompt, key)?
+        {
+            return Ok(());
+        }
         match self.mode {
             Mode::Command => self.handle_command(key),
             Mode::Insert | Mode::Replace | Mode::Normal | Mode::Select => {
@@ -4885,6 +4890,7 @@ impl App {
             self.prompt_selection = self.capture_prompt_selection();
         }
         self.set_editing_role(Mode::Command);
+        self.note_control_opened();
         self.prompt_kind = kind;
         self.command.clear();
         self.command_cursor = 0;

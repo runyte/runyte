@@ -414,7 +414,7 @@ fn session_directory(app: &mut App, _: &std::path::Path) {
     assert!(app.session_directory_chooser_open());
 }
 
-fn session_inventory(app: &mut App, root: &std::path::Path) {
+pub(super) fn session_inventory(app: &mut App, root: &std::path::Path) {
     session_manager(app, root, false);
     app.open_session_inventory();
     assert!(app.session_inventory_open());

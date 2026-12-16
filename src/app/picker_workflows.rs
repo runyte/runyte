@@ -545,6 +545,7 @@ impl App {
     }
 
     pub(super) fn rebuild_resource_finder(&mut self) {
+        self.picker_items_revision = self.picker_items_revision.wrapping_add(1);
         let _privacy_batch = self.context_privacy_batch();
         let Some(query) = self.picker.as_ref().map(|picker| picker.query.clone()) else {
             return;
@@ -1261,6 +1262,7 @@ impl App {
     }
 
     pub(super) fn rank_resource_finder(&mut self) {
+        self.picker_items_revision = self.picker_items_revision.wrapping_add(1);
         if self.file_scanner.is_some() {
             if self
                 .finder
@@ -1723,6 +1725,7 @@ impl App {
     }
 
     fn apply_file_picker_event_now(&mut self, event: FilePickerEvent) {
+        self.picker_items_revision = self.picker_items_revision.wrapping_add(1);
         let scanner = self.file_scanner.clone();
         if self.picker.is_none() {
             if let FilePickerEvent::Ranked {

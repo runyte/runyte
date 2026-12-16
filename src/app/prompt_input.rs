@@ -7,10 +7,10 @@
 use super::parse_session_number;
 use super::{
     App, Axis, ColonCommand, CommandAvailability, CommandId, CommandMatch, CommandOutcome,
-    CommandOutcomeHint, CommandState, EditorCommand, FilePicker, FinderTarget, KeyCode, KeyStroke,
-    Mode, Modifiers, Path, PickerTarget, PromptKind, Result, SearchMode, SearchQuery, SettingType,
-    SettingValue, prompt_backspace, prompt_delete, prompt_delete_range, prompt_insert, prompt_left,
-    prompt_right, prompt_word_backward, prompt_word_forward, quote_path_hint, resolve_command,
+    CommandOutcomeHint, CommandState, EditorCommand, FilePicker, FinderTarget, KeyStroke, Mode,
+    Path, PickerTarget, PromptKind, Result, SearchMode, SearchQuery, SettingType, SettingValue,
+    prompt_backspace, prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
+    prompt_word_backward, prompt_word_forward, quote_path_hint, resolve_command,
     unclosed_or_complete_quoted_path,
 };
 
@@ -27,11 +27,25 @@ impl App {
     }
 
     pub(super) fn handle_command(&mut self, key: KeyStroke) -> Result<()> {
+        let action = self.control_lookup(self.prompt_ui_owner(), key);
+        if action.is_none() {
+            // The text rule: a key that types a character types it.
+            if let Some(ch) = crate::keymap::ui::typed_character(key) {
+                prompt_insert(&mut self.command, self.command_cursor, ch);
+                self.command_cursor += 1;
+                self.command_selection = 0;
+            }
+            return Ok(());
+        }
+        self.prompt_step(action)
+    }
+
+    /// Runs one action of the open prompt.
+    pub(super) fn prompt_step(&mut self, action: Option<crate::keymap::ui::Action>) -> Result<()> {
         if self.prompt_kind != PromptKind::Command {
-            return self.handle_search_prompt(key);
+            return self.search_prompt_step(action);
         }
         use crate::keymap::ui::Action;
-        let action = self.control_lookup(self.prompt_ui_owner(), key);
         if let Some(action) = action
             && self.handle_prompt_action(action)?
         {
@@ -174,18 +188,6 @@ impl App {
                 self.anchor_command_selection();
             }
             Some(Action::Complete) => self.complete_selected_command(),
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(ch) = key.code else {
-                    unreachable!()
-                };
-                prompt_insert(&mut self.command, self.command_cursor, ch);
-                self.command_cursor += 1;
-                self.command_selection = 0;
-            }
             _ => {}
         }
         Ok(())
@@ -200,9 +202,22 @@ impl App {
     }
 
     pub(super) fn handle_picker(&mut self, key: KeyStroke) -> Result<()> {
+        let action = self.control_lookup(self.picker_ui_owner(), key);
+        self.picker_input(action, Some(key))
+    }
+
+    /// Runs one action of the picker. A step brings no key, so it types
+    /// nothing into the query.
+    pub(super) fn picker_step(&mut self, action: Option<crate::keymap::ui::Action>) -> Result<()> {
+        self.picker_input(action, None)
+    }
+
+    fn picker_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         use crate::keymap::ui::Action;
-        let owner = self.picker_ui_owner();
-        let action = self.control_lookup(owner, key);
         if action == Some(Action::Cancel) {
             self.close_file_picker();
             return Ok(());
@@ -356,14 +371,8 @@ impl App {
                 Ok(None)
             }
             Some(Action::Accept) => Ok(self.picker.as_ref().and_then(FilePicker::selected_target)),
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(character) = key.code else {
-                    unreachable!()
-                };
+            None if key.and_then(crate::keymap::ui::typed_character).is_some() => {
+                let character = key.and_then(crate::keymap::ui::typed_character).unwrap();
                 if self.file_scanner.is_some() {
                     self.picker
                         .as_mut()
@@ -380,6 +389,7 @@ impl App {
         };
         self.restart_content_scan_if_needed();
         if query_changed {
+            self.picker_items_revision = self.picker_items_revision.wrapping_add(1);
             self.rank_resource_finder();
         }
         if selection_changed {
@@ -396,7 +406,7 @@ impl App {
 
     fn handle_resource_picker(
         &mut self,
-        key: KeyStroke,
+        key: Option<KeyStroke>,
         action: Option<crate::keymap::ui::Action>,
     ) -> Result<()> {
         use crate::keymap::ui::Action;
@@ -515,14 +525,8 @@ impl App {
                 }
                 return Ok(());
             }
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(character) = key.code else {
-                    unreachable!()
-                };
+            None if key.and_then(crate::keymap::ui::typed_character).is_some() => {
+                let character = key.and_then(crate::keymap::ui::typed_character).unwrap();
                 if self.file_scanner.is_some() {
                     self.picker
                         .as_mut()
@@ -543,9 +547,8 @@ impl App {
         Ok(())
     }
 
-    fn handle_search_prompt(&mut self, key: KeyStroke) -> Result<()> {
+    fn search_prompt_step(&mut self, action: Option<crate::keymap::ui::Action>) -> Result<()> {
         use crate::keymap::ui::Action;
-        let action = self.control_lookup(self.prompt_ui_owner(), key);
         if let Some(action) = action
             && self.handle_prompt_action(action)?
         {
@@ -826,18 +829,6 @@ impl App {
             {
                 self.complete_selected_finder_path();
             }
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(ch) = key.code else {
-                    unreachable!()
-                };
-                prompt_insert(&mut self.command, self.command_cursor, ch);
-                self.command_cursor += 1;
-                self.command_selection = 0;
-            }
             _ => {}
         }
         Ok(())
@@ -1108,14 +1099,10 @@ impl App {
 /// so it is also the only thing that may run against rows the ranker has
 /// already replaced. Caret movement is counted with the rest: publishing a
 /// held answer before it costs nothing and keeps the rule one line long.
-fn edits_picker_query(key: KeyStroke, action: Option<crate::keymap::ui::Action>) -> bool {
+fn edits_picker_query(key: Option<KeyStroke>, action: Option<crate::keymap::ui::Action>) -> bool {
     use crate::keymap::ui::Action;
     matches!(
         action,
         Some(Action::Backspace | Action::Delete | Action::DeleteWordBackward | Action::DeleteToEnd)
-    ) || (action.is_none()
-        && matches!(key.code, KeyCode::Char(_))
-        && !key
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER))
+    ) || (action.is_none() && key.and_then(crate::keymap::ui::typed_character).is_some())
 }
