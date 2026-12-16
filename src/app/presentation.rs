@@ -3932,6 +3932,11 @@ impl App {
         let named = self.keymap.named_mode_for(Mode::List, scope);
         let capabilities = self.command_capabilities();
         let mut hints = state.rows_named(&self.keymap, Mode::List, scope, named);
+        // A continuation whose `when:` doesn't hold now would not run.
+        hints.retain(|hint| {
+            self.list_sequence_binding(&hint.sequence).is_some()
+                || self.list_sequence_pending(&hint.sequence)
+        });
         for hint in &mut hints {
             hint.apply_capabilities(&capabilities);
         }

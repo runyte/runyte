@@ -1361,3 +1361,29 @@ fn a_held_key_completes_no_list_sequence_that_decides_a_plugin() {
     keys(&mut app, "F5 F6");
     assert_eq!(app.take_plugin_manager_intents().len(), 1);
 }
+
+/// A continuation whose condition doesn't hold is left out of the hints.
+#[test]
+fn list_prefix_hints_leave_out_what_would_not_run() {
+    let mut app = list(
+        "      F5 F6: [list-last]\n      F5 F7: {steps: [list-first], when: input-empty}\n",
+        9,
+    );
+    let rows = |app: &App| {
+        app.list_prefix_hints()
+            .map(|hints| {
+                hints
+                    .rows
+                    .iter()
+                    .map(|row| row.label.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    keys(&mut app, "F5");
+    assert_eq!(rows(&app), ["F5 F6", "F5 F7"]);
+    keys(&mut app, "Esc");
+    app.list.as_mut().unwrap().filter = "row".into();
+    keys(&mut app, "F5");
+    assert_eq!(rows(&app), ["F5 F6"]);
+}
