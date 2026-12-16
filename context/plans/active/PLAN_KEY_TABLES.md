@@ -928,7 +928,8 @@ Decided by the maintainer on 2026-12-16, after review feedback on #329:
 - The top-level `tables` member is renamed `key-tables`.
 - `buffer-types` gains a `default` entry that supplies the roles a buffer
   type does not name.
-- Open: whether `pointer` stays a section of its own. The orchestrator
-  recommends it stays, because a key table is chosen by the mode and a
-  pointer table by the place under the pointer; the maintainer has not
-  decided.
+- `pointer` stays a section of its own: a key table is chosen by the mode
+  the editor is in, and a pointer table by what is under the pointer, where
+  a gesture does the same thing in every mode. Pointer entries inside key
+  tables would need a redesign of how the pointer works and are left as a
+  possible later change.
