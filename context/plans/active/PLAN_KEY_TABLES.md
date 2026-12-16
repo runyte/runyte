@@ -922,6 +922,24 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
   dropped and reported.
 - Stage 6 keeps `is_default` as equality of the whole mask, so changing an
   action's gestures turns off what depends on its default.
+- Pointer tables (stage 6). `pointer` is compiled apart from `keys`, so a
+  mistake in either leaves the other standing. Errors leave out one entry or
+  one region table. A tie between entries for different actions leaves out
+  the person's entries for that region and trigger, removals included. An
+  `ignore` or an entry whose trigger no action of its region takes is
+  reported. A `null` that removes nothing is silent; a `null` written in the
+  other spelling of a built-in entry is advised of the spelling to use. A
+  YAML tag anywhere under `pointer` leaves out what it is on. Limits: 8
+  region tables, 256 entries a region, 64 bytes a gesture, and every echoed
+  name cut and escaped. A preset file cannot hold `pointer`. The export
+  writes the effective tables, leaves out an unchanged built-in entry whose
+  spelling depends on the platform, and writes both spellings as `null` for
+  a removed one. Labels come from the table entries on the host and are
+  capped where only masks are known. The tree's wheel follows `scroll-up`
+  and `scroll-down` of `text`. `keys.pointer` is a removed member.
+- For stage 8: in the desktop window `open-link` is checked before the pane
+  border and the session strip, so its gesture does nothing there; the guide
+  states it, and whether border and pane gestures should win is undecided.
 
 Decided by the maintainer on 2026-12-16, after review feedback on #329:
 
