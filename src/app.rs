@@ -5928,7 +5928,17 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
-        advice.extend(normal.advice.iter().cloned());
+        // Labelled as the errors are: what both variants report as it is,
+        // and what only one does with the variant's name.
+        advice.extend(
+            normal
+                .advice
+                .iter()
+                .map(|line| match fast.advice.contains(line) {
+                    true => line.clone(),
+                    false => format!("fast_pane_keys=false: {line}"),
+                }),
+        );
         advice.extend(
             fast.advice
                 .iter()
