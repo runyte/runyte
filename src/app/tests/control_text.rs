@@ -165,16 +165,120 @@ fn validation_keeps_text_out_of_sequences_and_approval_first() {
             .unwrap();
         assert!(error.contains("text or a choice"), "{error}");
     }
-    // A typed confirmation's accept approves: never a later step.
+    // A prompt's and a typed confirmation's accept approve: never a later
+    // step.
     const LATER: &[Decl] = &[Decl::new("F6", Some(MoveEnd)).then(&[Accept])];
-    let error = Bindings::with_test_entries(
-        &[],
-        &[(TableId::TextConfirmation, LATER)],
+    for id in [
+        TableId::TextConfirmation,
+        TableId::CommandPrompt,
+        TableId::ProgramPrompt,
+    ] {
+        let error = Bindings::with_test_entries(&[], &[(id, LATER)], KeyStroke::char(' '))
+            .err()
+            .unwrap();
+        assert!(error.contains("first step"), "{id:?}: {error}");
+    }
+}
+
+/// The shared `prompt` table, for the text, path and program prompts. The
+/// plugin form and, through `picker`, the plugin picker inherit it and take
+/// no sequences, so they are detached here.
+const PROMPT: &[Decl] = &[
+    Decl::new("Any-Enter", Some(Accept)),
+    Decl::new("Any-Esc", Some(Cancel)),
+    Decl::new("Any-Backspace", Some(Backspace)),
+    Decl::new("Ctrl-g Ctrl-h", Some(Backspace)).then(&[Backspace]),
+    Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+];
+
+fn prompts(label: &str) -> (App, TestRuntimeRoot) {
+    let (mut app, root) = project(label);
+    let ui = Bindings::with_test_entries(
+        &[(TableId::PluginForm, &[]), (TableId::PluginPicker, &[])],
+        &[(TableId::Prompt, PROMPT)],
         KeyStroke::char(' '),
     )
-    .err()
     .unwrap();
-    assert!(error.contains("first step"), "{error}");
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+    (app, root)
+}
+
+#[test]
+fn the_text_path_and_program_prompts_run_sequences() {
+    for kind in [
+        PromptKind::Search(SearchMode::Insensitive),
+        PromptKind::FinderPath,
+        PromptKind::ExternalProgram,
+    ] {
+        let (mut app, _root) = prompts("control-text-prompts");
+        app.open_prompt(kind);
+        typed(&mut app, "abc");
+        stroke(&mut app, "Ctrl-g");
+        assert!(app.live_pending_display().is_some(), "{kind:?}");
+        stroke(&mut app, "Ctrl-h");
+        assert_eq!(app.command, "a", "{kind:?}: backspace, backspace");
+    }
+    // An accepting sequence runs the search.
+    let (mut app, _root) = prompts("control-text-prompt-accept");
+    stroke(&mut app, "/");
+    typed(&mut app, "alpha");
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    assert_ne!(app.mode, Mode::Command, "the search ran");
+}
+
+/// A held key completes no approving sequence, at a prompt as elsewhere;
+/// a held single key there is read as in 0.5.
+#[test]
+fn a_held_key_completes_no_accepting_sequence_at_a_prompt() {
+    for kind in [
+        PromptKind::ExternalProgram,
+        PromptKind::Search(SearchMode::Insensitive),
+    ] {
+        let (mut app, _root) = prompts("control-text-prompt-held");
+        app.open_prompt(kind);
+        typed(&mut app, "x");
+        stroke(&mut app, "Ctrl-g");
+        app.handle_repeated_input(InputEvent::Key(KeyStroke::ctrl('y')))
+            .unwrap();
+        assert_eq!(app.mode, Mode::Command, "{kind:?}: still open");
+        assert_eq!(app.command, "x");
+        assert_eq!(app.pending_control, None);
+    }
+}
+
+/// Text typed under a prefix is typed with no complaint; a control
+/// character drops the prefix as text does.
+#[test]
+fn text_under_a_prefix_reports_nothing_and_a_control_character_drops_it() {
+    let (mut app, _root) = project("control-text-no-complaint");
+    stroke(&mut app, ":");
+    stroke(&mut app, "Ctrl-g");
+    typed(&mut app, "x");
+    assert!(!app.status.contains("not bound"), "{}", app.status);
+    stroke(&mut app, "Ctrl-g");
+    app.handle_input(InputEvent::Key(KeyStroke::char('\u{7}')))
+        .unwrap();
+    assert_eq!(app.pending_control, None);
+}
+
+#[test]
+fn the_session_directory_and_the_finder_run_sequences() {
+    let (mut app, _root) = project("control-text-session-directory");
+    app.enable_persistent_session();
+    app.open_session_directory_chooser();
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.live_pending_display().is_some());
+    stroke(&mut app, "Ctrl-c");
+    assert!(!app.session_directory_chooser_open());
+    // The finder reads its keys through the resource picker.
+    let (mut app, _root) = project("control-text-finder");
+    app.open_project_picker().unwrap();
+    assert!(app.finder.is_some());
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.live_pending_display().is_some());
+    stroke(&mut app, "Ctrl-c");
+    assert!(app.picker.is_none());
 }
 
 #[test]

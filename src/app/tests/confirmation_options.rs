@@ -394,6 +394,7 @@ fn the_tree_prompt_names_a_yes_on_a_key_that_is_not_a_letter() {
         Decl::new("Ctrl-y", Some(Yes)),
         Decl::new("n", Some(No)),
         Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Ctrl-g Ctrl-n", Some(No)),
     ];
     let (mut app, root) = project("confirmation-option-ctrl-y");
     let ui = Bindings::with_test_entries(&[], &[(TableId::TreeDelete, TREE)], KeyStroke::char(' '))
@@ -407,6 +408,12 @@ fn the_tree_prompt_names_a_yes_on_a_key_that_is_not_a_letter() {
         app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
             .unwrap();
     }
+    let prompt = app.tree_interaction().unwrap();
+    assert!(prompt.contains("[Ctrl-y/n]"), "{prompt}");
+    // A pending prefix hides no key of the prompt.
+    app.handle_input(InputEvent::Key(KeyStroke::ctrl('g')))
+        .unwrap();
+    assert!(app.live_pending_display().is_some());
     let prompt = app.tree_interaction().unwrap();
     assert!(prompt.contains("[Ctrl-y/n]"), "{prompt}");
 }

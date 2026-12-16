@@ -732,9 +732,17 @@ impl App {
             self.git_branch_deletion
                 .as_ref()
                 .map(|confirmation| format!("{:?} {:?}", confirmation.plan, confirmation.cascade)),
-            self.git_worktree_removal
-                .as_ref()
-                .map(|confirmation| format!("{:?} {:?}", confirmation.plan, confirmation.session)),
+            self.git_worktree_removal.as_ref().map(|confirmation| {
+                // The live session reviewed on Windows is part of the request.
+                #[cfg(windows)]
+                let reviewed = format!("{:?}", confirmation.reviewed_live);
+                #[cfg(not(windows))]
+                let reviewed = "";
+                format!(
+                    "{:?} {:?} {reviewed}",
+                    confirmation.plan, confirmation.session
+                )
+            }),
             self.context_action_menu
                 .as_ref()
                 .map(|menu| format!("{:?}", menu.actions)),
@@ -1002,6 +1010,18 @@ impl App {
             {
                 Ok(false)
             }
+            // A held key completes no approving sequence: read alone it would
+            // approve what the person was not typing. A prompt has no other
+            // gate for it; a single held key there is read as in 0.5.
+            Resolution::Bound(binding)
+                if keys.len() > 1
+                    && self.repeated_key
+                    && binding
+                        .action
+                        .is_some_and(|action| self.step_approves(owner, action)) =>
+            {
+                Ok(true)
+            }
             Resolution::Bound(binding) => {
                 let steps = binding.steps().collect::<Vec<_>>();
                 let compound = keys.len() > 1 || steps.len() > 1;
@@ -1011,11 +1031,15 @@ impl App {
             // A held key after a prefix is read by nobody: read alone, an
             // option key would answer what the person was not typing.
             Resolution::Unbound if keys.len() > 1 && self.repeated_key => Ok(true),
+            // Typed text stays text, and a choice or option key is read
+            // alone: the prefix only goes.
+            Resolution::Unbound if keys.len() > 1 && self.control_structural(owner, key) => {
+                Ok(false)
+            }
             Resolution::Unbound if keys.len() > 1 => {
                 self.status(format!("{} is not bound here", spell(&keys)));
                 self.report_input_feedback();
-                // Typed text stays text, and a choice key still chooses.
-                Ok(!self.control_structural(owner, key))
+                Ok(true)
             }
             // An entry whose condition does not hold leaves the key unbound,
             // where an executor's lookup without conditions would find it.

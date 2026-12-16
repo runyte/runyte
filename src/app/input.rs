@@ -2298,6 +2298,8 @@ impl App {
             && character.is_control()
             && self.has_single_line_text_input()
         {
+            // Text ends a control's prefix, as typed and pasted text do.
+            self.drop_pending_control();
             return self.handle_text(&character.to_string());
         }
         // The second layer of the owner stack (`control_input`): the first

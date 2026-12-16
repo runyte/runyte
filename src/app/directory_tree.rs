@@ -502,7 +502,16 @@ impl App {
                     .ui()
                     .keys(crate::keymap::ui::Owner::TreeDelete)
                     .map(|(key, _)| key)
-                    .filter(|key| self.tree_delete_choice(*key) == Some(answer))
+                    // Read alone: a pending prefix does not hide a key.
+                    .filter(|key| {
+                        match self.control_lookup(crate::keymap::ui::Owner::TreeDelete, *key) {
+                            Some(crate::keymap::ui::Action::Yes) => answer,
+                            Some(
+                                crate::keymap::ui::Action::No | crate::keymap::ui::Action::Cancel,
+                            ) => !answer,
+                            _ => false,
+                        }
+                    })
                     .map(|key| {
                         let letter = match key.code {
                             KeyCode::Char(c) if key.modifiers.is_empty() && c.is_alphanumeric() => {
