@@ -108,10 +108,9 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         if binding.retained_default || implicit_reason(binding, &preset, map).is_some() {
             continue;
         }
-        // Loading a list row in full gives it the standing of the preset's.
-        // One that was bound again on purpose keeps its own.
+        // Loading a row in full gives it the standing of the preset's. One
+        // that was bound again on purpose keeps its own.
         let serialized = if binding.configured_actions
-            && tables.graph.id(owner).is_some_and(|id| tables.owned(id))
             && preset
                 .iter()
                 .any(|row| super::named::same_row(row, binding))
@@ -202,6 +201,62 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every key of every table: what it runs, what it says, and the action
+    /// that names it, with the titles of the menus.
+    fn every_key(map: &Keymap) -> std::collections::BTreeSet<String> {
+        let graph = map.mode_graph().unwrap();
+        let mut rows = std::collections::BTreeSet::new();
+        for (id, mode) in graph.modes() {
+            for binding in map.bindings_for_named_mode(id) {
+                rows.insert(format!(
+                    "{} | {} | {} | {:?} | {}",
+                    mode.name(),
+                    binding.sequence,
+                    binding.target.name(),
+                    super::super::program_yaml(&binding.program),
+                    binding.description
+                ));
+            }
+        }
+        for menu in &map.namespaces {
+            rows.insert(format!(
+                "menu {:?} | {} | {} | {:?}",
+                menu.table, menu.sequence, menu.description, menu.capability
+            ));
+        }
+        rows
+    }
+
+    /// An export loads back to the same keys, as the guide says to load it:
+    /// as it is from the Runyte preset, and with `preset: vim` added from the
+    /// Vim preset. Each fast-pane setting with its own.
+    #[test]
+    fn an_export_loads_back_to_the_same_keys_with_each_preset() {
+        for (source, preset) in [("{}", None), ("keys: {preset: vim}", Some("vim"))] {
+            for fast in [false, true] {
+                let built_in = super::super::keymap_for(fast);
+                let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+                let first = super::super::configured::compile_configuration(&config, &built_in);
+                assert!(first.errors.is_empty(), "{:?}", first.errors);
+                let mut document: Value =
+                    serde_yaml::from_str(&yaml(&first.keymap).unwrap()).unwrap();
+                if let Some(preset) = preset {
+                    document["keys"]["preset"] = preset.into();
+                }
+                let config: crate::config::Config = serde_yaml::from_value(document).unwrap();
+                let second = super::super::configured::compile_configuration(&config, &built_in);
+                assert!(second.errors.is_empty(), "{:?}", second.errors);
+                let (before, after) = (every_key(&first.keymap), every_key(&second.keymap));
+                let lost = before.difference(&after).take(5).collect::<Vec<_>>();
+                let gained = after.difference(&before).take(5).collect::<Vec<_>>();
+                assert!(
+                    lost.is_empty() && gained.is_empty(),
+                    "{source} fast={fast}: lost {lost:#?}, gained {gained:#?}"
+                );
+            }
+        }
+    }
     fn executable_program(
         program: &super::super::program::Program,
     ) -> super::super::program::Program {

@@ -847,12 +847,13 @@ fn apply_candidate(
                     own.push(rule.sequence.clone());
                 }
             }
-            // A list row as the export writes it, unchanged from the preset's,
-            // is the preset's: it names no key the person chose, which hints
-            // would then spell out and which could answer an approval.
+            // A row as the export writes it, unchanged from the preset's, is
+            // the preset's: it names no key the person chose, which hints
+            // would then spell out and which could answer an approval, and it
+            // keeps what the export leaves out, such as the action that names
+            // a program of several.
             if value.get("steps").is_some()
                 && value.get("description").is_some()
-                && tables.owned(id)
                 && candidate.bindings.iter().any(|binding| {
                     !binding.configured_actions
                         && binding.binding_mode.as_deref() == Some(name)
