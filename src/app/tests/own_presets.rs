@@ -815,3 +815,52 @@ fn describe_key_does_not_name_the_file_for_a_key_of_its_base() {
     assert!(page.contains("Source: Vim-style preset"), "{page}");
     assert!(!page.contains("no-such-action"), "{page}");
 }
+
+/// A variable moved onto a key a preset file binds is left out for it, as it
+/// is for a key of the Runyte preset, and the file's key stays.
+#[test]
+fn a_moved_variable_that_meets_a_preset_files_key_is_left_out() {
+    let directory = Directory::new(
+        "keys: {preset: mine, variables: {Goto: F5}}\n",
+        &[("mine", "tables: {text-normal: {bind: {F5: save}}}\n")],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(
+            "keys.variables.Goto rejected; the preset's g was restored: F5 in table text-normal of the mine preset meets F5 "
+        ),
+        "{errors:?}"
+    );
+    assert_eq!(runs(&keymap, "text-normal", "F5").as_deref(), Some("save"));
+    assert!(runs(&keymap, "text-normal", "g g").is_some());
+}
+
+/// A key in a preset file that hides a menu is said with the file's name.
+#[test]
+fn a_preset_files_key_that_hides_a_menu_is_said_with_the_file() {
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[("mine", "tables: {text-normal: {bind: {g: save}}}\n")],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(
+        errors,
+        [
+            "presets.d/mine.yaml: tables.text-normal.bind.g: the menu g (Goto) of table modal is hidden in this table"
+        ]
+    );
+    assert_eq!(runs(&keymap, "text-normal", "g").as_deref(), Some("save"));
+    // Advice, at the lowest level of the notifications.
+    let app = directory.app();
+    let entry = app
+        .notifications()
+        .entries()
+        .iter()
+        .find(|entry| entry.title == "Key bindings")
+        .unwrap();
+    assert_eq!(
+        entry.severity,
+        crate::notification::NotificationSeverity::Info
+    );
+}

@@ -963,6 +963,14 @@ pub(crate) fn compile_section(section: &Value, built_in: &Keymap) -> CompiledKey
 
 fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> CompiledKeymap {
     let mut errors = Vec::new();
+    // The Vim preset or a preset file under the person's keys: its keys are
+    // applied after the variables are settled, so they are checked here.
+    let overlay = built_in
+        .overrides
+        .1
+        .as_ref()
+        .and_then(|tables| tables.person.as_ref())
+        .and_then(|person| person.preset.clone());
     let expanded = match super::named::configure_graph(
         built_in,
         None,
@@ -1084,7 +1092,13 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 errors.push(overrides.restore(variables::LEADER.into(), &reason));
                 continue;
             }
-            if let Some((name, reason)) = hidden_menu(&overrides.current, &candidate, base) {
+            if let Some((name, reason)) =
+                hidden_menu(&overrides.current, &candidate, base).or_else(|| {
+                    overlay
+                        .as_ref()
+                        .and_then(|overlay| overlay_conflict(&overrides, overlay, &candidate, base))
+                })
+            {
                 errors.push(overrides.restore(name, &reason));
                 continue;
             }
@@ -1454,7 +1468,131 @@ fn hidden_menu(
                 binding.target.name(),
                 namespace.description,
             );
-            return Some((blamed(&moved)?, reason));
+            return Some((blamed_for(authored, &moved)?, reason));
+        }
+    }
+    None
+}
+
+/// The variable to blame for keys written as `authored`: the one they start
+/// with, if it moved, and otherwise the one [`blamed`] picks of those they
+/// come through.
+fn blamed_for(authored: &Authored, moved: &Provenance) -> Option<Arc<str>> {
+    match authored.tokens().first() {
+        Some(variables::KeyToken::Variable(name)) if moved.contains(name) => Some(name.clone()),
+        _ => blamed(moved),
+    }
+}
+
+/// The first key of the preset layered under the person's, the Vim preset or
+/// a preset file, that a moved variable runs into: a key in a table that
+/// shares a mode with a moved preset key, whose keys begin or equal that
+/// key's, so that one of them is refused or hides the other. Under the
+/// preset's own values the same keys already met, as the Vim preset's `g g`
+/// meets `Goto g`, is the preset's choice and no reason. `Leader` and
+/// `Window` keep their own checks until stage 4c.
+///
+/// The moved keys are indexed by their first key, so each key of the layered
+/// preset meets only the moved keys that begin like it.
+fn overlay_conflict(
+    overrides: &Overrides,
+    overlay: &super::presets::Overlay,
+    candidate: &Resolution,
+    base: &Keymap,
+) -> Option<(Arc<str>, String)> {
+    let variables = &overrides.current;
+    let graph = base.mode_graph()?;
+    let tables = overlay.bind()?.as_mapping()?;
+    let interesting = |name: &Arc<str>| {
+        !matches!(&**name, variables::LEADER | variables::WINDOW)
+            && variables.get(name).is_some_and(|variable| variable.preset)
+    };
+    // The moved keys of the preset underneath, by their first key.
+    let mut moved = HashMap::<crate::input::KeyStroke, Vec<(usize, Provenance)>>::new();
+    for (index, binding) in candidate.bindings.iter().enumerate() {
+        let Some(authored) = &binding.authored else {
+            continue;
+        };
+        let source = variables
+            .moved_by(authored)
+            .into_iter()
+            .filter(interesting)
+            .collect::<Provenance>();
+        if source.is_empty() || binding.sequence == base.bindings()[index].sequence {
+            continue;
+        }
+        if let Some(first) = binding.sequence.as_slice().first() {
+            moved.entry(*first).or_default().push((index, source));
+        }
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    // The modes that read each table, as bit sets.
+    let modes = graph.modes().map(|(id, _)| id).collect::<Vec<_>>();
+    let words = modes.len().div_ceil(64).max(1);
+    let mut readers = HashMap::<super::mode_graph::ModeId, Vec<u64>>::new();
+    for (bit, &mode) in modes.iter().enumerate() {
+        for table in graph.binding_chain(mode) {
+            readers.entry(table).or_insert_with(|| vec![0; words])[bit / 64] |= 1 << (bit % 64);
+        }
+    }
+    let share = |a, b| match (readers.get(&a), readers.get(&b)) {
+        (Some(a), Some(b)) => a.iter().zip(b).any(|(a, b)| a & b != 0),
+        _ => false,
+    };
+    for (table, entries) in tables {
+        let (Some(name), Some(entries)) = (table.as_str(), entries.as_mapping()) else {
+            continue;
+        };
+        let Some(owner) = graph.id(name) else {
+            continue;
+        };
+        for (key, value) in entries {
+            let Some(source) = key.as_str() else {
+                continue;
+            };
+            if value.is_null() || value.get("menu").is_some() {
+                continue;
+            }
+            let (Ok((sequence, _)), Ok((default, _))) =
+                (variables.parse(source), overrides.preset.parse(source))
+            else {
+                continue;
+            };
+            let Some(candidates) = sequence
+                .as_slice()
+                .first()
+                .and_then(|first| moved.get(first))
+            else {
+                continue;
+            };
+            for &(index, ref provenance) in candidates {
+                let binding = &candidate.bindings[index];
+                let original = &base.bindings()[index];
+                if !binding.sequence.starts_with(&sequence)
+                    || original.sequence.starts_with(&default)
+                {
+                    continue;
+                }
+                let Some(other) =
+                    binding
+                        .owners()
+                        .filter_map(|table| graph.id(table))
+                        .find(|&other| {
+                            share(owner, other) && !(other == owner && binding.sequence == sequence)
+                        })
+                else {
+                    continue;
+                };
+                let other = graph.get(other).map_or("", |mode| mode.name());
+                let reason = format!(
+                    "{sequence} in table {name} of the {} preset meets {} in table {other}",
+                    overlay.name, binding.sequence,
+                );
+                let authored = binding.authored.as_ref()?;
+                return Some((blamed_for(authored, provenance)?, reason));
+            }
         }
     }
     None
@@ -1618,6 +1756,12 @@ pub(super) fn export_base(map: &Keymap) -> Vec<Binding> {
     expand(map.variables(), &super::keymap_for(map.fast_pane_keys())).bindings
 }
 
+/// Whether `error` is advice rather than a mistake: a variable nothing uses,
+/// or a key of the person's that hides a menu. Both keep what was written.
+pub fn is_advice(error: &str) -> bool {
+    error.ends_with(UNUSED_VARIABLE) || error.ends_with(HIDDEN_MENU)
+}
+
 pub fn format_errors(errors: &[String]) -> String {
     if errors.len() <= MAX_REPORTED {
         return errors.join("\n");
@@ -1649,7 +1793,7 @@ pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> us
         .into_iter()
         // A variable nothing uses is reported and kept, and so is a key of
         // the person's that hides a menu.
-        .filter(|error| !error.ends_with(UNUSED_VARIABLE) && !error.ends_with(HIDDEN_MENU))
+        .filter(|error| !is_advice(error))
         .map(|error| {
             if let Some((entry, _)) = error.split_once(" rejected:") {
                 entry
@@ -3280,6 +3424,47 @@ mod tests {
         ] {
             assert!(configured(source).errors.is_empty(), "{source}");
         }
+    }
+
+    #[test]
+    fn a_moved_menu_is_blamed_on_its_own_variable_first() {
+        let variables = default_keymap().variables();
+        let (_, authored) = variables.parse("LspGoto d").unwrap();
+        let authored = authored.unwrap();
+        let moved = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| Arc::from(*name))
+                .collect::<Provenance>()
+        };
+        // The menu's own variable, though `Lsp` sorts first.
+        assert_eq!(
+            blamed_for(&authored, &moved(&["Lsp", "LspGoto"])).as_deref(),
+            Some("LspGoto")
+        );
+        // Then the one it comes through.
+        assert_eq!(
+            blamed_for(&authored, &moved(&["Lsp"])).as_deref(),
+            Some("Lsp")
+        );
+    }
+
+    #[test]
+    fn a_moved_variable_that_meets_the_vim_presets_key_is_left_out() {
+        let compiled = configured("keys: {preset: vim, variables: {Goto: Ctrl-r}}\n");
+        assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+        assert!(
+            compiled.errors[0].starts_with(
+                "keys.variables.Goto rejected; the preset's g was restored: Ctrl-r in table vim-normal of the Vim preset meets Ctrl-r "
+            ),
+            "{:?}",
+            compiled.errors
+        );
+        assert!(exact(&compiled, Mode::Normal, "Ctrl-r").is_some());
+        // Vim's own g keys meet Runyte's under the preset's values already.
+        let compiled = configured("keys: {preset: vim, variables: {Goto: F5}}\n");
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert!(exact(&compiled, Mode::Normal, "F5 e").is_some());
     }
 
     #[test]

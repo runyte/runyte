@@ -4479,14 +4479,7 @@ impl App {
                 message,
             ));
         }
-        if !key_errors.is_empty() {
-            app.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                crate::keymap::configured::format_errors(&key_errors),
-            ));
-        }
+        app.notify_key_errors(&key_errors);
         app.apply_pending_launch_position(0);
         app.attach_repository();
         if let Some(path) = binary_argument {
